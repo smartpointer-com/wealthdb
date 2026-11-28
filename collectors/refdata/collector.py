@@ -7,4 +7,6 @@ SPEC = Collector(
     session="key",
     unattended=True,
     window="full",
+    # Its download asks gold for the wanted list.
+    reads_gold=True,
 )

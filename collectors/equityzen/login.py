@@ -264,9 +264,10 @@ def _submit_totp(page, code: str, timeout_ms: int, debug: bool) -> bool:
     """Type the code and submit it. EquityZen's 2FA card submits via a
     `<button type="button">Submit</button>` onClick handler — NOT a form
     submit and NOT auto-submit-on-6-digits, so neither Enter nor typing
-    alone fires `loginTotp` (both hang). The button click
-    is therefore the primary path; Enter and a bare wait are kept as
-    fallbacks against a future UI change. Returns True once authenticated."""
+    alone fires `loginTotp` (both hang). The button click is therefore the
+    submit. Enter in the code field stands in only when no known button
+    shows, and with neither a short wait covers a form that submits
+    itself. Returns True once authenticated."""
     totp = page.locator(TOTP_SEL).first
     totp.click()
     try:

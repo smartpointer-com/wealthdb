@@ -9,13 +9,19 @@ from collectorkit import loginform
 
 class Control:
     """A stand-in for a Playwright locator: present or not, visible,
-    enabled, and whether its gesture raises."""
+    enabled (or enabled from its `enables_after`-th probe on, or gone after
+    its `gone_after`-th), and whether its gesture raises. It is its own
+    page, so it also counts the waits between probes."""
 
     def __init__(self, name, log, *, present=True, visible=True,
-                 enabled=True, raises=False, probe_raises=False):
+                 enabled=True, enables_after=None, gone_after=None,
+                 raises=False, probe_raises=False):
         self.name, self.log = name, log
         self.present, self.visible, self.enabled = present, visible, enabled
+        self.enables_after, self.gone_after = enables_after, gone_after
         self.raises, self.probe_raises = raises, probe_raises
+        self.page, self.probes, self.waits = self, 0, []
+        self.timeouts = []
 
     def count(self):
         if self.probe_raises:
@@ -25,17 +31,27 @@ class Control:
     def is_visible(self):
         return self.visible
 
-    def is_enabled(self):
+    def is_enabled(self, timeout=None):
+        self.probes += 1
+        if self.gone_after is not None and self.probes > self.gone_after:
+            raise RuntimeError("Timeout 250ms exceeded")
+        if self.enables_after is not None:
+            return self.probes >= self.enables_after
         return self.enabled
+
+    def wait_for_timeout(self, ms):
+        self.waits.append(ms)
 
     def click(self, timeout=None):
         self.log.append(("click", self.name))
+        self.timeouts.append(timeout)
         if self.raises:
             raise RuntimeError("element was detached from the DOM\nCall log:\n"
                                "  - authorization: Bearer SYNTHETICSECRET")
 
-    def press(self, key):
+    def press(self, key, timeout=None):
         self.log.append((key, self.name))
+        self.timeouts.append(timeout)
         if self.raises:
             raise RuntimeError("target closed")
 
@@ -81,6 +97,38 @@ class SubmitOnce(unittest.TestCase):
             (self.control("field"), "enter")])
         self.assertEqual(got, "enter")
         self.assertEqual(self.done, [("Enter", "field")])
+
+    def test_a_button_that_enables_after_the_fill_gets_the_click(self):
+        button = self.control("button", enables_after=4)
+        got = loginform.submit_once([(button, "click"),
+                                     (self.control("field"), "enter")],
+                                    timeout_ms=5000)
+        self.assertEqual(got, "click")
+        self.assertEqual(self.done, [("click", "button")])
+        self.assertEqual(button.probes, 4)
+        self.assertEqual(len(button.waits), 3)
+
+    def test_a_button_that_stays_disabled_is_passed_over_in_time(self):
+        button = self.control("button", enabled=False)
+        got = loginform.submit_once([(button, "click"),
+                                     (self.control("field"), "enter")],
+                                    timeout_ms=2000)
+        self.assertEqual(got, "enter")
+        self.assertEqual(self.done, [("Enter", "field")])
+        self.assertEqual(sum(button.waits), 2000)
+
+    def test_a_button_that_goes_away_while_disabled_is_passed_over(self):
+        button = self.control("button", enabled=False, gone_after=1)
+        got = loginform.submit_once([(button, "click"),
+                                     (self.control("field"), "enter")])
+        self.assertEqual(got, "enter")
+        self.assertEqual(len(button.waits), 1)
+
+    def test_the_gesture_is_bounded_by_the_timeout(self):
+        button, field = self.control("button"), self.control("field")
+        loginform.submit_once([(button, "click")], timeout_ms=3000)
+        loginform.submit_once([(field, "enter")], timeout_ms=3000)
+        self.assertEqual(button.timeouts + field.timeouts, [3000, 3000])
 
     def test_a_disabled_field_still_takes_enter(self):
         got = loginform.submit_once(

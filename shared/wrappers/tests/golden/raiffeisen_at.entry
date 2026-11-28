@@ -24,8 +24,8 @@ Subcommands:
   vnc-login   Fallback for download: expose VNC and complete the login by
               hand (form/card + pushTAN), then fetch.
   login       Folds into download (nothing to persist). 'login --check'
-              probes a session read-only (exit 0 alive / 1 dead; dead
-              between runs is expected).
+              probes a session read-only (exit 0 alive / 1 dead / 3 no
+              verdict; dead between runs is expected).
   load        Ingest bronze into the SQLite silver (accounts, transactions,
               daily balances, statements). --force rebuilds from all bronze.
   prune       Delete non-complete dumps from the bronze tree. --dry-run
@@ -61,8 +61,8 @@ Subcommands:
   vnc-login   Fallback for download: expose VNC and complete the login by
               hand (form/card + pushTAN), then fetch.
   login       Folds into download (nothing to persist). 'login --check'
-              probes a session read-only (exit 0 alive / 1 dead; dead
-              between runs is expected).
+              probes a session read-only (exit 0 alive / 1 dead / 3 no
+              verdict; dead between runs is expected).
   load        Ingest bronze into the SQLite silver (accounts, transactions,
               daily balances, statements). --force rebuilds from all bronze.
   prune       Delete non-complete dumps from the bronze tree. --dry-run

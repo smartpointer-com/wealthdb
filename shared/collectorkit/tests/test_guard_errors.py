@@ -98,6 +98,30 @@ class UncaughtError(unittest.TestCase):
         self.assertNotIn(SECRET, out.stderr)
         self.assertIn("Exception in thread walker", out.stderr)
 
+    def test_a_thread_error_with_nothing_to_hide_prints_as_python_does(self):
+        body = """
+            def walk():
+                raise ValueError("no such page")
+            t = threading.Thread(target=walk, name="walker")
+            t.start(); t.join()
+        """
+        self.assertEqual(run(body).stderr, run(body, guard=False).stderr)
+
+    def test_an_error_names_its_module_as_python_does(self):
+        # Playwright's errors live in a module of their own; the guarded
+        # traceback names it as the bare one does.
+        body = """
+            Named = type("TimeoutError", (Exception,),
+                         {"__module__": "playwright._impl._errors"})
+            raise Named(str(leaky()))
+        """
+        guarded, bare = run(body), run(body, guard=False)
+        self.assertNotIn(SECRET, guarded.stderr)
+        line = ("playwright._impl._errors.TimeoutError: APIRequestContext.get:"
+                " Timeout 30000ms exceeded.")
+        self.assertIn(line, bare.stderr)
+        self.assertIn(line, guarded.stderr)
+
     def test_a_url_secret_in_a_message_is_masked(self):
         # Built on a line of its own: a traceback prints the raise line.
         out = run(f"m = 'GET https://x.invalid/a?access_token={SECRET}"
@@ -132,6 +156,33 @@ class LoggedError(unittest.TestCase):
         """)
         self.assertNotIn(SECRET, out.stderr)
         self.assertEqual(out.stderr.count("Timeout 30000ms exceeded."), 6)
+
+    def test_an_error_raised_from_a_leaking_one_prints_no_call_log(self):
+        out = run("""
+            try:
+                try:
+                    fetch()
+                except TimeoutError as exc:
+                    raise RuntimeError("the roster could not be read") from exc
+            except RuntimeError:
+                logging.getLogger("x").exception("the walk failed")
+        """)
+        self.assertEqual(out.returncode, 0)
+        self.assertNotIn(SECRET, out.stderr)
+        self.assertIn("The above exception was the direct cause", out.stderr)
+        self.assertIn("RuntimeError: the roster could not be read",
+                      out.stderr)
+
+    def test_a_format_string_that_holds_a_call_log_is_cut(self):
+        # Its placeholder sits inside the call log, so cutting the format
+        # string alone would leave the argument for logging to print.
+        out = run(f"""
+            logging.getLogger("x").error(
+                "failed %s\\nCall log:\\n  - cookie: %s", "early", "{SECRET}")
+        """)
+        self.assertNotIn(SECRET, out.stderr)
+        self.assertNotIn("Logging error", out.stderr)
+        self.assertIn("x: failed early\n", out.stderr)
 
     def test_a_url_secret_in_an_argument_is_masked(self):
         out = run(f"""

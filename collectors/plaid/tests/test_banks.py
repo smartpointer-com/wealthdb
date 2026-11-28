@@ -68,9 +68,10 @@ def test_each_bank_and_where_its_data_stands(secrets, tmp_path, capsys,
 
 def test_a_setup_of_its_own_names_its_config_in_each_command(
         secrets, tmp_path, capsys, plaid, monkeypatch):
-    # The words the launcher hands a setup of its own: a command pasted
-    # with them acts on that setup, never on the default one.
-    words = "wealthdb -c '/x/my try/wealthdb.cfg' collect"
+    # The words the launcher hands a setup of its own, its path in double
+    # quotes: a command pasted with them acts on that setup, never on the
+    # default one.
+    words = 'wealthdb -c "/x/my try/wealthdb.cfg" collect'
     monkeypatch.setenv("WEALTHDB_COLLECT", words)
     data = tmp_path / "plaid"
     assert run(secrets, data, "--sandbox") == 0

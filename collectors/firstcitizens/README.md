@@ -67,7 +67,7 @@ device trust it sets persists across runs; the session does not.
   trusted device it needs no 2FA. Otherwise it drives the Secure Access
   Code **from the terminal**: pick Text or Call, then type the code.
   `vnc-login` is the by-hand fallback.
-- **`download`** (unattended) signs in on the trusted device. It fetches
+- **`download`** signs in on the trusted device, with no 2FA. It fetches
   the deposit roster, per-account history, exports and statement PDFs
   into bronze. If the device trust has expired, it fails and points to
   `login`.

@@ -887,8 +887,8 @@ def _prompt_for_mfa_code() -> str:
 def _submit_mfa_code(page, code_locator, code: str) -> str | None:
     """Fill the MFA input with `code` and submit it once: the first
     Continue button the page shows, else Enter in the input
-    (loginform.submit_once). Returns "clicked" for the button, "enter"
-    for the key, None when nothing could submit."""
+    (loginform.submit_once). Returns the gesture made ("click" or
+    "enter"), or None when nothing could submit."""
     code_locator.fill(code)
     gesture = loginform.submit_once(
         [(page.locator(sel).first, "click")
@@ -896,12 +896,12 @@ def _submit_mfa_code(page, code_locator, code: str) -> str | None:
         + [(code_locator, "enter")], what="the 2FA code", timeout_ms=10_000)
     if gesture == "click":
         log.info("submitted 2FA by the Continue button")
-        return "clicked"
-    if gesture == "enter":
+    elif gesture == "enter":
         log.warning("no Continue button matched; pressed Enter in the input")
-        return "enter"
-    log.error("could not submit 2FA: no Continue button and no code input")
-    return None
+    else:
+        log.error("could not submit 2FA: no Continue button and no code "
+                  "input")
+    return gesture
 
 
 def _verify_mfa_outcome(page, code_input, *, budget_s: float = 60,

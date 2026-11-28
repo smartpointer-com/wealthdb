@@ -21,7 +21,8 @@ Subcommands:
                       region/Verfüger/PIN form.
   login [args...]     Folds into download (nothing to persist). `login
                       --check` reports whether a session is still alive
-                      (exit 0/1; dead between runs is expected).
+                      (exit 0 alive, 1 dead, 3 no verdict; dead between
+                      runs is expected).
   vnc-login [args...] Fallback for download: expose VNC and complete the
                       login by hand (form/card + pushTAN), then fetch.
   load [args...]      Ingest bronze into the SQLite silver (accounts,
@@ -80,7 +81,8 @@ Subcommands:
                       region/Verfüger/PIN form.
   login [args...]     Folds into download (nothing to persist). `login
                       --check` reports whether a session is still alive
-                      (exit 0/1; dead between runs is expected).
+                      (exit 0 alive, 1 dead, 3 no verdict; dead between
+                      runs is expected).
   vnc-login [args...] Fallback for download: expose VNC and complete the
                       login by hand (form/card + pushTAN), then fetch.
   load [args...]      Ingest bronze into the SQLite silver (accounts,

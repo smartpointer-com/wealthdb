@@ -30,8 +30,9 @@ serves identically before and after login (the shared-URL trap, §A). The URL
 is used only to announce the pushTAN and to nudge a Bearer re-harvest.
 
 Modes:
-  --check   probe the persisted profile against the app and exit 0 (alive) /
-            1 (dead). Dead between runs is expected (§F); fires no pushTAN.
+  --check   probe the persisted profile against the app and exit 0 (alive),
+            1 (the sign-in shows: dead, expected between runs, §F) or 3 (no
+            verdict); fires no pushTAN.
   default   fill/confirm the login, wait for the pushTAN approval, then fetch
             via download.walk() into --bronze-dir.
 
@@ -564,8 +565,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                         "RAIFFEISEN_AT_PASSWORD / RAIFFEISEN_AT_REGION. "
                         "Default: %(default)s.")
     p.add_argument("--check", action="store_true",
-                   help="Probe the persisted session and exit 0/1; no "
-                        "pushTAN. Reports DEAD between runs by design (§F).")
+                   help="Probe the persisted session: exit 0 alive, 1 dead, "
+                        "3 no verdict; no pushTAN. Reports DEAD between runs "
+                        "by design (§F).")
     p.add_argument("--cli-mfa", dest="cli_mfa", action="store_true",
                    default=True,
                    help="Fill/confirm the login from the stored credentials, "

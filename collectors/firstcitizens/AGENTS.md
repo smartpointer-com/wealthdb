@@ -17,7 +17,7 @@ The runtime is a **Camoufox `login` + `download` with a REST data path**
 (DESIGN.md §4). **Akamai Bot Manager** gates `preLogonUser`/`logonUser`
 with browser-generated sensor headers, so every run signs in inside
 Camoufox. `login` (interactive) registers the device. `download`
-(unattended; the trusted device skips 2FA) then fetches the deposit data
+(the trusted device skips 2FA) then fetches the deposit data
 over the browser context's REST client (`context.request`). There is no
 DOM scraping.
 

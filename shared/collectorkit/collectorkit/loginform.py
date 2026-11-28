@@ -151,6 +151,9 @@ _log = logging.getLogger(__name__)
 
 SUBMIT_GESTURES = ("click", "enter")
 
+# How often a visible but disabled button is probed again.
+_ENABLE_POLL_MS = 250
+
 
 def submit_once(choices, *, what: str = "the form",
                 timeout_ms: int = 5000) -> str | None:
@@ -159,11 +162,15 @@ def submit_once(choices, *, what: str = "the form",
     `choices` are (locator, gesture) pairs in the order a submit prefers
     them, the gesture "click" or "enter" (Enter pressed in that field). The
     first whose control is on the page, visible and (for a click) enabled
-    gets the one gesture, and no other is tried after it. A gesture that
-    raised may still have gone out, since a navigation can detach a control
-    under the click, and a second gesture would submit again: a second push
-    or code, and a step closer to a lockout. The caller then looks for the
-    outcome (a challenge, an error), which also tells whether it went out.
+    gets the one gesture, and no other is tried after it. A button can
+    enable only an instant after the fill that completes its form, so a
+    visible but disabled one is probed again for up to `timeout_ms` before
+    it is passed over. A gesture that raised may still have gone out,
+    since a navigation can detach a control under the click, and a second
+    gesture would submit again: a second push or code, and a step closer
+    to a lockout. The caller then looks for the outcome (a challenge, an
+    error), which also tells whether it went out. `timeout_ms` also bounds
+    the gesture itself.
 
     Returns the gesture made ("click" or "enter"), raised or not, or None
     when no control was there and nothing was sent."""
@@ -173,7 +180,8 @@ def submit_once(choices, *, what: str = "the form",
         try:
             if not locator.count() or not locator.is_visible():
                 continue
-            if gesture == "click" and not locator.is_enabled():
+            if gesture == "click" and not (locator.is_enabled()
+                                           or _enables(locator, timeout_ms)):
                 continue
         except Exception:
             continue
@@ -181,10 +189,21 @@ def submit_once(choices, *, what: str = "the form",
             if gesture == "click":
                 locator.click(timeout=timeout_ms)
             else:
-                locator.press("Enter")
+                locator.press("Enter", timeout=timeout_ms)
         except Exception as exc:
             _log.warning("submitting %s: the %s may not have gone out (%s). "
                         "Not sending it again.", what, gesture,
                         debugcap.safe_error(exc))
         return gesture
     return None
+
+
+def _enables(locator, timeout_ms: int) -> bool:
+    """Whether a disabled control enables within `timeout_ms`, probed every
+    _ENABLE_POLL_MS. The wait pumps the page's events; each probe is
+    bounded too, so a control that went away ends it with a raise."""
+    for _ in range(max(1, timeout_ms // _ENABLE_POLL_MS)):
+        locator.page.wait_for_timeout(_ENABLE_POLL_MS)
+        if locator.is_enabled(timeout=_ENABLE_POLL_MS):
+            return True
+    return False

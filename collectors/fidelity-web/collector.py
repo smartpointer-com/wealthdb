@@ -5,6 +5,7 @@ SPEC = Collector(
     name="fidelity-web",
     env_prefix="FIDELITY_WEB",
     session="profile",
-    unattended=True,
+    # Every download signs in (see AGENTS.md), so none is unattended.
+    unattended=False,
     window="bounded",
 )

@@ -1,6 +1,7 @@
-"""Shared CLI helpers: logging format, common flags, the unified
-date-window contract every collector exposes, and the second-factor
-dialog a sign-in reads from the person at the terminal.
+"""Shared CLI helpers: logging format, the guard that keeps a credential
+out of what the process prints, common flags, the unified date-window
+contract every collector exposes, and the second-factor dialog a sign-in
+reads from the person at the terminal.
 
 There is exactly ONE window flag, `--lookback`, and it takes either a
 named preset (`4w`, `1y`, `all`, …) or an ISO date (`2020-01-01`). It
@@ -17,8 +18,11 @@ import argparse
 import logging
 import os
 import sys
+import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+
+from collectorkit import redact
 
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
@@ -78,10 +82,14 @@ LOOKBACK_PRESETS: dict[str, int] = {
 LOOKBACK_CHOICES = list(LOOKBACK_PRESETS.keys())
 
 
+# Set once guard_errors has installed its hooks.
+_GUARDED = False
+
+
 def configure_logging(verbose: bool = False) -> None:
     """Set up root logging with the shared collector format, and the
-    guard that keeps a credential out of every error it prints
-    (guard_errors)."""
+    guard that keeps a credential out of every error and log line it
+    prints (guard_errors)."""
     guard_errors()
     logging.basicConfig(
         level=logging.DEBUG if verbose else logging.INFO,
@@ -90,24 +98,27 @@ def configure_logging(verbose: bool = False) -> None:
 
 
 def guard_errors() -> None:
-    """Keep a credential out of every error the process prints.
+    """Keep a credential out of every error and log line the process
+    prints.
 
     A Playwright error carries a call log that repeats the request's
     headers: the bearer, the API key, the whole cookie jar
-    (redact.safe_error). An error that ends the process, and one a log
-    line carries (an exception passed as an argument, or `exc_info`),
-    print with the call log cut off and URL secrets masked. An error with
-    neither prints exactly as before. Calling it again changes nothing.
+    (redact.safe_error). The guard cleans:
+
+    - an error that ends the process, in the main thread or another;
+    - every log record: its message, each of its arguments (an exception
+      among them) and its `exc_info`.
+
+    Each loses its call log, and each URL in it has its secret parameters
+    masked. A format string with arguments keeps its URLs as written,
+    unless it holds a call log itself. Text with neither a call log nor a
+    URL secret prints exactly as before. Calling it again changes nothing.
     configure_logging calls it; a collector that sets up logging on its
     own calls it first."""
     global _GUARDED
     if _GUARDED:
         return
     _GUARDED = True
-    import threading
-
-    from . import redact
-
     previous_hook = sys.excepthook
 
     def excepthook(kind, exc, tb):
@@ -142,18 +153,22 @@ def guard_errors() -> None:
 
     def factory(*args, **kwargs):
         record = previous_factory(*args, **kwargs)
-        if isinstance(record.msg, str) and record.args:
-            # A format string keeps its URLs as written: masking one
-            # could take a %s with it. Its arguments are cleaned below.
-            cut = record.msg.find("Call log:")
-            if cut >= 0:
-                record.msg = record.msg[:cut].rstrip()
-        else:
-            record.msg = clean(record.msg)
         if isinstance(record.args, tuple):
             record.args = tuple(clean(a) for a in record.args)
         elif isinstance(record.args, dict):
             record.args = {k: clean(v) for k, v in record.args.items()}
+        # A format string with arguments keeps its URLs as written: masking
+        # one could take a %s with it. One that holds a call log is
+        # rendered first, then cut: the call log can hold a placeholder,
+        # and logging would print an argument left over on its own.
+        if not (isinstance(record.msg, str) and record.args):
+            record.msg = clean(record.msg)
+        elif "Call log:" in record.msg:
+            try:
+                text = record.getMessage()
+            except Exception:  # noqa: BLE001
+                text = record.msg
+            record.msg, record.args = redact.safe_text(text), ()
         exc = record.exc_info[1] if isinstance(record.exc_info, tuple) else None
         if exc is not None and redact.leaks(exc):
             # A formatter prints exc_text when it is set, and only
@@ -162,9 +177,6 @@ def guard_errors() -> None:
         return record
 
     logging.setLogRecordFactory(factory)
-
-
-_GUARDED = False
 
 
 def add_common_args(parser: argparse.ArgumentParser) -> None:

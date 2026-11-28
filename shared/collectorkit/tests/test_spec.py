@@ -42,6 +42,7 @@ def test_the_defaults_reclaim_screenshots_only():
     {"session": "cookie"},
     {"window": "partial"},
     {"window": None},                  # unattended with no download
+    {"unattended": False, "window": None, "reads_gold": True},
     {"env_prefix": "acme"},
     {"env_prefix": "ACME-BANK"},
 ])
@@ -52,6 +53,16 @@ def test_a_bad_declaration_is_refused(overrides):
 
 def test_a_collector_without_a_download_has_no_window():
     assert _spec(unattended=False, window=None).window is None
+
+
+def test_the_fleet_declares_what_an_orchestrator_reads():
+    # wealthdb refresh runs a collector with no one there only when its
+    # declaration says so, and a download that reads gold after the merge.
+    specs = {name: spec.load(COLLECTORS / name) for name in NAMES}
+    assert {n for n, s in specs.items() if s.reads_gold} == {"refdata"}
+    for name in ("amex", "chase", "fidelity-web", "firstcitizens", "raiffeisen_at",
+                 "schwab-web", "ubs-web"):
+        assert not specs[name].unattended, name
 
 
 def test_paths_derive_from_the_name(tmp_path):
@@ -89,10 +100,11 @@ def test_describe_prints_one_json_object_per_collector(tmp_path, capsys):
     assert [json.loads(line) for line in lines] == [
         {"name": "acme", "env_prefix": "ACME", "session": "profile",
          "unattended": False, "window": "full", "debug_subdirs": [],
-         "debug_globs": ["raw/*.html"]},
+         "debug_globs": ["raw/*.html"], "reads_gold": False},
         {"name": "other", "env_prefix": "OTHER", "session": "none",
          "unattended": False, "window": None,
-         "debug_subdirs": [debugcap.SCREENSHOTS_DIR], "debug_globs": []}]
+         "debug_subdirs": [debugcap.SCREENSHOTS_DIR], "debug_globs": [],
+         "reads_gold": False}]
 
 
 def test_load_refuses_a_dir_without_a_declaration(tmp_path):

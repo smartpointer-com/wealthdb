@@ -7,7 +7,9 @@ Synthetic values only.
 """
 from __future__ import annotations
 
+import contextlib
 import sys
+import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -153,63 +155,30 @@ def test_probe_authenticated_requires_a_bearer():
 # The sign-in submit, the session probe, the pushTAN announcement
 # ============================================================
 
-import contextlib  # noqa: E402
-import types  # noqa: E402
-
-
-class _Control:
-    def __init__(self, done, name, *, present=True, raises=False):
-        self.done, self.name, self.present, self.raises = (
-            done, name, present, raises)
-
-    @property
-    def first(self):
-        return self
-
-    def count(self):
-        return 1 if self.present else 0
-
-    def is_visible(self):
-        return self.present
-
-    def is_enabled(self):
-        return True
-
-    def click(self, timeout=None):
-        self.done.append(("click", self.name))
-        if self.raises:
-            raise RuntimeError("element was detached from the DOM")
-
-    def press(self, key):
-        self.done.append((key, self.name))
-
-
 class _FormPage:
-    def __init__(self, controls):
-        self.controls = controls
+    """A page whose locator(...).first names the selector it came from."""
 
     def locator(self, selector):
-        return self.controls[selector]
+        return types.SimpleNamespace(first=("first", selector))
 
 
-def test_a_click_that_raised_is_not_followed_by_enter():
-    # The click may have gone out before it raised: a second submit would
-    # fire a second pushTAN.
-    done = []
-    page = _FormPage({
-        login.elba.SEL_SUBMIT: _Control(done, "submit", raises=True),
-        login.elba.SEL_PIN: _Control(done, "pin")})
-    assert login._submit(page) is True
-    assert done == [("click", "submit")]
+def test_the_sign_in_submits_once_by_its_button_else_enter_in_the_pin(
+        monkeypatch):
+    # The click may go out before it raises, and a second submit would
+    # fire a second pushTAN: loginform.submit_once makes the one gesture.
+    calls = []
+    results = iter(["click", "enter", None])
 
+    def submit_once(choices, *, what):
+        calls.append((choices, what))
+        return next(results)
 
-def test_without_a_button_enter_submits_in_the_pin_field():
-    done = []
-    page = _FormPage({
-        login.elba.SEL_SUBMIT: _Control(done, "submit", present=False),
-        login.elba.SEL_PIN: _Control(done, "pin")})
-    assert login._submit(page) is True
-    assert done == [("Enter", "pin")]
+    monkeypatch.setattr(login.loginform, "submit_once", submit_once)
+    page = _FormPage()
+    assert [login._submit(page) for _ in range(3)] == [True, True, False]
+    assert calls[0] == ([(("first", login.elba.SEL_SUBMIT), "click"),
+                         (("first", login.elba.SEL_PIN), "enter")],
+                        "the sign-in form")
 
 
 def _probe(monkeypatch, *, alive=False, signin=False, launch_fails=False):

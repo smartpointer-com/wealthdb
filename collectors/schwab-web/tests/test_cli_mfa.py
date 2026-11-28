@@ -81,7 +81,7 @@ def _wire(monkeypatch, outcomes, submit_results=None,
 
     monkeypatch.setattr(login, "_prompt_for_mfa_code", prompt)
 
-    submits_it = iter(submit_results or ["clicked"] * 4)
+    submits_it = iter(submit_results or ["click"] * 4)
 
     def submit_mfa(_page, _locator, c):
         calls["submitted_codes"].append(c)
@@ -125,6 +125,13 @@ def test_empty_code_aborts(monkeypatch):
     calls = _wire(monkeypatch, outcomes=[], codes=("",))
     assert login._run_cli_mfa(MagicMock(), None, mfa_wait_s=300) == "abort"
     assert calls["submitted_codes"] == []
+
+
+def test_an_unsubmittable_code_falls_back_to_manual(monkeypatch):
+    calls = _wire(monkeypatch, outcomes=[], submit_results=[None])
+    assert login._run_cli_mfa(MagicMock(), None, mfa_wait_s=300) == "manual"
+    assert calls["prompts"] == 1
+    assert calls["submitted_codes"] == ["111111"]
 
 
 def test_unsubmittable_form_falls_back_to_manual(monkeypatch):

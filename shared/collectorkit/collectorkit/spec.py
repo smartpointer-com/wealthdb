@@ -50,7 +50,9 @@ class Collector:
 
     ``unattended`` is true only for a download that signs in nowhere and
     fires no challenge, so it may run with no person present (AGENTS.md
-    §2). ``debug_subdirs`` and ``debug_globs`` name the debug artefacts
+    §2). ``reads_gold`` is true for a download that reads gold (refdata's
+    wanted list): an orchestrator runs it after the gold merge.
+    ``debug_subdirs`` and ``debug_globs`` name the debug artefacts
     ``prune`` reclaims from a complete run (see
     :class:`collectorkit.prune.PruneConfig`).
     """
@@ -61,6 +63,7 @@ class Collector:
     window: str | None
     debug_subdirs: tuple[str, ...] = (SCREENSHOTS_DIR,)
     debug_globs: tuple[str, ...] = ()
+    reads_gold: bool = False
 
     def __post_init__(self) -> None:
         if self.session not in SESSIONS:
@@ -69,6 +72,9 @@ class Collector:
         if self.window is not None and self.window not in WINDOWS:
             raise ValueError(f"{self.name}: window must be one of "
                              f"{WINDOWS} or None, not {self.window!r}")
+        if self.reads_gold and self.window is None:
+            raise ValueError(f"{self.name}: a collector with no download "
+                             "reads no gold")
         if self.unattended and self.window is None:
             raise ValueError(f"{self.name}: a collector with no download "
                              "cannot run one unattended")

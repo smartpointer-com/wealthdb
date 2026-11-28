@@ -21,7 +21,8 @@ Session and device trust answer differently here (DESIGN.md §G):
   and every run signs in afresh — reopening the browser can never continue a
   session;
 * the **`device-id` cookie persists** (about a year) in the Camoufox profile
-  and skips the passcode, so a run on a trusted device is unattended.
+  and skips the passcode, so a run on a trusted device signs in without a
+  challenge.
 
 That durable trust is what `login --check` reports, and it reports it by
 reading the profile's own Firefox cookie jar — no browser, no sign-in, no
@@ -765,12 +766,12 @@ def run_check(args: argparse.Namespace) -> int:
     resolves the egress IP over the network at launch, so the "touches no
     network" claim only holds while nothing here starts one.
 
-    It answers "is this device registered", which is the question that
-    decides whether `download` runs unattended. It does NOT answer "will the
-    next sign-in succeed": the provider can revoke trust server-side, and
-    only a sign-in would see that. The limit is real, it is stated here and
-    in the help, and it is the honest trade for not spending a sign-in on a
-    question.
+    It answers "is this device registered". A registered device skips the
+    passcode, so the next `download` will most likely sign in without a
+    challenge. It still signs in. It does NOT answer "will the next sign-in
+    succeed": the provider can revoke trust server-side, and only a sign-in
+    would see that. The limit is real, it is stated here and in the help,
+    and it is the honest trade for not spending a sign-in on a question.
 
     Exit 0 = registered; 1 = not (the next `download` will be challenged).
     """

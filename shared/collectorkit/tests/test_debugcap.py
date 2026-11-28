@@ -1343,6 +1343,66 @@ class SafeErrorTest(unittest.TestCase):
         self.assertEqual(debugcap.safe_error(TimeoutError()), "TimeoutError")
 
 
+class SafeTextTest(unittest.TestCase):
+    """What the error guard prints: redact.safe_text, leaks and
+    safe_traceback."""
+
+    LEAKY = ("Timeout 30000ms exceeded.\nCall log:\n"
+             "  - cookie: session=SECRETSESSION")
+
+    def test_cuts_the_call_log_and_keeps_the_lines_before_it(self):
+        out = redact.safe_text("first line\nsecond line\nCall log:\n"
+                               "  - apikey: SECRETKEY")
+        self.assertEqual(out, "first line\nsecond line")
+
+    def test_masks_a_url_secret_and_keeps_the_rest(self):
+        out = redact.safe_text(
+            "GET https://bank.test/a?token=SECRETKEY&page=2 failed")
+        self.assertNotIn("SECRETKEY", out)
+        self.assertIn("page=2", out)
+        self.assertTrue(out.endswith(" failed"))
+
+    def test_a_url_with_nothing_to_mask_keeps_its_spelling(self):
+        text = "GET https://bank.test/a?q=a+b%20c&page=2 failed"
+        self.assertEqual(redact.safe_text(text), text)
+
+    def test_a_url_that_cannot_be_parsed_is_dropped(self):
+        out = redact.safe_text("GET http://[bank.test/a?x=SECRETKEY failed")
+        self.assertEqual(out, f"GET {redact.REDACTED} failed")
+
+    def test_leaks_looks_along_the_chain(self):
+        try:
+            try:
+                raise RuntimeError(self.LEAKY)
+            except RuntimeError as inner:
+                raise ValueError("the walk failed") from inner
+        except ValueError as exc:
+            outer = exc
+        self.assertTrue(redact.leaks(outer))
+        self.assertFalse(redact.leaks(ValueError("the walk failed")))
+
+    def test_from_none_ends_the_chain(self):
+        try:
+            try:
+                raise RuntimeError(self.LEAKY)
+            except RuntimeError:
+                raise ValueError("the walk failed") from None
+        except ValueError as exc:
+            outer = exc
+        self.assertFalse(redact.leaks(outer))
+        out = redact.safe_traceback(outer)
+        self.assertNotIn("During handling", out)
+        self.assertTrue(out.endswith("ValueError: the walk failed\n"))
+
+    def test_the_traceback_names_the_type_as_python_does(self):
+        named = type("TimeoutError", (Exception,),
+                     {"__module__": "playwright._impl._errors"})
+        out = redact.safe_traceback(named(self.LEAKY))
+        self.assertEqual(out, "playwright._impl._errors.TimeoutError: "
+                              "Timeout 30000ms exceeded.\n")
+        self.assertEqual(redact.safe_traceback(KeyError()), "KeyError\n")
+
+
 class RedactHeadersTest(unittest.TestCase):
     """The complement of redact_url: a credential whose value is only
     knowable from the header it arrived in."""

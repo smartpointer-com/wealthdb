@@ -330,12 +330,16 @@ def _args(**over):
 
 
 def _wire(monkeypatch, *, state=("mfa", "LOC"), code="123456",
-          outcome="advanced", error_text=""):
-    calls = {"clicked": [], "prompts": 0}
+          outcome="advanced", error_text="", submits=("click", "click")):
+    """_attempt_cli_mfa over stubs. `submits` are what the login submit
+    and the 2FA submit return, in turn."""
+    calls = {"clicked": [], "fields": [], "prompts": 0}
+    results = iter(submits)
 
     def submit_once(page, candidates, *, field=None, what):
         calls["clicked"].append(tuple(candidates))
-        return "click"
+        calls["fields"].append(field)
+        return next(results)
 
     monkeypatch.setattr(login, "_submit_once", submit_once)
     loc = FakeLocator(FakePage("x"), True)
@@ -362,7 +366,38 @@ def test_happy_path_submits_the_code_once(monkeypatch):
     # Two clicks total: login submit + MFA continue. Nothing else.
     assert [c[0] for c in calls["clicked"]] == [
         lm.LOGIN_SUBMIT_CANDIDATES[0], lm.MFA_CONTINUE_BUTTON_CANDIDATES[0]]
+    # Enter in the code input stands in for a missing Continue button.
+    assert calls["fields"] == [None, loc]
     assert calls["prompts"] == 1
+
+
+def test_an_unsubmittable_code_is_terminal(monkeypatch):
+    calls, _ = _wire(monkeypatch, submits=("click", None))
+    with pytest.raises(login.LoginFlowError,
+                       match="could not submit the 2FA code"):
+        login._attempt_cli_mfa(FakePage(PLACEHOLDER), _args())
+    assert calls["prompts"] == 1
+    assert len(calls["clicked"]) == 2
+
+
+def test_submit_once_clicks_a_candidate_else_presses_enter(monkeypatch):
+    seen = {}
+
+    def submit_once(choices, *, what, timeout_ms):
+        seen.update(choices=choices, what=what, timeout_ms=timeout_ms)
+        return "enter"
+
+    monkeypatch.setattr(login.loginform, "submit_once", submit_once)
+    page, field = FakePage("x"), object()
+    got = login._submit_once(page, ("#a", "#b"), field=field,
+                             what="the 2FA code")
+    assert got == "enter"
+    assert [(c.sel, g) for c, g in seen["choices"][:2]] == [
+        ("#a", "click"), ("#b", "click")]
+    assert seen["choices"][2] == (field, "enter")
+    assert (seen["what"], seen["timeout_ms"]) == ("the 2FA code", 10_000)
+    login._submit_once(page, ("#a",), what="the sign-in form")
+    assert [g for _, g in seen["choices"]] == ["click"]
 
 
 def test_empty_code_is_terminal_before_any_submission(monkeypatch):

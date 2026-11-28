@@ -1,9 +1,12 @@
-"""Credential redaction for everything a run writes to disk.
+"""Credential redaction for everything a run writes to disk or prints.
 
-The pure half of the `--debug` captures: string and JSON rewriting, no I/O
-beyond the HAR rewrite, and no Playwright import (:class:`SessionMask`
-reads the jar of the page it is handed). :mod:`collectorkit.debugcap`
-re-exports every public name, so a capture site reads them from there.
+The pure half of the `--debug` captures and of the error guard: string and
+JSON rewriting, no I/O beyond the HAR rewrite, and no Playwright import
+(:class:`SessionMask` reads the jar of the page it is handed).
+:mod:`collectorkit.debugcap` re-exports the capture-side names, so a
+capture site reads them from there. :func:`collectorkit.cli.guard_errors`
+reads the printing ones (:func:`safe_text`, :func:`leaks`,
+:func:`safe_traceback`) from here.
 
 Two complementary passes run throughout:
 
@@ -25,6 +28,7 @@ import json
 import logging
 import os
 import re
+import traceback
 import urllib.parse
 from pathlib import Path
 
@@ -159,8 +163,6 @@ def safe_traceback(exc: BaseException) -> str:
 
     The frames stay: they name files, lines and code, never a value. A
     note added to an exception is left out, since it can hold anything."""
-    import traceback
-
     parts: list[str] = []
     chain = _chain(exc)
     for i, e in enumerate(chain):
@@ -174,9 +176,20 @@ def safe_traceback(exc: BaseException) -> str:
             parts.append("Traceback (most recent call last):\n")
             parts.extend(traceback.format_tb(e.__traceback__))
         message = safe_text(str(e))
-        parts.append(f"{type(e).__qualname__}: {message}\n" if message
-                     else f"{type(e).__qualname__}\n")
+        name = _type_name(type(e))
+        parts.append(f"{name}: {message}\n" if message else f"{name}\n")
     return "".join(parts)
+
+
+def _type_name(kind: type) -> str:
+    """The name a traceback prints for an exception type: qualified by
+    its module, unless that is ``__main__`` or ``builtins``."""
+    module = getattr(kind, "__module__", None)
+    if module in ("__main__", "builtins"):
+        return kind.__qualname__
+    if not isinstance(module, str):
+        module = "<unknown>"
+    return f"{module}.{kind.__qualname__}"
 
 
 def redact_headers(headers) -> dict:

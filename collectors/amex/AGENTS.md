@@ -161,7 +161,7 @@ redeem rewards via the flows above).
   the jar on disk. Keep the dir at 0700; treat the whole dir as a
   credential.
 - **The profile's `device-id` cookie is the device trust**, and it is what
-  lets `download` run unattended. It survives a browser restart (~396-day
+  lets `download` sign in without a passcode. It survives a browser restart (~396-day
   `Max-Age`) and skips the passcode. The session cookies die with the
   browser every time (DESIGN.md §G). Losing the profile costs a real
   passcode at the user's device, so do not invalidate it without cause:

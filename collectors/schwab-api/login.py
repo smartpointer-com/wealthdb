@@ -893,7 +893,9 @@ def _attempt_cli_mfa(page, args: argparse.Namespace) -> None:
     try:
         code_loc.fill(code)
     except Exception as e:
-        raise LoginFlowError(f"could not fill the 2FA code input: {e}") from e
+        raise LoginFlowError(
+            f"could not fill the 2FA code input: {debugcap.safe_error(e)}"
+        ) from e
     if not _submit_once(page, lm.MFA_CONTINUE_BUTTON_CANDIDATES,
                         field=code_loc, what="the 2FA code"):
         raise LoginFlowError("could not submit the 2FA code: no Continue "
