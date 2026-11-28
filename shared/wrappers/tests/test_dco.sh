@@ -9,7 +9,9 @@
 #   - merges, and commits the base already holds, are not checked;
 #   - a range with no commit passes; a revision that is not there is a
 #     usage error;
-# and of ci.yml: the check job waits for every other job, dco among them.
+# and of ci.yml: its sign-off step checks the commits of GitHub's merge
+# from the merge's first parent, where the event's base lags behind it,
+# and the check job waits for every other job, dco among them.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -85,6 +87,45 @@ out="$(dco "$base" no-such-rev)"; rc=$?
 has "...naming it" "no-such-rev is no commit here" "$out"
 out="$(sh "$SCRIPT" "$base" 2>&1)"; rc=$?
 [ "$rc" = 2 ] && ok "one argument is a usage error" || bad "exit $rc: $out"
+
+echo "ci.yml's sign-off step:"
+# The step's script, as the runner runs it, in a repository whose base
+# holds dco.sh. GitHub merged the change into a base that moved on past
+# the event's base.sha, with a commit that is not signed off.
+step="$(awk '
+    /^      - name: Sign-offs$/ { on = 1; next }
+    on && /^        run: \|$/ { body = 1; next }
+    body && /^$/ { print; next }
+    body && /^          / { print substr($0, 11); next }
+    body { exit }' "$ROOT/.github/workflows/ci.yml")"
+[ -n "$step" ] && ok "ci.yml has the step" || bad "no Sign-offs step in ci.yml"
+CI="$TMP/ci"
+git init -q -b main "$CI"
+cd "$CI" || exit 1
+mkdir .github && cp "$SCRIPT" .github/dco.sh && git add .github/dco.sh
+commit owner@example.invalid "the base, with the check"
+stale="$(git rev-parse HEAD)"
+git checkout -q -b change
+commit ann@example.invalid "$(printf 'the change\n\nSigned-off-by: Ann <ann@example.invalid>')"
+git checkout -q main
+commit owner@example.invalid "the base moves on, not signed off"
+git checkout -q --detach main
+GIT_AUTHOR_NAME=GitHub GIT_AUTHOR_EMAIL=noreply@example.invalid git merge -q --no-ff -m "GitHub's merge" change
+# run_step EVENT BASE: the step's output and status.
+run_step() {
+    mkdir -p "$TMP/runner"
+    EVENT="$1" BASE="$2" RUNNER_TEMP="$TMP/runner" bash --noprofile --norc -eo pipefail -c "$step" 2>&1
+}
+out="$(run_step pull_request "$stale")"; rc=$?
+[ "$rc" = 0 ] && ok "the change's commits pass, from the merge's first parent" || bad "exit $rc: $out"
+has "...the change's commit alone" "dco: all 1 commits are signed off" "$out"
+git checkout -q change
+out="$(run_step pull_request "$stale")"; rc=$?
+[ "$rc" = 0 ] && ok "a HEAD that is no merge is checked from the event's base" || bad "exit $rc: $out"
+has "...the change's commit alone" "dco: all 1 commits are signed off" "$out"
+out="$(run_step push "$stale")"; rc=$?
+[ "$rc" = 0 ] && ok "a push to main passes" || bad "exit $rc: $out"
+has "...and says why" "dco: a push to main, no pull request to check" "$out"
 
 echo "ci.yml:"
 cd "$ROOT" || exit 1

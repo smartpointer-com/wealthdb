@@ -35,8 +35,8 @@ has_item "its version" "Version: 1.2.3" "$out"
 has_item "the architecture asked for" "Architecture: amd64" "$out"
 has_item "the maintainer" "Maintainer: Example Maintainer <12345+example@users.noreply.github.com>" "$out"
 has_item "problems go to the issues" " Report a problem at https://github.com/smartpointer-com/wealthdb/issues" "$out"
-has_item "what it depends on" \
-    "Depends: libc6, libstdc++6, python3 (>= 3.10), openjdk-21-jre-headless, curl" "$out"
+has_item "what it depends on, at Ubuntu 22.04's versions at least" \
+    "Depends: libc6 (>= 2.35), libstdc++6 (>= 12), python3 (>= 3.10), openjdk-21-jre-headless, curl" "$out"
 has_item "Docker is recommended, not required" "Recommends: docker.io" "$out"
 lacks "no Metabase among them" "metabase" "$out"
 [ ! -e "$TMP/x.deb" ] && ok "--control builds nothing" || bad "--control wrote a package"
@@ -70,7 +70,10 @@ if command -v dpkg-deb >/dev/null 2>&1; then
     has "it holds the launcher" "./usr/lib/wealthdb/wealthdb/wealthdb" "$files"
     has "the link on the PATH" "./usr/bin/wealthdb -> /usr/lib/wealthdb/wealthdb/wealthdb" "$files"
     has "and the copyright file" "./usr/share/doc/wealthdb/copyright" "$files"
-    lacks "every file belongs to root" "$(id -un)/" "$files"
+    # The owner column itself is read, so the check holds whoever runs
+    # it: root, or an account with no name (a container's --user).
+    owners="$(awk '$2 != "root/root"' <<<"$files")"
+    [ -z "$owners" ] && ok "every file belongs to root" || bad "files not owned by root: $owners"
     has "the control file is in it" "Version: 1.2.3" "$(dpkg-deb -I "$TMP/wealthdb.deb" 2>&1)"
 else
     ok "(no dpkg-deb here: the build is checked on Linux)"

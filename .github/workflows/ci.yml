@@ -20,9 +20,10 @@
 # one the list lacks. It cannot see this file: the jobs it assumes are
 # the ones below.
 # Every job runs on ubuntu-24.04: the free-disk paths and the job
-# timeouts assume that image. The native engine, built and walked end
-# to end on Linux and on a Mac, is tested before a release, by hand
-# (release-check.yml): it takes up to half an hour.
+# timeouts assume that image. What takes up to an hour runs before a
+# release, by hand (release-check.yml): the native engine built and
+# walked end to end on Linux and on a Mac, and the Debian package built
+# and installed on each Ubuntu release it supports.
 # The Go caches are restored in every run and saved only by pushes to
 # main, also when a run fails. A pull request restores main's.
 # The jobs build and run the change's own code, so they hold a read-only
@@ -71,7 +72,10 @@ jobs:
   # carries its author's Signed-off-by line (.github/dco.sh). The check
   # runs as the base of the change holds it, as the privacy check does,
   # so a change to the script never judges itself. A push to main adds
-  # no pull request's commits, and passes.
+  # no pull request's commits, and passes. HEAD is GitHub's merge of the
+  # change into its base, and the base is that merge's first parent: the
+  # event's base.sha can lag behind it, and the commits between the two
+  # are not the change's.
   dco:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -88,6 +92,9 @@ jobs:
           if [ "$EVENT" != pull_request ]; then
             echo "dco: a push to main, no pull request to check"
             exit 0
+          fi
+          if git rev-parse -q --verify HEAD^2 >/dev/null; then
+            BASE=$(git rev-parse HEAD^1)
           fi
           script="$RUNNER_TEMP/dco.sh"
           if git cat-file -e "$BASE:.github/dco.sh" 2>/dev/null; then
@@ -160,8 +167,8 @@ jobs:
         with:
           kind: ${{ matrix.name }}
       # -count=1: Go cannot see the files DuckDB opens through C, so a
-      # cached pass could hide a change. cmd/wealthdb runs close to go
-      # test's ten minutes a package, so it gets twenty.
+      # cached pass could hide a change. Every leg gets twenty minutes a
+      # package: cmd/wealthdb runs close to go test's default ten.
       - name: Test
         env:
           PKGS: ${{ matrix.pkgs }}

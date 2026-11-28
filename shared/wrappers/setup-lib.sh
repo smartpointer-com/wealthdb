@@ -4,9 +4,9 @@
 # that every credential it needs is in place. A missing one prints
 # step-by-step instructions and stops the verb with SETUP_EXIT. A
 # complete setup prints nothing. Sourced by wrapper-lib.sh and
-# host-lib.sh, after image-tag.sh (wealthdb_abs_path) and paths-lib.sh
-# (collector_env_prefix). The declaration format is in
-# collectors/README.md, "The setup declaration".
+# host-lib.sh, after image-tag.sh (wealthdb_abs_path, wealthdb_shell_word,
+# wealthdb_engine_paths) and paths-lib.sh (collector_env_prefix). The
+# declaration format is in collectors/README.md, "The setup declaration".
 #
 # Caller must SET (before calling):
 #   NAME         short collector name, e.g. "viac".
@@ -108,16 +108,6 @@ _setup_skipped() {
         done
     done
     return 1
-}
-
-# _setup_q PATH — PATH as one shell word: as it is when it holds only
-# safe characters, else in single quotes.
-_setup_q() {
-    if [[ "$1" =~ ^[A-Za-z0-9_./+@%=:,-]+$ ]]; then
-        printf '%s' "$1"
-    else
-        printf "'%s'" "${1//\'/\'\\\'\'}"
-    fi
 }
 
 # _setup_resolve_files SECRETS OVERRIDE — set, for each envfile line i,
@@ -316,7 +306,7 @@ setup_check() {
 # hold a secret.
 _setup_print_invalid() {
     cat >&2 <<EOF
-$NAME: the file $(_setup_q "$1") is not valid.
+$NAME: the file $(wealthdb_shell_word "$1") is not valid.
 A line in it does not follow the shell's rules. Often a quote is not
 closed, or a value with a space or a \$ is not in single quotes.
 Open the file in a text editor and check each line:
@@ -335,7 +325,7 @@ EOF
 _setup_print_note() {
     local i
     {
-        echo "$NAME: $(_setup_q "${_S_TARGET[0]}") does not exist. It can hold:"
+        echo "$NAME: $(wealthdb_shell_word "${_S_TARGET[0]}") does not exist. It can hold:"
         for i in "${_S_MISSING[@]}"; do
             printf '  %s  %s\n' "${_S_VARS[$i]}" "${_S_LABEL[$i]}"
         done
@@ -350,9 +340,9 @@ _setup_print_note() {
 # to run next. Reads the _S_* globals of setup_check.
 setup_print_instructions() {
     local secrets="$1" verb="$2" step=0 i l f qs qf
-    qs="$(_setup_q "$secrets")"
+    qs="$(wealthdb_shell_word "$secrets")"
     f="${_S_TARGET[0]:-}"
-    qf="$(_setup_q "$f")"
+    qf="$(wealthdb_shell_word "$f")"
     _setup_colors
     {
         echo "$NAME: some setup is needed first."
@@ -365,7 +355,7 @@ setup_print_instructions() {
                 echo "   $_S_LINE"
             done
             if [[ -n "$_S_DOCS" ]]; then
-                echo "   More: $(_setup_q "$HERE/README.md"), section \"$_S_DOCS\"."
+                echo "   More: $(wealthdb_shell_word "$HERE/README.md"), section \"$_S_DOCS\"."
             fi
         fi
         if [[ ! -d "$secrets" || ( -n "$f" && ! -f "$f" ) ]]; then
@@ -381,7 +371,7 @@ setup_print_instructions() {
             echo "     $(_setup_paint 36 "chmod 700 $qs")"
             if [[ -n "$f" ]]; then
                 [[ "$(dirname "$f")" != "$secrets" ]] &&
-                    echo "     $(_setup_paint 36 "mkdir -p $(_setup_q "$(dirname "$f")")")"
+                    echo "     $(_setup_paint 36 "mkdir -p $(wealthdb_shell_word "$(dirname "$f")")")"
                 echo "     $(_setup_paint 36 "touch $qf")"
                 echo "     $(_setup_paint 36 "chmod 600 $qf")"
             fi
@@ -417,7 +407,7 @@ setup_print_instructions() {
             echo "$(_setup_paint 1 "$step. Put these files in the secrets folder:")"
             echo
             for i in "${_S_MISSING_KEYS[@]}"; do
-                echo "     $(_setup_q "$secrets/${_S_KEYS[$i]}")  ${_S_KEYLABEL[$i]}"
+                echo "     $(wealthdb_shell_word "$secrets/${_S_KEYS[$i]}")  ${_S_KEYLABEL[$i]}"
             done
         fi
         if [[ ${#_S_SIGNIN[@]} -gt 0 ]]; then

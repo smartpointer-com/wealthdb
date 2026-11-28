@@ -46,9 +46,10 @@ from dashboards import (BENCHMARK_CARDS, INCOME_DASHBOARDS)  # noqa: F401
 
 def wait_health(client, limit=270, delay=0.25):
     """Polls Metabase's health endpoint until it answers, for at most
-    `limit` seconds; once it answers, prints how long the wait took. A
-    short poll: a restarted server answers within seconds of coming up,
-    and each poll is one local request."""
+    `limit` seconds; once it answers, and with WEALTHDB_WEB_TIMINGS=1,
+    prints how long the wait took. A short poll: a restarted server
+    answers within seconds of coming up, and each poll is one local
+    request."""
     start = time.monotonic()
     while time.monotonic() - start < limit:
         st, _ = client.get("/api/health", timeout=5)

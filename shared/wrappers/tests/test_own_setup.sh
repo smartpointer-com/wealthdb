@@ -140,8 +140,13 @@ a!b|'a!b'
 it's $5|'it'\''s $5'
 EOF
 is "nothing is an empty word" "''" "$(wealthdb_shell_word '')"
+is "a line break goes in single quotes" "'a
+b'" "$(wealthdb_shell_word 'a
+b')"
 is "a letter outside ASCII is quoted, in any locale" "\"$(printf '\303\251').cfg\"" \
     "$(LC_ALL=en_US.UTF-8 wealthdb_shell_word "$(printf '\303\251').cfg")"
+is "...the same without one" "\"$(printf '\303\251').cfg\"" \
+    "$(LC_ALL=C wealthdb_shell_word "$(printf '\303\251').cfg")"
 # The quoted word reads back as the path it was made from.
 for p in "/x/my setup/try.cfg" "/x/it's/try.cfg" '/x/$HOME & co/"q".cfg' \
     "/x/a\`b\\c!d/try.cfg" "$(printf '/x/two\nlines')"; do

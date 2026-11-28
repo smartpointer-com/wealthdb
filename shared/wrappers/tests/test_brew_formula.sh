@@ -63,8 +63,8 @@ if command -v ruby >/dev/null 2>&1; then
 fi
 
 echo "a release's formula, from its archive:"
-# A repository of its own with the scripts and one tag. No user or system git config, and none of a calling hook's
-# variables.
+# A repository of its own with the scripts and one tag. No user or
+# system git config, and none of a calling hook's variables.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid

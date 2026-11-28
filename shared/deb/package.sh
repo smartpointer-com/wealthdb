@@ -14,8 +14,11 @@
 # The package holds no Metabase: the dashboards download theirs on first
 # start (web/web). What it depends on, by Ubuntu's names: the libraries
 # the engine links, the Python of the launcher's helpers, the Java of the
-# dashboards and the curl of their download. Docker, for the collectors
-# that drive a browser, is recommended, not required.
+# dashboards and the curl of their download. The libraries' floors are
+# the versions of Ubuntu 22.04, which the engine is linked on (build.sh):
+# its glibc 2.35, and the libstdc++ of GCC 12. apt then refuses a release
+# older than that, where the engine would not load. Docker, for the
+# collectors that drive a browser, is recommended, not required.
 #
 # WEALTHDB_DEB_MAINTAINER is the package's Maintainer field, "Name
 # <address>", with no default. The address is a GitHub noreply address:
@@ -65,7 +68,7 @@ Version: $VERSION
 Architecture: $arch
 Maintainer: $maintainer
 Installed-Size: $size
-Depends: libc6, libstdc++6, python3 (>= 3.10), openjdk-21-jre-headless, curl
+Depends: libc6 (>= 2.35), libstdc++6 (>= 12), python3 (>= 3.10), openjdk-21-jre-headless, curl
 Recommends: docker.io
 Section: utils
 Priority: optional

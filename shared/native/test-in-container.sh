@@ -4,8 +4,7 @@
 # the native engine, build, run the named suites of `make test`, install
 # to a prefix, check what the copy holds, package the tree as a Debian
 # package and check that, walk the installed tree end to end (e2e.sh),
-# and uninstall. The exit status is the walk's when the
-# walk fails.
+# and uninstall. The exit status is the walk's when the walk fails.
 #
 # /src is the checkout, read-only. /cache persists between runs: Go's
 # caches and the dashboards' two downloaded files. Everything else lives

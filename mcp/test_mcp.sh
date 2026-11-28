@@ -6,9 +6,9 @@
 # engine and a stubbed docker, and checks the container geometry, the
 # token, the auth gate and the outdated-image check. Then the same
 # script in a tree of the native engine: the server's argv, its
-# LaunchAgent, and a start, status and stop of a stand-in server, as a
-# background process and under a stubbed launchd. bash 3.2 compatible
-# (macOS).
+# LaunchAgent and its systemd unit, and a start, status and stop of a
+# stand-in server, as a background process and under a stubbed launchd
+# and systemd. bash 3.2 compatible (macOS).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -18,9 +18,10 @@ trap 'rm -rf "$tmp"' EXIT
 # config unless it names another.
 unset WEALTHDB_CONFIG WEALTHDB_COLLECT WEALTHDB_PROGRAM
 
-# Nothing here reads a real env file or reaches launchd. The secrets
-# folder is an empty one under $tmp, the servers are plain processes,
-# and `launchctl` is a stub that records its calls (as `docker` below).
+# Nothing here reads a real env file or reaches launchd or systemd. The
+# secrets folder is an empty one under $tmp, the servers are plain
+# processes, and `launchctl` is a stub that records its calls (as
+# `docker` below).
 mkdir -p "$tmp/secrets" "$tmp/bin"
 export WEALTHDB_SECRETS_DIR="$tmp/secrets" WEALTHDB_NO_LAUNCHD=1 WEALTHDB_NO_SYSTEMD=1
 cat > "$tmp/bin/launchctl" <<EOF
@@ -489,8 +490,8 @@ HOME=/home/u XDG_DATA_HOME= XDG_CONFIG_HOME=/cfg WEALTHDB_DATA_ROOT=/data WEALTH
 
 # ---- the native server -------------------------------------------------
 # The same script in a tree of the native engine: mcp is sourced again
-# with a record that says so, in a subshell, and with launchd out of
-# reach so that nothing is started on this computer.
+# with a record that says so, in a subshell, and with launchd and
+# systemd out of reach so that nothing is started on this computer.
 native_cases() {
     printf 'ENGINE=native\n' > "$tmp/native.mk"
     export WEALTHDB_BUILD_CONFIG="$tmp/native.mk" WEALTHDB_NO_LAUNCHD=1 WEALTHDB_NO_SYSTEMD=1
@@ -840,6 +841,11 @@ EOS
     check     "not when it does not (a container, no session)" "no" "$(sd Linux 0)"
     check     "not with WEALTHDB_NO_SYSTEMD=1" "no" "$(sd Linux 1 1)"
     check     "not on a Mac" "no" "$(sd Darwin 1)"
+    out="$( : > "$tmp/sd-asked"
+        uname() { echo Linux; }; systemctl() { echo asked >> "$tmp/sd-asked"; }
+        unset _SERVICE_SYSTEMD; WEALTHDB_NO_SYSTEMD=0
+        _uses_systemd && _uses_agent && _uses_systemd && echo "yes $(wc -l < "$tmp/sd-asked" | tr -d ' ')" )"
+    check     "the user manager is asked once in a command" "yes 1" "$out"
 
     echo "== native: under systemd (a stub) =="
     (
@@ -899,6 +905,22 @@ EOS
         check     "a start systemd refuses fails" "1 mcp: systemd did not take the server" "$rc $out"
         [ ! -e "$unit" ] && pass "and leaves no unit file" || fail "a refused start left its unit file"
 
+        # A unit gives every value as one quoted word: a backslash and a
+        # double quote escaped, a % doubled, and in ExecStart a $ too.
+        d="$tmp/d/50% \"q\"\\z\$v"
+        (WEALTHDB_ENTRY='/opt/a "b" 5%/$x\y/wealthdb' DATA_DIR="$d"; _write_unit)
+        check     "ExecStart quotes the entry, with a \$ doubled" \
+            "[ExecStart=\"/opt/a \\\"b\\\" 5%%/\$\$x\\\\y/wealthdb\" \"mcp\" \"serve\"]" "[$(grep '^ExecStart=' "$unit")]"
+        check     "an Environment line quotes the data folder, with a \$ as it is" \
+            "[Environment=\"WEALTHDB_MCP_DATA_DIR=$tmp/d/50%% \\\"q\\\"\\\\z\$v\"]" \
+            "[$(grep '^Environment="WEALTHDB_MCP_DATA_DIR=' "$unit")]"
+        check     "the log path has its % doubled" "[StandardOutput=append:$tmp/d/50%% \"q\"\\z\$v/mcp.log]" \
+            "[$(grep '^StandardOutput=' "$unit")]"
+        check     "and the data folder is read back as it was" "[$d]" "[$(_unit_value WEALTHDB_MCP_DATA_DIR)]"
+        if (DATA_DIR="$d"; _agent_serves_here); then pass "so the unit serves that folder"
+        else fail "a unit with a quoted data folder does not serve it"; fi
+        rm -f "$unit"
+
         # serve of a server the config has turned off, in a process
         # systemd started under this label: the unit goes.
         _write_unit
@@ -915,7 +937,7 @@ EOS
         config 1 3300 token false
         exit "$fails"
     )
-    fails=$((fails + $?))
+    fails=$?
 }
 ( native_cases; exit "$fails" )
 fails=$?

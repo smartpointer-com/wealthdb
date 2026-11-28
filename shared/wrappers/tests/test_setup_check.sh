@@ -30,6 +30,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 source "$HERE/lib.sh"
 REPO="$(cd "$HERE/../../.." && pwd -P)"
+# shellcheck source=../image-tag.sh
+. "$REPO/shared/wrappers/image-tag.sh"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -73,13 +75,15 @@ TESTCOL_PASSWORD='$SECRET_MARK'"
 
 # docker_run MODE DECL [args...]: run the fake collector, the Docker
 # family when MODE is docker, else the host family. DECL names the
-# setup.txt to use, or "none". Prints stdout+stderr, then "rc=N" and,
-# for the Docker family, "docker=yes" when `docker run` was reached.
+# setup.txt to use, or "none". The declaration's folder is a new
+# $TMP/<RUN_DIR>-N, RUN_DIR run unless set. Prints stdout+stderr, then
+# "rc=N" and, for the Docker family, "docker=yes" when `docker run` was
+# reached.
 docker_run() {
     local mode="$1" decl="$2"
     shift 2
     rm -f "$TMP/stub.log"
-    local dir="$TMP/run-$RANDOM"
+    local dir="$TMP/${RUN_DIR:-run}-$RANDOM"
     mkdir -p "$dir"
     [[ "$decl" != none ]] && cp "$decl" "$dir/setup.txt"
     (
@@ -143,6 +147,7 @@ has "no folder: the secret's line" "TESTCOL_PASSWORD='<password>'" "$out"
 has "no folder: how to write a single quote" "it's becomes 'it'\\''s'" "$out"
 has "no folder: the provider step" "Ask the provider for access first." "$out"
 has "no folder: the README section" "section \"Setup\"" "$out"
+has "no folder: the README, named as it is" "More: $TMP/run-" "$out"
 has "no folder: how the sign-in runs" "A code arrives by SMS." "$out"
 has "no folder: run login again" "Then run: wealthdb-collect testcol login" "$out"
 has "no folder: the next commands" "  1.  wealthdb-collect testcol download" "$out"
@@ -259,7 +264,7 @@ has "TESTCOL_ENV_FILE in another folder: that folder too" "mkdir -p $TMP/sub" "$
 printf "TESTCOL_USERNAME=u\nTESTCOL_PASSWORD='%s\n" "$SECRET_MARK" > "$SECRETS/testcol.env"
 out="$(docker_run docker "$DECL" login)"
 has "a file that fails bash -n: exit 78" "rc=78" "$out"
-has "a file that fails bash -n: said so" "testcol.env is not valid." "$out"
+has "a file that fails bash -n: said so" "testcol: the file $SECRETS/testcol.env is not valid." "$out"
 lacks "a file that fails bash -n: no container" "docker=yes" "$out"
 
 rm -f "$SECRETS/testcol.env"
@@ -324,6 +329,8 @@ EOF
 fresh_secrets; mkdir -p "$SECRETS"
 out="$(docker_run docker "$TMP/decl3" login)"
 has "only optional variables, no file: a note" "TESTCOL_NOTE  A setting that helps" "$out"
+has "only optional variables, no file: the file it names" \
+    "testcol: $SECRETS/testcol.env does not exist. It can hold:" "$out"
 has "only optional variables, no file: it goes on" "docker=yes" "$out"
 echo "TESTCOL_NOTE='<x>'" > "$SECRETS/testcol.env"
 out="$(docker_run docker "$TMP/decl3" login)"
@@ -351,6 +358,36 @@ fresh_secrets
 out="$(TESTCOL_ENV_FILE=rel/my.env docker_run host "$DECL" login)"
 has "relative env file: named absolute" "touch $TMP/rel/my.env" "$out"
 rm -rf "$TMP/rel"
+
+echo
+echo "a path in the instructions is one word of a shell command:"
+# As the engine quotes a path (wealthdb_shell_word): a plain one as it
+# is (the cases above), one with a blank in double quotes, and one with
+# a \$ in single quotes.
+SP="$TMP/my secrets"
+out="$(docker_run docker "$DECL" login --secrets-dir "$SP")"
+has "a blank: the folder is made" "mkdir -p \"$SP\"" "$out"
+has "a blank: the folder is 0700" "chmod 700 \"$SP\"" "$out"
+has "a blank: the file is made" "touch \"$SP/testcol.env\"" "$out"
+has "a blank: the file is 0600" "chmod 600 \"$SP/testcol.env\"" "$out"
+has "a blank: the file to open" "open -e \"$SP/testcol.env\"" "$out"
+mkdir -p "$SP"
+printf "TESTCOL_USERNAME=u\nTESTCOL_PASSWORD='%s\n" "$SECRET_MARK" > "$SP/testcol.env"
+out="$(docker_run docker "$DECL" login --secrets-dir "$SP")"
+has "a blank: the file that is not valid" "testcol: the file \"$SP/testcol.env\" is not valid." "$out"
+rm -f "$SP/testcol.env"
+out="$(docker_run docker "$TMP/decl2" login --secrets-dir "$SP")"
+has "a blank: a key file" "     \"$SP/testcol_key\"  The key" "$out"
+out="$(docker_run docker "$TMP/decl3" login --secrets-dir "$SP")"
+has "a blank: the note" "testcol: \"$SP/testcol.env\" does not exist. It can hold:" "$out"
+out="$(HAS_ENV_FILE=1 TESTCOL_ENV_FILE="$TMP/sub dir/none.env" docker_run docker "$DECL" login)"
+has "a blank: the env file's own folder" "mkdir -p \"$TMP/sub dir\"" "$out"
+has "...and the file" "touch \"$TMP/sub dir/none.env\"" "$out"
+out="$(RUN_DIR="my col" docker_run docker "$DECL" login --secrets-dir "$SP")"
+has "a blank: the README" "More: \"$TMP/my col-" "$out"
+out="$(docker_run docker "$DECL" login --secrets-dir "$TMP/cost \$5")"
+has "a \$: the folder in single quotes" "mkdir -p '$TMP/cost \$5'" "$out"
+rm -rf "$SP" "$TMP/sub dir" "$TMP/my col-"*
 
 echo "a login that ends well names the commands that follow:"
 fresh_secrets
@@ -452,7 +489,7 @@ lacks "a login the check stops: no block" "What to do now" "$out"
 echo "a setup of its own: the commands name its config:"
 # The words the engine launcher hands the wrappers of `-c $OWN_CFG`.
 OWN_CFG="$TMP/my try/wealthdb.cfg"
-OWN="wealthdb -c '$OWN_CFG'"
+OWN="wealthdb -c $(wealthdb_shell_word "$OWN_CFG")"
 # Exported in a subshell, as a wrapper finds them: the block a login ends
 # with is printed from an exit trap, which a variable set for one call
 # does not reach.
@@ -523,10 +560,15 @@ has "the default config: the stopped verb as the declaration writes it" "Then ru
 has "...an engine command too" "  5.  wealthdb load -a" "$out"
 has "...and a text line" "To test the key, run: wealthdb-collect testcol login --check" "$out"
 lacks "...and no config anywhere" " -c " "$out"
-# A path with a quote and an ampersand reaches the text as it is given.
-out="$(WEALTHDB_COLLECT="wealthdb -c '/x/it'\\''s & co/w.cfg' collect" docker_run docker "$TMP/own.txt" login)"
-has "words with a quote and an & are printed as they are" \
-    "To test the key, run: wealthdb -c '/x/it'\\''s & co/w.cfg' collect testcol login --check" "$out"
+# Words with a quote, an & or a backslash reach the text as they are
+# given: a path the launcher puts in double quotes, and one it puts in
+# single quotes.
+for p in "/x/it's & co/w.cfg" "/x/it's \$5 & co/w.cfg"; do
+    words="wealthdb -c $(wealthdb_shell_word "$p") collect"
+    out="$(WEALTHDB_COLLECT="$words" docker_run docker "$TMP/own.txt" login)"
+    has "the words of $p are printed as they are" \
+        "To test the key, run: $words testcol login --check" "$out"
+done
 
 echo "the setup check, host family:"
 fresh_secrets

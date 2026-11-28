@@ -432,7 +432,8 @@ mcp_serve() {
 mcp_logs() { _service_logs; }
 
 # _start_banner says where the server answers. A server under launchd
-# starts again at login, and only its banner says so.
+# or systemd (_uses_agent) starts again at login, and only its banner
+# says so.
 _start_banner() {
     local name="$CONTAINER" after="After rebuilding the image"
     if [ "$SERVICE_MODE" = native ]; then
@@ -481,8 +482,8 @@ subcommands:
 
 The server is a container of the engine image (wealthdb-mcp, image
 wealthdb:<tag>) where the engine runs in a container. Where the engine is
-a program on this computer, the server is too: on a Mac it starts again
-at login and after a crash.
+a program on this computer, the server is too: under launchd on a Mac,
+or systemd on Linux, it starts again at login and after a crash.
 
 Two endpoints: /mcp serves full data, /mcp/privacy redacts amounts,
 account numbers and the names taken off statements. Every call reads the
@@ -512,9 +513,9 @@ WEALTHDB_MCP_INSECURE (the config fields' env forms), WEALTHDB_MCP_CHARS
 names to answer besides loopback, comma-separated), WEALTHDB_MCP_ENV_FILE
 (default wealthdb-mcp.env in $WEALTHDB_SECRETS_DIR, else ~/.secrets, and
 wealthdb-mcp-<folder>.env there for a setup of its own, read for the
-variables above), WEALTHDB_NO_LAUNCHD=1 and WEALTHDB_NO_SYSTEMD=1 (on a
-Mac, and on Linux, the native server as a plain background process: no
-start at login, no restart).
+variables above), WEALTHDB_NO_LAUNCHD=1 on a Mac, WEALTHDB_NO_SYSTEMD=1
+on Linux (the native server as a plain background process: no start at
+login, no restart).
 EOF
 }
 

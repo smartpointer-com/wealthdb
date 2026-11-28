@@ -187,10 +187,11 @@ list-collectors:
 #   - of INSTALL_TREE, in a git checkout, the files git tracks: nothing
 #     git ignores (a session file, a log, a download) leaves the tree.
 #     A tree with no .git, such as a source archive, has no such list,
-#     and gives every file but a browser's core file and a log;
+#     and gives every file but a browser's core file, a log and web/lib,
+#     where an older tree kept Metabase;
 #   - INSTALL_BUILT: config.mk, .image-tag when there is one, and the
-#     engine of a native tree; and the dashboards' two files when they
-#     are there;
+#     engine of a native tree. No Metabase: the dashboards download
+#     theirs on first start;
 #   - no test, venv or source of the engine (INSTALL_SKIP).
 # The copy runs the engine, both servers and the collectors in plain
 # Python that need no package. It builds nothing: a collector in a
@@ -200,13 +201,15 @@ list-collectors:
 # place as a whole, so a file the tree dropped is gone from the copy.
 # uninstall removes the copy. In a native tree it first stops both
 # servers, when the command in BINDIR is this tree's: a server's
-# LaunchAgent runs that command, and would keep starting a program that
-# is gone.
+# LaunchAgent or systemd unit runs that command, and would keep starting
+# a program that is gone.
 # LIBEXECDIR is where the copy goes (default PREFIX/libexec; a Debian
 # package names /usr/lib). DESTDIR stages an install for a package: every
 # file goes under it, and the links name the place the package puts them,
-# without it. uninstall removes a copy in the default place; a package's
-# copy is its package manager's to remove.
+# without it. Only an install to a prefix stages. uninstall removes the
+# copy in LIBEXECDIR and refuses a DESTDIR: a staged install is removed
+# with its folder, and an installed package's copy is its package
+# manager's to remove.
 BINDIR ?= $(HOME)/.local/bin
 LIBEXECDIR ?= $(PREFIX)/libexec
 LIBEXEC = $(LIBEXECDIR)/wealthdb
@@ -216,7 +219,7 @@ INSTALL_TREE  = LICENSE README.md bin/wealthdb-collect bin/wealthdb-refresh weal
 INSTALL_BUILT = config.mk $(wildcard .image-tag) \
                 $(if $(filter native,$(ENGINE)),wealthdb/wealthdb-engine)
 INSTALL_SKIP  = .venv __pycache__ .pytest_cache tests test_* *.egg-info
-INSTALL_SKIP_UNTRACKED = core *.log
+INSTALL_SKIP_UNTRACKED = core *.log web/lib
 # TAR_SKIP names: tar's option that leaves out each of names, at any depth.
 TAR_SKIP = $(foreach x,$(1),--exclude='$(x)')
 
@@ -234,6 +237,10 @@ STOP_SERVERS = :
 endif
 
 ifeq ($(PREFIX),)
+# Only an install to a prefix stages: refused before the hooks are set.
+ifneq ($(and $(DESTDIR),$(filter install,$(MAKECMDGOALS))),)
+$(error DESTDIR stages a copy; run ./configure --prefix first)
+endif
 install: hooks
 	@mkdir -p "$(BINDIR)"
 	@ln -sf "$(ROOT_DIR)/wealthdb/wealthdb"     "$(BINDIR)/wealthdb"
@@ -244,6 +251,7 @@ install: hooks
 	  *) echo "  note: $(BINDIR) is not on your PATH — add it to run these bare";; esac
 
 uninstall:
+	$(if $(DESTDIR),$(error a staged install is removed with its DESTDIR folder))
 	@$(call STOP_SERVERS,$(ROOT_DIR)/wealthdb/wealthdb)
 	@rm -f "$(BINDIR)/wealthdb" "$(BINDIR)/wealthdb-collect"
 	@echo "  removed $(BINDIR)/wealthdb and $(BINDIR)/wealthdb-collect"
@@ -288,9 +296,10 @@ install:
 	@echo "  linked $(DESTDIR)$(BINDIR)/wealthdb and $(DESTDIR)$(BINDIR)/wealthdb-collect"
 
 uninstall:
+	$(if $(DESTDIR),$(error a staged install is removed with its DESTDIR folder))
 	@$(call STOP_SERVERS,$(LIBEXEC)/wealthdb/wealthdb)
 	@rm -f "$(BINDIR)/wealthdb" "$(BINDIR)/wealthdb-collect"
-	@rm -rf "$(PREFIX)/libexec/wealthdb" "$(PREFIX)/libexec/wealthdb.new" "$(PREFIX)/libexec/wealthdb.old"
+	@rm -rf "$(LIBEXEC)" "$(LIBEXEC).new" "$(LIBEXEC).old"
 	@echo "  removed $(LIBEXEC), $(BINDIR)/wealthdb and $(BINDIR)/wealthdb-collect"
 endif
 
@@ -440,8 +449,11 @@ camoufox-archive:
 # clean    = build artefacts (pycache, pytest and ruff caches, Go build cache,
 #            test-demo's scratch roots, the build locks)
 # cleanall = clean + the heavy outputs (docker images, venvs, the native
-#            program, the dashboards' downloaded files, test-native's
-#            image and cache)
+#            program, the images of test-native and the package build,
+#            and test-native's cache). The account's Metabase cache
+#            (~/.cache/wealthdb/metabase, or WEALTHDB_WEB_LIB_DIR) stays:
+#            every tree of the account shares it, and it is removed by
+#            hand.
 clean:    clean-wealthdb clean-web clean-collectors clean-collectorkit clean-demo \
           clean-site clean-build-locks
 	@$(call CLEAN_PYCACHE,shared/update shared/pii)
@@ -808,9 +820,11 @@ cleanall-site: clean-site
 # collectors' Dockerfiles name. A run mounts the checkout read-only,
 # copies it, and inside the container: configures the copy with
 # --engine=native, builds it, runs NATIVE_SUITES of `make test`,
-# installs to a prefix, walks the installed tree end to end with both
-# servers started (shared/native/e2e.sh), and uninstalls. Go's caches
-# and the dashboards' two files are kept in NATIVE_CACHE between runs.
+# installs to a prefix, stages and packages it as a Debian package and
+# checks the package's files, walks the installed tree end to end with
+# both servers started (shared/native/e2e.sh), and uninstalls. Go's
+# caches and the dashboards' two files are kept in NATIVE_CACHE between
+# runs.
 # --init gives the container a first process that passes a Ctrl-C on,
 # so a run can be interrupted.
 NATIVE_TEST_IMAGE := wealthdb/native-test:$(TAG)
@@ -831,11 +845,13 @@ test-native:
 		-v "$(ROOT_DIR):/src:ro" -v "$(NATIVE_CACHE):/cache" \
 		"$(NATIVE_TEST_IMAGE)" /src/shared/native/test-in-container.sh $(NATIVE_SUITES)
 
-# The image, and the cache folder. Go's module cache is read-only, so it
+# The images of test-native and of the package build (shared/deb/build.sh),
+# and test-native's cache folder. Go's module cache is read-only, so it
 # is made writable first.
 cleanall-native:
-	@echo "==> cleanall native (test-native's image and cache)"
+	@echo "==> cleanall native (test-native's and the package build's images, the cache)"
 	@docker image rm -f "$(NATIVE_TEST_IMAGE)" >/dev/null 2>&1 || true
+	@docker image rm -f "wealthdb/deb-build:$(TAG)" >/dev/null 2>&1 || true
 	@chmod -R u+w "$(NATIVE_CACHE)" 2>/dev/null || true
 	@rm -rf "$(NATIVE_CACHE)"
 
@@ -870,8 +886,10 @@ clean-web:
 	@echo "==> clean web (pycache)"
 	@$(call CLEAN_PYCACHE,web)
 
+# The image and the test venv, and web/lib, where an older tree kept
+# Metabase. The account's Metabase cache stays (clean, cleanall).
 cleanall-web: clean-web
-	@echo "==> cleanall web (image, downloaded files, test venv)"
+	@echo "==> cleanall web (image, test venv)"
 	@docker image rm -f wealthdb/metabase:$(TAG) >/dev/null 2>&1 || true
 	@rm -rf web/lib $(WEB_VENV)
 
@@ -1093,8 +1111,9 @@ help:
 	@echo "  make test-wrappers      run the shared wrapper tests and the Playwright pin check"
 	@echo "  make test-pii           run the privacy check's unit tests"
 	@echo "  make test-native        test the native engine in a container that holds its tools:"
-	@echo "                          NATIVE_SUITES of make test, then an install and a walk end"
-	@echo "                          to end with both servers"
+	@echo "                          NATIVE_SUITES of make test, then an install, a Debian"
+	@echo "                          package of it with its files checked, and a walk end to"
+	@echo "                          end with both servers"
 	@echo "  make pii                privacy check of the unpushed commits and the index"
 	@echo "                          (PII_BASE=, default origin/main; SHOW=1 prints the values)"
 	@echo "  make pii-history        privacy check of every commit"
@@ -1117,7 +1136,8 @@ help:
 	@echo "  make clean              remove build artefacts (pycache, caches, demo test roots,"
 	@echo "                          build locks)"
 	@echo "  make cleanall           also remove docker images + venvs, the native program,"
-	@echo "                          the dashboards' downloaded files, test-native's cache"
+	@echo "                          test-native's cache; the account's Metabase cache"
+	@echo "                          (~/.cache/wealthdb/metabase) stays, shared by every tree"
 	@echo "  make clean-<name> / cleanall-<name>   (incl. -wealthdb, -web, -collectorkit,"
 	@echo "                          -collectors, -site; clean-demo, clean-build-locks,"
 	@echo "                          cleanall-bases, cleanall-lint, cleanall-native)"

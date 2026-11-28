@@ -374,8 +374,8 @@ wealthdb_clean_path() (
 )
 
 # wealthdb_shell_word TEXT prints TEXT as one word of a shell command: as
-# it is when it holds only letters, digits and _ . / : @ % + = , -, which
-# no shell acts on; else in double quotes, so a message that quotes the
+# it is when it holds only ASCII letters, digits and _ . / : @ % + = , -,
+# which no shell acts on; else in double quotes, so a message that quotes the
 # command in single quotes quotes it once. Inside double quotes a shell
 # still acts on $ ` " \ and !, so TEXT with one of them, a line break, or
 # nothing at all goes in single quotes instead: a single quote of its own

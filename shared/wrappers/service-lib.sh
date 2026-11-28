@@ -8,9 +8,10 @@
 # A server is a container in a tree of the container engine. In a tree
 # of the native engine (engine-mode.sh) it is a program on this
 # computer, which `<service> serve` runs in the foreground. `start`
-# hands that command to launchd as a LaunchAgent of the signed-in user,
-# which starts it at login and restarts it when it dies. Where there is
-# no launchd, `start` runs it as a plain background process.
+# hands that command to the service manager, launchd on a Mac or
+# systemd's user manager on Linux, which starts it at login and restarts
+# it when it dies. Where neither answers, `start` runs it as a plain
+# background process.
 #
 # Caller must SET (before sourcing):
 #   SERVICE        the service's name, `web` or `mcp`. It heads every
@@ -27,9 +28,8 @@
 #   SERVICE_ENV_KEEP
 #                  the environment variables, beside the common ones
 #                  (_agent_env), a LaunchAgent or a systemd unit hands
-#                  to `serve`. Never
-#                  one that holds a secret: `serve` reads the env file
-#                  itself.
+#                  to `serve`. Never one that holds a secret: `serve`
+#                  reads the env file itself.
 #   SERVICE_CONFIG the config file the server's container mounts, when
 #                  it mounts one (mcp). A start takes a container that
 #                  mounts it for this setup's server (_start_guard).
@@ -227,10 +227,10 @@ _container_reads_config() {
 # take is held by the server of another setup: a container of that name
 # that serves another data folder and reads another config, or, for a
 # native server under launchd or systemd, an agent (a LaunchAgent or a
-# unit) of that label that serves another data folder. A start replaces only its own server, so `start`
-# and `restart` call this before they stop or remove anything. A native
-# server that is a plain background process has no name to share: its
-# pid file is in its own data folder.
+# unit) of that label that serves another data folder. A start replaces
+# only its own server, so `start` and `restart` call this before they
+# stop or remove anything. A native server that is a plain background
+# process has no name to share: its pid file is in its own data folder.
 _start_guard() {
     local name="$CONTAINER"
     if [ "$SERVICE_MODE" = native ]; then
@@ -305,10 +305,19 @@ _launchd_domain() { printf 'gui/%s\n' "$(id -u)"; }
 # answers: an account with a session, on a system that boots with
 # systemd. In a container, or with no user session, the server is a plain
 # background process. WEALTHDB_NO_SYSTEMD=1 asks for that, as
-# WEALTHDB_NO_LAUNCHD=1 does on a Mac.
+# WEALTHDB_NO_LAUNCHD=1 does on a Mac. The user manager is asked once,
+# and its answer kept (_SERVICE_SYSTEMD), so every step of one command
+# reads the same answer.
 _uses_systemd() {
-    [ "${WEALTHDB_NO_SYSTEMD:-0}" != 1 ] && [ "$(uname -s)" = Linux ] &&
-        command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1
+    [ "${WEALTHDB_NO_SYSTEMD:-0}" != 1 ] || return 1
+    if [ -z "${_SERVICE_SYSTEMD:-}" ]; then
+        _SERVICE_SYSTEMD=1
+        if [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1 &&
+            systemctl --user show-environment >/dev/null 2>&1; then
+            _SERVICE_SYSTEMD=0
+        fi
+    fi
+    return "$_SERVICE_SYSTEMD"
 }
 # _uses_agent: a service manager keeps the native server running, and
 # starts it again at login.
@@ -467,7 +476,7 @@ _agent_env() {
         if [ "$var" = "${SERVICE_ENV}_DATA_DIR" ]; then val="$DATA_DIR"; fi
         [ -n "$val" ] || continue
         case "$var" in
-            XDG_*_HOME | WEALTHDB_CONFIG | WEALTHDB_DATA_ROOT | WEALTHDB_SECRETS_DIR | *_DATA_DIR | *_ENV_FILE)
+            XDG_*_HOME | WEALTHDB_CONFIG | WEALTHDB_DATA_ROOT | WEALTHDB_SECRETS_DIR | *_DATA_DIR | *_LIB_DIR | *_ENV_FILE)
                 val="$(wealthdb_abs_path "$val")" ;;
         esac
         printf '%s=%s\n' "$var" "$val"
@@ -543,10 +552,10 @@ EOF
 
 # _native_start starts the native server and returns once its process
 # lives. A server that does not come up within SERVICE_START_WAIT
-# seconds (default 60) is stopped again, so launchd does not keep
-# restarting one that cannot start, and the end of its log is shown. A
-# background process that ends before it is the server fails the start
-# at once.
+# seconds (default 60) is stopped again, so launchd or systemd does not
+# keep restarting one that cannot start, and the end of its log is
+# shown. A background process that ends before it is the server fails
+# the start at once.
 _native_start() {
     local log tries child=
     log="$(_service_logfile)"

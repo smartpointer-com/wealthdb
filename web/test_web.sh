@@ -29,10 +29,10 @@ chmod +x "$tmp/engine-stub"
 export WEALTHDB_BIN="$tmp/engine-stub"
 # The knobs resolve under $tmp, never in a real web data directory.
 export WEALTHDB_WEB_DATA_DIR="$tmp/web-data"
-# Nothing here reads a real env file, or reaches launchd or a real
-# Docker. The secrets folder is an empty one under $tmp, and the servers
-# are plain processes. `launchctl` and `docker` on PATH are stubs that
-# record their calls: this docker has a container only with
+# Nothing here reads a real env file, or reaches launchd, systemd or a
+# real Docker. The secrets folder is an empty one under $tmp, and the
+# servers are plain processes. `launchctl` and `docker` on PATH are
+# stubs that record their calls: this docker has a container only with
 # STUB_CONTAINER set. A test that needs more of Docker defines a
 # function of its own.
 mkdir -p "$tmp/secrets" "$tmp/bin"
@@ -1111,7 +1111,8 @@ check_eq "the default config: turning the dashboards on" "web: the dashboards ar
 # ---- the native server -------------------------------------------------
 # The same script in a tree of the native engine: web is sourced again
 # with a record that says so, in a subshell, with a home of its own and
-# launchd out of reach, so that nothing is started on this computer.
+# launchd and systemd out of reach, so that nothing is started on this
+# computer.
 native_cases() {
     printf 'ENGINE=native\nJAVA=%s\n' "$tmp/java" > "$tmp/native.mk"
     export WEALTHDB_BUILD_CONFIG="$tmp/native.mk" WEALTHDB_NO_LAUNCHD=1 WEALTHDB_NO_SYSTEMD=1 HOME="$tmp/home"
@@ -1303,6 +1304,51 @@ native_cases() {
             fail "serve left the agent file or the pid file"
         out="$(PORT=3111 BIND=both PROV_LOGIN= _start_banner 2>&1)"
         check     "under launchd the banner says the server starts again at login" \
+            "Open that address in a browser on this computer. The server starts again at login." "$out"
+        # The agent hands serve the folder of Metabase's two files, so
+        # the server runs the ones start checked. A relative one is
+        # handed on absolute.
+        (cd "$tmp/home" && WEALTHDB_WEB_LIB_DIR=rel/lib _write_plist)
+        check     "the agent hands serve the folder of Metabase's files, absolute" \
+            "<key>WEALTHDB_WEB_LIB_DIR</key>|        <string>$tmp/home/rel/lib</string>|" \
+            "$(grep -A1 WEALTHDB_WEB_LIB_DIR "$(_service_plist)" | tr '\n' '|')"
+        rm -f "$(_service_plist)"
+        exit "$fails"
+    )
+    fails=$?
+    (
+        # Under systemd, which is a function that records its calls: in
+        # a process the unit started under this label (WEALTHDB_AGENT),
+        # the unit goes.
+        _uses_launchd() { return 1; }
+        _uses_systemd() { return 0; }
+        systemctl() { echo "$*" >> "$tmp/systemctl-calls"; }
+        label="$(_service_label)"
+        unit="$tmp/home/.config/systemd/user/com.smartpointer.wealthdb.metabase.service"
+        check_eq  "the unit's file, by the server's label" "$unit" "$(_service_unit)"
+        (cd "$tmp/home" && WEALTHDB_WEB_LIB_DIR=rel/lib _write_unit)
+        text="$(cat "$unit" 2>/dev/null)"
+        check     "the unit runs web serve" "ExecStart=\"$WEALTHDB_ENTRY\" \"web\" \"serve\"" "$text"
+        check     "its log is the server's own" "StandardOutput=append:$tmp/nweb/web.log" "$text"
+        check     "it names its data folder" "Environment=\"WEALTHDB_WEB_DATA_DIR=$tmp/nweb\"" "$text"
+        check     "and the folder of Metabase's files, absolute" \
+            "Environment=\"WEALTHDB_WEB_LIB_DIR=$tmp/home/rel/lib\"" "$text"
+        echo 1 > "$(_service_pidfile)"
+        : > "$tmp/systemctl-calls"
+        out="$(WEALTHDB_AGENT=another.label web_serve 2>&1)"; rc=$?
+        check     "serve fails outside the unit" "1 web: the dashboards are off" "$rc $out"
+        check_not "and removes no unit" "removing the server from systemd" "$out"
+        [ -e "$unit" ] && pass "...whose file stays" || fail "a serve outside the unit removed its file"
+        out="$(WEALTHDB_AGENT="$label" web_serve 2>&1)"; rc=$?
+        check     "under systemd serve fails too" "1 web: the dashboards are off" "$rc $out"
+        check     "and says that it leaves" "web: turned off in the config; removing the server from systemd" "$out"
+        check_eq  "it disables its unit, then stops it" \
+            "--user disable $label.service|--user daemon-reload|--user stop $label.service|" \
+            "$(tr '\n' '|' < "$tmp/systemctl-calls")"
+        [ ! -e "$unit" ] && [ ! -e "$(_service_pidfile)" ] && pass "its unit file and pid file are gone" ||
+            fail "serve left the unit file or the pid file"
+        out="$(PORT=3111 BIND=both PROV_LOGIN= _start_banner 2>&1)"
+        check     "under systemd the banner says the server starts again at login" \
             "Open that address in a browser on this computer. The server starts again at login." "$out"
         exit "$fails"
     )

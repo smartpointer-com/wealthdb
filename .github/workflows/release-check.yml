@@ -1,21 +1,25 @@
 # The tests a release needs beyond ci.yml, run by hand before a tag:
 # Actions, "release-check", Run workflow, on the commit to be tagged.
-# They take up to half an hour, too long for every push. Both test the
+# They take up to an hour, too long for every push. Each tests the
 # native engine (wealthdb/docs/NATIVE.md):
 #   - native: in the container `make test-native` builds, on Linux: the
-#     suites that need no Docker, then an install to a prefix and a walk
-#     end to end with both servers;
+#     suites that need no Docker, then an install to a prefix, a Debian
+#     package of it with its files checked, and a walk end to end with
+#     both servers;
 #   - native-macos: built on a Mac, its Go tests in a time zone far from
 #     UTC, the suites of the launcher and the server scripts (a Mac has
 #     its own sed and tar, and launchd), and an install with a walk end
-#     to end under launchd.
+#     to end under launchd;
 #   - deb: the Debian package built on x86-64 (shared/deb/build.sh) and
 #     installed with apt on each Ubuntu release it supports
-#     (shared/deb/test-install.sh). This build uploads nothing: the
-#     package a release publishes is built on the maintainer's computer,
-#     and this one is the second build to compare it with.
-# Like ci.yml, the job builds and runs the tree's own code, so it holds a
-# read-only token and no secrets.
+#     (shared/deb/test-install.sh). This build uploads nothing. A
+#     release's package is built outside CI with build.sh, and this
+#     build is the second one to compare it with: by the engine's
+#     sha256, which build.sh prints. The package's own differs: its
+#     Maintainer here is a stand-in, and dpkg-deb stamps the time of
+#     the build in it.
+# Like ci.yml, the jobs build and run the tree's own code, so they hold
+# a read-only token and no secrets.
 name: release-check
 
 on:

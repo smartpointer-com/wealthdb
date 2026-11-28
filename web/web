@@ -28,10 +28,12 @@ ROOT="$(cd "$HERE/.." && pwd)"
 wealthdb_export_image_tag "$ROOT" || exit 2
 WEALTHDB="${WEALTHDB_BIN:-$ROOT/wealthdb/wealthdb}"
 # The helpers web shares with mcp; Metabase listens on 3000 in the
-# container.
+# container. An agent hands `serve` the folder of Metabase's two files,
+# so the server runs the ones `start` checked.
 SERVICE=web
 SERVICE_CPORT=3000
 SERVICE_PROC=metabase.jar
+SERVICE_ENV_KEEP="WEALTHDB_WEB_LIB_DIR"
 # shellcheck disable=SC1091
 . "$ROOT/shared/wrappers/service-lib.sh"
 # The Python of the host-side steps: the one ./configure recorded, else
@@ -357,7 +359,7 @@ web_start() {
     fi
     # The server's program or image is checked before any work is done.
     # What a server that died left behind goes first: its container, or
-    # its pid file and LaunchAgent.
+    # its pid file and agent.
     if [ "$SERVICE_MODE" = native ]; then
         _require_native_web || return 1
         _loopback_host "$BIND" >/dev/null || return 1
@@ -445,15 +447,15 @@ web_status() {
 _epoch() { "$PYTHON3" -c 'import time; print(f"{time.time():.3f}")'; }
 
 # _timed LABEL CMD... runs CMD and, with WEALTHDB_WEB_TIMINGS=1, prints
-# its wall time on stderr. The command runs with set -e off so a failure
-# still prints the duration. The function returns that status and leaves
-# the caller's errexit as it found it, so a caller that has set -e still
-# stops.
+# its wall time on stderr; the clock is read only then. The command runs
+# with set -e off so a failure still prints the duration. The function
+# returns that status and leaves the caller's errexit as it found it, so
+# a caller that has set -e still stops.
 _timed() {
-    local label="$1" start rc errexit=0
+    local label="$1" start= rc errexit=0
     shift
     case $- in *e*) errexit=1 ;; esac
-    start="$(_epoch)"
+    if _timings; then start="$(_epoch)"; fi
     set +e
     "$@"
     rc=$?
@@ -633,18 +635,19 @@ _gen_password() {
 # report_bridge, report_private_markets and the benchmark tables),
 # report_gains, report_exposure*, report_yield_* and
 # report_cashflow_plan tables in LIVE gold via the engine's hidden
-# web-materialize subcommand, so the snapshot taken next carries them as fresh as the holdings. An
-# engine-owned write, mutually exclusive with `wealthdb load` under the
-# engine's write mutex (a concurrent load makes it fail, not wait); it
-# runs BEFORE _snapshot, so a failure aborts under web_main's `set -e`
-# and the previous snapshot keeps serving. The engine's messages reach
-# the terminal as it runs, and its stderr is kept, so a failure repeats
-# its error line (_error_line) and exit status rather than guess at a
-# cause. The engine gets no stdin: on a terminal its wrapper would give
-# the container one (docker run -it), which merges the container's
-# stderr into stdout. The engine leaves gold untouched when
-# its inputs did not change, so an unchanged gold keeps its mtime and
-# the snapshot is not copied again.
+# web-materialize subcommand, so the snapshot taken next carries them as
+# fresh as the holdings. An engine-owned write, mutually exclusive with
+# `wealthdb load` under the engine's write mutex (a concurrent load
+# makes it fail, not wait); it runs BEFORE _snapshot, so a failure
+# aborts under web_main's `set -e` and the previous snapshot keeps
+# serving. The engine's messages reach the terminal as it runs, its
+# timing lines only when asked for (_timings), and its stderr is kept
+# whole, so a failure repeats its error line (_error_line) and exit
+# status rather than guess at a cause. The engine gets no stdin: on a
+# terminal its wrapper would give the container one (docker run -it),
+# which merges the container's stderr into stdout. The engine leaves
+# gold untouched when its inputs did not change, so an unchanged gold
+# keeps its mtime and the snapshot is not copied again.
 _materialize() {
     echo "web: materializing serving tables, returns, the bridge and the private funds, gains, exposure, yield and the cash flow projection into gold …" >&2
     local log rc=0 cfg=()
@@ -758,8 +761,8 @@ _base_url() {
 
 _start_banner() {
     if [ "$SERVICE_MODE" = native ]; then
-        # A server under launchd starts again at login, and only its
-        # banner says so.
+        # A server under launchd or systemd (_uses_agent) starts again
+        # at login, and only its banner says so.
         local login=
         if _uses_agent; then login=" The server starts again at login."; fi
         cat >&2 <<EOF
@@ -833,8 +836,9 @@ port-forward + Metabase's own login. Turn it on with
 'wealthdb config dashboards', which writes the "web" block of wealthdb.cfg.
 
 Metabase is a container where the engine runs in one. Where the engine
-is a program on this computer, Metabase is a Java program here too: on
-a Mac it starts again at login and after a crash.
+is a program on this computer, Metabase is a Java program here too:
+under launchd on a Mac, or systemd on Linux, it starts again at login
+and after a crash.
 
 A config elsewhere (wealthdb -c FILE, or WEALTHDB_CONFIG) is a setup of
 its own, kept in the config's folder. Its dashboards have a container
@@ -865,9 +869,9 @@ Metabase and driver are downloaded; default
 ~/.cache/wealthdb/metabase), WEALTHDB_WEB_ENV_FILE (default
 wealthdb-web.env in $WEALTHDB_SECRETS_DIR, else ~/.secrets, and
 wealthdb-web-<folder>.env there for a setup of its own, read for the
-variables above), WEALTHDB_NO_LAUNCHD=1 and WEALTHDB_NO_SYSTEMD=1 (on a
-Mac, and on Linux, the native server as a plain background process: no
-start at login, no restart).
+variables above), WEALTHDB_NO_LAUNCHD=1 on a Mac, WEALTHDB_NO_SYSTEMD=1
+on Linux (the native server as a plain background process: no start at
+login, no restart).
 EOF
 }
 

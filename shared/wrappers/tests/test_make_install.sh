@@ -4,13 +4,15 @@
 #   - in a git checkout, install copies the files git tracks, config.mk,
 #     .image-tag and a native tree's engine: no test, no Metabase (the
 #     dashboards download theirs), and nothing git does not track;
-#   - in a tree with no .git, every file but the tests, a core file and
-#     a log;
+#   - in a tree with no .git, every file but the tests, a core file, a
+#     log and web/lib;
 #   - a second install drops what the tree dropped, and a copy that
 #     comes out short replaces nothing;
-#   - uninstall removes the copy and both links, and in a native tree
-#     first stops both servers, when the command in BINDIR is this
-#     tree's;
+#   - uninstall removes the copy in LIBEXECDIR and both links, and in a
+#     native tree first stops both servers, when the command in BINDIR
+#     is this tree's;
+#   - DESTDIR stages an install to a prefix only, and uninstall refuses
+#     it;
 #   - PREFIX and ENGINE in the environment set nothing;
 #   - update refuses in a native tree before it touches a venv.
 # The tree is a small one in the checkout's layout, under this
@@ -119,6 +121,19 @@ mk install DESTDIR="$S" LIBEXECDIR="$P/lib" || bad "make install DESTDIR failed:
 [ ! -e "$P/lib" ] && ok "nothing is written outside DESTDIR" || bad "$P/lib was written to"
 [ -z "$(find "$S" -name '*.new' -o -name '*.old')" ] && ok "and nothing is left beside the staged copy" ||
     bad "a folder is left beside the staged copy"
+if mk uninstall DESTDIR="$S" LIBEXECDIR="$P/lib"; then bad "uninstall runs with a DESTDIR"
+else ok "uninstall refuses a DESTDIR"; fi
+has "it says how a stage is removed" "a staged install is removed with its DESTDIR folder" "$(cat "$TMP/err")"
+[ -e "$S$P/lib/wealthdb" ] && [ -e "$COPY" ] && [ -L "$P/bin/wealthdb" ] &&
+    ok "and removes neither the stage nor the installed copy and its links" || bad "the refused uninstall removed files"
+
+echo "an install to another LIBEXECDIR:"
+mk install LIBEXECDIR="$P/lib" || bad "make install LIBEXECDIR failed: $(cat "$TMP/err")"
+[ -e "$P/lib/wealthdb/wealthdb/wealthdb" ] && ok "the copy is in LIBEXECDIR" || bad "no copy in $P/lib/wealthdb"
+mk uninstall LIBEXECDIR="$P/lib" || bad "make uninstall LIBEXECDIR failed: $(cat "$TMP/err")"
+[ ! -e "$P/lib/wealthdb" ] && ok "uninstall removes the copy there" || bad "$P/lib/wealthdb is still there"
+has "and says so" "removed $P/lib/wealthdb," "$(cat "$TMP/out")"
+[ -e "$COPY" ] && ok "and leaves the copy in the default place" || bad "uninstall removed $COPY"
 
 echo "a second install:"
 echo stale > "$COPY/stale"
@@ -184,6 +199,7 @@ omits "no log" collectors/testcol/run.log
 omits "no tests folder" collectors/testcol/tests
 omits "no test file" collectors/testcol/test_b.py
 omits "no venv" collectors/testcol/.venv
+omits "no web/lib, where an older tree kept Metabase" web/lib
 mk uninstall || bad "make uninstall failed: $(cat "$TMP/err")"
 
 echo "the environment:"
@@ -194,6 +210,11 @@ has "PREFIX in the environment sets no prefix: install links the tree" 'tree/wea
 lacks "and copies nothing" "libexec" "$out"
 lacks "ENGINE in the environment sets no kind: uninstall stops no server" "stop" "$out"
 ENGINE=podman mk -n install || bad "an ENGINE in the environment that is no kind stops make: $(cat "$TMP/err")"
+if mk install DESTDIR="$TMP/stage2"; then bad "an install with no prefix takes a DESTDIR"
+else ok "with no prefix, install refuses a DESTDIR"; fi
+has "it names ./configure --prefix" "DESTDIR stages a copy; run ./configure --prefix first" "$(cat "$TMP/err")"
+[ ! -e "$TMP/stage2" ] && [ ! -e "$HOME/.local/bin" ] && ok "before it writes or links anything" ||
+    bad "a refused install wrote files"
 if mk install PREFIX="$P" BINDIR="$P/bin"; then bad "a prefix on the command line installs with no config.mk"
 else ok "a prefix on the command line is read, and needs a config.mk"; fi
 has "it names ./configure" "config.mk is missing; run ./configure and make all first" "$(cat "$TMP/err")"

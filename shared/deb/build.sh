@@ -14,6 +14,11 @@
 # nothing runs translated (Go's runtime faults under Rosetta), and the
 # engine links 22.04's x86-64 glibc either way.
 #
+# It prints the sha256 of the engine the package holds, and of the
+# package. Two builds of one commit are compared by the engine's: the
+# package's own differs between any two builds, since dpkg-deb stamps
+# the time of the build in it.
+#
 # WEALTHDB_DEB_DOCKER_CONTEXT is the Docker context, the current one by
 # default. OUT is a folder under the home folder, which Docker's VM
 # shares.
@@ -82,6 +87,10 @@ git -C "$ROOT" archive --format=tar --prefix=wealthdb/ "$commit" |
             make --no-print-directory build-wealthdb
             make --no-print-directory install DESTDIR=/work/stage LIBEXECDIR=/usr/lib
             WEALTHDB_DEB_ARCH=amd64 shared/deb/package.sh "$VERSION" /work/stage "/out/$DEB"
+            # The engine as the package holds it, read with dpkg-deb.
+            dpkg-deb --fsys-tarfile "/out/$DEB" > /work/data.tar
+            tar -xOf /work/data.tar ./usr/lib/wealthdb/wealthdb/wealthdb-engine > /work/engine
+            echo "build.sh: engine sha256 $(sha256sum /work/engine | cut -d" " -f1)"
         '
 sum="$(shasum -a 256 "$OUT/$deb" 2>/dev/null || sha256sum "$OUT/$deb")"
 echo "build.sh: sha256 $(printf '%s' "$sum" | cut -d' ' -f1)  $deb"
