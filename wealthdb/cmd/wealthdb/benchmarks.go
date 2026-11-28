@@ -89,7 +89,8 @@ func (w benchmarkWeights) load(name, dimension, configPath string) func(context.
 				return err
 			}
 			if !slices.Contains(names, name) {
-				return errs.Newf(errs.ExitUsage, "exposure: no benchmark named %q; 'wealthdb help benchmarks' lists them", name)
+				return errs.Newf(errs.ExitUsage, "exposure: no benchmark named %q; '%s' lists them", name,
+					commandFor(configPath, "help benchmarks"))
 			}
 			return errs.Newf(errs.ExitUsage, "exposure: %q has no look-through yet; run '%s'", name, commandFor(configPath, "web refresh"))
 		}

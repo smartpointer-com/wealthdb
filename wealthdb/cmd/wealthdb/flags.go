@@ -93,12 +93,13 @@ func collectFor(path, rest string) string {
 }
 
 // shellWord is s as one word of a shell command: as it is when it holds
-// only letters, digits and _ . / : @ % + = , -, which no shell acts on;
-// else in double quotes, so a message that quotes the command in single
-// quotes quotes it once. Inside double quotes a shell still acts on $ ` "
-// \ and !, so a word that holds one of them, or a line break, goes in
-// single quotes instead: a single quote of its own ends the quoted
-// piece, stands escaped, and starts the next piece.
+// only ASCII letters, digits and _ . / : @ % + = , -, which no shell acts
+// on; else in double quotes, so a message that quotes the command in
+// single quotes quotes it once. Inside double quotes a shell still acts
+// on $ ` " \ and !, so a word that holds one of them, a line break, or
+// nothing at all goes in single quotes instead: a single quote of its
+// own ends the quoted piece, stands escaped, and starts the next piece.
+// The wrappers quote by the same rule (wealthdb_shell_word).
 func shellWord(s string) string {
 	plain := func(r rune) bool {
 		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_./:@%+=,-", r)

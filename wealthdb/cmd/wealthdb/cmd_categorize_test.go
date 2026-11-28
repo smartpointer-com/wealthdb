@@ -1924,14 +1924,19 @@ func TestCategorizeAdvisesALoadWithoutStoredPairs(t *testing.T) {
 	}
 	cfg := writeTwoFamilyConfig(t, t.TempDir(), filepath.Join(t.TempDir(), "unused.db"))
 
+	// The load the advice names reads the run's config.
+	cfgPath := filepath.Join(t.TempDir(), "wealthdb.cfg")
 	var out, errOut strings.Builder
 	if _, err := runCategorizeFamily(ctx, db, cfg, spendingCategorizeFamily,
-		categorizeRunOptions{modelFlags: modelFlags{dryRun: true, maxAttempts: 1, maxAnchors: 1, batch: 1}},
+		categorizeRunOptions{modelFlags: modelFlags{dryRun: true, maxAttempts: 1, maxAnchors: 1, batch: 1},
+			configPath: cfgPath},
 		&out, &errOut); err != nil {
 		t.Fatalf("runCategorizeFamily: %v", err)
 	}
-	if got := errOut.String(); got != pairsNotStoredNote+"\n" {
-		t.Errorf("stderr = %q, want the advice line", got)
+	want := "categorize: gold holds no stored internal-transfer pairs yet; they appear after the next `" +
+		commandFor(cfgPath, "load -a") + "`\n"
+	if got := errOut.String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
 	}
 	for _, want := range []string{
 		"internal-transfer pairs excluded from spending: 0",

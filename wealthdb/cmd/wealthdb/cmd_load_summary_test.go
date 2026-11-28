@@ -1,7 +1,9 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -186,5 +188,37 @@ func TestLoadPrintsTheCashflowBoundary(t *testing.T) {
 	}
 	if strings.Contains(quiet.String(), "FIRST pass") {
 		t.Errorf("a later pass repeated the first-pass notice:\n%s", quiet.String())
+	}
+}
+
+// A load whose silver went backwards names the reload that re-syncs the
+// source, with the run's config, and that reload succeeds.
+func TestLoadNamesTheReloadWhenSilverWentBackwards(t *testing.T) {
+	t.Parallel()
+	cfgPath := setupCLITest(t)
+	freshGoldFor(t, cfgPath)
+	if _, se, code := run(t, "-c", cfgPath, "load", "schwab-test"); code != 0 {
+		t.Fatalf("first load: exit %d: %s", code, se)
+	}
+	// An older silver restored: its latest change number is below the
+	// watermark the first load stored.
+	sdb, err := sql.Open("sqlite", "file:"+filepath.Join(filepath.Dir(cfgPath), "schwab.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sdb.Exec(`DELETE FROM positions; DELETE FROM accounts; DELETE FROM dump_runs;
+INSERT INTO dump_runs(snapshot_at, silver_schema_version, run_dir) VALUES (500, 1, '/x/0');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := sdb.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, se, code := run(t, "-c", cfgPath, "load", "schwab-test")
+	want := "silver went backwards relative to stored watermark; run '" + commandFor(cfgPath, "reload schwab-test") + "'"
+	if code == 0 || !strings.Contains(se, want) {
+		t.Errorf("exit %d, stderr lacks %q:\n%s", code, want, se)
+	}
+	if _, se, code := run(t, "-c", cfgPath, "reload", "schwab-test"); code != 0 {
+		t.Errorf("the reload it names: exit %d: %s", code, se)
 	}
 }

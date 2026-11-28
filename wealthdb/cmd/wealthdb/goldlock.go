@@ -46,9 +46,10 @@ type goldWriteLock struct {
 // goldPath, or fails with ExitOpenFailed naming the sidecar when
 // another wealthdb write command holds it. cmdName names the caller
 // in that message. With the mutex held it holds the database to this
-// engine's kind (claimGoldForEngine). The returned lock is released by
-// unlock, which tolerates a nil receiver so callers can defer it
-// unconditionally.
+// engine's kind (claimGoldForEngine); configPath is the run's config,
+// which the commands of that refusal carry. The returned lock is
+// released by unlock, which tolerates a nil receiver so callers can
+// defer it unconditionally.
 func lockGoldForWrite(goldPath, cmdName, configPath string) (*goldWriteLock, error) {
 	path := goldPath + goldWriteLockSuffix
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)

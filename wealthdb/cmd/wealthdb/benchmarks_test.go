@@ -81,11 +81,13 @@ func TestReturnsBenchmarkIsRefusedOffTheGlobalView(t *testing.T) {
 	}
 }
 
+// The listing the hint names is the run's config's, which a setup of
+// its own reaches with -c.
 func TestReturnsBenchmarkNamesTheFixForAnUnknownName(t *testing.T) {
 	t.Parallel()
 	cfg := setupBenchmarkGold(t)
 	_, se, code := runToday(t, "-c", cfg, "returns", "global", "--benchmark", "Nope")
-	if code == 0 || !strings.Contains(se, "help benchmarks") {
+	if code == 0 || !strings.Contains(se, `no benchmark named "Nope"; '`+commandFor(cfg, "help benchmarks")+"' lists them") {
 		t.Errorf("exit %d: %s", code, se)
 	}
 }
@@ -112,7 +114,7 @@ func TestExposureBenchmarkRefusals(t *testing.T) {
 	}{
 		{[]string{"exposure", "funds", "--benchmark", "Test mix"}, "belongs to"},
 		{[]string{"exposure", "classes", "--benchmark", "Test mix", "--period", "quarterly", "2024"}, "no --period"},
-		{[]string{"exposure", "classes", "--benchmark", "Nope"}, "help benchmarks"},
+		{[]string{"exposure", "classes", "--benchmark", "Nope"}, "'" + commandFor(cfg, "help benchmarks") + "' lists them"},
 		{[]string{"exposure", "countries", "--benchmark", "Test mix", "--country", "domicile"}, "country of risk"},
 		// The command the hint names reads the run's config.
 		{[]string{"exposure", "sectors", "--benchmark", "Test mix"}, "run '" + commandFor(cfg, "web refresh") + "'"},

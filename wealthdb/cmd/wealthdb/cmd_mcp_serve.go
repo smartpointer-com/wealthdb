@@ -391,8 +391,9 @@ func (s *mcpServer) withGold(ctx context.Context, cfg *config.Config, fn func(*s
 // first, so a path that extends another (a gold file beside the config,
 // named after it) keeps its own label.
 func (s *mcpServer) scrubPaths(msg string) string {
-	// The config's path also stands quoted in a command (commandFor),
-	// where a single quote of its own breaks it in two.
+	// The config's path also stands quoted in a command (commandFor):
+	// in double quotes, or in single quotes that a single quote of its
+	// own breaks in two.
 	paths := map[string]string{s.configPath: "<config>", shellWord(s.configPath): "<config>"}
 	if cfg, err := config.Load(s.configPath); err == nil {
 		paths[cfg.GoldDB] = "<gold>"

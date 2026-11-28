@@ -2,7 +2,6 @@ package config
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -169,7 +168,7 @@ func (s *SilverSource) Feeds() []Feed {
 // states it.
 func CollectArgs(f Feed) string {
 	c, _ := silver.CollectorNamed(f.Collector)
-	start := strings.ReplaceAll(cmp.Or(c.Start, "login"), "{item}", f.Item)
+	start := strings.ReplaceAll(c.StartArgs(), "{item}", f.Item)
 	return f.Collector + " " + start
 }
 

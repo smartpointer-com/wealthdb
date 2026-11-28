@@ -100,9 +100,12 @@ type spendCanaries struct {
 	PairsNotStored bool
 }
 
-// pairsNotStoredNote is the advice a run prints when PairsNotStored.
-const pairsNotStoredNote = "categorize: gold holds no stored internal-transfer pairs yet; " +
-	"they appear after the next `wealthdb load`"
+// pairsNotStoredNote is the advice a run over the config at configPath
+// prints when PairsNotStored.
+func pairsNotStoredNote(configPath string) string {
+	return "categorize: gold holds no stored internal-transfer pairs yet; " +
+		"they appear after the next `" + commandFor(configPath, "load -a") + "`"
+}
 
 // collectSpendCanaries reads gold for everything the report prints
 // beside the run's own counters.

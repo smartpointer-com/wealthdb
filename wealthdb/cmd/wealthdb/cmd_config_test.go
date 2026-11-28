@@ -35,8 +35,9 @@ func TestConfigNeedsATerminal(t *testing.T) {
 	if code := Run([]string{"-c", cfg, "config"}, in, &so, &se); code != errs.ExitUsage {
 		t.Errorf("exit %d, want %d; stderr %s", code, errs.ExitUsage, se.String())
 	}
-	if !strings.Contains(se.String(), "needs an interactive terminal") {
-		t.Errorf("stderr = %s", se.String())
+	// The command it names reads the run's config.
+	if want := "'" + setupCommand(cfg) + "' needs an interactive terminal"; !strings.Contains(se.String(), want) {
+		t.Errorf("stderr lacks %q: %s", want, se.String())
 	}
 	if _, err := os.Stat(cfg); !os.IsNotExist(err) {
 		t.Errorf("the config was written: %v", err)
@@ -67,7 +68,7 @@ func TestConfigUnknownSection(t *testing.T) {
 				t.Errorf("%s: stderr lacks %q:\n%s", name, want, se.String())
 			}
 		}
-		if strings.Contains(se.String(), "wealthdb config needs an interactive terminal") || so.Len() != 0 {
+		if strings.Contains(se.String(), "' needs an interactive terminal") || so.Len() != 0 {
 			t.Errorf("%s: the section is not checked first:\n%s%s", name, so.String(), se.String())
 		}
 	}

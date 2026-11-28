@@ -285,7 +285,8 @@ func loadTargets(cfg *config.Config, verb string, ids []string) ([]config.Silver
 
 // sources loads each source into db, resetting it first when reset is
 // set, and prints a line per source. A source that fails is reported
-// and does not stop the next; the first failure comes back.
+// and does not stop the next; the first failure comes back. A source
+// whose silver went backwards is named the reload that re-syncs it.
 func (r loadRun) sources(ctx context.Context, ld *loader.Loader, specs []loader.SourceSpec, reset bool) error {
 	var firstErr error
 	failed := func(err error) {
@@ -297,6 +298,9 @@ func (r loadRun) sources(ctx context.Context, ld *loader.Loader, specs []loader.
 		// Reset is best-effort per source: surface failures but keep
 		// going so '-a' isn't blocked by a single bad source.
 		res, stage, err := r.loadLocked(ctx, ld, spec, reset)
+		if errors.Is(err, loader.ErrSilverWentBackwards) {
+			err = fmt.Errorf("%w; run '%s'", err, commandFor(r.configPath, "reload "+spec.ID))
+		}
 		if err != nil {
 			if stage == "" || (stage == "load" && r.verb == "load") {
 				fmt.Fprintf(r.stderr, "%s: %s: %s\n", r.verb, spec.ID, err.Error())

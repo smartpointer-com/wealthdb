@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -55,8 +54,9 @@ a host script to eval. The blocks:
   sources  one line per silver file: the source's id and kind, the
            subsource's kind (empty for a source of one file) and the path
   refresh  one line per collector whose silver the config reads, in
-           config order: its name, the verb that starts it, and the
-           logins of a collector with one silver per login
+           config order: its name, the verb that starts it ({item}
+           standing for a login's name), and the logins of a collector
+           with one silver per login
   collectors
            the name of each collector the setup offers, one per line;
            reads no config`)
@@ -174,7 +174,7 @@ func refreshEnv(cfg *config.Config, stdout io.Writer) {
 	for _, name := range order {
 		c, _ := silver.CollectorNamed(name)
 		fmt.Fprintf(stdout, "WEALTHDB_COLLECTOR=%s WEALTHDB_START=%s WEALTHDB_ITEMS=%s\n",
-			shellSingleQuote(name), shellSingleQuote(cmp.Or(c.Start, "login")),
+			shellSingleQuote(name), shellSingleQuote(c.StartArgs()),
 			shellSingleQuote(strings.Join(items[name], " ")))
 	}
 }

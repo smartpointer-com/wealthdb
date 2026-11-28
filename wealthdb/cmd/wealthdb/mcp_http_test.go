@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -80,6 +81,13 @@ func TestHTTPGuards(t *testing.T) {
 		if code != c.want {
 			t.Errorf("%s: status %d, want %d (%s)", c.name, code, c.want, strings.TrimSpace(body))
 		}
+	}
+	// The refusal names the command that prints the token, and no path:
+	// the caller is no one the server knows yet.
+	if _, body := post(t, srv, "/mcp", "", nil, listTools); !strings.Contains(body,
+		"'wealthdb mcp url' (with the server's -c for a setup of its own) prints it") ||
+		strings.Contains(body, filepath.Dir(cfg)) {
+		t.Errorf("the refusal: %s", body)
 	}
 	// The challenge names the scheme, so a client knows what to send.
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/mcp", strings.NewReader(listTools))

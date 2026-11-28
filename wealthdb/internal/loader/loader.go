@@ -138,9 +138,10 @@ func New(goldDB *sql.DB) *Loader { return &Loader{gold: goldDB} }
 
 // ErrSilverWentBackwards is returned by Load when the silver
 // source reports a LatestChangeNumber strictly less than the
-// stored high_watermark. Per DESIGN.md §8.5 `wealthdb reset <id>`
-// must be run before re-loading.
-var ErrSilverWentBackwards = errors.New("silver went backwards relative to stored watermark; run `wealthdb reset` to re-sync")
+// stored high_watermark. Per DESIGN.md §8.5 the source is reset
+// before it loads again; the caller names the command, which
+// carries the run's config.
+var ErrSilverWentBackwards = errors.New("silver went backwards relative to stored watermark")
 
 // Load runs the full IVM sequence for one silver source. See
 // docs/DESIGN.md §8.1 for the step-by-step. Everything happens

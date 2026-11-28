@@ -83,7 +83,7 @@ type Collector struct {
 	Logins string
 	// Start is what follows `wealthdb-collect <name>` in the command
 	// that starts collecting: the verb and its flags, `{item}` standing
-	// for a per-item login's name. Empty: `login`.
+	// for a per-item login's name. Empty: `login` (StartArgs).
 	Start string
 	// FX: its silver holds exchange rates, so the reports can convert
 	// the currencies they cover.
@@ -92,6 +92,9 @@ type Collector struct {
 	// fills it.
 	Kind string
 }
+
+// StartArgs is the collector's Start, or `login` where it states none.
+func (c Collector) StartArgs() string { return cmp.Or(c.Start, "login") }
 
 // Catalogue is every registered kind's collectors, by group and then by
 // display name.

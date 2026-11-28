@@ -102,7 +102,8 @@ func (f *httpFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if f.auth && !f.authorized(r) {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="wealthdb"`)
-		http.Error(w, "unauthorized: send 'Authorization: Bearer <token>'; 'wealthdb mcp url' prints it", http.StatusUnauthorized)
+		http.Error(w, "unauthorized: send 'Authorization: Bearer <token>'; "+
+			"'wealthdb mcp url' (with the server's -c for a setup of its own) prints it", http.StatusUnauthorized)
 		return
 	}
 	target.handler.ServeHTTP(w, r)

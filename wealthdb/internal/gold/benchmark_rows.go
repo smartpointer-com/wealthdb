@@ -3,8 +3,13 @@ package gold
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 )
+
+// ErrUnknownBenchmark is RunReturnsBenchmark's error for a name gold
+// holds no benchmark of. The caller adds the command that lists them.
+var ErrUnknownBenchmark = errors.New("no benchmark named")
 
 // BenchmarkNames are the benchmarks gold knows, in name order.
 func BenchmarkNames(ctx context.Context, db *sql.DB) ([]string, error) {
@@ -39,7 +44,7 @@ func RunReturnsBenchmark(ctx context.Context, db *sql.DB, p ReturnParams, name s
 		}
 	}
 	if b == nil {
-		return nil, fmt.Errorf("no benchmark named %q; 'wealthdb help benchmarks' lists them", name)
+		return nil, fmt.Errorf("%w %q", ErrUnknownBenchmark, name)
 	}
 	rows := computeReturns(ds, p)
 	bucket := map[int64]*BenchmarkRow{}

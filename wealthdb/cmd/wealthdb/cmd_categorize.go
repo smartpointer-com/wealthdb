@@ -146,7 +146,7 @@ func cmdCategorize(ctx context.Context, g globalFlags, subargs []string, _ io.Re
 		return err
 	}
 
-	opts := categorizeRunOptions{modelFlags: mf, which: backlogOf(*all, *refine)}
+	opts := categorizeRunOptions{modelFlags: mf, which: backlogOf(*all, *refine), configPath: g.ConfigPath}
 	db, dbOpen, err = runCategorizeFamilies(ctx, db, dbOpen, cfg, families, opts, openMode, stdout, stderr)
 	return err
 }
@@ -220,6 +220,9 @@ type categorizeRunOptions struct {
 	// caller of the loop can supply it.
 	call  llmCall
 	which backlog
+	// configPath is the run's config, which a command the run names
+	// carries.
+	configPath string
 }
 
 // runCategorizeFamily plans and runs one family's model pass.
@@ -262,7 +265,7 @@ func runCategorizeFamily(
 			return false, err
 		}
 		if canaries.PairsNotStored {
-			fmt.Fprintln(stderr, pairsNotStoredNote)
+			fmt.Fprintln(stderr, pairsNotStoredNote(opts.configPath))
 		}
 	}
 

@@ -184,6 +184,29 @@ func TestAHostSideCommandSaysWhichSideRunsIt(t *testing.T) {
 	}
 }
 
+// TestHelpForAHostSideCommandPointsAtItsDashH pins the hint `help
+// <name>` gives for each command the wrapper serves: `-h`, the one
+// form every one of their scripts answers. `refresh` reads a bare
+// word such as `help` as a collector's name.
+func TestHelpForAHostSideCommandPointsAtItsDashH(t *testing.T) {
+	t.Parallel()
+	hosts := []string{"web", "mcp", "collect", "refresh"}
+	for _, c := range commandHelps {
+		if c.hostSide && !slices.Contains(hosts, c.name) {
+			t.Errorf("host-side %q has no case here", c.name)
+		}
+	}
+	for _, name := range hosts {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			out := runUsage(t, "help", name)
+			if want := "Use 'wealthdb " + name + " -h' for detailed usage."; !strings.Contains(out, want) {
+				t.Errorf("`wealthdb help %s` does not print %q:\n%s", name, want, out)
+			}
+		})
+	}
+}
+
 // TestHelpForOneCommandNamesIt pins the per-command path, including
 // the holdings views, which are reached through `holdings` and would
 // otherwise read as unknown.

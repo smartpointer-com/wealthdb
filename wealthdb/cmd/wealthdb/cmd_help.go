@@ -120,7 +120,7 @@ var commandHelps = []commandHelp{
 		long:  "Run a collector: `wealthdb collect <source> login`, then `download` and `load`; `wealthdb collect list` names the sources. `wealthdb-collect` is the same command for the default config; after `wealthdb -c <file>`, the collector works in that config's setup. Served by the host-side `wealthdb` wrapper rather than this binary — see collectors/README.md."},
 	{name: "refresh", args: "[--unattended] [<collector>...]", hostSide: true, group: "other",
 		short: "fetch new data from every connected bank, load it, refresh the dashboards (host-side wrapper)",
-		long:  "Check every collector of the config without signing in, run the ones that need a person first (each announced, Enter or s to skip), then the rest, then each collector's load, `wealthdb load -a` and the dashboards' refresh, and print what happened to each. --unattended runs only what needs no person, for a nightly job; --lookback, --dry-run and --no-web as their names say. Served by the host-side `wealthdb` wrapper rather than this binary — see bin/wealthdb-refresh."},
+		long:  "Run every collector of the config. At a terminal, the ones whose sign-in needs a person run first, one at a time, each announced; then the rest, which need no one. Then each collector's load, `wealthdb load -a` and the dashboards' refresh. --unattended runs only what needs no one. Served by the host-side `wealthdb` wrapper rather than this binary — see collectors/README.md."},
 	{name: "mcp-serve", args: "--stdio | --http ADDR", group: "other",
 		short: "the MCP server itself; 'wealthdb mcp' runs and manages it"},
 	{name: "version", group: "other", short: "print the wealthdb version"},
@@ -179,7 +179,7 @@ func cmdHelp(ctx context.Context, g globalFlags, subargs []string, stdin io.Read
 		}
 		switch {
 		case c.hostSide:
-			fmt.Fprintf(stderr, "Use 'wealthdb %s help' for detailed usage.\n%s\n", name, c.detail())
+			fmt.Fprintf(stderr, "Use 'wealthdb %s -h' for detailed usage.\n%s\n", name, c.detail())
 		case name == "help":
 			printGlobalUsage(stderr)
 		case name == "version":

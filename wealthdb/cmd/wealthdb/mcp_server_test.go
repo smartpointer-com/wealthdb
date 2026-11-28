@@ -500,21 +500,29 @@ func TestMCPMissingGold(t *testing.T) {
 		t.Errorf("the stale hint: %q", got)
 	}
 
-	// A path the hint quotes, a single quote of its own included, is
-	// taken out as well.
-	odd := filepath.Join(dir, "it's mine", "wealthdb.cfg")
-	if err := os.MkdirAll(filepath.Dir(odd), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(odd, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s = newTestMCP(odd, false)
-	if _, err = callTool(t, s, "holdings", map[string]any{}); err == nil {
-		t.Fatal("no error")
-	}
-	if got := s.scrubPaths(err.Error()); got != hint {
-		t.Errorf("the hint for a quoted path: %q, want %q", got, hint)
+	// A path the hint quotes is taken out as well: in double quotes, and
+	// in single quotes that a single quote of its own breaks in two.
+	for _, c := range []struct{ folder, quote string }{{"it's mine", `"`}, {"it's $5", `'`}} {
+		odd := filepath.Join(dir, c.folder, "wealthdb.cfg")
+		if !strings.HasPrefix(shellWord(odd), c.quote) {
+			t.Fatalf("%s: shellWord quotes it as %s, want %s", c.folder, shellWord(odd), c.quote)
+		}
+		if err := os.MkdirAll(filepath.Dir(odd), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(odd, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s = newTestMCP(odd, false)
+		if _, err = callTool(t, s, "holdings", map[string]any{}); err == nil {
+			t.Fatal("no error")
+		}
+		if !strings.Contains(err.Error(), "wealthdb -c "+shellWord(odd)+" init") {
+			t.Errorf("%s: the hint does not quote the path as commandFor does: %v", c.folder, err)
+		}
+		if got := s.scrubPaths(err.Error()); got != hint {
+			t.Errorf("the hint for the path in %s: %q, want %q", c.folder, got, hint)
+		}
 	}
 }
 

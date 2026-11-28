@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -211,10 +213,15 @@ func returnsReport(req request, cfg *config.Config) *report {
 			Method: req.method, Period: req.period, Annualize: req.annualize,
 			Netting: req.netting, Inception: req.inception,
 		})
-		if req.benchmark != "" {
-			return gold.RunReturnsBenchmark(ctx, db, p, req.benchmark)
+		if req.benchmark == "" {
+			return gold.RunReturns(ctx, db, p)
 		}
-		return gold.RunReturns(ctx, db, p)
+		rows, err := gold.RunReturnsBenchmark(ctx, db, p, req.benchmark)
+		// The listing a hint names reads the run's config.
+		if errors.Is(err, gold.ErrUnknownBenchmark) {
+			err = fmt.Errorf("%w; '%s' lists them", err, commandFor(req.configPath, "help benchmarks"))
+		}
+		return rows, err
 	}
 	loads := []func(context.Context, *sql.DB) error{loadKinds}
 	// Only an account's entity reads its nickname.

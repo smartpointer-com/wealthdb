@@ -81,7 +81,7 @@ func newOwnHarness(t *testing.T) *harness {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	t.Setenv("WEALTHDB_DATA_ROOT", filepath.Join(dir, "elsewhere"))
 	cfg := filepath.Join(root, "wealthdb.cfg")
-	prog := "wealthdb -c '" + cfg + "'"
+	prog := `wealthdb -c "` + cfg + `"`
 	return &harness{t: t, cfg: cfg, root: root, own: true, program: prog, collectCmd: prog + " collect"}
 }
 
@@ -1318,7 +1318,7 @@ func TestNextSteps(t *testing.T) {
 	}
 	// For a config that is not the default one, each collect command
 	// starts as the caller states it, a per-item one too.
-	const prog = "wealthdb -c '/x/my setup/wealthdb.cfg'"
+	const prog = `wealthdb -c "/x/my setup/wealthdb.cfg"`
 	got = NextSteps(Palette{}, prog+" collect", prog+" load -a", [][]config.Feed{
 		{{Path: filepath.Join(dir, "a.db"), Collector: "ubs-web"}},
 		{{Path: filepath.Join(dir, "first", "first.db"), Collector: "plaid", Item: "first"}},

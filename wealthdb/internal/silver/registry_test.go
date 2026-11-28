@@ -79,3 +79,15 @@ func TestTraitsOf(t *testing.T) {
 		t.Errorf("TraitsOf: typed %+v, plain %+v, nope %+v", TraitsOf("typed"), TraitsOf("plain"), TraitsOf("nope"))
 	}
 }
+
+// TestStartArgs pins the start a collector's command carries: its own,
+// or `login` where it states none.
+func TestStartArgs(t *testing.T) {
+	t.Parallel()
+	if got := (Collector{}).StartArgs(); got != "login" {
+		t.Errorf("no Start: %q, want login", got)
+	}
+	if got := (Collector{Start: "link --item {item}"}).StartArgs(); got != "link --item {item}" {
+		t.Errorf("a Start of its own: %q", got)
+	}
+}

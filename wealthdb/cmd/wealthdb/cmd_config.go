@@ -85,7 +85,8 @@ WEALTHDB_DATA_ROOT, else $XDG_DATA_HOME/wealthdb, else
 		fd := int(f.Fd())
 		if !term.IsTerminal(fd) {
 			return errs.Newf(errs.ExitUsage,
-				"wealthdb config needs an interactive terminal; run it in one, or edit the file (docs/DESIGN.md §5)")
+				"'%s' needs an interactive terminal; run it in one, or edit the file (docs/DESIGN.md §5)",
+				setupCommand(g.ConfigPath))
 		}
 		if os.Getenv("TERM") != "dumb" {
 			tty = rawTerminal{fd: fd}
