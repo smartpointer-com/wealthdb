@@ -10,7 +10,8 @@ set -eu
 
 # The command this run was started by, as an absolute path: the name on
 # PATH, which stays in place when a newer version is installed. A
-# server's LaunchAgent runs it (shared/wrappers/service-lib.sh).
+# server's LaunchAgent or systemd unit runs it
+# (shared/wrappers/service-lib.sh).
 case "$0" in
     /*)  entry="$0" ;;
     */*) entry="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")" ;;
@@ -38,11 +39,11 @@ wealthdb_export_image_tag "$ROOT" || exit 2
 IMAGE="wealthdb:$WEALTHDB_IMAGE_TAG"
 MODE="$(wealthdb_engine_mode "$ROOT")" || exit 2
 
-# `build`, `web`, `mcp` and `collect` are handled here, not by the
-# engine. `build` builds the engine: the image with `docker build`, which
-# it skips when the image was built from the same inputs and no extra
-# argument is given, or the native program with `go build`. The other
-# three are found past the global flags, below.
+# `build`, `web`, `mcp`, `collect` and `refresh` are handled here, not by
+# the engine. `build` builds the engine: the image with `docker build`,
+# which it skips when the image was built from the same inputs and no
+# extra argument is given, or the native program with `go build`. The
+# other four are found past the global flags, below.
 case "${1:-}" in
     build)
         shift
@@ -172,26 +173,27 @@ if [ -n "${WEALTHDB_CONFIG:-}" ]; then ENV_CFG="$(wealthdb_abs_path "$WEALTHDB_C
 # `web`, `mcp`, `collect` and `refresh` run on the host, not in the
 # engine: `web` and `mcp` are the web/ and mcp/ components' lifecycle
 # scripts, `collect` is the collectors' dispatcher, and `refresh` runs
-# every collector of the config, then the loads. Docker is not reachable from
-# inside the engine container, so the servers and the collectors are
-# orchestrated here. (web/, mcp/ and bin/ are siblings of this inner
+# every collector of the config, then the loads. Docker is not reachable
+# from inside the engine container, so the servers and the collectors
+# are orchestrated here. (web/, mcp/ and bin/ are siblings of this inner
 # wealthdb/ dir.) The global flags before the subcommand are the
 # engine's and are dropped. A -c path reaches the script as
 # WEALTHDB_CONFIG, where it reads the config's path.
 # A setup of its own also hands the script its data root and the words
-# a command it prints starts with (wealthdb_export_setup).
-host=
+# a command it prints starts with (wealthdb_export_setup). `refresh` is
+# Python, run on the interpreter ./configure recorded.
+host= py=
 case "$sub" in
     web)     host="$ROOT/web/web" ;;
     mcp)     host="$ROOT/mcp/mcp" ;;
     collect) host="$ROOT/bin/wealthdb-collect" ;;
-    refresh) host="$ROOT/bin/wealthdb-refresh" ;;
+    refresh) host="$ROOT/bin/wealthdb-refresh" py="$(wealthdb_tool "$ROOT" PYTHON python3)" ;;
 esac
 if [ -n "$host" ]; then
     shift "$((lead + 1))"
     if [ "$flag_cfg" = 1 ]; then export WEALTHDB_CONFIG="$CFG"; fi
     wealthdb_export_setup
-    exec "$host" "$@"
+    exec ${py:+"$py"} "$host" "$@"
 fi
 
 mkdir -p "$CFG_DIR" "$DATA_ROOT"

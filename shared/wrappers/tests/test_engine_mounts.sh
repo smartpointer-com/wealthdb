@@ -38,7 +38,7 @@ cp "$ROOT/shared/wrappers/image-tag.sh" "$ROOT/shared/wrappers/engine-mode.sh" "
 # path they are told and their arguments. With STUB_SHOW_SETUP they
 # print what a setup of its own hands them instead of the arguments.
 mkdir -p "$TREE/web" "$TREE/mcp" "$TREE/bin"
-for s in web/web mcp/mcp bin/wealthdb-collect bin/wealthdb-refresh; do
+for s in web/web mcp/mcp bin/wealthdb-collect; do
     cat > "$TREE/$s" <<EOF
 #!/bin/sh
 echo "host:$s"
@@ -53,6 +53,19 @@ for a in "\$@"; do printf '%s\n' "\$a"; done
 EOF
     chmod +x "$TREE/$s"
 done
+# refresh is Python, which the launcher runs on the recorded interpreter.
+cat > "$TREE/bin/wealthdb-refresh" <<'EOF'
+import os, sys
+print("host:bin/wealthdb-refresh")
+print("config:" + os.environ.get("WEALTHDB_CONFIG", "unset"))
+if os.environ.get("STUB_SHOW_SETUP"):
+    for key, var in (("root", "WEALTHDB_DATA_ROOT"), ("collect", "WEALTHDB_COLLECT"), ("program", "WEALTHDB_PROGRAM")):
+        print(f"{key}:" + os.environ.get(var, "unset"))
+    sys.exit(0)
+for a in sys.argv[1:]:
+    print(a)
+EOF
+chmod +x "$TREE/bin/wealthdb-refresh"
 cat > "$TMP/bin/docker" <<'EOF'
 #!/bin/sh
 if [ "$1 $2" = "image inspect" ] && [ -n "${STUB_NO_IMAGE:-}" ]; then
@@ -191,6 +204,17 @@ url" "$(run --config=h.cfg mcp url)"
 is_out "-c FILE refresh reaches its program, with the config" "host:bin/wealthdb-refresh
 config:$TMP/work/h.cfg
 --unattended" "$(run -c h.cfg refresh --unattended)"
+# The Python ./configure recorded runs it, not the first python3 on PATH.
+cat > "$TMP/recorded-python" <<'EOF'
+#!/bin/sh
+echo "the recorded python"
+exec python3 "$@"
+EOF
+chmod +x "$TMP/recorded-python"
+printf 'PYTHON=%s\n' "$TMP/recorded-python" > "$TMP/recorded.mk"
+is_out "refresh runs on the recorded Python" "the recorded python
+host:bin/wealthdb-refresh
+config:unset" "$(WEALTHDB_BUILD_CONFIG="$TMP/recorded.mk" run refresh)"
 is_out "-r -c FILE collect, a later -c left to the collector" "host:bin/wealthdb-collect
 config:$TMP/work/h.cfg
 testcol

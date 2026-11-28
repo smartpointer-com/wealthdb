@@ -5,6 +5,7 @@
 #   wealthdb-collect <source> <login|download|load|prune> [flags]
 #   wealthdb-collect dedup [--data-dir <root>] [--source <name>]
 #   wealthdb-collect list
+#   wealthdb-collect describe <source>...
 #
 # subcommands:
 #   login      sign in to the source (prompts for 2FA)
@@ -24,6 +25,10 @@
 #              subtree under --data-dir (or one --source). Preview with
 #              --dry-run.
 #   list       list the available sources
+#   describe   (top-level) print each named source's declaration, its
+#              collector.py, as one JSON object per line: what its download
+#              signs in with, whether it runs with no one there
+#              (collectorkit.spec). wealthdb refresh reads it.
 #
 # flags:
 #   --secrets-dir <dir>   where credentials / sessions live (default ~/.secrets)
@@ -103,6 +108,24 @@ case "${1:-}" in
     list)
         list_collectors
         exit 0
+        ;;
+    describe)
+        shift
+        [[ $# -gt 0 ]] || { echo "usage: wealthdb-collect describe <source>..." >&2; exit 2; }
+        dirs=()
+        for name in "$@"; do
+            if [[ ! "$name" =~ ^[A-Za-z0-9_-]+$ || ! -f "$COLLECTORS_DIR/$name/collector.py" ]]; then
+                echo "wealthdb-collect: unknown source '$name'." >&2
+                exit 2
+            fi
+            dirs+=("$COLLECTORS_DIR/$name")
+        done
+        # The declarations import collectorkit only, so the host Python
+        # reads them with no venv, as for dedup below.
+        # shellcheck disable=SC1091
+        . "$REPO/shared/wrappers/engine-mode.sh"
+        exec env PYTHONPATH="$REPO/shared/collectorkit:${PYTHONPATH:-}" \
+            "$(wealthdb_tool "$REPO" PYTHON python3)" -m collectorkit.spec describe "${dirs[@]}"
         ;;
     dedup)
         # Host-side sweep over every collector subtree. collectorkit lives at

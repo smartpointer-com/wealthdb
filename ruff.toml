@@ -5,6 +5,8 @@
 # python3.10+ the machine offers, while the Docker images run newer, so
 # syntax newer than 3.10 would break a host-venv collector.
 target-version = "py310"
+# ruff finds Python by extension; these scripts have none.
+extend-include = ["bin/wealthdb-refresh"]
 
 [lint]
 # ruff's defaults (pyflakes, and the pycodestyle errors that are not
