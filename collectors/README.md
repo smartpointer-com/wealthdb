@@ -38,7 +38,8 @@ form and the **input contract** to gold. One silver DB per source.
 ### Every collector at once: `wealthdb refresh`
 
 `wealthdb refresh` runs the lifecycle for every collector whose data the
-config reads, then `wealthdb load -a` and the dashboards' refresh:
+config reads. Then it runs `wealthdb load -a` and the dashboards'
+refresh:
 
 ```sh
 wealthdb refresh                # every collector; sign-ins first, then the rest
@@ -46,18 +47,51 @@ wealthdb refresh --unattended   # only what needs no person, for a nightly job
 wealthdb refresh plaid fred     # some collectors only
 ```
 
-It first asks each collector `login --check`, which signs in to nothing.
-A collector that needs a person to sign in runs first, one at a time,
-each announced (Enter to go on, `s` to skip). The person answers every
-challenge, and the rest then runs alone. Without a terminal, or with
-`--unattended`, such a collector is skipped and named with its command,
-so a scheduled refresh never signs in (root AGENTS.md §2). A collector
-whose check gives no verdict, or that is not set up, is skipped and
-named too. A Plaid login that needs renewing is named with its `link
---item` command. One collector's failure stops none of the others, and
-the summary says what happened to each. The exit status is 0 when
-everything asked ran (a skip for a person included), 4 when a check
-gave no verdict or something came back short, and 1 when a step failed.
+It takes the collectors in config order, and reads each one's
+declaration ([`collector.py`](#the-declaration--collectorpy)):
+
+- A collector with no download (svb, manual) is only loaded.
+- A collector whose download signs in (`unattended=False`) needs a
+  person. It is never checked.
+- Every other collector is asked `login --check`, which signs in nowhere
+  for these. A `0` means ready to download. A `1` or `6` means its
+  sign-in needs a person. A `3`, or no answer within three minutes, is
+  no verdict. Any other status means the check failed.
+- A collector of several logins, such as Plaid, is checked per login.
+  Its healthy logins are downloaded. A login that needs renewing is
+  named with its `link --item` command.
+
+At a terminal, the collectors that need a person run first, one at a
+time. Each is announced (Enter to go on, `s` to skip). It runs its start
+verb, then its download, and every challenge is answered at the
+terminal. Without a terminal, with `--unattended` or with `--dry-run`,
+such a collector is skipped. The summary names it with
+`wealthdb refresh <name>`, to run at a terminal. A collector whose check
+gives no verdict, or that is not set up, is skipped and named too.
+
+After the sign-ins, the rest needs no one. Their downloads get no
+terminal, so nothing can ask for a code. Then come each downloaded
+collector's load and `wealthdb load -a`. Next, the collectors whose
+download reads gold (refdata, for the wanted list) download and load,
+and `wealthdb load -a` runs again. Last, the dashboards refresh when
+they are on and something loaded. One collector's failure stops none of
+the others, and the summary says what happened to each.
+
+So `wealthdb refresh --unattended` signs in nowhere and fires no
+challenge, as root [AGENTS.md](../AGENTS.md) §2 asks of a scheduled
+run.
+
+The exit status:
+
+- `0`: everything asked ran, a skip because a person is needed
+  included;
+- `4`: a check gave no verdict, a collector is not set up, or a
+  download came back short;
+- `1`: a step failed;
+- `2`: a usage error;
+- `130`: stopped with Ctrl-C. The summary still prints.
+
+`wealthdb refresh -h` prints the flags.
 
 ## Two runtimes
 
@@ -200,17 +234,19 @@ Each collector declares itself once, as `SPEC` in its `collector.py`.
 
 - the collector's name and env prefix, as its wrapper sets them;
 - what a download signs in with, and whether it may run with no person
-  present;
+  present (`unattended`);
 - whether a download honours `--lookback` or always fetches the whole
   history;
+- whether a download reads gold (`reads_gold`), so that it runs after
+  the gold merge;
 - the debug subdirs and globs that `prune` reclaims from a complete run.
 
 The file imports only the standard library and collectorkit, so a tool
 reads it without the collector's own dependencies. This prints one JSON
-object per collector:
+object per collector, as `wealthdb refresh` reads them:
 
 ```sh
-python -m collectorkit.spec describe collectors/fred collectors/amex
+wealthdb-collect describe fred amex
 ```
 
 The collectorkit suite checks each declaration against its wrapper's
@@ -442,7 +478,7 @@ are the escape, not opt-ins. The canonical spelling per concept:
 | bronze root (every verb that touches it) | `--bronze-dir` | resolved data dir |
 | documents / heavy detail | fetched by default; opt out with `--no-documents` (and the same `--no-<detail>` pattern for other heavy passes) | **on** |
 | force reload (on `load`) | `--force` — rebuild silver from all bronze; on the load frame the old silver stays in place until the new one is complete; on the load frame and the loaders that call `rebuild.runs_without_bronze`, a warning first names each loaded run whose bronze is gone | off |
-| session probe | `login --check`: exit `0` = credential or session alive, nonzero = not. See [login.py — the session](#loginpy--the-session) for what it reads and for the five collectors that differ. | — |
+| session probe | `login --check`: exit `0` = the credential or session is alive, or there is nothing to sign in to; `1` = dead; `3` = no verdict; `6` = a person has to sign in. See [login.py — the session](#loginpy--the-session) for what it reads and for the five collectors that differ. | — |
 | exit status (`download`, `login --check`) | `collectorkit.cli`: `0` done, `1` failed, `2` usage error, `3` no verdict (a probe that could not run), `4` a download that came back short, `6` a person has to sign in first. A full `login` may give its own codes. `78`: the setup check stopped the verb (see [The setup declaration](#the-setup-declaration--setuptxt)). | — |
 | human-MFA wait | `--mfa-timeout SECONDS` | per source; see the list below |
 | MFA-page-appear wait | `--mfa-page-timeout SECONDS` | per source |
@@ -621,18 +657,30 @@ no browser and fires no MFA. Five collectors differ:
   cheapest answer and maps it onto the exit code. For `finra` that
   answer is a token, and no data is asked.
 
-A sign-in form or a code is submitted with one gesture,
-[`collectorkit.loginform`](../shared/collectorkit/collectorkit/loginform.py)
-`submit_once`: the first control the page shows, and nothing after it, even
-when that gesture raised. A click can raise after it went out, and a second
-submit fires a second push or code.
+A [declaration](#the-declaration--collectorpy) says `unattended=True`
+only when a download signs in nowhere and fires no challenge. For such
+a collector, `wealthdb refresh` reads a `0` as leave to download with
+no one there. A collector whose download signs in says
+`unattended=False`, and `wealthdb refresh` does not ask its check at
+all.
 
-An error can carry the credential: Playwright's request errors print a call
-log with every request header. `collectorkit.cli.configure_logging` sets a
-guard (`guard_errors`) that prints an error which ends the process, and one a
-log line carries, with that call log cut off and URL secrets masked. A
-collector that sets up logging on its own calls `cli.guard_errors()` first;
-the collectorkit suite fails one that does not.
+A sign-in form or a code that goes through
+[`collectorkit.loginform`](../shared/collectorkit/collectorkit/loginform.py)
+`submit_once` is submitted with one gesture. `submit_once` acts on the
+first of its controls that the page shows, and tries none after it, even
+when that gesture raised. A click can raise after it went out, and a
+second submit fires a second push or code.
+
+An error can carry the credential. A Playwright request error prints a
+call log with every request header. `collectorkit.cli.configure_logging`
+sets a guard, `guard_errors`, over two kinds of output:
+
+- an error that ends the process;
+- every log line.
+
+Each prints with its call log cut off and its URL secrets masked. A
+collector that sets up logging on its own calls `cli.guard_errors()`
+first. The collectorkit suite fails one that does not.
 
 The full authentication policy is in root [AGENTS.md](../AGENTS.md) §3.
 

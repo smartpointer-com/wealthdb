@@ -103,9 +103,16 @@ gains, exposure, spending, income, cash flow) read.
 ## 4. The `wealthdb` CLI
 
 `wealthdb` is the single executable. All operations are subcommands.
-The only subcommand that prompts interactively is `wealthdb config`
-(the setup); every other subcommand is fully non-interactive and the
-gold layer never asks for secrets.
+Three of them prompt:
+
+- `wealthdb config`, the setup, asks its questions;
+- `wealthdb collect` reads a code when a collector's sign-in asks for
+  one;
+- `wealthdb refresh`, at a terminal, asks before each sign-in, and the
+  sign-in reads its code.
+
+Every other subcommand is fully non-interactive, and the gold layer
+never asks for secrets.
 
 ### 4.1 Subcommands
 
@@ -136,7 +143,7 @@ wealthdb mcp-serve --stdio | --http ADDR (RO) Serve the read-only reports to AI 
 wealthdb web <verb>                   (host)  The dashboards (web/README.md).
 wealthdb mcp <verb>                   (host)  The MCP server (mcp/README.md).
 wealthdb collect <source> <verb>      (host)  A collector: login, download, load (collectors/README.md).
-wealthdb refresh [<collector>...]     (host)  Every collector of the config, then the loads and the dashboards (collectors/README.md).
+wealthdb refresh [--unattended] [<collector>...] (host) Every collector of the config, then the loads and the dashboards (collectors/README.md).
 wealthdb version                      (RO)    Print the version: a release tag, or `<last release> nightly <commit>`.
 wealthdb help [<subcommand> | filter | benchmarks]
 ```
@@ -147,12 +154,17 @@ the engine binary.
 Four hidden commands serve the host scripts and the collectors.
 `help` does not list them.
 
-- `config-env web|mcp|sources|collectors` prints one block. `web`,
-  `mcp` and `sources` each print a block of the resolved config as
-  shell `KEY=VALUE` lines. The `web` and `mcp` wrappers read their
-  settings through it. `sources` prints one line per silver path, for
-  host scripts. `collectors` reads no config: it prints the name of
-  each collector the setup offers, one per line.
+- `config-env web|mcp|sources|refresh|collectors` prints one block.
+  `web`, `mcp`, `sources` and `refresh` each print a block of the
+  resolved config as shell `KEY=VALUE` lines. The `web` and `mcp`
+  wrappers read their settings through it. `sources` prints one line
+  per silver path, for host scripts. `refresh` prints one line per
+  collector whose silver the config reads, in config order. A line
+  names the collector, the verb that starts it and, for a collector
+  with one silver per login, its logins. In the verb, `{item}` stands
+  for a login's name. `wealthdb refresh` reads it. `collectors` reads
+  no config: it prints the name of each collector the setup offers,
+  one per line.
 - `web-materialize` rewrites the report and serving tables
   ([web/DESIGN.md §8](../../web/DESIGN.md#8-materialized-returns-gains-exposure-yield-and-serving-tables)).
 - `refdata-wanted` prints the wanted list
@@ -186,8 +198,8 @@ gold DB at all.
 These come before the subcommand. A subcommand's own `-r` (on
 `transactions` and `gains realized`) means "newest first".
 
-Before a host-side command (`web`, `mcp`, `collect`), the launcher
-hands a `-c` path on as `WEALTHDB_CONFIG`, so
+Before a host-side command (`web`, `mcp`, `collect`, `refresh`), the
+launcher hands a `-c` path on as `WEALTHDB_CONFIG`, so
 `wealthdb -c <file> web start` reads that config.
 
 #### A setup of its own

@@ -21,9 +21,10 @@ a call waits a few seconds for it to finish, and so does a call that
 starts during a load.
 
 Where the engine is a program on the computer and not a container, the
-server is one too: the same commands, no Docker, and on a Mac it starts
-again at login. The first two points above still hold; the last two are
-the container's. [NATIVE.md](../wealthdb/docs/NATIVE.md) has the
+server is one too. It takes the same commands and needs no Docker.
+Under launchd on a Mac, or systemd on Linux, it starts again at login.
+The first two points above still hold; the last two are the
+container's. [NATIVE.md](../wealthdb/docs/NATIVE.md) has the
 details, and how to run the server on a computer where no one is signed
 in.
 

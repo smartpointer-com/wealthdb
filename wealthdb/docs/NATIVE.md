@@ -21,7 +21,7 @@ answers. This page is about the native engine. The container engine is
 | MCP server (`wealthdb mcp`) | container | program, kept running |
 | Dashboards (`wealthdb web`, Metabase) | container | Java program, kept running |
 | Collectors with a Dockerfile | container | container |
-| Their host-side verbs (`load`, `prune` and `recompress` of schwab-api and fidelity-web) | program | program |
+| Their host-side verbs (`download`, `load`, `prune` and `recompress` of schwab-api; `load`, `prune` and `recompress` of fidelity-web) | program | program |
 | Collectors on a Python venv | program | program |
 
 ## Choosing it
@@ -107,8 +107,8 @@ the signed-in account:
 - Its file is `~/Library/LaunchAgents/com.smartpointer.wealthdb.mcp.plist`
   (`…wealthdb.metabase.plist` for the dashboards). The file holds the
   paths of the `start` that wrote it, the server's data folder among
-  them, and no secret. The server runs in the directory of that
-  `start`.
+  them, and no secret. A relative path in it is written absolute, so
+  the server does not depend on the folder `start` ran in.
 - Its log is `~/Library/Logs/wealthdb/mcp.log` (`metabase.log`). A
   start moves a log of more than 20 MB aside as `mcp.log.1`.
 - `stop` removes the file, so a stopped server stays stopped. A server
@@ -121,9 +121,9 @@ the signed-in account:
   `mcp-<name>.log` ([DESIGN.md §4.2](DESIGN.md#a-setup-of-its-own)). A
   start refuses a name that the server of another setup holds.
 
-On Linux, where systemd's user manager answers (an account with a
-session, on a system that boots with systemd), `start` registers the
-server the same way, as a systemd user unit:
+On Linux, `start` registers the server as a systemd user unit. That
+takes systemd's user manager, which answers for an account with a
+session on a system that boots with systemd:
 
 - Its file is `~/.config/systemd/user/com.smartpointer.wealthdb.mcp.service`
   (`…wealthdb.metabase.service`), enabled so that it starts at login,
@@ -133,7 +133,7 @@ server the same way, as a systemd user unit:
 - `stop` disables the unit and removes the file; a server that the
   config has turned off does the same from inside.
 - A user's units stop at logout unless the account lingers (`loginctl
-  enable-linger`); the next section covers a computer where no one is
+  enable-linger`). The next section covers a computer where no one is
   signed in.
 
 Elsewhere (a container, or no user session), `start` runs the server as
@@ -168,19 +168,24 @@ is read-only as well. What protects the data with either kind:
 - Metabase asks for its login, and reads a snapshot, never the live
   database.
 
-The dashboards are Metabase and its DuckDB driver. The first `wealthdb
-web start` downloads the two files into `~/.cache/wealthdb/metabase/`
-(`$XDG_CACHE_HOME` moves it, and `WEALTHDB_WEB_LIB_DIR` names another
-folder); `wealthdb web build` downloads them ahead of time. An installed
-copy holds no Metabase of its own. The versions and checksums are the
-ones `web/Dockerfile` pins for the image, a download that does not match
-is refused, and a later start downloads again only when a pin has
-moved. Metabase runs in UTC, as its container does.
+The dashboards are Metabase and its DuckDB driver:
+
+- The first `wealthdb web start` downloads the two files into
+  `~/.cache/wealthdb/metabase/`. `$XDG_CACHE_HOME` moves that folder,
+  and `WEALTHDB_WEB_LIB_DIR` names another one.
+- `wealthdb web build` downloads them ahead of time.
+- The versions and checksums are the ones `web/Dockerfile` pins for the
+  image. A download that does not match is refused.
+- A later start downloads again only when a pin has moved.
+
+Metabase runs in UTC, as its container does.
 
 ### A computer where no one is signed in
 
 A LaunchAgent runs only while its account is signed in at the screen.
-On a server, each server program runs under a service manager instead.
+A systemd user unit runs only while its account has a session, unless
+the account lingers. On a server, each server program runs under a
+service manager instead.
 The command to run is the server in the foreground:
 
 ```sh
@@ -256,10 +261,11 @@ make install        # /opt/wealthdb/libexec/wealthdb, linked from /opt/wealthdb/
 
 The copy has the checkout's layout and the built engine. It has no
 Metabase (the dashboards download theirs on first start), no tests, no
-Python environments and no source of the engine. From a git checkout it holds only the files git
-tracks, so nothing git ignores is copied. A version built from a source
-archive of a release states that release: git writes it into
-`wealthdb/.archive-version` when it makes the archive.
+Python environments and no source of the engine. From a git checkout it
+holds only the files git tracks, so nothing git ignores is copied. A
+version built from a source archive of a release states that release:
+git writes it into `wealthdb/.archive-version` when it makes the
+archive.
 
 The copy runs the engine, both servers and the collectors in plain
 Python that need no package. It builds nothing. A collector that runs
@@ -271,29 +277,42 @@ only. A second install replaces the copy as a whole.
 native engine it first stops both servers, when the command in the bin
 directory is this tree's.
 
-For a package, the install is staged: `DESTDIR` puts every file under a
-folder of its own, and the links name the place the package puts them.
-`LIBEXECDIR` moves the copy, `/usr/lib` for a Debian package.
+A package installs from a staged copy. Two variables of `make install`
+make one:
+
+- `DESTDIR` puts every file under a folder of its own. The links still
+  name the place the package puts them.
+- `LIBEXECDIR` moves the copy. A Debian package names `/usr/lib`.
+
 `shared/deb/package.sh` then makes the `.deb` of such a stage:
 
 ```sh
-./configure --engine=native --prefix=/usr
+./configure --engine=native --prefix=/usr PYTHON=/usr/bin/python3 JAVA=/usr/bin/java
 make build-wealthdb
 make install DESTDIR=/tmp/stage LIBEXECDIR=/usr/lib
 WEALTHDB_DEB_MAINTAINER="Name <id+login@users.noreply.github.com>" \
     shared/deb/package.sh 1.2.3 /tmp/stage wealthdb_1.2.3.deb
 ```
 
+`PYTHON` and `JAVA` name paths that every supported Ubuntu release
+has, so the package runs on each.
+
 The package's Maintainer is a GitHub noreply address, so a problem goes
 to the repository's issues.
 
-`shared/deb/build.sh VERSION OUT [REF]` does all of that for a release:
-from git's archive of REF, in an Ubuntu 22.04 container, for x86-64. On
-a Mac with Apple silicon the container is arm64 and builds the x86-64
-engine with Ubuntu's cross compilers. `shared/deb/test-install.sh DEB`
-installs a package with apt on Ubuntu 22.04, 24.04 and 26.04 and checks
-that it runs; it needs an x86-64 machine, and the release check
-(`release-check.yml`) runs both.
+`shared/deb/build.sh VERSION FOLDER [REF]` does all of that for a
+release:
+
+- It builds from git's archive of REF (default `HEAD`), in an Ubuntu
+  22.04 container, for x86-64.
+- It writes `wealthdb_VERSION_amd64.deb` into FOLDER. FOLDER lies
+  under the home folder, which Docker's virtual machine shares.
+- On a Mac with Apple silicon, the container is arm64. It builds the
+  x86-64 engine with Ubuntu's cross compilers.
+
+`shared/deb/test-install.sh DEB` installs a package with apt on Ubuntu
+22.04, 24.04 and 26.04, and checks that it runs. It needs an x86-64
+machine. The release check (`release-check.yml`) runs both scripts.
 
 ## Testing it
 
@@ -311,6 +330,9 @@ runs:
   (`shared/native/e2e.sh`): the demo household, the reports, both
   locks, the MCP server, and the dashboards with every card run. Then
   it uninstalls the copy.
+- It also stages the copy for `/usr`, as a Debian package does,
+  packages it (`shared/deb/package.sh`) and checks what the package
+  holds.
 
 The container runs in a time zone far from UTC, so an instant read as a
 local day fails a test. `shared/native/e2e.sh` also runs outside the

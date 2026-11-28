@@ -326,9 +326,10 @@ AI model included. After an edit of the file by hand,
 `wealthdb config validate` checks it.
 
 Later, `wealthdb refresh` fetches new data from every bank of the
-config, loads it and refreshes the dashboards in one go: the banks that
-need a sign-in first, then the rest. `wealthdb refresh --unattended`
-runs only what needs no sign-in, for a nightly job
+config. It loads the data and refreshes the dashboards in one go. The
+banks that need a person to sign in run first, then the rest.
+`wealthdb refresh --unattended` runs only what needs no one. It signs
+in nowhere and fires no challenge, so it suits a nightly job
 ([collectors/README.md](collectors/README.md#every-collector-at-once-wealthdb-refresh)).
 
 Credentials go in `~/.secrets/<source>.env`; a collector's `login`

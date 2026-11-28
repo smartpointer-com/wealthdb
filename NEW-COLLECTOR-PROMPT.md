@@ -245,7 +245,10 @@ and move on.
    honour parses cleanly and warns loudly, never silently no-ops.
    Exit statuses are collectorkit.cli's: a probe that could not run
    exits 3, never 1 ("dead"), and a download that came back short
-   exits 4. Submit a sign-in form or a code once
+   exits 4. collector.py says `unattended=True` only when a download
+   signs in nowhere and fires no challenge. For such a collector,
+   `wealthdb refresh` reads a `login --check` of 0 as leave to
+   download with no one there. Submit a sign-in form or a code once
    (collectorkit.loginform.submit_once), never with a second gesture
    after one that raised. A Playwright error repeats the request
    headers: cli.configure_logging guards what the process prints, and
@@ -291,12 +294,15 @@ and move on.
    (DESIGN.md §6.3), the import in wealthdb/internal/silver/all (a new
    kind needs no gold migration: a load accepts any registered kind; a
    gold guard test fails when a registered kind has no policy).
-   The Source also states its collector (`Collectors`, a
-   `silver.Collector`: name, display name, group, what it covers, its
-   silver files). That list is what `wealthdb config` offers. make
-   test-wealthdb fails while a collector with a wrapper is in no
-   adapter's list, so that check is red from the scaffold until this
-   phase, and a pull request waits for it.
+   The Source also states its collector in `Collectors`, a
+   `silver.Collector`. It gives the name, display name, group, what
+   it covers and the silver files, and `Start` when the verb that
+   starts collecting is not `login`. `wealthdb config` offers that
+   list. The setup and `wealthdb refresh` build the command that
+   starts a collector from `Start`. make test-wealthdb fails while a
+   collector with a wrapper is in no adapter's list. That check is
+   red from the scaffold until this phase, and a pull request waits
+   for it.
    A deposit or card source declares a `bank.Source`
    (wealthdb/internal/silver/bank) instead of an adapter of its own.
    The change number and window are a `silver.Clock` (`silver.LoadClock`
@@ -306,19 +312,18 @@ and move on.
    rewrites it).
    Map accounts and transactions into the canonical
    enums; unrecognised values fall through to `other` with the raw
-   value in payload — never fail the load (the rule and its
-   departures: wealthdb/docs/DESIGN.md §6.8; on a card ledger `other`
-   reaches neither spending nor the transfer matcher, so amex kinds a
-   row with no usable direction by the sign of its amount).
-   Validation gate: the user rebuilds the engine (make
-   build-wealthdb), adds the new source with `wealthdb config` (it
-   offers the collector once the adapter states it) or by hand in
-   their private wealthdb.cfg (per-deployment config, never committed
-   — schema in wealthdb/docs/DESIGN.md §5), runs the gold load plus a
-   holdings/transactions report against the real silver, and pastes
-   the output; the build is done when that output
-   reconciles against the source's own UI and shows no unexpected
-   `other` fallthroughs.
+   value in payload. Never fail the load. wealthdb/docs/DESIGN.md
+   §6.8 states the rule and its departures.
+   Validation gate, run by the user:
+   1. rebuild the engine (make build-wealthdb);
+   2. add the new source with `wealthdb config`, which offers the
+      collector once the adapter states it, or by hand in the private
+      wealthdb.cfg (per-deployment config, never committed; schema in
+      wealthdb/docs/DESIGN.md §5);
+   3. run the gold load plus a holdings/transactions report against
+      the real silver, and paste the output.
+   The build is done when that output reconciles against the source's
+   own UI and shows no unexpected `other` fallthroughs.
 
 ## Working rules (non-negotiable)
 
@@ -360,8 +365,8 @@ and move on.
   before milestone commits; squash to milestone commits with tight
   WHAT-level messages carrying no user data; never git push.
 - A commit bound for a pull request carries its author's sign-off
-  (git commit -s; CONTRIBUTING.md). The sign-off is the person's own
-  certification, so the agent adds it only when the person says so.
+  (git commit -s; CONTRIBUTING.md). The sign-off is the user's own
+  certification, so the agent adds it only when the user says so.
 - Keep DESIGN.md and AGENTS.md current in the same commit as each
   change: record each live-run root cause as a fleet lesson, and
   correct the allow/forbid surface when discovery reclassifies a
@@ -591,8 +596,9 @@ as hard rules rather than advice.
   reputation typically accrues per account, not per session —
   parallelism does not scale past the gate, and it decays only with
   idle time. **Count the sign-ins a routine run costs**: a `login` →
-  `download` pair is two, and a fleet orchestrator runs that pair for
-  every source, so the budget goes twice as fast as it looks.
+  `download` pair is two. `wealthdb refresh` runs the start verb and
+  then the download of every collector whose download signs in. Where
+  both sign in, the budget goes twice as fast as it looks.
 - **A step-up is not one thing.** A logon response saying "more is
   required" may mean an OTP, a push — or a captcha, which no terminal
   can answer. A CLI 2FA drive must recognise the ones it cannot drive
@@ -620,13 +626,14 @@ as hard rules rather than advice.
   beside the page that listed a fraction of it shows the gap.
 - **A short answer is not an empty one.** A token lapses in the middle
   of a long backfill; a roster page comes back wrong; a listing call
-  fails. Each ends the run or marks it short (exit 4), and none is
-  written down as "nothing there": a 401 or 403 on a data call is the
-  end of the credential, and a listing that failed leaves no file,
-  never an empty one. A roster that fell short of the count it
-  declares is the costly case. A bank source's listing reads in gold
-  as the whole roster, so every account it leaves out is ended
-  (wealthdb/docs/DESIGN.md §6.4).
+  fails. Each ends the run or marks it short (exit 4). None is written
+  down as "nothing there":
+  - a 401 or 403 on a data call is the end of the credential;
+  - a listing that failed leaves no file, never an empty one.
+
+  A roster that fell short of the count it declares is the costly
+  case. A bank source's listing reads in gold as the whole roster, so
+  every account it leaves out is ended (wealthdb/docs/DESIGN.md §6.4).
 - **Cap captured response bodies generously.** A body truncated at a
   round number loses its tail, and the tail of a ledger response is
   exactly what says how far the history reaches — the one measurement
@@ -725,8 +732,8 @@ as hard rules rather than advice.
   UNCONDITIONALLY, not behind `--debug`: the run that hits the drift is
   rarely the one that thought to ask for a capture. Identifiers only,
   never element text — a challenge screen's labels carry the masked
-  destination and the log gets pasted around. Fix a bug in every
-  sibling collector that shares the pattern, in the same commit.
+  destination and the log gets pasted around.
 - **A sibling is a template, not a proof.** A copied shape brings its
   weaknesses along. When a review finds one in the new collector, look
-  for it in the sibling it came from, and fix it there too.
+  for it in the sibling it came from, and fix it there too, in the
+  same commit.
