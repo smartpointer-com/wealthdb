@@ -166,3 +166,23 @@ def test_a_capture_masks_the_login_credentials(tmp_path, monkeypatch):
     (html,) = tmp_path.glob("*-signin.html")
     text = html.read_text()
     assert "example-user" not in text and "example-password" not in text
+
+
+def test_a_challenge_with_no_terminal_needs_a_person(monkeypatch):
+    # With no terminal to type a code into, the sign-in stops at the
+    # challenge at once and says so, rather than reading an empty code.
+    for name in ("capture", "fill_username", "fill_password", "click_login"):
+        monkeypatch.setattr(download, name, lambda *a, **k: None)
+    monkeypatch.setattr(download.time, "sleep", lambda s: None)
+    monkeypatch.setattr(download, "wait_for_signin_or_iua", lambda page, timeout_s: ("signin", None))
+    monkeypatch.setattr(download, "wait_for_mfa_input_or_post_auth",
+                        lambda page, timeout_s: ("mfa", object()))
+    asked = []
+    monkeypatch.setattr(download.cli, "prompt_on_stderr", lambda msg: asked.append(msg) or "")
+    monkeypatch.setattr(download.sys, "stdin", types.SimpleNamespace(isatty=lambda: False))
+    page = types.SimpleNamespace(goto=lambda *a, **k: None)
+    args = types.SimpleNamespace(screenshot_dir=None, vnc=False, mfa_page_timeout=1,
+                                 trust_this_browser=True)
+    with pytest.raises(download.NeedsPerson):
+        download.login(page, args, "user", "secret")
+    assert asked == []

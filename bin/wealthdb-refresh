@@ -8,8 +8,11 @@ The collectors are those whose data the config reads, in config order
 needs:
 
   - no download (svb, manual): it is only loaded;
-  - a download that signs in (not `unattended`): it runs only with a
-    person at a terminal; otherwise it is skipped and named;
+  - a download that signs in on a trusted device (`trusted_device`):
+    at a terminal it runs with the person, as below; otherwise it runs
+    with no terminal, and a lapsed trust ends it at once and names it;
+  - a download that signs in otherwise (not `unattended`): it runs only
+    with a person at a terminal; otherwise it is skipped and named;
   - any other: `login --check` asks for its session and signs in nowhere.
     0 is ready. 1 or 6: the sign-in needs a person, and it runs as the
     one above. 3, or no answer within three minutes: no verdict. Any
@@ -23,8 +26,11 @@ can ask for a code. Then each downloaded collector is loaded and `wealthdb
 load -a` merges what changed. The collectors whose download reads gold
 (refdata's wanted list) run after that merge, with a second `load -a`.
 The dashboards refresh last, when they are on and something loaded. One
-collector's failure never stops the others. The summary names every
-collector, what happened, and the command for each one skipped.
+collector's failure never stops the others. Then `wealthdb-collect dedup`
+shares the identical files of each collector that loaded. The summary
+names every collector, what happened, and the command for each one
+skipped; a last list names each one that needs a person to sign in
+again, its credentials or its device trust lapsed.
 
 `wealthdb refresh -h` prints the flags and the exit status.
 
@@ -62,8 +68,8 @@ EPILOG = """\
 exit status:
   0    everything asked ran; a collector skipped because it needs a person
        counts as ran
-  4    a check gave no verdict, a collector is not set up, or a download
-       came back short
+  4    a check gave no verdict, a collector is not set up or needs a person
+       to sign in again, or a download came back short
   1    a step failed
   2    a usage error
   130  stopped with Ctrl-C; the summary still prints"""
@@ -166,8 +172,9 @@ class Collector:
     name: str
     start: str
     items: list[str]
-    # From its declaration: "load" (no download), "person" (a download
-    # that signs in), or "check".
+    # From its declaration: "load" (no download), "trusted" (a download
+    # that signs in on a trusted device), "person" (one that signs in
+    # otherwise), or "check".
     kind: str = "check"
     reads_gold: bool = False
     # After the checks: "ready", "person", "no-verdict", "not-set-up" or
@@ -188,6 +195,9 @@ class Outcome:
     # A no-verdict or not-set-up skip, or a short download: the run is 4.
     short: bool = False
     failed: bool = False
+    # Its sign-in needs a person again, and no one was there: named in
+    # the last list, and the run is 4.
+    needs_you: bool = False
 
 
 def collectors() -> list[Collector]:
@@ -233,6 +243,8 @@ def declare(every: list[Collector]) -> None:
             sys.exit(f"wealthdb refresh: {c.name} declares nothing")
         if spec["window"] is None:
             c.kind = "load"
+        elif spec.get("trusted_device"):
+            c.kind = "trusted"
         elif not spec["unattended"]:
             c.kind = "person"
         c.reads_gold = bool(spec.get("reads_gold"))
@@ -308,6 +320,10 @@ class Refresh:
         self.result: dict[str, Outcome] = {}
         self.to_load: list[Collector] = []
         self.gold: list[int] = []
+        # The collectors with a download that loaded, and dedup's status
+        # for each.
+        self.loaded: list[str] = []
+        self.dedup: list[tuple[str, int]] = []
         self.web: int | None = None
         self.attended = (
             not args.unattended
@@ -334,7 +350,9 @@ class Refresh:
         people = [
             c
             for c in self.every
-            if c.kind == "person" or (c.kind == "check" and c.state == "person")
+            if c.kind == "person"
+            or (c.kind == "trusted" and (self.attended or self.args.dry_run))
+            or (c.kind == "check" and c.state == "person")
         ]
         signed_in = False
         for c in people:
@@ -344,8 +362,12 @@ class Refresh:
                 "\nrefresh: every sign-in is done; the rest needs no one.", flush=True
             )
 
+        # With no one there, a sign-in on a trusted device runs with the
+        # rest: no terminal, and a lapsed trust ends it at once.
+        asked = {c.name for c in people}
         for c in self.every:
-            if c.state == "ready" and not c.reads_gold:
+            runs = c.state == "ready" or (c.kind == "trusted" and c.name not in asked)
+            if runs and not c.reads_gold:
                 self.download(c)
             elif c.kind == "load":
                 if self.args.dry_run:
@@ -358,6 +380,14 @@ class Refresh:
         for c in later:
             self.download(c)
         self.load_all()
+
+        # Every run that loaded is complete and quiet now: its files that
+        # match an earlier run's are shared (collectorkit.dedup).
+        if self.loaded:
+            self.step("dedup")
+        for name in self.loaded:
+            rc = run(["collect", "dedup", "--source", name, "--min-age-hours", "0"])
+            self.dedup.append((name, rc))
 
         if (
             self.gold
@@ -397,22 +427,32 @@ class Refresh:
         later = f"At a terminal, run: {program()} refresh {name}"
         if c.items:
             # A login of several renews with a command of its own.
-            self.result[name] = Outcome("skipped", c.said)
+            self.result[name] = Outcome("skipped", c.said, needs_you=True)
             return False
         if c.kind == "person":
             why, question = (
                 "its download signs in",
                 "its download signs in, and may ask you for a code or a push",
             )
+        elif c.kind == "trusted":
+            why, question = (
+                "its download signs in on a trusted device",
+                "its download signs in on a trusted device, and asks for a code "
+                "only if the trust has lapsed",
+            )
         else:
             why = question = f"the sign-in needs you ({c.said})"
         if not self.attended:
-            if self.args.dry_run and c.kind == "person":
+            if self.args.dry_run and c.kind in ("person", "trusted"):
                 self.result[name] = Outcome(
                     "skipped", f"its download signs in, a dry run too. {later}"
                 )
             else:
-                self.result[name] = Outcome("skipped", f"{why}. {later}")
+                # A session that lapsed needs the person again; a collector
+                # that always signs in waits for a run at a terminal.
+                self.result[name] = Outcome(
+                    "skipped", f"{why}. {later}", needs_you=c.kind == "check"
+                )
             return False
         if not ask(f"\n{name}: {question}.\nEnter to sign in now, s to skip: "):
             self.result[name] = Outcome("skipped", f"skipped at the prompt. {later}")
@@ -454,13 +494,16 @@ class Refresh:
                 why.removeprefix("; "),
                 short=short,
                 failed=c.others_state == "failed",
+                needs_you=c.others_state == "person",
             )
             if not self.args.dry_run:
                 self.to_load.append(c)
         elif rc == EXIT_NEEDS_PERSON:
             self.result[name] = Outcome(
                 "skipped",
-                f"its download needs a person to sign in. At a terminal, run: {program()} refresh {name}",
+                "its sign-in needs a person again: its credentials or its device "
+                f"trust have lapsed. At a terminal, run: {program()} refresh {name}",
+                needs_you=True,
             )
         elif rc == EXIT_NOT_SET_UP:
             self.result[name] = Outcome(
@@ -482,6 +525,8 @@ class Refresh:
                 loaded = True
                 before = self.result.get(c.name, Outcome(""))
                 self.result[c.name] = dataclasses.replace(before, state="loaded")
+                if c.kind != "load":
+                    self.loaded.append(c.name)
             else:
                 others = f"; {c.others}" if c.others else ""
                 self.result[c.name] = Outcome(
@@ -495,7 +540,8 @@ class Refresh:
     def summary(self) -> None:
         print("\nrefresh: summary")
         width = max(
-            len(n) for n in [c.name for c in self.every] + ["gold", "dashboards"]
+            len(n)
+            for n in [c.name for c in self.every] + ["gold", "dedup", "dashboards"]
         )
         for c in self.every:
             o = self.result.get(c.name, Outcome("not run"))
@@ -513,6 +559,14 @@ class Refresh:
                 else f"loaded (load -a{again})"
             )
             print(f"  {'gold':<{width}}  {state}")
+        if self.dedup:
+            failed_dedup = [f"{n} (exit {rc})" for n, rc in self.dedup if rc != 0]
+            state = (
+                f"failed for {', '.join(failed_dedup)}"
+                if failed_dedup
+                else f"done for {len(self.dedup)} collector(s)"
+            )
+            print(f"  {'dedup':<{width}}  {state}")
         if self.web is not None:
             state = (
                 "refreshed"
@@ -520,16 +574,27 @@ class Refresh:
                 else f"failed (web refresh exit {self.web})"
             )
             print(f"  {'dashboards':<{width}}  {state}")
+        needed = [
+            (c.name, self.result[c.name])
+            for c in self.every
+            if c.name in self.result and self.result[c.name].needs_you
+        ]
+        if needed:
+            sys.stdout.flush()
+            print("\nrefresh: these need a person to sign in again", file=sys.stderr)
+            for name, o in needed:
+                print(f"  {name:<{width}}  {o.why}", file=sys.stderr)
 
     def status(self) -> int:
         outcomes = self.result.values()
         if (
             any(o.failed for o in outcomes)
             or any(rc != 0 for rc in self.gold)
+            or any(rc != 0 for _, rc in self.dedup)
             or self.web not in (None, 0)
         ):
             return 1
-        if any(o.short for o in outcomes):
+        if any(o.short or o.needs_you for o in outcomes):
             return EXIT_SHORT
         return 0
 
@@ -563,7 +628,8 @@ def main(argv: list[str]) -> int:
     p.add_argument(
         "--unattended",
         action="store_true",
-        help="run nothing that needs a person, for a nightly job: it signs in nowhere",
+        help="for a nightly job: nothing waits for a person. Only a sign-in on a "
+        "trusted device runs, and one whose trust has lapsed is named at the end",
     )
     p.add_argument(
         "--lookback",

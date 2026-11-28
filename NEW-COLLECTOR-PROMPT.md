@@ -248,7 +248,10 @@ and move on.
    exits 4. collector.py says `unattended=True` only when a download
    signs in nowhere and fires no challenge. For such a collector,
    `wealthdb refresh` reads a `login --check` of 0 as leave to
-   download with no one there. Submit a sign-in form or a code once
+   download with no one there. It says `trusted_device=True` when a
+   download signs in on a trusted device and, with no terminal, exits 6
+   at a challenge instead of waiting: `wealthdb refresh --unattended`
+   then runs it. Submit a sign-in form or a code once
    (collectorkit.loginform.submit_once), never with a second gesture
    after one that raised. A Playwright error repeats the request
    headers: cli.configure_logging guards what the process prints, and
@@ -522,7 +525,10 @@ as hard rules rather than advice.
 - **A probe has three answers.** `login --check` says alive, dead, or
   that it could not tell (exit 3): no network, a site outage, a browser
   that did not start. An outage reported as a dead session sends a
-  person to sign in for nothing.
+  person to sign in for nothing. A probe signs in nowhere, unless nothing short of a sign-in tells
+  whether the credentials work. Then it may submit the sign-in form on a
+  trusted device, as long as it sends no code and fires no challenge
+  (root AGENTS.md §2).
 
 ### Browser mechanics
 

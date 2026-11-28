@@ -3130,9 +3130,15 @@ def wait_for_post_auth_url(page, timeout_s):
 # Top-level orchestration
 # ---------------------------------------------------------------------------
 
+class NeedsPerson(Exception):
+    """The sign-in asks for a 2FA code, and no terminal can answer it."""
+
+
 def login(page, args, username, password):
     """Drive the SPA login: IUA → credentials → 2FA → post-auth.
-    Returns True on success, False on failure."""
+    Returns True on success, False on failure. Raises NeedsPerson when
+    a 2FA challenge comes with no terminal to answer it: the browser's
+    trust has lapsed, and a run at a terminal answers it."""
     log.info("navigating to %s", SIGNIN_URL)
     page.goto(SIGNIN_URL, wait_until="domcontentloaded")
     capture(page, args.screenshot_dir, "01-initial-load")
@@ -3240,6 +3246,11 @@ def login(page, args, username, password):
         return True
     if kind == "mfa":
         capture(page, args.screenshot_dir, "05-mfa-page")
+        if not sys.stdin.isatty():
+            raise NeedsPerson(
+                "Fidelity asks for a 2FA code, and no terminal can answer "
+                "it: the trust in this browser has lapsed. A run at a "
+                "terminal answers the code and renews the trust.")
         if args.trust_this_browser:
             ensure_trust_browser_checked(page)
         else:
@@ -3363,8 +3374,12 @@ def run_oneshot(args):
     with open_camoufox_context(args.profile_dir, args.trace) as context:
         try:
             page = open_page(context)
-            if not login(page, args, username, password):
-                return cli.EXIT_NO_VERDICT
+            try:
+                if not login(page, args, username, password):
+                    return cli.EXIT_NO_VERDICT
+            except NeedsPerson as exc:
+                log.error("%s", exc)
+                return cli.EXIT_NEEDS_PERSON
             # Sign-in done: from here a DOM snapshot can only catch account
             # data, which the trace already holds, so the walk gets the
             # richer artefact.

@@ -161,6 +161,9 @@ wealthdb-collect fidelity-web prune --dry-run              # preview the disk re
   `<run>/screenshots/`. `load` never reads them.
 - `download` exits 4 when a phase came back short. The dump stays
   loadable ([DESIGN.md §2.1](DESIGN.md#21-coverage-status-and-the-exit-code--three-different-questions)).
+- With no terminal, a 2FA challenge ends `download` at once with exit 6:
+  the trust in its browser has lapsed, and a run at a terminal answers
+  the code.
 
 ### VNC sign-in
 

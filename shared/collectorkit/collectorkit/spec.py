@@ -50,8 +50,14 @@ class Collector:
 
     ``unattended`` is true only for a download that signs in nowhere and
     fires no challenge, so it may run with no person present (AGENTS.md
-    §2). ``reads_gold`` is true for a download that reads gold (refdata's
-    wanted list): an orchestrator runs it after the gold merge.
+    §2). ``trusted_device`` is true for a download that signs in on a
+    device the source trusts: while the trust holds it fires no
+    challenge, and with no terminal a challenge ends it at once with exit
+    6 (a person has to sign in) instead of waiting for an answer. So an
+    unattended run may start it, and a lapsed trust only names the
+    collector. ``reads_gold`` is true for a download that reads gold
+    (refdata's wanted list): an orchestrator runs it after the gold
+    merge.
     ``debug_subdirs`` and ``debug_globs`` name the debug artefacts
     ``prune`` reclaims from a complete run (see
     :class:`collectorkit.prune.PruneConfig`).
@@ -63,6 +69,7 @@ class Collector:
     window: str | None
     debug_subdirs: tuple[str, ...] = (SCREENSHOTS_DIR,)
     debug_globs: tuple[str, ...] = ()
+    trusted_device: bool = False
     reads_gold: bool = False
 
     def __post_init__(self) -> None:
@@ -72,6 +79,10 @@ class Collector:
         if self.window is not None and self.window not in WINDOWS:
             raise ValueError(f"{self.name}: window must be one of "
                              f"{WINDOWS} or None, not {self.window!r}")
+        if self.trusted_device and (self.unattended or self.window is None):
+            raise ValueError(f"{self.name}: a download on a trusted device "
+                             "signs in, so it is not unattended, and it "
+                             "needs a window")
         if self.reads_gold and self.window is None:
             raise ValueError(f"{self.name}: a collector with no download "
                              "reads no gold")

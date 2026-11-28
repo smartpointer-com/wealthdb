@@ -43,7 +43,7 @@ refresh:
 
 ```sh
 wealthdb refresh                # every collector; sign-ins first, then the rest
-wealthdb refresh --unattended   # only what needs no person, for a nightly job
+wealthdb refresh --unattended   # nothing waits for a person, for a nightly job
 wealthdb refresh plaid fred     # some collectors only
 ```
 
@@ -51,8 +51,13 @@ It takes the collectors in config order, and reads each one's
 declaration ([`collector.py`](#the-declaration--collectorpy)):
 
 - A collector with no download (svb, manual) is only loaded.
-- A collector whose download signs in (`unattended=False`) needs a
-  person. It is never checked.
+- A collector whose download signs in on a trusted device
+  (`trusted_device`: amex, firstcitizens, fidelity-web) is never
+  checked. At a terminal it runs with the person, like the next kind.
+  Without one, it runs with the rest: while the trust holds it fires no
+  challenge, and a lapsed trust ends its download at once.
+- A collector whose download signs in otherwise (`unattended=False`)
+  needs a person every time. It is never checked.
 - Every other collector is asked `login --check`, which signs in nowhere
   for these. A `0` means ready to download. A `1` or `6` means its
   sign-in needs a person. A `3`, or no answer within three minutes, is
@@ -66,27 +71,37 @@ time. Each is announced (Enter to go on, `s` to skip). It runs its start
 verb, then its download, and every challenge is answered at the
 terminal. Without a terminal, with `--unattended` or with `--dry-run`,
 such a collector is skipped. The summary names it with
-`wealthdb refresh <name>`, to run at a terminal. A collector whose check
-gives no verdict, or that is not set up, is skipped and named too.
+`wealthdb refresh <name>`, to run at a terminal. A dry run also leaves
+out the collectors on a trusted device, since their dry run signs in. A
+collector whose check gives no verdict, or that is not set up, is
+skipped and named too.
 
 After the sign-ins, the rest needs no one. Their downloads get no
 terminal, so nothing can ask for a code. Then come each downloaded
 collector's load and `wealthdb load -a`. Next, the collectors whose
 download reads gold (refdata, for the wanted list) download and load,
-and `wealthdb load -a` runs again. Last, the dashboards refresh when
-they are on and something loaded. One collector's failure stops none of
-the others, and the summary says what happened to each.
+and `wealthdb load -a` runs again. Then `wealthdb-collect dedup` shares
+the identical files of each collector that loaded. Last, the dashboards
+refresh when they are on and something loaded. One collector's failure
+stops none of the others, and the summary says what happened to each.
 
-So `wealthdb refresh --unattended` signs in nowhere and fires no
-challenge, as root [AGENTS.md](../AGENTS.md) §2 asks of a scheduled
-run.
+A last list names each collector whose sign-in needs a person again,
+with the command to run at a terminal:
+
+- a session whose check said it lapsed, with no one there;
+- a download that exits `6`, such as a trusted device whose trust has
+  lapsed;
+- a Plaid login that needs renewing.
+
+So `wealthdb refresh --unattended` never waits for a person and fires
+no challenge that needs one. It signs in only on a trusted device.
 
 The exit status:
 
-- `0`: everything asked ran, a skip because a person is needed
-  included;
-- `4`: a check gave no verdict, a collector is not set up, or a
-  download came back short;
+- `0`: everything asked ran, a collector that runs only at a terminal
+  skipped included;
+- `4`: a check gave no verdict, a collector is not set up or needs a
+  person to sign in again, or a download came back short;
 - `1`: a step failed;
 - `2`: a usage error;
 - `130`: stopped with Ctrl-C. The summary still prints.
@@ -235,6 +250,9 @@ Each collector declares itself once, as `SPEC` in its `collector.py`.
 - the collector's name and env prefix, as its wrapper sets them;
 - what a download signs in with, and whether it may run with no person
   present (`unattended`);
+- whether a download signs in on a trusted device (`trusted_device`):
+  with the trust it fires no challenge, and with no terminal a lapsed
+  trust ends it with exit `6`;
 - whether a download honours `--lookback` or always fetches the whole
   history;
 - whether a download reads gold (`reads_gold`), so that it runs after
@@ -635,7 +653,7 @@ Where a static credential is the session (fred's API key, ubs-psn's RSA
 key), that call is the cheapest authenticated read. schwab-api reports
 its token file's age. It then refreshes the access token from that file
 the way `download` does and calls `/accounts/accountNumbers`. It opens
-no browser and fires no MFA. Five collectors differ:
+no browser and fires no MFA. Six collectors differ:
 
 - **fidelity-web** has no session to probe. Its session lasts as long as
   the browser, so its `login` is a no-op that keeps an orchestrator's
@@ -644,6 +662,10 @@ no browser and fires no MFA. Five collectors differ:
 - **schwab-web** has no session to probe either. `download` signs in and
   keeps nothing for a later run, so its `login` is the same no-op, and
   its `--check` the same 6.
+- **firstcitizens** has nothing short of a sign-in that tells whether its
+  device trust holds. Its `--check` submits the sign-in form on the
+  trusted device: a real session that sends no code and fires no MFA,
+  which root [AGENTS.md](../AGENTS.md) §2 allows for such a collector.
 - **amex** spends a sign-in on its cheapest authenticated call, and
   sign-ins are its scarce resource. Its `--check` reads the device-trust
   cookie from the profile's Firefox jar on disk instead. It opens no
@@ -662,7 +684,9 @@ only when a download signs in nowhere and fires no challenge. For such
 a collector, `wealthdb refresh` reads a `0` as leave to download with
 no one there. A collector whose download signs in says
 `unattended=False`, and `wealthdb refresh` does not ask its check at
-all.
+all. It also says `trusted_device=True` when its download signs in on a
+trusted device and, with no terminal, exits `6` at a challenge instead
+of waiting for an answer.
 
 A sign-in form or a code that goes through
 [`collectorkit.loginform`](../shared/collectorkit/collectorkit/loginform.py)

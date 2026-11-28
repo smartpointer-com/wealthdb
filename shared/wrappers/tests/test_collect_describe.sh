@@ -17,10 +17,10 @@ fields="$(printf '%s\n' "$out" | python3 -c '
 import json, sys
 for line in sys.stdin:
     s = json.loads(line)
-    print(s["name"], s["unattended"], s["window"], s["reads_gold"])')"
-want="amex False bounded False
-refdata True full True
-svb False None False"
+    print(s["name"], s["unattended"], s["trusted_device"], s["window"], s["reads_gold"])')"
+want="amex False True bounded False
+refdata True False full True
+svb False False None False"
 [ "$fields" = "$want" ] && ok "one line per collector, in the order named, with what refresh reads" ||
     bad "describe's fields: $fields"
 

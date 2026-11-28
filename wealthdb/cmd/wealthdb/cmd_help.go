@@ -120,7 +120,7 @@ var commandHelps = []commandHelp{
 		long:  "Run a collector: `wealthdb collect <source> login`, then `download` and `load`; `wealthdb collect list` names the sources. `wealthdb-collect` is the same command for the default config; after `wealthdb -c <file>`, the collector works in that config's setup. Served by the host-side `wealthdb` wrapper rather than this binary — see collectors/README.md."},
 	{name: "refresh", args: "[--unattended] [<collector>...]", hostSide: true, group: "other",
 		short: "fetch new data from every connected bank, load it, refresh the dashboards (host-side wrapper)",
-		long:  "Run every collector of the config. At a terminal, the ones whose sign-in needs a person run first, one at a time, each announced; then the rest, which need no one. Then each collector's load, `wealthdb load -a` and the dashboards' refresh. --unattended runs only what needs no one. Served by the host-side `wealthdb` wrapper rather than this binary — see collectors/README.md."},
+		long:  "Run every collector of the config. At a terminal, the ones whose sign-in needs a person run first, one at a time, each announced; then the rest, which need no one. Then each collector's load, `wealthdb load -a`, dedup and the dashboards' refresh. --unattended never waits for a person, and names at the end each sign-in that needs one again. Served by the host-side `wealthdb` wrapper rather than this binary — see collectors/README.md."},
 	{name: "mcp-serve", args: "--stdio | --http ADDR", group: "other",
 		short: "the MCP server itself; 'wealthdb mcp' runs and manages it"},
 	{name: "version", group: "other", short: "print the wealthdb version"},

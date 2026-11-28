@@ -43,6 +43,8 @@ def test_the_defaults_reclaim_screenshots_only():
     {"window": "partial"},
     {"window": None},                  # unattended with no download
     {"unattended": False, "window": None, "reads_gold": True},
+    {"trusted_device": True},          # a trusted device signs in
+    {"unattended": False, "window": None, "trusted_device": True},
     {"env_prefix": "acme"},
     {"env_prefix": "ACME-BANK"},
 ])
@@ -63,6 +65,8 @@ def test_the_fleet_declares_what_an_orchestrator_reads():
     for name in ("amex", "chase", "fidelity-web", "firstcitizens", "raiffeisen_at",
                  "schwab-web", "ubs-web"):
         assert not specs[name].unattended, name
+    assert {n for n, s in specs.items() if s.trusted_device} == {
+        "amex", "fidelity-web", "firstcitizens"}
 
 
 def test_paths_derive_from_the_name(tmp_path):
@@ -100,11 +104,12 @@ def test_describe_prints_one_json_object_per_collector(tmp_path, capsys):
     assert [json.loads(line) for line in lines] == [
         {"name": "acme", "env_prefix": "ACME", "session": "profile",
          "unattended": False, "window": "full", "debug_subdirs": [],
-         "debug_globs": ["raw/*.html"], "reads_gold": False},
+         "debug_globs": ["raw/*.html"], "trusted_device": False,
+         "reads_gold": False},
         {"name": "other", "env_prefix": "OTHER", "session": "none",
          "unattended": False, "window": None,
          "debug_subdirs": [debugcap.SCREENSHOTS_DIR], "debug_globs": [],
-         "reads_gold": False}]
+         "trusted_device": False, "reads_gold": False}]
 
 
 def test_load_refuses_a_dir_without_a_declaration(tmp_path):

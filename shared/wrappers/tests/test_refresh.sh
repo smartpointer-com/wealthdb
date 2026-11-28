@@ -3,7 +3,9 @@
 # records every call and answers as each case asks:
 #   - each collector's declaration decides its run: one with no download
 #     is only loaded; one whose download signs in is never checked, and
-#     runs only at a terminal; every other one is checked first;
+#     runs only at a terminal; one that signs in on a trusted device runs
+#     at a terminal with the person, else with no terminal; every other
+#     one is checked first;
 #   - a ready one is downloaded and loaded, then `load -a`; one whose
 #     download reads gold runs after it, with a second `load -a`; then
 #     the dashboards' refresh when they are on;
@@ -14,6 +16,9 @@
 #     the others;
 #   - a check with no verdict, a collector not set up, and a check that
 #     does not answer are skipped and named; any other check status fails;
+#   - each collector that loaded is deduplicated at the end;
+#   - a sign-in that needs a person again, with no one there, is named in
+#     a last list, and makes the run 4;
 #   - a failed step fails the run (1), a short download or a skip that is
 #     no one's choice makes it 4, a usage error 2, Ctrl-C 130;
 #   - --dry-run, --lookback, --no-web and named collectors.
@@ -39,11 +44,12 @@ case "$1 $2" in
     "config-env web") echo "WEALTHDB_WEB_ENABLED=${STUB_WEB:-1}"; exit 0 ;;
     "load -a") exit "${STUB_GOLD:-0}" ;;
     "web refresh") exit "${STUB_WEB_REFRESH:-0}" ;;
+    "collect dedup") exit "${STUB_DEDUP:-0}" ;;
     "collect describe")
         if [ -n "${STUB_DESCRIBE_RC:-}" ]; then echo "describe: no declaration" >&2; exit "$STUB_DESCRIBE_RC"; fi
         shift 2
         for n in "$@"; do
-            awk -v n="$n" '$1 == n { printf "{\"name\": \"%s\", \"unattended\": %s, \"window\": %s, \"reads_gold\": %s}\n", $1, $2, $3, $4 }' "$STUB_SPECS"
+            awk -v n="$n" '$1 == n { printf "{\"name\": \"%s\", \"unattended\": %s, \"window\": %s, \"reads_gold\": %s, \"trusted_device\": %s}\n", $1, $2, $3, $4, $5 }' "$STUB_SPECS"
         done
         exit 0 ;;
     collect\ *)
@@ -66,20 +72,23 @@ WEALTHDB_COLLECTOR='ready' WEALTHDB_START='login' WEALTHDB_ITEMS=''
 WEALTHDB_COLLECTOR='person' WEALTHDB_START='login' WEALTHDB_ITEMS=''
 WEALTHDB_COLLECTOR='quiet' WEALTHDB_START='login' WEALTHDB_ITEMS=''
 WEALTHDB_COLLECTOR='signs' WEALTHDB_START='login' WEALTHDB_ITEMS=''
+WEALTHDB_COLLECTOR='trust' WEALTHDB_START='login' WEALTHDB_ITEMS=''
 WEALTHDB_COLLECTOR='paper' WEALTHDB_START='login' WEALTHDB_ITEMS=''
 WEALTHDB_COLLECTOR='plaid' WEALTHDB_START='link --item {item}' WEALTHDB_ITEMS='first second'
 WEALTHDB_COLLECTOR='wanted' WEALTHDB_START='login' WEALTHDB_ITEMS=''
 EOF
-# name, unattended, window, reads_gold: as `wealthdb-collect describe`.
+# name, unattended, window, reads_gold, trusted_device: as
+# `wealthdb-collect describe`.
 SPECS="$TMP/specs"
 cat > "$SPECS" <<'EOF'
-ready true "bounded" false
-person true "bounded" false
-quiet true "bounded" false
-signs false "bounded" false
-paper false null false
-plaid true "bounded" false
-wanted true "full" true
+ready true "bounded" false false
+person true "bounded" false false
+quiet true "bounded" false false
+signs false "bounded" false false
+trust false "bounded" false true
+paper false null false false
+plaid true "bounded" false false
+wanted true "full" true false
 EOF
 export WEALTHDB_ENTRY="$STUB" STUB_LIST="$LIST" STUB_SPECS="$SPECS" STUB_LOG="$TMP/log"
 export STUB_CHECK_PERSON=1 STUB_CHECK_QUIET=3 STUB_CHECK_PLAID_SECOND=1
@@ -102,12 +111,14 @@ last_check="$(grep -n 'login --check' "$STUB_LOG" | tail -n 1 | cut -d: -f1)"
 [ "$(grep -c 'login --check' "$STUB_LOG")" = 6 ] && [ "${last_check:-0}" -lt "${first_dl:-0}" ] &&
     ok "every collector that has a session is checked first" || bad "the checks: $(calls)"
 lacks "one whose download signs in is never checked, nor run" "collect signs" "$(calls)"
+lacks "one on a trusted device is not checked" "collect trust login" "$(calls)"
 lacks "one with no download is neither checked nor downloaded" "collect paper download" "$(calls)"
 has "a login of several is checked on its own" "collect plaid login --check --item second|" "$(calls)"
-has "the ready ones download, the ready login alone, then each loads, then gold" \
-    "collect ready download|collect plaid download --item first|collect ready load|collect paper load|collect plaid load|load -a|" "$(calls)"
-has "one whose download reads gold runs after, with gold again, then the dashboards" \
-    "load -a|collect wanted download|collect wanted load|load -a|config-env web|web refresh|" "$(calls)"
+has "the ready ones and the trusted one download, the ready login alone; each loads; gold" \
+    "collect ready download|collect trust download|collect plaid download --item first|collect ready load|collect trust load|collect paper load|collect plaid load|load -a|" "$(calls)"
+has "one whose download reads gold runs after, with gold again, then dedup, then the dashboards" \
+    "load -a|collect wanted download|collect wanted load|load -a|collect dedup --source ready --min-age-hours 0|collect dedup --source trust --min-age-hours 0|collect dedup --source plaid --min-age-hours 0|collect dedup --source wanted --min-age-hours 0|config-env web|web refresh|" "$(calls)"
+lacks "one with no download is not deduplicated" "dedup --source paper" "$(calls)"
 lacks "the one that needs a person is not signed in" "collect person login|" "$(calls)"
 lacks "...nor downloaded" "collect person download" "$(calls)"
 [ ! -s "$STUB_LOG.tty" ] && ok "no step gets a terminal" || bad "a step got the terminal: $(cat "$STUB_LOG.tty")"
@@ -120,21 +131,37 @@ has "the login to renew is named with its command" \
     "plaid loaded the login second needs renewing (plaid: login said its last line). Run: wealthdb-collect plaid link --item second" "$out"
 has "the summary names gold, merged twice" "gold loaded (load -a, and again after the collectors that read gold)" "$out"
 has "...and the dashboards" "dashboards refreshed" "$out"
+has "...and dedup" "dedup done for 4 collector(s)" "$out"
+has "a last list names what needs a person again" "refresh: these need a person to sign in again" "$out"
+has "...the lapsed session" "person the sign-in needs you (person: login said its last line)." "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
+has "...and the login to renew" "plaid the login second needs renewing" "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
+lacks "...not the one that always needs a terminal" "signs " "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
 
 echo "--unattended:"
 STUB_CHECK_QUIET=0 refresh --unattended
-check_rc "a skip for a person alone is 0" 0
-lacks "...and signs in nowhere" "login|" "$(calls)"
-lacks "...nor runs the one whose download signs in" "collect signs" "$(calls)"
+check_rc "a session that lapsed makes it 4" 4
+lacks "...and no login runs" "login|" "$(calls)"
+lacks "...nor the one whose download signs in" "collect signs" "$(calls)"
+has "the one on a trusted device downloads" "collect trust download|" "$(calls)"
+[ ! -s "$STUB_LOG.tty" ] && ok "...with no terminal" || bad "a step got the terminal: $(cat "$STUB_LOG.tty")"
+refresh --unattended ready trust paper
+check_rc "with no lapsed sign-in it is 0" 0
+lacks "...and no last list" "need a person to sign in again" "$out"
+STUB_DOWNLOAD_TRUST=6 refresh --unattended trust
+check_rc "a trusted device whose trust lapsed makes it 4" 4
+has "...named in the last list" "trust its sign-in needs a person again: its credentials or its device trust have lapsed. At a terminal, run: wealthdb refresh trust" "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
+lacks "...and nothing of it loads" "collect trust load" "$(calls)"
 
 echo "--dry-run:"
 STUB_CHECK_QUIET=0 refresh --dry-run
-check_rc "a dry run is 0" 0
+check_rc "a dry run names a lapsed session too, so it is 4" 4
 has "it asks each ready collector for its dry run" "collect ready download --dry-run|" "$(calls)"
 lacks "...and loads nothing" " load|" "$(calls)"
 lacks "...nor gold" "load -a" "$(calls)"
 lacks "...nor runs the one whose dry run signs in" "collect signs" "$(calls)"
+lacks "...nor the one on a trusted device" "collect trust" "$(calls)"
 has "...and says why" "signs skipped its download signs in, a dry run too. At a terminal, run: wealthdb refresh signs" "$out"
+lacks "...and dedups nothing" "dedup" "$(calls)"
 has "the one with no download has no dry run" "paper dry run it has no download" "$out"
 
 echo "at a terminal:"
@@ -178,22 +205,24 @@ PY
     rc=$?
     out="$(printf '%s' "$out" | tr -d '\r' | tr -s ' ')"
 }
-STUB_CHECK_QUIET=0 attended "," ""
+STUB_CHECK_QUIET=0 STUB_CHECK_PLAID_SECOND=0 attended ",," ""
 check_rc "a person signs in, and the run is 0" 0
 has "the one whose check said so is asked" "person: the sign-in needs you (person: login said its last line)." "$out"
 has "the one whose download signs in is asked" "signs: its download signs in, and may ask you for a code or a push." "$out"
+has "so is the one on a trusted device" "trust: its download signs in on a trusted device, and asks for a code only if the trust has lapsed." "$out"
 has "...each signed in, then downloaded, before the ready ones" \
-    "collect person login|collect person download|collect signs login|collect signs download|collect ready download|" "$(calls)"
+    "collect person login|collect person download|collect signs login|collect signs download|collect trust login|collect trust download|collect ready download|" "$(calls)"
 has "the sign-in and its download keep the terminal" "person login tty" "$(cat "$STUB_LOG.tty")"
 has "..." "signs download tty" "$(cat "$STUB_LOG.tty")"
 lacks "the ready ones get none" "ready download tty" "$(cat "$STUB_LOG.tty")"
 has "the setup's own next steps stay quiet" "person login next=0" "$(cat "$STUB_LOG.tty")"
 has "then the run says the rest needs no one" "every sign-in is done; the rest needs no one" "$out"
-STUB_CHECK_QUIET=0 attended "s,s" ""
+STUB_CHECK_QUIET=0 STUB_CHECK_PLAID_SECOND=0 attended "s,s,s" ""
 check_rc "s skips them, and the run is 0" 0
 lacks "...and none is signed in" "login|" "$(calls)"
 has "...and each is named" "person skipped skipped at the prompt. At a terminal, run: wealthdb refresh person" "$out"
 lacks "...and no sign-in is said to be done" "every sign-in is done" "$out"
+lacks "...nor named as needing a person again" "need a person to sign in again" "$out"
 STUB_LOGIN_PERSON=1 attended "" "" person
 check_rc "a sign-in that fails fails the run" 1
 has "...and is named" "person failed login exit 1" "$out"
@@ -213,7 +242,8 @@ check_rc "a check that fails otherwise (Docker down) fails the run" 1
 has "...with what it said" "ready failed check exit 2: ready: login said its last line" "$out"
 lacks "...and nothing downloads" "download" "$(calls)"
 STUB_CHECK_READY=6 refresh ready
-check_rc "a check that says a person has to sign in is a skip for a person" 0
+check_rc "a check that says a person has to sign in makes it 4" 4
+has "...named in the last list" "ready the sign-in needs you (ready: login said its last line). At a terminal, run: wealthdb refresh ready" "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
 STUB_CHECK_READY=78 refresh ready
 check_rc "a collector not set up makes it 4" 4
 has "...and is named" "ready skipped not set up: ready: login said its last line" "$out"
@@ -249,9 +279,9 @@ STUB_DOWNLOAD_READY=4 refresh ready
 check_rc "a short download makes it 4" 4
 has "...and it is loaded all the same" "collect ready download|collect ready load|load -a|" "$(calls)"
 STUB_DOWNLOAD_READY=6 refresh ready
-check_rc "a download that says a person has to sign in is a skip for a person" 0
+check_rc "a download that says a person has to sign in makes it 4" 4
 has "...named with the command for a terminal" \
-    "ready skipped its download needs a person to sign in. At a terminal, run: wealthdb refresh ready" "$out"
+    "ready skipped its sign-in needs a person again: its credentials or its device trust have lapsed. At a terminal, run: wealthdb refresh ready" "$out"
 lacks "...and loaded nothing" "collect ready load|" "$(calls)"
 STUB_DOWNLOAD_READY=78 refresh ready
 check_rc "a download not set up makes it 4" 4
@@ -266,6 +296,9 @@ lacks "...and the dashboards are not refreshed" "web refresh" "$(calls)"
 STUB_WEB_REFRESH=1 refresh ready
 check_rc "a failed dashboards' refresh fails the run" 1
 has "...and is named" "dashboards failed (web refresh exit 1)" "$out"
+STUB_DEDUP=1 refresh ready
+check_rc "a failed dedup fails the run" 1
+has "...and is named" "dedup failed for ready (exit 1)" "$out"
 
 echo "flags:"
 STUB_CHECK_QUIET=0 refresh --lookback 1y --no-web
@@ -281,7 +314,7 @@ check_rc "a collector the config does not read is a usage error" 2
 has "...naming what it reads" "the config reads no data of nobody" "$out"
 reset_log
 out="$(python3 "$R" -h 2>&1)"
-has "-h explains each flag" "run nothing that needs a person" "$out"
+has "-h explains each flag" "nothing waits for a person" "$out"
 has "...and the exit status" "stopped with Ctrl-C" "$out"
 STUB_DESCRIBE_RC=2 refresh ready
 check_rc "a declaration that cannot be read stops the run" 1
