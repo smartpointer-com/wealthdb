@@ -36,7 +36,12 @@ trip source-side fraud heuristics or lock-out. Allowed without
 asking: read code/config/docs, `login --check` (probe the stored
 session, no new MFA — amex has no session to probe and reports its
 device-trust cookie instead, see
-[collectors/README.md](collectors/README.md)), `download --dry-run`
+[collectors/README.md](collectors/README.md)). Where nothing short of a
+sign-in tells whether the credentials still work, a check may submit
+the sign-in form on a trusted device, as firstcitizens' does: it is
+allowed without asking as long as it sends no code and fires no
+challenge, and the collector's own AGENTS.md says so. Also allowed:
+`download --dry-run`
 **only where that dry run walks with a session that already exists and
 exports nothing**, and unit/fixture tests. That qualifier is the rule,
 not a footnote about one collector: a dry run that can sign in or raise
@@ -46,8 +51,10 @@ belongs in its own AGENTS.md; where nothing says, assume it signs in.
 Not allowed unless explicitly asked: any verb that can sign in or fire a
 challenge — full `login` (mints a session, pushes MFA), a `download`
 that signs in, a `--dry-run` that signs in — plus any live navigation
-from a REPL/one-off, and adding scheduling (cron/launchd) that would fire
-logins automatically. These toolkits are human-triggered by design. A
+from a REPL/one-off, `wealthdb refresh` in any form (it runs the
+collectors' downloads, and even `--unattended` signs in on a trusted
+device), and adding scheduling (cron/launchd) that would fire logins
+automatically. These toolkits are human-triggered by design. A
 collector that signs in nowhere and fires no challenge (refdata reads
 public sources) says in its own AGENTS.md which of its live runs need
 no asking.

@@ -35,14 +35,16 @@ Allowed without asking:
 
 - reading code, config and docs;
 - `make build-firstcitizens` / `make test-firstcitizens`, unit tests,
-  `--help`.
+  `--help`;
+- `login --check`, once. It submits the sign-in form on the trusted
+  device, a real session, because nothing short of a sign-in tells
+  whether the trust holds. It sends no code and fires no MFA, which is
+  what root AGENTS.md §2 allows. Never run it twice in a row.
 
-Not allowed unless explicitly asked: anything that touches the live
-site. That covers a real `explore`, `login` or `download`, a
+Not allowed unless explicitly asked: anything else that touches the
+live site. That covers a real `explore`, `login` or `download`, a
 `download --dry-run`, and "just checking the selectors" against the live
-login page. It also covers `login --check`: it submits the sign-in form
-on the trusted device, so it is a real session (root AGENTS.md §2),
-though it sends no code and fires no MFA.
+login page.
 
 ## 0a. The login browser surface — auth only, never act on the account
 
