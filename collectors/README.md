@@ -100,10 +100,10 @@ The exit status:
 
 - `0`: everything asked ran, a collector that runs only at a terminal
   skipped included;
-- `4`: a check gave no verdict, a collector is not set up or needs a
-  person to sign in again, or a download came back short;
 - `1`: a step failed;
 - `2`: a usage error;
+- `4`: a check gave no verdict, a collector is not set up or needs a
+  person to sign in again, or a download came back short;
 - `130`: stopped with Ctrl-C. The summary still prints.
 
 `wealthdb refresh -h` prints the flags.

@@ -817,18 +817,27 @@ def _fetch(r: Request, run: Path, ctx: Context, entry: dict):
 
 
 def probe(providers, ctx) -> int:
-    """Ask every provider for its cheapest answer; 1 where any fails."""
-    rc = 0
+    """Ask every provider for its cheapest answer. 1 (dead) when one
+    with a credential fails, 3 (no verdict) when none answers, else 0:
+    a public source that fails is named, and a download asks the others."""
+    failed = []
     for p in providers:
         try:
             log.info("%s: %s", p.name, p.probe(ctx))
         except LOOKUP_ERRORS as e:
             log.error("%s: probe failed: %s", p.name, e)
-            rc = 1
+            failed.append(p)
         except Exception:  # noqa: BLE001 - one provider's surprise must not hide the others' answers
             log.exception("%s: probe failed", p.name)
-            rc = 1
-    return rc
+            failed.append(p)
+    if any(p.credential for p in failed):
+        return 1
+    if failed and len(failed) == len(providers):
+        return cli.EXIT_NO_VERDICT
+    if failed:
+        log.warning("%d of %d sources did not answer (%s); a download asks the others",
+                    len(failed), len(providers), ", ".join(p.name for p in failed))
+    return 0
 
 
 def main(argv=None) -> int:

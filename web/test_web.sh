@@ -151,7 +151,8 @@ echo "== _snapshot happy path =="
 rm -f "$tmp/gold.db.wal"
 if _snapshot "$tmp/gold.db" "$tmp/snap.db" 2>/dev/null; then pass "copies gold at rest"
 else fail "copies gold at rest"; fi
-check "snapshot contents" "GOLD" "$(cat "$tmp/snap.db" 2>/dev/null)"
+if cmp -s "$tmp/gold.db" "$tmp/snap.db"; then pass "the snapshot is gold's bytes"
+else fail "the snapshot is gold's bytes"; fi
 
 echo "== _snapshot keeps gold's mtime where it cannot clone =="
 python3 -c 'import os,sys; os.utime(sys.argv[1], (1000000, 1000000))' "$tmp/gold.db"

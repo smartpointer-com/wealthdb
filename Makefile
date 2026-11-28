@@ -587,8 +587,13 @@ build-wealthdb:
 
 # WEALTHDB_PKGS narrows the packages, and GO_TEST_FLAGS adds go test
 # flags (CI passes -count=1, so no result comes from the test cache).
+# A package gets GO_TEST_TIMEOUT, not go test's ten minutes: on a
+# computer with few cores, with every package and suite running at once,
+# the largest take longer. A -timeout in GO_TEST_FLAGS comes later and
+# wins.
 WEALTHDB_PKGS = ./...
 GO_TEST_FLAGS =
+GO_TEST_TIMEOUT = 60m
 
 # After the Go tests, the built engine's catalogue (what `wealthdb
 # config` offers) is held to the collectors: it names every directory
@@ -598,8 +603,8 @@ GO_TEST_FLAGS =
 CATALOGUE_CHECK_ROOT := $(CACHE_ROOT)/catalogue-check-$(TAG)
 
 test-wealthdb: build-wealthdb
-	@echo "==> test wealthdb (go test $(strip $(GO_TEST_FLAGS) $(WEALTHDB_PKGS)))"
-	$(WEALTHDB_TEST) $(GO_TEST_FLAGS) $(WEALTHDB_PKGS)
+	@echo "==> test wealthdb (go test $(strip -timeout $(GO_TEST_TIMEOUT) $(GO_TEST_FLAGS) $(WEALTHDB_PKGS)))"
+	$(WEALTHDB_TEST) -timeout $(GO_TEST_TIMEOUT) $(GO_TEST_FLAGS) $(WEALTHDB_PKGS)
 	@echo "==> check the engine's catalogue against collectors/"
 	@root='$(CATALOGUE_CHECK_ROOT)'; rm -rf "$$root"; mkdir -p "$$root" || exit 1; \
 	trap 'rm -rf "$$root"' EXIT; \
@@ -1100,7 +1105,7 @@ help:
 	@echo "  make list-suites        the suites make test runs (list-collectors: the collectors)"
 	@echo "  make build-wealthdb     build the Go gold engine: its image, or the native program"
 	@echo "  make test-wealthdb      run go test ./... on the engine's toolchain"
-	@echo "                          (WEALTHDB_PKGS=, GO_TEST_FLAGS=)"
+	@echo "                          (WEALTHDB_PKGS=, GO_TEST_FLAGS=, GO_TEST_TIMEOUT=60m)"
 	@echo "  make build-web          build the optional Metabase BI image, or download Metabase"
 	@echo "                          for a native tree"
 	@echo "  make test-web           run the web unit tests (lifecycle script, provision.py)"

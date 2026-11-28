@@ -37,7 +37,8 @@ has_item "the maintainer" "Maintainer: Example Maintainer <12345+example@users.n
 has_item "problems go to the issues" " Report a problem at https://github.com/smartpointer-com/wealthdb/issues" "$out"
 has_item "what it depends on, at Ubuntu 22.04's versions at least" \
     "Depends: libc6 (>= 2.35), libstdc++6 (>= 12), python3 (>= 3.10), openjdk-21-jre-headless, curl" "$out"
-has_item "Docker is recommended, not required" "Recommends: docker.io" "$out"
+has_item "Docker is recommended, Ubuntu's or Docker's own, not required" \
+    "Recommends: docker.io | docker-ce-cli" "$out"
 lacks "no Metabase among them" "metabase" "$out"
 [ ! -e "$TMP/x.deb" ] && ok "--control builds nothing" || bad "--control wrote a package"
 

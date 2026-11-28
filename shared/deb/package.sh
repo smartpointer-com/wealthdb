@@ -18,7 +18,9 @@
 # the versions of Ubuntu 22.04, which the engine is linked on (build.sh):
 # its glibc 2.35, and the libstdc++ of GCC 12. apt then refuses a release
 # older than that, where the engine would not load. Docker, for the
-# collectors that drive a browser, is recommended, not required.
+# collectors that drive a browser, is recommended, not required: Ubuntu's
+# docker.io, or Docker's own docker-ce-cli, the docker command that
+# Docker Engine and Docker Desktop install.
 #
 # WEALTHDB_DEB_MAINTAINER is the package's Maintainer field, "Name
 # <address>", with no default. The address is a GitHub noreply address:
@@ -69,7 +71,7 @@ Architecture: $arch
 Maintainer: $maintainer
 Installed-Size: $size
 Depends: libc6 (>= 2.35), libstdc++6 (>= 12), python3 (>= 3.10), openjdk-21-jre-headless, curl
-Recommends: docker.io
+Recommends: docker.io | docker-ce-cli
 Section: utils
 Priority: optional
 Homepage: https://github.com/smartpointer-com/wealthdb

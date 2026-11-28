@@ -9,9 +9,9 @@
 #   - a host-venv or hybrid collector's tests run on its venv, and fail
 #     when it has none;
 #   - clean-wealthdb clears the Go cache wealthdb-go uses, and
-#     test-wealthdb takes its packages and go test flags from
-#     WEALTHDB_PKGS and GO_TEST_FLAGS; its catalogue check leaves no
-#     scratch folder in the cache;
+#     test-wealthdb takes its packages, go test flags and package
+#     timeout from WEALTHDB_PKGS, GO_TEST_FLAGS and GO_TEST_TIMEOUT; its
+#     catalogue check leaves no scratch folder in the cache;
 #   - test-demo's scratch roots are the image tag's own, and clean-demo
 #     removes that root only when it holds the tests' marker;
 #   - lint reinstalls ruff when its pin changes, a collector's venv
@@ -104,11 +104,14 @@ chmod +x "$TMP/bin/docker"
 gocache="$(env PATH="$TMP/bin:$PATH" WEALTHDB_IMAGE_TAG=t XDG_CACHE_HOME="$TMP/cache" \
     "$TREE/wealthdb/wealthdb-go" version | sed -n 's/^GOCACHE=//p')"
 has "clean-wealthdb clears wealthdb-go's build cache" "rm -rf $gocache" "$(dry clean-wealthdb)"
-has_item "test-wealthdb tests every package by default" \
-    "wealthdb/wealthdb-test  ./..." "$(dry test-wealthdb)"
+has_item "test-wealthdb tests every package by default, sixty minutes each" \
+    "wealthdb/wealthdb-test -timeout 60m  ./..." "$(dry test-wealthdb)"
 has_item "WEALTHDB_PKGS and GO_TEST_FLAGS reach go test" \
-    "wealthdb/wealthdb-test -count=1 ./internal/gold/..." \
+    "wealthdb/wealthdb-test -timeout 60m -count=1 ./internal/gold/..." \
     "$(dry test-wealthdb WEALTHDB_PKGS=./internal/gold/... GO_TEST_FLAGS=-count=1)"
+has_item "GO_TEST_TIMEOUT sets the timeout, a -timeout in GO_TEST_FLAGS after it" \
+    "wealthdb/wealthdb-test -timeout 90m -timeout 20m ./..." \
+    "$(dry test-wealthdb GO_TEST_TIMEOUT=90m GO_TEST_FLAGS='-timeout 20m')"
 # test-wealthdb for real, on a stub engine and a stub go test. The stub
 # engine prints the catalogue under test, and records the scratch root
 # the check gives it.

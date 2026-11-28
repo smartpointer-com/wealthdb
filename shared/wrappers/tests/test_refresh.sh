@@ -60,7 +60,12 @@ case "$1 $2" in
         if [ -n "${WEALTHDB_SETUP_NEXT:-}" ]; then echo "$name $verb next=$WEALTHDB_SETUP_NEXT" >> "$STUB_LOG.tty"; fi
         nap="STUB_SLEEP_$key"
         if [ -n "${!nap:-}" ]; then sleep "${!nap}" & echo "$!" > "$STUB_LOG.pid"; wait; fi
-        echo "$name: $verb said its last line"
+        if [ -n "${STUB_LOGLINES:-}" ]; then
+            echo "2026-01-02 03:04:05,678 ERROR $name.login: the token was refused."
+            echo "2026-01-02 03:04:05,999 INFO $name.login: probe done"
+        else
+            echo "$name: $verb said its last line"
+        fi
         rc="STUB_$key"
         exit "${!rc:-0}" ;;
 esac
@@ -123,17 +128,17 @@ lacks "the one that needs a person is not signed in" "collect person login|" "$(
 lacks "...nor downloaded" "collect person download" "$(calls)"
 [ ! -s "$STUB_LOG.tty" ] && ok "no step gets a terminal" || bad "a step got the terminal: $(cat "$STUB_LOG.tty")"
 has "it is named with the command for a terminal" \
-    "person skipped the sign-in needs you (person: login said its last line). At a terminal, run: wealthdb refresh person" "$out"
+    "person skipped the sign-in needs you: person: login said its last line. At a terminal, run: wealthdb refresh person" "$out"
 has "so is the one whose download signs in" "signs skipped its download signs in. At a terminal, run: wealthdb refresh signs" "$out"
 has "no verdict, with what the check said" "quiet skipped no verdict: quiet: login said its last line" "$out"
 has "the one with no download is loaded" "paper loaded" "$out"
 has "the login to renew is named with its command" \
-    "plaid loaded the login second needs renewing (plaid: login said its last line). Run: wealthdb-collect plaid link --item second" "$out"
+    "plaid loaded the login second needs renewing: plaid: login said its last line. Run: wealthdb-collect plaid link --item second" "$out"
 has "the summary names gold, merged twice" "gold loaded (load -a, and again after the collectors that read gold)" "$out"
 has "...and the dashboards" "dashboards refreshed" "$out"
 has "...and dedup" "dedup done for 4 collector(s)" "$out"
 has "a last list names what needs a person again" "refresh: these need a person to sign in again" "$out"
-has "...the lapsed session" "person the sign-in needs you (person: login said its last line)." "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
+has "...the lapsed session" "person the sign-in needs you: person: login said its last line." "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
 has "...and the login to renew" "plaid the login second needs renewing" "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
 lacks "...not the one that always needs a terminal" "signs " "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
 
@@ -207,7 +212,7 @@ PY
 }
 STUB_CHECK_QUIET=0 STUB_CHECK_PLAID_SECOND=0 attended ",," ""
 check_rc "a person signs in, and the run is 0" 0
-has "the one whose check said so is asked" "person: the sign-in needs you (person: login said its last line)." "$out"
+has "the one whose check said so is asked" "person: the sign-in needs you. Its check said: person: login said its last line." "$out"
 has "the one whose download signs in is asked" "signs: its download signs in, and may ask you for a code or a push." "$out"
 has "so is the one on a trusted device" "trust: its download signs in on a trusted device, and asks for a code only if the trust has lapsed." "$out"
 has "...each signed in, then downloaded, before the ready ones" \
@@ -243,7 +248,10 @@ has "...with what it said" "ready failed check exit 2: ready: login said its las
 lacks "...and nothing downloads" "download" "$(calls)"
 STUB_CHECK_READY=6 refresh ready
 check_rc "a check that says a person has to sign in makes it 4" 4
-has "...named in the last list" "ready the sign-in needs you (ready: login said its last line). At a terminal, run: wealthdb refresh ready" "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
+has "...named in the last list" "ready the sign-in needs you: ready: login said its last line. At a terminal, run: wealthdb refresh ready" "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
+STUB_CHECK_READY=1 STUB_LOGLINES=1 refresh ready
+has "a check's verdict is its last error, without the log's time and level" \
+    "ready skipped the sign-in needs you: the token was refused. At a terminal, run: wealthdb refresh ready" "$out"
 STUB_CHECK_READY=78 refresh ready
 check_rc "a collector not set up makes it 4" 4
 has "...and is named" "ready skipped not set up: ready: login said its last line" "$out"
@@ -253,6 +261,7 @@ reset_log
 started=$SECONDS
 out="$(STUB_SLEEP_CHECK_READY=30 python3 - "$R" ready <<'PY' 2>&1
 import importlib.machinery, importlib.util, sys
+sys.dont_write_bytecode = True  # leaves no __pycache__ in bin/
 loader = importlib.machinery.SourceFileLoader("refresh", sys.argv[1])
 m = importlib.util.module_from_spec(importlib.util.spec_from_loader("refresh", loader))
 sys.modules["refresh"] = m

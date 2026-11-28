@@ -62,7 +62,9 @@ case "$(dock info --format '{{.Architecture}}' 2>/dev/null)" in
         platform=linux/arm64 cross="gcc-x86-64-linux-gnu g++-x86-64-linux-gnu"
         cc=x86_64-linux-gnu-gcc cxx=x86_64-linux-gnu-g++ ;;
 esac
-image="wealthdb/deb-build:$(wealthdb_image_tag "$ROOT")"
+# The tag names the build image, and a Dockerfile's FROM can hold it.
+wealthdb_export_image_tag "$ROOT" || exit 2
+image="wealthdb/deb-build:$WEALTHDB_IMAGE_TAG"
 go_image="$(wealthdb_from_ref "$ROOT/wealthdb/Dockerfile")"
 
 echo "build.sh: $image (Ubuntu 22.04, $platform${cross:+, building for x86-64})"

@@ -271,7 +271,7 @@ def check_session(args: argparse.Namespace) -> int:
     if not state_path.is_file():
         raise SystemExit(
             f"No state file at {state_path}. Nothing to check; "
-            f"run login.py without --check to mint one."
+            f"run `login` to mint one."
         )
 
     ts = bronze.ts_slug()
@@ -305,7 +305,7 @@ def check_session(args: argparse.Namespace) -> int:
             else:
                 print(
                     f"session expired (final URL: {page.url}). "
-                    f"Re-run login.py without --check to refresh.",
+                    f"Run `login` to refresh it.",
                     file=sys.stderr,
                 )
                 return 1

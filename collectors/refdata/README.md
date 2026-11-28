@@ -59,7 +59,10 @@ run can be narrowed:
 `login` is a no-op, since there is no session. `login --check` asks each
 enabled provider for its cheapest answer (a product list, one lookup)
 and reports what it answered. A provider with nothing cheap to ask (the
-inbox, xtrackers, invesco, vanguard) says so.
+inbox, xtrackers, invesco, vanguard) says so. The check exits 1 only when
+FINRA refuses its credential, and 3 when no provider answers. A public
+source that fails is named, and the check still exits 0: a download asks
+the others, and its log names each request that failed.
 
 A fund counts as current while its newest composition is younger than
 `max_age_days`. Past that age, a provider that can name its newest date

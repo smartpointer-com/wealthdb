@@ -168,7 +168,8 @@ jobs:
           kind: ${{ matrix.name }}
       # -count=1: Go cannot see the files DuckDB opens through C, so a
       # cached pass could hide a change. Every leg gets twenty minutes a
-      # package: cmd/wealthdb runs close to go test's default ten.
+      # package, not the Makefile's sixty, so a slowdown shows here
+      # first: cmd/wealthdb runs close to ten.
       - name: Test
         env:
           PKGS: ${{ matrix.pkgs }}

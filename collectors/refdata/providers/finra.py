@@ -257,6 +257,7 @@ def events(rows, keys: dict, as_of: date, *, provider: str) -> list:
 class Finra(Provider):
     name = "finra"
     serves_bulk = True
+    credential = True
     answers = frozenset({CAL})
     # The clock a token's age is read on.
     clock = staticmethod(time.monotonic)

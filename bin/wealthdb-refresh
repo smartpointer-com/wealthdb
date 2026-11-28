@@ -48,6 +48,7 @@ import concurrent.futures
 import dataclasses
 import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -66,12 +67,12 @@ STOP_GRACE_S = 10
 
 EPILOG = """\
 exit status:
-  0    everything asked ran; a collector skipped because it needs a person
-       counts as ran
-  4    a check gave no verdict, a collector is not set up or needs a person
-       to sign in again, or a download came back short
+  0    everything asked ran; a collector that runs only at a terminal,
+       skipped, counts as ran
   1    a step failed
   2    a usage error
+  4    a check gave no verdict, a collector is not set up or needs a person
+       to sign in again, or a download came back short
   130  stopped with Ctrl-C; the summary still prints"""
 
 
@@ -167,6 +168,28 @@ def last_line(text: str) -> str:
     return lines[-1] if lines else ""
 
 
+# A collector's log line (collectorkit.cli.LOG_FORMAT): time, level,
+# logger, message.
+_LOG_LINE = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ ([A-Z]+) \S+: (.*)")
+
+
+def verdict(text: str) -> str:
+    """What a check said: its last line when that is no log line (a
+    verdict it prints), else its last error or warning, else its last
+    line; a log line without its time, level and logger."""
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    said = lines[-1]
+    if _LOG_LINE.fullmatch(said):
+        logged = [_LOG_LINE.fullmatch(ln) for ln in lines]
+        loud = [
+            m for m in logged if m and m.group(1) in ("ERROR", "WARNING", "CRITICAL")
+        ]
+        said = (loud[-1] if loud else _LOG_LINE.fullmatch(said)).group(2)
+    return said.rstrip(".")
+
+
 @dataclasses.dataclass
 class Collector:
     name: str
@@ -254,7 +277,7 @@ def check(name: str, item: str | None = None) -> tuple[str, str]:
     """A collector's state from its `login --check`, and what it said."""
     args = ["collect", name, "login", "--check"] + (["--item", item] if item else [])
     rc, out = ask_launcher(args, timeout=CHECK_TIMEOUT_S)
-    said = last_line(out)
+    said = verdict(out)
     if rc is None:
         return "no-verdict", f"its check did not answer within {CHECK_TIMEOUT_S} s"
     if rc == 0:
@@ -298,7 +321,7 @@ def settle(c: Collector, verdicts: list[tuple[str | None, str, str]]) -> None:
 
 
 def _login_line(c: Collector, item: str, state: str, said: str) -> str:
-    line = f"the login {item} {_LABEL[state]} ({said})"
+    line = f"the login {item} {_LABEL[state]}: {said}"
     if state == "person":
         line += f". Run: {collect_words()} {c.name} {c.start.replace('{item}', item)}"
     return line
@@ -441,7 +464,8 @@ class Refresh:
                 "only if the trust has lapsed",
             )
         else:
-            why = question = f"the sign-in needs you ({c.said})"
+            why = f"the sign-in needs you: {c.said}"
+            question = f"the sign-in needs you. Its check said: {c.said}"
         if not self.attended:
             if self.args.dry_run and c.kind in ("person", "trusted"):
                 self.result[name] = Outcome(

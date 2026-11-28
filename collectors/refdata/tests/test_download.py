@@ -357,20 +357,32 @@ class _Probed(Provider):
         return self.answer
 
 
-def test_probe_asks_every_provider_and_fails_where_one_does(caplog):
+def test_probe_asks_every_provider_and_names_the_ones_that_fail(caplog):
     caplog.set_level(logging.INFO, logger="refdata.download")
     good = _Probed("good", "answered 200")
     assert download.probe([good], ctx()) == 0
     for error in (ProviderError("no plan"), ValueError("garbled"), fetcher.FetchError("https://x", 503),
                   RuntimeError("surprise")):
-        assert download.probe([_Probed("bad", error), good], ctx()) == 1
+        # A public source that fails leaves the others to the download.
+        assert download.probe([_Probed("bad", error), good], ctx()) == 0
     assert caplog.text.count("good: answered 200") == 5
+    assert "1 of 2 sources did not answer (bad)" in caplog.text
+
+
+def test_probe_is_dead_when_a_credential_fails_and_says_nothing_when_none_answers():
+    keyed = _Probed("keyed", ProviderError("token refused"))
+    keyed.credential = True
+    good = _Probed("good", "answered 200")
+    assert download.probe([keyed, good], ctx()) == 1
+    bad = _Probed("bad", fetcher.FetchError("https://x", 503))
+    assert download.probe([bad, _Probed("worse", RuntimeError("down"))], ctx()) == download.cli.EXIT_NO_VERDICT
 
 
 def test_check_probes_and_writes_nothing(tmp_path, monkeypatch):
     monkeypatch.setitem(download.REGISTRY, "bad", _Probed("bad", ProviderError("no plan")))
     configured(monkeypatch, providers=("inbox", "bad"))
-    assert download.main(["--check", "--bronze-dir", str(tmp_path / "data")]) == 1
+    # The inbox answers, so the public source that fails leaves a verdict.
+    assert download.main(["--check", "--bronze-dir", str(tmp_path / "data")]) == 0
     assert not (tmp_path / "data").exists()
 
 
