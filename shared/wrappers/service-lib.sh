@@ -217,10 +217,17 @@ _container_mounts() {
 # _container_reads_config succeeds when the container mounts
 # SERVICE_CONFIG, the config of this setup. It tells whose server an MCP
 # container with no token is: that one mounts nothing of its data
-# folder.
+# folder. It reads the mounts as _container_serves_here does: a pipe
+# into grep -q, which quits at its match, reads as failed under pipefail
+# when the writer is cut off before its last line.
 _container_reads_config() {
+    local cfg src
     [ -n "${SERVICE_CONFIG:-}" ] || return 1
-    _container_mounts | grep -qxF -- "$(wealthdb_clean_path "$SERVICE_CONFIG")"
+    cfg="$(wealthdb_clean_path "$SERVICE_CONFIG")"
+    while IFS= read -r src; do
+        [ "$src" = "$cfg" ] && return 0
+    done < <(_container_mounts)
+    return 1
 }
 
 # _start_guard fails, with a message, when the name this start would
@@ -339,7 +346,7 @@ _native_pid() {
     pid="$(tr -d '[:space:]' < "$file")" || return 1
     case "$pid" in '' | *[!0-9]*) return 1 ;; esac
     _pid_runs "$pid" || return 1
-    _pid_command "$pid" | grep -qF -- "${SERVICE_PROC:-wealthdb}" || return 1
+    case "$(_pid_command "$pid")" in *"${SERVICE_PROC:-wealthdb}"*) ;; *) return 1 ;; esac
     printf '%s\n' "$pid"
 }
 

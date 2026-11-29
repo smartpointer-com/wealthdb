@@ -442,7 +442,7 @@ wrapper_vnc_port() {
 wrapper_safety_guard() {
     local force_var="${ENV_PREFIX}_FORCE_REPLACE"
     local force="${!force_var:-0}"
-    if docker ps --filter "name=^${CONTAINER_NAME}\$" --filter "status=running" -q | grep -q .; then
+    if [[ -n "$(docker ps --filter "name=^${CONTAINER_NAME}\$" --filter "status=running" -q)" ]]; then
         if [[ "$force" != "1" ]]; then
             echo "${NAME}: a container named '$CONTAINER_NAME' is already running." >&2
             echo "  Refusing to evict it — that would kill any live ${NAME} session." >&2

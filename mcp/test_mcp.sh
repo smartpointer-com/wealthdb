@@ -48,7 +48,8 @@ export WEALTHDB_BUILD_CONFIG=/dev/null
 # Docker stub: records each call's argv (one arg per line; every call as
 # one line of docker-calls) and answers the queries from STUB_*
 # variables. STUB_RUNNING is a container that runs, STUB_EXISTS one that
-# does not. It mounts a config (STUB_CFG_MOUNT) and a token (STUB_MOUNT).
+# does not. It mounts a config (STUB_CFG_MOUNT) and a token (STUB_MOUNT),
+# with a pause between the two under STUB_SLOW_MOUNTS.
 # With STUB_HANG it is a daemon that does not answer.
 cat > "$tmp/bin/docker" <<EOF
 #!/bin/sh
@@ -59,7 +60,9 @@ case "\$1 \$2" in
     "ps -q")          [ -n "\${STUB_RUNNING:-}" ] && echo abc123 ;;
     "ps -aq")         [ -n "\${STUB_RUNNING:-}\${STUB_EXISTS:-}" ] && echo abc123 ;;
     "container inspect") [ -n "\${STUB_RUNNING:-}\${STUB_EXISTS:-}" ] || exit 1
-                         [ "\$3" != -f ] || printf '%s\n' "\${STUB_CFG_MOUNT:-/cfg/wealthdb.cfg}" "\${STUB_MOUNT:-/elsewhere/mcp/token}" ;;
+                         [ "\$3" != -f ] || { printf '%s\n' "\${STUB_CFG_MOUNT:-/cfg/wealthdb.cfg}"
+                             [ -z "\${STUB_SLOW_MOUNTS:-}" ] || sleep 0.3
+                             printf '%s\n' "\${STUB_MOUNT:-/elsewhere/mcp/token}"; } ;;
     "inspect -f")     echo "\${STUB_RUNNING_IMAGE:-sha256:one}" ;;
     "image inspect")  [ -n "\${STUB_NO_IMAGE:-}" ] && { echo "Error response from daemon: No such image: \$3" >&2; exit 1; }; echo "\${STUB_CURRENT_IMAGE:-sha256:one}" ;;
 esac
@@ -449,6 +452,9 @@ out="$(STUB_EXISTS=1 STUB_CFG_MOUNT=/cfg/wealthdb.cfg.bak mcp_start 2>&1)"; rc=$
 check     "a config whose name only starts the same is another config" "1 $REFUSAL" "$rc $out"
 out="$(STUB_RUNNING=1 mcp_start 2>&1)"; rc=$?
 check     "this setup's own server that runs: use restart" "mcp: already running (container wealthdb-mcp). Use 'wealthdb mcp restart'." "$out"
+out="$(STUB_RUNNING=1 STUB_SLOW_MOUNTS=1 mcp_start 2>&1)"
+check     "...also when docker is slow to list the mounts after the config" \
+    "mcp: already running (container wealthdb-mcp). Use 'wealthdb mcp restart'." "$out"
 config 1 3300 token 0
 
 echo "== the commands a setup of its own is told to run =="

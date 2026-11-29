@@ -62,7 +62,8 @@ host_python() {
 # package its scripts import? pytest is there for the tests alone.
 host_needs_packages() {
     [[ -f "$HERE/requirements.txt" ]] || return 1
-    grep -vE '^[[:space:]]*(#|$)' "$HERE/requirements.txt" | grep -qvE '^[[:space:]]*pytest([^A-Za-z0-9_.-]|$)'
+    [[ -n "$(grep -vE '^[[:space:]]*(#|$)' "$HERE/requirements.txt" |
+        grep -vE '^[[:space:]]*pytest([^A-Za-z0-9_.-]|$)')" ]]
 }
 
 # host_without_venv — get a collector with no .venv ready to run on a
