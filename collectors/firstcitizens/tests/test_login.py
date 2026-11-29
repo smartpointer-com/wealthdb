@@ -262,28 +262,42 @@ def test_a_missing_register_step_warns_with_the_route(register, caplog):
 
 
 class _Button:
-    """A q2-btn's inner button; `covered` makes the plain click fail the way
-    Playwright's actionability check does under an overlay."""
+    """A q2-btn's inner button, or its host. `covered` makes a click fail
+    the way Playwright's actionability check does under an overlay, before
+    anything goes out. `raises` makes a click or a dispatch go out and then
+    raise, the way a navigation that detaches the button does."""
 
-    def __init__(self, covered):
+    def __init__(self, covered=False, raises=(), present=True):
         self.covered = covered
+        self.raises = set(raises)
+        self.present = present
         self.first = self
         self.events = []
 
     def count(self):
-        return 1
+        return 1 if self.present else 0
 
-    def click(self, **_kwargs):
+    def click(self, *, timeout=None, trial=False):
         if self.covered:
             raise TimeoutError("element is covered by another element")
+        if trial:
+            return
         self.events.append("click")
+        if "click" in self.raises:
+            raise TimeoutError("Timeout 5000ms exceeded.\nCall log:\n"
+                               "  - cookie: SYNTHETICSECRET")
 
     def dispatch_event(self, kind):
         self.events.append(f"dispatched {kind}")
+        if "dispatch" in self.raises:
+            raise RuntimeError("Element is not attached to the DOM")
 
 
-class _Q2Btn:
-    def __init__(self, inner):
+class _Q2Btn(_Button):
+    """A q2-btn host whose shadow root renders `inner`."""
+
+    def __init__(self, inner, **host):
+        super().__init__(**host)
         self.inner = inner
 
     def locator(self, _selector):
@@ -291,9 +305,11 @@ class _Q2Btn:
 
 
 def test_a_q2_button_gets_a_plain_click():
-    inner = _Button(covered=False)
-    assert login._click_q2btn(_Q2Btn(inner)) is True
+    inner = _Button()
+    host = _Q2Btn(inner)
+    assert login._click_q2btn(host) is True
     assert inner.events == ["click"]
+    assert host.events == []
 
 
 def test_a_covered_q2_button_gets_the_click_dispatched():
@@ -302,3 +318,44 @@ def test_a_covered_q2_button_gets_the_click_dispatched():
     inner = _Button(covered=True)
     assert login._click_q2btn(_Q2Btn(inner)) is True
     assert inner.events == ["dispatched click"]
+
+
+def test_a_q2_click_that_raised_is_the_only_gesture(caplog):
+    # The click went out and then raised: a dispatch or a host click would
+    # send a second code. The raise is logged without its call log.
+    inner = _Button(raises={"click"})
+    host = _Q2Btn(inner)
+    with caplog.at_level("WARNING", logger=login.log.name):
+        assert login._click_q2btn(host) is True
+    assert inner.events == ["click"]
+    assert host.events == []
+    assert "may have gone out" in caplog.text
+    assert "SYNTHETICSECRET" not in caplog.text
+
+
+def test_a_dispatch_that_raised_is_the_only_gesture():
+    inner = _Button(covered=True, raises={"dispatch"})
+    host = _Q2Btn(inner)
+    assert login._click_q2btn(host) is True
+    assert inner.events == ["dispatched click"]
+    assert host.events == []
+
+
+def test_the_host_is_clicked_only_without_an_inner_button():
+    inner = _Button(present=False)
+    host = _Q2Btn(inner)
+    assert login._click_q2btn(host) is True
+    assert host.events == ["click"]
+    assert inner.events == []
+
+
+def test_a_host_click_that_raised_counts_as_made():
+    host = _Q2Btn(_Button(present=False), raises={"click"})
+    assert login._click_q2btn(host) is True
+    assert host.events == ["click"]
+
+
+def test_no_q2_button_is_no_gesture():
+    host = _Q2Btn(_Button(present=False), present=False)
+    assert login._click_q2btn(host) is False
+    assert host.events == []

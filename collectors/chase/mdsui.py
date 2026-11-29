@@ -16,11 +16,26 @@ snapshots, DESIGN.md §A):
   not fire the handler.
 
 Shared by `login.py` (2FA) and `download.py` (the export/statement scrape).
+
+Each click helper takes `once`. By default a click that raised counts as
+missed, so the caller tries its next control; the read-only download walk
+relies on that. With `once=True`, a helper makes at most one click that
+went out. A Playwright click is tried first with `trial`, which runs the
+actionability checks without clicking. A control that fails them (covered,
+hidden, disabled) got nothing and counts as missed. Once they pass, the
+click is made and counts as made even when it raised: it may still have
+gone out, since a navigation can detach a control under it, and on the 2FA
+challenge a second click sends a second push or code. The raise is logged.
+A script click cannot be tried first, so with `once` a raise from it counts
+as made.
 """
 from __future__ import annotations
 
 import contextlib
+import logging
 from urllib.parse import urlparse
+
+from collectorkit import debugcap
 
 # The chase.com origin gate, shared with explore's login pre-fill.
 from explore import HOST_RE
@@ -28,6 +43,8 @@ from explore import HOST_RE
 __all__ = ["HOST_RE", "chase_frames", "visible_in_frames", "locate",
            "first_in_frames", "click", "click_text", "click_role",
            "deep_click_text", "activate"]
+
+log = logging.getLogger("chase.mdsui")
 
 
 def chase_frames(page):
@@ -75,30 +92,57 @@ def first_in_frames(page, selector: str):
     return None
 
 
-def click(page, selector: str, timeout: int = 5000) -> bool:
+def _raised(exc: Exception, once: bool) -> bool:
+    """What a click that raised `exc` returns: True (made, and logged) with
+    `once`, else False (missed)."""
+    if once:
+        log.warning("a click raised and may have gone out (%s). Not "
+                    "clicking again.", debugcap.safe_error(exc))
+    return once
+
+
+def _click(loc, timeout: int, once: bool) -> bool:
+    """A Playwright click on `loc`; True when it counts as made. With `once`,
+    a trial click comes first, and a control that fails it is missed."""
+    if once:
+        try:
+            loc.click(timeout=timeout, trial=True)
+        except Exception as exc:
+            log.debug("the control is not clickable (%s)",
+                      debugcap.safe_error(exc))
+            return False
+    try:
+        loc.click(timeout=timeout)
+    except Exception as exc:
+        return _raised(exc, once)
+    return True
+
+
+def click(page, selector: str, timeout: int = 5000, *,
+          once: bool = False) -> bool:
     """Frame-aware click of the first visible match for `selector`."""
     loc = locate(page, selector)
     if loc is None:
         return False
-    with contextlib.suppress(Exception):
-        loc.click(timeout=timeout)
-        return True
-    return False
+    return _click(loc, timeout, once)
 
 
-def click_role(page, role: str, name: str, *, exact: bool = False) -> bool:
+def click_role(page, role: str, name: str, *, exact: bool = False,
+               once: bool = False) -> bool:
     """Real Playwright click of `get_by_role(role, name=…)` across the chase
     frames. The PROVEN path for MDS: its navigational list rows render as
     `<a href>` (role=link) and its buttons as role=button inside an OPEN shadow
     root, which Playwright pierces; a real click on that element fires the
     handler where a native `.click()` did not. Verified live."""
     for frame in chase_frames(page):
-        with contextlib.suppress(Exception):
+        try:
             loc = frame.get_by_role(role, name=name, exact=exact).first
             if loc.count() == 0:
                 continue
             loc.scroll_into_view_if_needed(timeout=3000)
-            loc.click(timeout=5000)
+        except Exception:
+            continue
+        if _click(loc, 5000, once):
             return True
     return False
 
@@ -157,13 +201,18 @@ _DEEP_CLICK_JS = r"""
 """
 
 
-def deep_click_text(page, text: str, *, exact: bool = True) -> bool:
+def deep_click_text(page, text: str, *, exact: bool = True,
+                    once: bool = False) -> bool:
     """Click the control rendering `text`, piercing every open shadow root to
     reach it (see `_DEEP_CLICK_JS`). Fallback for MDS rows whose handler sits on
-    an inner element deep in a list's shadow tree."""
+    an inner element deep in a list's shadow tree. The script both finds and
+    clicks, so with `once` a raise from it counts as the click."""
     for frame in chase_frames(page):
-        with contextlib.suppress(Exception):
+        try:
             if frame.evaluate(_DEEP_CLICK_JS, [text, exact]):
+                return True
+        except Exception as exc:
+            if _raised(exc, once):
                 return True
     return False
 
@@ -192,35 +241,42 @@ _SHADOW_CLICK_JS = r"""
 """
 
 
-def _shadow_click(page, selector: str) -> bool:
+def _shadow_click(page, selector: str, *, once: bool = False) -> bool:
     """Click the interactive element inside the open shadow root of the
     element(s) matching `selector`, via native `.click()`. Iterates the matches
-    so a hidden duplicate template is tolerated."""
+    so a hidden duplicate template is tolerated. With `once`, a raise from the
+    click on a match counts as the click."""
     for frame in chase_frames(page):
         with contextlib.suppress(Exception):
             loc = frame.locator(selector)
             for i in range(min(loc.count(), 8)):
-                with contextlib.suppress(Exception):
+                try:
                     if loc.nth(i).evaluate(_SHADOW_CLICK_JS):
+                        return True
+                except Exception as exc:
+                    if _raised(exc, once):
                         return True
     return False
 
 
-def activate(page, selector: str) -> bool:
+def activate(page, selector: str, *, once: bool = False) -> bool:
     """Activate an MDS control addressed by its host `selector`: click the host
     (boxed builds), then the interactive element inside its open shadow (native
     click), then a boxed descendant Playwright reaches through the open shadow.
     A selector-based fallback to `click_role`, whose primary path handles the
-    live controls."""
-    if click(page, selector):
+    live controls. With `once`, the first of these that finds a control it
+    can click makes the only click."""
+    if click(page, selector, once=once):
         return True
-    if _shadow_click(page, selector):
+    if _shadow_click(page, selector, once=once):
         return True
     host = first_in_frames(page, selector)
-    if host is not None:
-        with contextlib.suppress(Exception):
-            inner = host.locator(_MDS_INNER).first
-            if inner.count() and inner.is_visible():
-                inner.click(timeout=4000)
-                return True
-    return False
+    if host is None:
+        return False
+    try:
+        inner = host.locator(_MDS_INNER).first
+        if not (inner.count() and inner.is_visible()):
+            return False
+    except Exception:
+        return False
+    return _click(inner, 4000, once)

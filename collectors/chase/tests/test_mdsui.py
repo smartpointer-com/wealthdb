@@ -1,10 +1,12 @@
-"""Unit tests for mdsui.activate — the activation-strategy ordering for
-Chase's MDS controls (zero-box host, open shadow root). No browser: the
-strategies are stubbed.
+"""Unit tests for mdsui's click helpers: the activation-strategy ordering
+for Chase's MDS controls (zero-box host, open shadow root), and `once`,
+which counts a click that raised as made. No browser: the strategies are
+stubbed.
 """
 from __future__ import annotations
 
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -127,8 +129,9 @@ class _RoleFrame:
     def scroll_into_view_if_needed(self, timeout=None):
         pass
 
-    def click(self, timeout=None):
-        self.clicked = True
+    def click(self, timeout=None, trial=False):
+        if not trial:
+            self.clicked = True
 
 
 def test_click_role_real_clicks_the_anchor():
@@ -155,3 +158,199 @@ def test_chase_frames_filters_by_origin():
     ])
     hosts = [f.url for f in mdsui.chase_frames(page)]
     assert hosts == ["https://secure.chase.com/x", "https://secure05c.chase.com/y"]
+
+
+# --- once: a click that raised is not followed by another -----------------
+
+_RAISED = ("Timeout 5000ms exceeded.\nCall log:\n"
+           "  - cookie: SYNTHETICSECRET")
+
+
+class _RaisingClick:
+    """A control that passes a trial click, then takes the click and raises,
+    the way a navigation that detaches it under the click does. Counts the
+    clicks that went out. `covered` fails the actionability checks instead,
+    so the trial and the click both raise before anything goes out."""
+
+    def __init__(self, count=1, covered=False):
+        self._count = count
+        self._covered = covered
+        self.clicks = 0
+
+    @property
+    def first(self):
+        return self
+
+    def count(self):
+        return self._count
+
+    def is_visible(self):
+        return True
+
+    def scroll_into_view_if_needed(self, timeout=None):
+        pass
+
+    def click(self, timeout=None, trial=False):
+        if self._covered:
+            raise TimeoutError("element is covered by another element")
+        if trial:
+            return
+        self.clicks += 1
+        raise TimeoutError(_RAISED)
+
+
+class _ClickFrame:
+    def __init__(self, url, control):
+        self.url = url
+        self.control = control
+
+    def get_by_role(self, role, name=None, exact=False):
+        return self.control
+
+
+def test_click_role_once_counts_a_raising_click_as_made(caplog):
+    raised = _RaisingClick()
+    other = _RoleFrame("https://secure05c.chase.com/x", 1)
+    page = _EvalPage([_ClickFrame("https://secure.chase.com/x", raised), other])
+    with caplog.at_level("WARNING", logger=mdsui.log.name):
+        assert mdsui.click_role(page, "button", "Next", once=True) is True
+    assert raised.clicks == 1
+    assert other.clicked is False
+    assert "may have gone out" in caplog.text
+    assert "SYNTHETICSECRET" not in caplog.text
+
+
+def test_click_role_by_default_tries_the_next_frame_after_a_raise():
+    # The read-only download walk keeps its retrying behaviour.
+    raised = _RaisingClick()
+    other = _RoleFrame("https://secure05c.chase.com/x", 1)
+    page = _EvalPage([_ClickFrame("https://secure.chase.com/x", raised), other])
+    assert mdsui.click_role(page, "button", "Next") is True
+    assert raised.clicks == 1
+    assert other.clicked is True
+
+
+def test_click_role_once_passes_over_a_control_that_fails_its_trial():
+    # Nothing went out on the covered match, so the next frame's match gets
+    # the only click.
+    covered = _RaisingClick(covered=True)
+    other = _RoleFrame("https://secure05c.chase.com/x", 1)
+    page = _EvalPage([_ClickFrame("https://secure.chase.com/x", covered), other])
+    assert mdsui.click_role(page, "button", "Next", once=True) is True
+    assert covered.clicks == 0
+    assert other.clicked is True
+
+
+def test_click_once_misses_a_control_that_fails_its_trial(monkeypatch):
+    covered = _RaisingClick(covered=True)
+    monkeypatch.setattr(mdsui, "locate", lambda *_a: covered)
+    assert mdsui.click(object(), "#next-content", once=True) is False
+    assert covered.clicks == 0
+
+
+def test_click_once_counts_a_raising_click_as_made(monkeypatch):
+    raised = _RaisingClick()
+    monkeypatch.setattr(mdsui, "locate", lambda *_a: raised)
+    assert mdsui.click(object(), "#next-content", once=True) is True
+    assert mdsui.click(object(), "#next-content") is False
+    assert raised.clicks == 2
+
+
+class _Match:
+    """One match of a selector; its shadow-click script raises when
+    `raises`."""
+
+    def __init__(self, calls, raises):
+        self._calls = calls
+        self._raises = raises
+
+    def evaluate(self, _js):
+        self._calls.append(self)
+        if self._raises:
+            raise RuntimeError("Execution context was destroyed")
+        return True
+
+
+class _Matches:
+    def __init__(self, matches):
+        self._matches = matches
+
+    def count(self):
+        return len(self._matches)
+
+    def nth(self, i):
+        return self._matches[i]
+
+
+class _LocatorFrame:
+    def __init__(self, url, matches):
+        self.url = url
+        self._matches = matches
+
+    def locator(self, _selector):
+        return _Matches(self._matches)
+
+
+def test_shadow_click_once_stops_at_a_raising_match():
+    calls = []
+    first, second = _Match(calls, raises=True), _Match(calls, raises=False)
+    page = _EvalPage([_LocatorFrame("https://secure.chase.com/x", [first, second])])
+    assert mdsui._shadow_click(page, "#next-content", once=True) is True
+    assert calls == [first]
+
+
+def test_shadow_click_by_default_tries_the_next_match_after_a_raise():
+    calls = []
+    first, second = _Match(calls, raises=True), _Match(calls, raises=False)
+    page = _EvalPage([_LocatorFrame("https://secure.chase.com/x", [first, second])])
+    assert mdsui._shadow_click(page, "#next-content") is True
+    assert calls == [first, second]
+
+
+class _RaisingEvalFrame(_EvalFrame):
+    def __init__(self, url, calls):
+        super().__init__(url, "button")
+        self._calls = calls
+
+    def evaluate(self, js, arg=None):
+        self._calls.append(self.url)
+        raise RuntimeError("Execution context was destroyed")
+
+
+def test_deep_click_text_once_stops_at_a_raising_frame():
+    calls = []
+    page = _EvalPage([_RaisingEvalFrame("https://secure.chase.com/x", calls),
+                      _RaisingEvalFrame("https://secure05c.chase.com/x", calls)])
+    assert mdsui.deep_click_text(page, "Next", once=True) is True
+    assert calls == ["https://secure.chase.com/x"]
+    calls.clear()
+    assert mdsui.deep_click_text(page, "Next") is False
+    assert len(calls) == 2
+
+
+def test_activate_once_passes_once_down_and_stops_at_a_raising_inner_click(
+        monkeypatch):
+    seen = []
+    monkeypatch.setattr(mdsui, "click",
+                        lambda *_a, once=False: seen.append(once) or False)
+    monkeypatch.setattr(mdsui, "_shadow_click",
+                        lambda *_a, once=False: seen.append(once) or False)
+    raised = _RaisingClick()
+    monkeypatch.setattr(mdsui, "first_in_frames",
+                        lambda *_a: types.SimpleNamespace(locator=lambda _s: raised))
+    assert mdsui.activate(object(), "#next-content", once=True) is True
+    assert seen == [True, True]
+    assert raised.clicks == 1
+    assert mdsui.activate(object(), "#next-content") is False
+    assert seen[2:] == [False, False]
+
+
+def test_activate_once_misses_an_inner_control_that_fails_its_trial(
+        monkeypatch):
+    monkeypatch.setattr(mdsui, "click", lambda *_a, once=False: False)
+    monkeypatch.setattr(mdsui, "_shadow_click", lambda *_a, once=False: False)
+    covered = _RaisingClick(covered=True)
+    monkeypatch.setattr(mdsui, "first_in_frames",
+                        lambda *_a: types.SimpleNamespace(locator=lambda _s: covered))
+    assert mdsui.activate(object(), "#next-content", once=True) is False
+    assert covered.clicks == 0

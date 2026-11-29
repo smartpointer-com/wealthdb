@@ -230,26 +230,48 @@ def _is_mfa(page, watch: _LogonWatch) -> bool:
 # --- terminal 2FA: drive the Q2 Secure Access Code screens ----------------
 
 def _click_q2btn(loc) -> bool:
-    """Click a Q2/Stencil `q2-btn` by its **inner `<button>`** (the reliable
-    clickable element), reached through the open shadow root, falling back to
-    the host — the standard way to drive a Stencil button.
+    """Click a Q2/Stencil `q2-btn` with one gesture, on its **inner
+    `<button>`** (the reliable clickable element) reached through the open
+    shadow root — the standard way to drive a Stencil button. The host gets
+    the click only when it renders no inner button.
 
     The site's cookie-consent banner covers the bottom of the viewport, and
-    Playwright refuses a click on a covered element. A covered inner button
-    gets the click event dispatched to it instead, so the banner is never
-    answered."""
-    with contextlib.suppress(Exception):
+    Playwright refuses a click on a covered element. A trial click runs that
+    check without clicking. A covered inner button fails it and gets the
+    click event dispatched instead, so the banner is never answered.
+
+    A gesture that raised may still have gone out, since a navigation can
+    detach the button under it. A second one would send a second code or
+    submit the code again, so the raise is logged and the gesture counts as
+    made. Returns False only when no button was there to click."""
+    try:
         inner = loc.locator("button").first
-        if inner.count():
-            try:
-                inner.click(timeout=5000)
-            except Exception:
-                inner.dispatch_event("click")
-            return True
-    with contextlib.suppress(Exception):
-        loc.click(timeout=5000)
-        return True
-    return False
+        target = inner if inner.count() else None
+    except Exception:
+        target = None
+    if target is not None:
+        try:
+            target.click(timeout=5000, trial=True)
+            gesture = "click"
+        except Exception:
+            gesture = "dispatched click"
+    else:
+        try:
+            if not loc.count():
+                return False
+        except Exception:
+            return False
+        target, gesture = loc, "click"
+    try:
+        if gesture == "click":
+            target.click(timeout=5000)
+        else:
+            target.dispatch_event("click")
+    except Exception as exc:
+        log.warning("the %s on a Q2 button raised and may have gone out "
+                    "(%s). Not clicking again.", gesture,
+                    debugcap.safe_error(exc))
+    return True
 
 
 def _read_mfa_targets(page) -> tuple:

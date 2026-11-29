@@ -255,3 +255,111 @@ def test_reuses_explore_prefill():
     import mdsui
     assert login._maybe_prefill_login is explore._maybe_prefill_login
     assert mdsui.HOST_RE is explore.HOST_RE
+
+
+class _ChallengeFrame:
+    """A chase frame on the 2FA challenge. `buttons` maps a role=button name
+    to "ok", "raises" (the trial passes; the click goes out, then raises, as
+    a navigation that detaches the button does) or "covered" (the trial and
+    the click raise before anything goes out); a name not in it has no
+    match. The host selector and the deep-click script find a control only
+    when `fallbacks` is set. Records every gesture that went out."""
+
+    url = "https://secure.chase.com/web/auth/"
+
+    def __init__(self, buttons, fallbacks=False):
+        self.buttons = buttons
+        self.fallbacks = fallbacks
+        self.gestures = []
+
+    def get_by_role(self, role, name=None, exact=False):
+        return _ChallengeButton(self, name, self.buttons.get(name))
+
+    def locator(self, selector):
+        return _ChallengeButton(self, selector,
+                                "ok" if self.fallbacks else None)
+
+    def evaluate(self, _js, _arg=None):
+        if not self.fallbacks:
+            return None
+        self.gestures.append("script click")
+        return "button"
+
+
+class _ChallengeButton:
+    def __init__(self, frame, name, behaviour):
+        self.frame, self.name, self.behaviour = frame, name, behaviour
+
+    @property
+    def first(self):
+        return self
+
+    def nth(self, _i):
+        return self
+
+    def count(self):
+        return 0 if self.behaviour is None else 1
+
+    def is_visible(self):
+        return self.behaviour is not None
+
+    def scroll_into_view_if_needed(self, timeout=None):
+        pass
+
+    def click(self, timeout=None, trial=False):
+        if self.behaviour == "covered":
+            raise TimeoutError("element is covered by another element")
+        if trial:
+            return
+        self.frame.gestures.append(f"click {self.name}")
+        if self.behaviour == "raises":
+            raise TimeoutError("Timeout 5000ms exceeded.")
+
+    def evaluate(self, _js):
+        self.frame.gestures.append(f"shadow click {self.name}")
+        return True
+
+
+class _ChallengePage:
+    def __init__(self, frame):
+        self.frames = [frame]
+
+
+def test_a_next_click_that_raised_is_not_followed_by_another_gesture():
+    # Next sends the push or the code: a fallback click would send a second.
+    frame = _ChallengeFrame({"Next": "raises"}, fallbacks=True)
+    assert login._click_next(_ChallengePage(frame)) is True
+    assert frame.gestures == ["click Next"]
+
+
+def test_a_code_submit_that_raised_is_not_followed_by_another_gesture():
+    frame = _ChallengeFrame({"Next": "raises", "Submit": "ok", "Verify": "ok"},
+                            fallbacks=True)
+    assert login._submit_otp(_ChallengePage(frame)) is True
+    assert frame.gestures == ["click Next"]
+
+
+def test_the_code_submit_falls_back_only_when_no_next_button_is_found():
+    frame = _ChallengeFrame({"Submit": "raises", "Verify": "ok"})
+    assert login._submit_otp(_ChallengePage(frame)) is True
+    assert frame.gestures == ["click Submit"]
+
+
+def test_a_missing_next_button_falls_back_to_the_host():
+    frame = _ChallengeFrame({}, fallbacks=True)
+    assert login._click_next(_ChallengePage(frame)) is True
+    assert frame.gestures == ["click #next-content"]
+
+
+def test_a_next_button_that_fails_its_trial_gives_way_to_the_host():
+    # Nothing went out on the covered button, so the host gets the only
+    # click.
+    frame = _ChallengeFrame({"Next": "covered"}, fallbacks=True)
+    assert login._click_next(_ChallengePage(frame)) is True
+    assert frame.gestures == ["click #next-content"]
+
+
+def test_a_submit_button_that_fails_its_trial_gives_way_to_verify():
+    frame = _ChallengeFrame({"Submit": "covered", "Verify": "ok"})
+    assert login._submit_otp(_ChallengePage(frame)) is True
+    assert frame.gestures == ["click Verify"]

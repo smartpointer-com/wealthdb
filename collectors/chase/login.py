@@ -325,8 +325,9 @@ def _click_factor(page, factor: str) -> bool:
     The mds-list-item is a data element with an EMPTY shadow root; the visible
     row is rendered as an `<a href>` (role=link) deeper in the mds-list's OPEN
     shadow, with the handler on that anchor. A real Playwright click on it by
-    role+name is the PROVEN path (verified live to send the challenge); the
-    deep-shadow / text / host-id clicks are fallbacks."""
+    role+name is the PROVEN path (verified live); the deep-shadow / text /
+    host-id clicks are fallbacks. The pick only selects: the challenge goes
+    out on the Next that follows (DESIGN.md §A)."""
     sel, label = FACTOR_CONTROL[factor]
     return (_click_role(page, "link", label)
             or _deep_click_text(page, label)
@@ -335,12 +336,15 @@ def _click_factor(page, factor: str) -> bool:
 
 
 def _click_next(page) -> bool:
-    """Click the challenge "Next" button. It renders as role=button "Next" in
-    the mds-button's open shadow (a real Playwright click by role is the
-    proven path); the host id / shadow-text clicks are fallbacks."""
-    return (_click_role(page, "button", "Next")
-            or _activate(page, "#next-content")
-            or _deep_click_text(page, "Next"))
+    """Click the challenge "Next" button once. It renders as role=button
+    "Next" in the mds-button's open shadow (a real Playwright click by role is
+    the proven path); the host id / shadow-text clicks are fallbacks, tried
+    only when no earlier one found the button. Next sends the push or the
+    code, or submits the code, so a click that raised counts as made (mdsui
+    `once`)."""
+    return (_click_role(page, "button", "Next", once=True)
+            or _activate(page, "#next-content", once=True)
+            or _deep_click_text(page, "Next", once=True))
 
 
 def _enter_otp(page, code: str) -> bool:
@@ -378,11 +382,12 @@ def _enter_otp(page, code: str) -> bool:
 
 
 def _submit_otp(page) -> bool:
-    """Submit the entered code. The step-up page uses "Next"; a build that
-    labels it "Submit"/"Verify" is covered too."""
+    """Submit the entered code with one click. The step-up page uses "Next";
+    a build that labels it "Submit"/"Verify" is covered too, tried only when
+    no earlier button was found."""
     return (_click_next(page)
-            or _click_role(page, "button", "Submit")
-            or _click_role(page, "button", "Verify"))
+            or _click_role(page, "button", "Submit", once=True)
+            or _click_role(page, "button", "Verify", once=True))
 
 
 def _cli_two_factor(page, watch: _AuthWatch, args) -> int:
@@ -462,9 +467,10 @@ def _cli_two_factor(page, watch: _AuthWatch, args) -> int:
                 input()
     else:
         # SMS / voice: a "which number?" step follows when more than one is on
-        # file; picking it triggers the code send. The phone option is another
-        # mds-list-item — select it by its light-DOM `label` attribute (the
-        # masked number), which is reachable even with a closed shadow root.
+        # file; picking it, then Next, sends the code. The phone option is
+        # another mds-list-item — select it by its light-DOM `label` attribute
+        # (the masked number), which is reachable even with a closed shadow
+        # root.
         if len(menu.phones) > 1:
             phone = auth_dialog.choose_phone(menu)
             last4 = "".join(ch for ch in phone.label if ch.isdigit())[-4:]

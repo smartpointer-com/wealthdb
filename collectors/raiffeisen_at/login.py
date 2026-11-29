@@ -234,13 +234,32 @@ def _read_vergleichswert(page) -> str | None:
 def _click_profile_card(page) -> bool:
     """Warm path: click the saved-user card to proceed to pushTAN (never the
     delete button). The clickable row is `app-user-entry .clickable`; the
-    host component is the fallback."""
+    host component is the fallback, clicked only when the row is absent or
+    cannot be clicked.
+
+    The click fires the pushTAN, so it is made once. A trial click runs
+    Playwright's actionability checks first; a row that fails them got
+    nothing, and the host is tried instead. Once they pass, the click is
+    made. A click that raised may still have gone out, since a navigation
+    can detach the card under it, and a second one could fire a second
+    pushTAN. The raise is logged and the click counts as made."""
     for sel in (elba.SEL_PROFILE_CARD_CLICK, elba.SEL_PROFILE_CARD):
-        with contextlib.suppress(Exception):
+        try:
             loc = page.locator(sel).first
-            if loc.count():
-                loc.click(timeout=5000)
-                return True
+            if not loc.count():
+                continue
+            loc.click(timeout=5000, trial=True)
+        except Exception as exc:
+            log.debug("saved-user card %s is not clickable (%s)", sel,
+                      debugcap.safe_error(exc))
+            continue
+        try:
+            loc.click(timeout=5000)
+        except Exception as exc:
+            log.warning("the saved-user card click raised and may have gone "
+                        "out (%s). Not clicking again.",
+                        debugcap.safe_error(exc))
+        return True
     return False
 
 

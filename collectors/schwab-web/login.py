@@ -650,7 +650,11 @@ def _submit_login_form(page) -> str:
     then, ONLY when the form is demonstrably still sitting there
     un-submitted, a single Log In button click. Never more — a gesture
     that may have registered is never repeated blind (the defect class
-    behind schwab-api's lockout incident, DESIGN.md §3.1 there).
+    behind schwab-api's lockout incident, DESIGN.md §3.1 there). A gesture
+    that raised may still have gone out, so it counts as made: the wait
+    for progress runs after it, and no further candidate is clicked. A
+    button that fails a trial click (Playwright's actionability checks,
+    without the click) got nothing, so the next candidate is tried.
 
     Returns "progress" (the gateway moved), "error" (Schwab shows an
     on-page error, logged verbatim), or "failed" (nothing registered).
@@ -666,13 +670,18 @@ def _submit_login_form(page) -> str:
     try:
         pwd = gateway.locator(f"#{schwab.PASSWORD_INPUT_ID}")
         if pwd.count() > 0:
-            pwd.press("Enter")
             entered = True
+            pwd.press("Enter")
             log.info("submitted login form via Enter on password field")
-            if _wait_iframe_progress(page, pre_iframe_url, timeout_s=8):
-                return "progress"
     except Exception as e:
-        log.debug("Enter on password failed: %s", e)
+        if entered:
+            log.warning("Enter on the password field raised and may have "
+                        "gone out (%s)", debugcap.safe_error(e))
+        else:
+            log.debug("password field lookup failed: %s",
+                      debugcap.safe_error(e))
+    if entered and _wait_iframe_progress(page, pre_iframe_url, timeout_s=8):
+        return "progress"
 
     err = _visible_error_text_anywhere(page)
     if err:
@@ -688,8 +697,9 @@ def _submit_login_form(page) -> str:
 
     # One fallback click: the form is demonstrably still sitting there
     # (or Enter never dispatched), so either the SPA ignored the Enter
-    # or it never happened. The first matching candidate is clicked and
-    # that is the last gesture, progress or not.
+    # or it never happened. The first candidate that passes a trial click
+    # is clicked, and that is the last gesture, progress or not, raised or
+    # not.
     candidates = [
         ("id",   f"#{schwab.LOGIN_BUTTON_ID}"),
         ("text", f"button:has-text('{schwab.LOGIN_BUTTON_TEXT}')"),
@@ -701,14 +711,22 @@ def _submit_login_form(page) -> str:
             if btn.count() == 0:
                 log.debug("login button candidate %s (%s): no match", sel, kind)
                 continue
+            btn.click(timeout=10_000, trial=True)
+        except Exception as e:
+            log.debug("login button candidate %s (%s) failed: %s", sel, kind,
+                      debugcap.safe_error(e))
+            continue
+        try:
             btn.click(timeout=10_000)
             log.info("submitted login form via %s selector %s "
                      "(single fallback)", kind, sel)
-            if _wait_iframe_progress(page, pre_iframe_url, timeout_s=20):
-                return "progress"
-            break  # one submit click only — never hammer further candidates
         except Exception as e:
-            log.debug("login button candidate %s (%s) failed: %s", sel, kind, e)
+            log.warning("the Log In click via %s selector %s raised and may "
+                        "have gone out (%s)", kind, sel,
+                        debugcap.safe_error(e))
+        if _wait_iframe_progress(page, pre_iframe_url, timeout_s=20):
+            return "progress"
+        break  # one submit click only — never hammer further candidates
 
     err = _visible_error_text_anywhere(page)
     if err:

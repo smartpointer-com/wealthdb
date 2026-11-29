@@ -222,6 +222,24 @@ def _form_page(monkeypatch, *, pwd_count=1, progress=(),
     return page, pwd, buttons
 
 
+def _real_clicks(button):
+    """The clicks made on `button`, trial clicks left out."""
+    return sum(1 for c in button.click.call_args_list
+               if not c.kwargs.get("trial"))
+
+
+def _covered(*_args, trial=False, **_kwargs):
+    """A click on a button that fails Playwright's actionability checks:
+    the trial and the click both raise before anything goes out."""
+    raise TimeoutError("Timeout 10000ms exceeded.")
+
+
+def _raises_after_trial(*_args, trial=False, **_kwargs):
+    """A click whose trial passes; the click goes out, then raises."""
+    if not trial:
+        raise TimeoutError("Timeout 10000ms exceeded.")
+
+
 def test_enter_that_progresses_is_the_only_gesture(monkeypatch):
     page, pwd, buttons = _form_page(monkeypatch, progress=(True,))
     assert login._submit_login_form(page) == "progress"
@@ -241,7 +259,7 @@ def test_no_progress_after_fallback_never_clicks_again(monkeypatch):
     page, pwd, buttons = _form_page(monkeypatch,
                                        progress=(False, False))
     assert login._submit_login_form(page) == "failed"
-    assert sum(b.click.call_count for b in buttons) == 1
+    assert sum(_real_clicks(b) for b in buttons) == 1
 
 
 def test_on_page_error_is_reported_and_terminal(monkeypatch, caplog):
@@ -261,6 +279,43 @@ def test_ambiguous_mid_transition_state_never_resubmits(monkeypatch):
     # submit could double up, so nothing else may be clicked.
     page, pwd, buttons = _form_page(monkeypatch, progress=(False,),
                                        pwd_still_present=False)
+    assert login._submit_login_form(page) == "failed"
+    assert not any(b.click.called for b in buttons)
+
+
+def test_a_fallback_click_that_raised_is_the_last_gesture(monkeypatch):
+    # The click may have gone out before it raised: the next candidate is
+    # the same Log In button by text or type, so it is never clicked, and
+    # the wait still tells whether the first click registered.
+    page, pwd, buttons = _form_page(monkeypatch, progress=(False, True))
+    buttons[0].click.side_effect = _raises_after_trial
+    assert login._submit_login_form(page) == "progress"
+    assert [_real_clicks(b) for b in buttons] == [1, 0, 0]
+
+
+def test_a_button_that_fails_its_trial_gives_way_to_the_next(monkeypatch):
+    # Nothing went out on the first candidate, so the next one gets the
+    # only click, and that click ends the loop.
+    page, pwd, buttons = _form_page(monkeypatch, progress=(False, False))
+    buttons[0].click.side_effect = _covered
+    assert login._submit_login_form(page) == "failed"
+    assert [_real_clicks(b) for b in buttons] == [0, 1, 0]
+
+
+def test_an_enter_that_raised_still_waits_for_progress(monkeypatch):
+    # The key may have gone out before the press raised: the gateway gets
+    # the same wait as after a clean Enter, before any click.
+    page, pwd, buttons = _form_page(monkeypatch, progress=(True,))
+    pwd.press.side_effect = TimeoutError("Timeout 30000ms exceeded.")
+    assert login._submit_login_form(page) == "progress"
+    assert not any(b.click.called for b in buttons)
+
+
+def test_an_enter_that_raised_with_the_form_gone_is_not_resubmitted(
+        monkeypatch):
+    page, pwd, buttons = _form_page(monkeypatch, progress=(False,),
+                                       pwd_still_present=False)
+    pwd.press.side_effect = TimeoutError("Timeout 30000ms exceeded.")
     assert login._submit_login_form(page) == "failed"
     assert not any(b.click.called for b in buttons)
 

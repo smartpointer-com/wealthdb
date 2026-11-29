@@ -181,6 +181,89 @@ def test_the_sign_in_submits_once_by_its_button_else_enter_in_the_pin(
                         "the sign-in form")
 
 
+
+class _Card:
+    """One saved-user card locator; `clicks` records the clicks that went
+    out. `covered` fails Playwright's actionability checks, so the trial and
+    the click both raise before anything goes out. `raises` lets the trial
+    pass and makes the click go out and then raise, the way a navigation
+    that detaches the card does."""
+
+    def __init__(self, clicks, selector, present=True, covered=False,
+                 raises=False):
+        self._clicks = clicks
+        self._selector = selector
+        self._present = present
+        self._covered = covered
+        self._raises = raises
+        self.first = self
+
+    def count(self):
+        return 1 if self._present else 0
+
+    def click(self, timeout=None, trial=False):
+        if self._covered:
+            raise TimeoutError("Timeout 5000ms exceeded.")
+        if trial:
+            return
+        self._clicks.append(self._selector)
+        if self._raises:
+            raise TimeoutError("Timeout 5000ms exceeded.\nCall log:\n"
+                               "  - cookie: SYNTHETICSECRET")
+
+
+class _CardPage:
+    def __init__(self, *, row=True, covered=False, raises=False,
+                 host_covered=False):
+        self.clicks = []
+        self._cards = {
+            login.elba.SEL_PROFILE_CARD_CLICK: _Card(
+                self.clicks, "row", present=row, covered=covered,
+                raises=raises),
+            login.elba.SEL_PROFILE_CARD: _Card(
+                self.clicks, "host", covered=host_covered),
+        }
+
+    def locator(self, selector):
+        return self._cards[selector]
+
+
+def test_the_saved_user_card_gets_one_click_on_its_row():
+    page = _CardPage()
+    assert login._click_profile_card(page) is True
+    assert page.clicks == ["row"]
+
+
+def test_a_card_click_that_raised_is_not_followed_by_a_host_click(caplog):
+    # The click fires the pushTAN and may have gone out before it raised:
+    # a host click could fire a second one.
+    page = _CardPage(raises=True)
+    with caplog.at_level("WARNING", logger=login.log.name):
+        assert login._click_profile_card(page) is True
+    assert page.clicks == ["row"]
+    assert "may have gone out" in caplog.text
+    assert "SYNTHETICSECRET" not in caplog.text
+
+
+def test_the_card_host_is_clicked_only_when_the_row_is_absent():
+    page = _CardPage(row=False)
+    assert login._click_profile_card(page) is True
+    assert page.clicks == ["host"]
+
+
+def test_a_row_that_fails_its_trial_gives_way_to_the_host():
+    # Nothing went out on the row, so the host gets the only click.
+    page = _CardPage(covered=True)
+    assert login._click_profile_card(page) is True
+    assert page.clicks == ["host"]
+
+
+def test_no_clickable_card_is_no_click():
+    page = _CardPage(covered=True, host_covered=True)
+    assert login._click_profile_card(page) is False
+    assert page.clicks == []
+
+
 def _probe(monkeypatch, *, alive=False, signin=False, launch_fails=False):
     """run_check over a stub browser: a session that is alive or not, a
     sign-in page that shows or not, or a browser that does not start."""
