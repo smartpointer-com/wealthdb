@@ -134,9 +134,11 @@ to five minutes (`--mfa-timeout`).
 
 `login --check` shows the token's age and estimated expiry. It then
 proves the token works the way `download` uses it: it refreshes the
-access token and lists the account hashes. It prints `ALIVE`, or
-Schwab's error and a non-zero exit. It opens no browser and fires no
-2FA.
+access token and lists the account hashes. It prints `ALIVE` and exits
+0. It prints Schwab's error and exits 1 when Schwab refuses the token or
+no token file is there: `login` mints a new one. It exits 3 when the
+probe could not tell (no network, an outage). It opens no browser and
+fires no 2FA.
 
 `login --manual` is a no-browser fallback: it prints the authorize URL
 and reads the redirected URL back.

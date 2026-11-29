@@ -195,10 +195,12 @@ def source_env_files(explicit: Path | None = None) -> None:
 # Token-file inspection (--check)
 # ============================================================
 
-# Exit codes of --check.
-CHECK_NO_TOKEN = 1        # no token file to check
-CHECK_REJECTED = 3        # Schwab refused the token (expired, revoked, bad client)
-CHECK_PROBE_FAILED = 4    # the probe call failed (HTTP status, network)
+# Exit codes of --check, the fleet's (collectorkit.cli): a token that is
+# missing or refused is dead, and `login` mints a new one; a probe that
+# could not tell gives no verdict.
+CHECK_NO_TOKEN = cli.EXIT_FAILED          # no token file to check
+CHECK_REJECTED = cli.EXIT_FAILED          # Schwab refused the token (expired, revoked, bad client)
+CHECK_PROBE_FAILED = cli.EXIT_NO_VERDICT  # the probe call did not answer (network, an outage)
 
 
 def probe_token(args: argparse.Namespace) -> int:
@@ -222,6 +224,10 @@ def probe_token(args: argparse.Namespace) -> int:
         print(f"Session:           FAILED — /accounts/accountNumbers did "
               f"not answer ({type(exc).__name__}: {exc})")
         return CHECK_PROBE_FAILED
+    if response.status_code in (401, 403):
+        print(f"Session:           REJECTED — /accounts/accountNumbers "
+              f"returned HTTP {response.status_code}")
+        return CHECK_REJECTED
     if response.status_code // 100 != 2:
         print(f"Session:           FAILED — /accounts/accountNumbers "
               f"returned HTTP {response.status_code}: "

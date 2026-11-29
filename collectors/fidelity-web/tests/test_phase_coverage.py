@@ -251,6 +251,33 @@ def test_an_export_that_overruns_its_window_is_rejected():
         date(2026, 7, 1), date(2026, 7, 30)) is False
 
 
+def test_a_window_that_ends_today_takes_rows_booked_ahead():
+    """Fidelity books some entries ahead, such as a month-end posting
+    dated the next business day. A window that ends today is the last
+    one there is, so those rows are its own, not another window's."""
+    today = date(2026, 7, 30)
+    assert download.activity_export_matches(
+        163, date(2026, 7, 24), date(2026, 7, 31),
+        date(2026, 7, 23), today, today) is True
+    # A one-day window whose only rows are booked ahead.
+    assert download.activity_export_matches(
+        6, date(2026, 7, 31), date(2026, 7, 31),
+        today, today, today) is True
+
+
+def test_a_window_that_ends_today_still_rejects_an_earlier_windows_rows():
+    today = date(2026, 7, 30)
+    assert download.activity_export_matches(
+        336, date(2026, 6, 1), date(2026, 6, 30),
+        date(2026, 7, 23), today, today) is False
+
+
+def test_a_past_window_takes_no_rows_after_its_end_whatever_today_is():
+    assert download.activity_export_matches(
+        10, date(2026, 7, 1), date(2026, 8, 2),
+        date(2026, 7, 1), date(2026, 7, 30), date(2026, 9, 1)) is False
+
+
 def test_a_window_with_no_rows_matches_by_default():
     """A genuinely quiet window is legitimate and has nothing to
     place — treating it as stale would retry for ever."""

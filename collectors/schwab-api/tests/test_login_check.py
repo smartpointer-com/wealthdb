@@ -118,6 +118,24 @@ def test_http_error_is_a_failed_probe(monkeypatch, token, no_env_files,
     assert "ALIVE" not in out
 
 
+def test_an_http_refusal_is_a_rejected_token(monkeypatch, token,
+                                             no_env_files, capsys):
+    _wire(monkeypatch, FakeClient(FakeResponse(401, "unauthorized")))
+    assert _check(token) == login.CHECK_REJECTED
+    out = capsys.readouterr().out
+    assert "REJECTED" in out and "HTTP 401" in out
+    assert "ALIVE" not in out
+
+
+def test_the_check_exits_with_the_fleets_codes():
+    """`wealthdb refresh` reads them: 1 asks for a sign-in, 3 is no
+    verdict. A refused token must never read as no verdict."""
+    from collectorkit import cli
+    assert login.CHECK_REJECTED == cli.EXIT_FAILED == 1
+    assert login.CHECK_NO_TOKEN == cli.EXIT_FAILED
+    assert login.CHECK_PROBE_FAILED == cli.EXIT_NO_VERDICT == 3
+
+
 def test_transport_error_is_a_failed_probe(monkeypatch, token, no_env_files,
                                            capsys):
     _wire(monkeypatch, FakeClient(raises=ConnectionError("unreachable")))

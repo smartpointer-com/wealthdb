@@ -1461,6 +1461,7 @@ def _activity_csv_for_window(page, since_date, until_date,
         csv_path = activity_dir / f"activity_{range_tag}.csv"
         rows = 0
         first = last = None
+        today = datetime.now(timezone.utc).date()
         for attempt in range(1, ACTIVITY_EXPORT_ATTEMPTS + 1):
             dl = _click_activity_download(
                 page, capture_dir, f"{win_suffix}-try{attempt}",
@@ -1468,7 +1469,7 @@ def _activity_csv_for_window(page, since_date, until_date,
             dl.save_as(str(csv_path))
             rows, first, last = activity_csv_coverage(csv_path)
             if activity_export_matches(
-                    rows, first, last, since_date, until_date):
+                    rows, first, last, since_date, until_date, today):
                 break
             log.warning(
                 "activity export for %s..%s came back holding %s..%s "
@@ -1480,7 +1481,7 @@ def _activity_csv_for_window(page, since_date, until_date,
             )
             time.sleep(ACTIVITY_EXPORT_RETRY_SECONDS)
         stale = not activity_export_matches(
-            rows, first, last, since_date, until_date)
+            rows, first, last, since_date, until_date, today)
         log.info(
             "saved activity/%s (%d bytes, range=%s, rows=%d, covers %s..%s)",
             csv_path.name, csv_path.stat().st_size, range_tag, rows,

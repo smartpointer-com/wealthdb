@@ -147,14 +147,23 @@ def activity_csv_coverage(path):
     return len(days), min(days), max(days)
 
 
-def activity_export_matches(rows, first, last, since_date, until_date):
+def activity_export_matches(rows, first, last, since_date, until_date,
+                            today=None):
     """Whether an export's own rows fall inside the window it was
     asked for.
 
     An export with NO rows matches by default: there is nothing to
     place, and a genuinely quiet window is legitimate. Anything else
     is judged on content, because content is the only thing on this
-    page that cannot lie about which filter produced it."""
+    page that cannot lie about which filter produced it.
+
+    A window that ends on `today` or later has no upper bound. Fidelity
+    books some entries ahead, such as a month-end posting dated the
+    next business day, and no later window exists to hold them. A
+    lagging table still fails the lower bound: it holds an earlier
+    window's rows."""
     if not rows:
         return True
-    return first >= since_date and last <= until_date
+    if first < since_date:
+        return False
+    return last <= until_date or (today is not None and until_date >= today)
