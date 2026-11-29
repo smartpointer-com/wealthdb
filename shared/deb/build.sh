@@ -85,9 +85,10 @@ git -C "$ROOT" archive --format=tar --prefix=wealthdb/ "$commit" |
             cd wealthdb
             # The Python and Java every supported release puts at these
             # names once the package'"'"'s dependencies are installed.
-            ./configure --engine=native --prefix=/usr PYTHON=/usr/bin/python3 JAVA=/usr/bin/java
+            ./configure --engine=native --prefix=/usr --libexecdir=/usr/lib \
+                PYTHON=/usr/bin/python3 JAVA=/usr/bin/java
             make --no-print-directory build-wealthdb
-            make --no-print-directory install DESTDIR=/work/stage LIBEXECDIR=/usr/lib
+            make --no-print-directory install DESTDIR=/work/stage
             WEALTHDB_DEB_ARCH=amd64 shared/deb/package.sh "$VERSION" /work/stage "/out/$DEB"
             # The engine as the package holds it, read with dpkg-deb.
             dpkg-deb --fsys-tarfile "/out/$DEB" > /work/data.tar

@@ -203,8 +203,9 @@ list-collectors:
 # servers, when the command in BINDIR is this tree's: a server's
 # LaunchAgent or systemd unit runs that command, and would keep starting
 # a program that is gone.
-# LIBEXECDIR is where the copy goes (default PREFIX/libexec; a Debian
-# package names /usr/lib). DESTDIR stages an install for a package: every
+# LIBEXECDIR is where the copy goes (./configure --libexecdir records
+# it; default PREFIX/libexec, and a Debian package names /usr/lib).
+# DESTDIR stages an install for a package: every
 # file goes under it, and the links name the place the package puts them,
 # without it. Only an install to a prefix stages. uninstall removes the
 # copy in LIBEXECDIR and refuses a DESTDIR: a staged install is removed

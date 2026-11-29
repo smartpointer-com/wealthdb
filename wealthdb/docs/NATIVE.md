@@ -277,19 +277,21 @@ only. A second install replaces the copy as a whole.
 native engine it first stops both servers, when the command in the bin
 directory is this tree's.
 
-A package installs from a staged copy. Two variables of `make install`
-make one:
+A package installs from a staged copy:
 
-- `DESTDIR` puts every file under a folder of its own. The links still
-  name the place the package puts them.
-- `LIBEXECDIR` moves the copy. A Debian package names `/usr/lib`.
+- `./configure --libexecdir=DIR` moves the copy to `DIR/wealthdb`. A
+  Debian package names `/usr/lib`. `make install LIBEXECDIR=DIR` moves
+  it for one install.
+- `make install DESTDIR=DIR` puts every file under a folder of its own.
+  The links still name the place the package puts them.
 
 `shared/deb/package.sh` then makes the `.deb` of such a stage:
 
 ```sh
-./configure --engine=native --prefix=/usr PYTHON=/usr/bin/python3 JAVA=/usr/bin/java
+./configure --engine=native --prefix=/usr --libexecdir=/usr/lib \
+    PYTHON=/usr/bin/python3 JAVA=/usr/bin/java
 make build-wealthdb
-make install DESTDIR=/tmp/stage LIBEXECDIR=/usr/lib
+make install DESTDIR=/tmp/stage
 WEALTHDB_DEB_MAINTAINER="Name <id+login@users.noreply.github.com>" \
     shared/deb/package.sh 1.2.3 /tmp/stage wealthdb_1.2.3.deb
 ```

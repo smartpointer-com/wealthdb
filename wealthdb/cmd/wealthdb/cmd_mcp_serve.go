@@ -11,7 +11,6 @@ import (
 	"net"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
 	"sort"
 	"strconv"
@@ -69,7 +68,7 @@ func cmdMCPServe(ctx context.Context, g globalFlags, subargs []string, _ io.Read
 	chars := fs.Int("chars", envInt("WEALTHDB_MCP_CHARS", defaultMCPChars), "default characters per result")
 	memLimit := fs.String("memory-limit", "2GB", "DuckDB memory_limit per open")
 	threads := fs.Int("threads", 4, "DuckDB threads per open")
-	tempDir := fs.String("temp-dir", filepath.Join(os.TempDir(), "wealthdb-mcp"), "DuckDB spill directory (must be writable)")
+	tempDir := fs.String("temp-dir", "", "DuckDB spill directory (default: a folder of its own in $TMPDIR, removed at the end)")
 	allInterfaces := fs.Bool("all-interfaces", false, "allow --http to listen beyond loopback (inside a container whose publish is loopback-only)")
 	verbose := fs.Bool("v", false, "log filter values and other call detail at debug level")
 	fs.Usage = func() { fmt.Fprintln(stderr, mcpServeUsage) }
@@ -98,9 +97,11 @@ func cmdMCPServe(ctx context.Context, g globalFlags, subargs []string, _ io.Read
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(*tempDir, 0o700); err != nil {
-		return errs.Newf(errs.ExitUsage, "mcp-serve: the DuckDB spill directory %q is not writable: %v", *tempDir, err)
+	spill, removeSpill, err := spillDir(*tempDir, os.TempDir())
+	if err != nil {
+		return err
 	}
+	defer removeSpill()
 
 	level := slog.LevelInfo
 	if *verbose {
@@ -113,7 +114,7 @@ func cmdMCPServe(ctx context.Context, g globalFlags, subargs []string, _ io.Read
 		duckdb: map[string]string{
 			"memory_limit":   *memLimit,
 			"threads":        strconv.Itoa(*threads),
-			"temp_directory": *tempDir,
+			"temp_directory": spill,
 		},
 		// Logs go to stderr in both modes: on stdio, stdout is the
 		// protocol.
@@ -155,6 +156,25 @@ func cmdMCPServe(ctx context.Context, g globalFlags, subargs []string, _ io.Read
 		return errs.Newf(errs.ExitUsage, "mcp-serve: --auth %q is not a mode (want token | none)", *auth)
 	}
 	return serveHTTP(ctx, s, *httpAddr, token, allowHosts)
+}
+
+// spillDir returns the DuckDB spill directory and what removes it. A
+// directory named by --temp-dir is made if it is missing and kept. With
+// none, the server takes a folder of its own in base, named uniquely and
+// removed when the server ends: two servers, of one setup or of two
+// accounts, never share one, as each container has a /tmp of its own.
+func spillDir(named, base string) (string, func(), error) {
+	if named != "" {
+		if err := os.MkdirAll(named, 0o700); err != nil {
+			return "", nil, errs.Newf(errs.ExitUsage, "mcp-serve: the DuckDB spill directory %q is not writable: %v", named, err)
+		}
+		return named, func() {}, nil
+	}
+	dir, err := os.MkdirTemp(base, "wealthdb-mcp-")
+	if err != nil {
+		return "", nil, errs.Newf(errs.ExitUsage, "mcp-serve: no DuckDB spill directory in %s: %v", base, err)
+	}
+	return dir, func() { _ = os.RemoveAll(dir) }, nil
 }
 
 // readToken reads the bearer token from path. A token readable by
@@ -446,5 +466,6 @@ Flags:
                         (default ` + strconv.Itoa(defaultMCPChars) + `, or WEALTHDB_MCP_CHARS)
   --memory-limit SIZE   DuckDB memory limit per call (default 2GB)
   --threads N           DuckDB threads per call (default 4)
-  --temp-dir DIR        DuckDB spill directory (default $TMPDIR/wealthdb-mcp)
+  --temp-dir DIR        DuckDB spill directory (default: a folder of its own
+                        in $TMPDIR, removed when the server ends)
   -v                    log call detail, filter values included`

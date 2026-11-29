@@ -3,9 +3,9 @@
 # staged in STAGE, into the file OUT.
 #
 # STAGE is what this, run in a tree that ./configure set up for the
-# native engine with --prefix=/usr, stages:
+# native engine with --prefix=/usr --libexecdir=/usr/lib, stages:
 #
-#   make install DESTDIR=STAGE LIBEXECDIR=/usr/lib
+#   make install DESTDIR=STAGE
 #
 # so STAGE holds usr/lib/wealthdb (the copy) and usr/bin (its two links).
 # This adds the package's metadata and the copyright file and runs
@@ -52,7 +52,7 @@ esac
 case "$maintainer" in *"
 "*) fail "WEALTHDB_DEB_MAINTAINER holds a line break" ;; esac
 [ -x "$STAGE/usr/lib/wealthdb/wealthdb/wealthdb" ] ||
-    fail "$STAGE holds no staged copy (make install DESTDIR=$STAGE LIBEXECDIR=/usr/lib)"
+    fail "$STAGE holds no staged copy (./configure ... --libexecdir=/usr/lib, then make install DESTDIR=$STAGE)"
 [ -L "$STAGE/usr/bin/wealthdb" ] || fail "$STAGE holds no usr/bin/wealthdb link"
 [ -z "$(find "$STAGE" -name '*.jar' -print)" ] || fail "$STAGE holds a jar; the package carries no Metabase"
 

@@ -134,6 +134,12 @@ configure --engine=native --bindir=/opt/tools/bin
 mk="$(cat "$TREE/config.mk")"
 has "also with no prefix" "BINDIR=/opt/tools/bin" "$mk"
 lacks "which is then not recorded" "PREFIX=" "$mk"
+configure --engine=native --prefix=/usr --libexecdir=/usr/lib
+has "a folder for the copy is recorded" "LIBEXECDIR=/usr/lib" "$(cat "$TREE/config.mk")"
+has "...and named where the copy goes" "install: a copy under /usr/lib/wealthdb, linked in /usr/bin" "$(cat "$TMP/out")"
+configure --engine=native --prefix=/opt/w
+lacks "with none named, none is recorded" "LIBEXECDIR=" "$(cat "$TREE/config.mk")"
+has "...and the copy goes under the prefix" "install: a copy under /opt/w/libexec/wealthdb" "$(cat "$TMP/out")"
 
 search_python --engine=native || bad "configure with no PYTHON= failed: $(cat "$TMP/err")"
 recorded="$(sed -n 's/^PYTHON=//p' "$TREE/config.mk")"
@@ -182,6 +188,9 @@ refused "an unknown kind of engine" "--engine=docker is no kind of engine" --eng
 refused "an unknown argument" "unknown argument: --with-magic" --with-magic
 refused "a relative prefix" "--prefix=opt is not an absolute path" --engine=native --prefix=opt
 refused "a relative bin directory" "--bindir=bin is not an absolute path" --engine=native --bindir=bin
+refused "a relative folder for the copy" "--libexecdir=lib is not an absolute path" --engine=native --prefix=/usr --libexecdir=lib
+refused "a folder for the copy with no prefix" "--libexecdir needs --prefix" --engine=native --libexecdir=/usr/lib
+refused "a folder for the copy with a blank" "holds a character other than" --engine=native --prefix=/usr "--libexecdir=/usr/my lib"
 refused "a prefix with a space" "holds a character other than" --engine=native "--prefix=/opt/my wealthdb"
 refused "a prefix with a character the shell reads" "holds a character other than" --engine=native '--prefix=/opt/w;x'
 refused "a bin directory with a backtick" "holds a character other than" --engine=native '--bindir=/opt/`x`'

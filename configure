@@ -10,7 +10,7 @@ set -eu
 usage() {
     cat <<'EOF'
 usage: ./configure [--engine=container|native] [--prefix=DIR] [--bindir=DIR]
-                   [GO=PATH] [PYTHON=PATH] [JAVA=PATH]
+                   [--libexecdir=DIR] [GO=PATH] [PYTHON=PATH] [JAVA=PATH]
 
   --engine=container  the engine, the dashboards and the MCP server run in
                       containers (the default). Needs Docker.
@@ -22,6 +22,8 @@ usage: ./configure [--engine=container|native] [--prefix=DIR] [--bindir=DIR]
                       links this checkout into the bin directory.
   --bindir=DIR        the bin directory (default: PREFIX/bin, else
                       ~/.local/bin)
+  --libexecdir=DIR    the folder that holds the copy, DIR/wealthdb (default:
+                      PREFIX/libexec). A Debian package names /usr/lib.
   GO=, PYTHON=, JAVA= the tools to use, in place of the ones on PATH
 
 Run `make all` next. To switch back, run ./configure again.
@@ -32,6 +34,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 ENGINE=container
 PREFIX=
 BINDIR=
+LIBEXECDIR=
 GO="${GO:-}"
 PYTHON="${PYTHON:-}"
 JAVA="${JAVA:-}"
@@ -41,6 +44,7 @@ for arg in "$@"; do
         --engine=*) ENGINE="${arg#*=}" ;;
         --prefix=*) PREFIX="${arg#*=}" ;;
         --bindir=*) BINDIR="${arg#*=}" ;;
+        --libexecdir=*) LIBEXECDIR="${arg#*=}" ;;
         GO=*)       GO="${arg#*=}" ;;
         PYTHON=*)   PYTHON="${arg#*=}" ;;
         JAVA=*)     JAVA="${arg#*=}" ;;
@@ -157,6 +161,13 @@ case "$BINDIR" in
     '' | /*) ;;
     *) fail "--bindir=$BINDIR is not an absolute path" ;;
 esac
+case "$LIBEXECDIR" in
+    '' | /*) ;;
+    *) fail "--libexecdir=$LIBEXECDIR is not an absolute path" ;;
+esac
+if [ -n "$LIBEXECDIR" ] && [ -z "$PREFIX" ]; then
+    fail "--libexecdir needs --prefix: without one, make install links this checkout and copies nothing"
+fi
 if [ -z "$BINDIR" ] && [ -n "$PREFIX" ]; then
     BINDIR="$PREFIX/bin"
 fi
@@ -164,7 +175,7 @@ fi
 # config.mk is read by make, by sed and by a recipe's shell: a value
 # holds only the characters a path needs, so each of them reads it as
 # text.
-for kv in "PREFIX=$PREFIX" "BINDIR=$BINDIR" "GO=$GO" "PYTHON=$PYTHON" "JAVA=$JAVA"; do
+for kv in "PREFIX=$PREFIX" "BINDIR=$BINDIR" "LIBEXECDIR=$LIBEXECDIR" "GO=$GO" "PYTHON=$PYTHON" "JAVA=$JAVA"; do
     case "${kv#*=}" in
         *[!A-Za-z0-9_./@:+,=-]*)
             fail "${kv%%=*}=${kv#*=} holds a character other than letters, digits and _ . / @ : + , = -; choose a path without one"
@@ -180,6 +191,7 @@ trap 'rm -f "$tmp"' EXIT
     echo "ENGINE=$ENGINE"
     [ -z "$PREFIX" ] || echo "PREFIX=$PREFIX"
     [ -z "$BINDIR" ] || echo "BINDIR=$BINDIR"
+    [ -z "$LIBEXECDIR" ] || echo "LIBEXECDIR=$LIBEXECDIR"
     echo "PYTHON=$PYTHON"
     [ -z "$GO" ] || echo "GO=$GO"
     [ -z "$JAVA" ] || echo "JAVA=$JAVA"
@@ -193,7 +205,7 @@ if [ "$ENGINE" = native ]; then
     echo "java:    ${JAVA:+$JAVA ($java_have)}${java_note}"
 fi
 if [ -n "$PREFIX" ]; then
-    echo "install: a copy under $PREFIX/libexec/wealthdb, linked in $BINDIR"
+    echo "install: a copy under ${LIBEXECDIR:-$PREFIX/libexec}/wealthdb, linked in $BINDIR"
 else
     echo "install: links to this checkout in ${BINDIR:-~/.local/bin}"
 fi

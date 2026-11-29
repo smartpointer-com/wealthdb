@@ -57,9 +57,11 @@ calls:
   call opens the new file.
 
 Each open passes DuckDB `memory_limit` (2 GB), `threads` (4) and a
-`temp_directory` on the container's tmpfs. A long-lived server must not
-size itself to the host, and the default spill path beside the
-database is on a read-only mount.
+`temp_directory`. A long-lived server must not size itself to the host,
+and the default spill path beside the database is on a read-only mount.
+The spill folder is the server's own: a folder with a unique name in
+`$TMPDIR` (the container's tmpfs), removed when the server ends. Two
+servers never share one, of one setup or of two accounts.
 
 After a rebuild of the image, a running server keeps the old binary.
 Once a load migrates gold past the schema version that binary

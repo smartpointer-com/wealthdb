@@ -134,6 +134,16 @@ mk uninstall LIBEXECDIR="$P/lib" || bad "make uninstall LIBEXECDIR failed: $(cat
 [ ! -e "$P/lib/wealthdb" ] && ok "uninstall removes the copy there" || bad "$P/lib/wealthdb is still there"
 has "and says so" "removed $P/lib/wealthdb," "$(cat "$TMP/out")"
 [ -e "$COPY" ] && ok "and leaves the copy in the default place" || bad "uninstall removed $COPY"
+# The folder ./configure --libexecdir records, as a Debian package's tree has it.
+record container
+echo "LIBEXECDIR=$P/rec" >> "$TREE/config.mk"
+mk install || bad "make install with a recorded LIBEXECDIR failed: $(cat "$TMP/err")"
+[ -e "$P/rec/wealthdb/wealthdb/wealthdb" ] && ok "the copy goes to the LIBEXECDIR config.mk records" ||
+    bad "no copy in $P/rec/wealthdb"
+mk uninstall || bad "make uninstall with a recorded LIBEXECDIR failed: $(cat "$TMP/err")"
+[ ! -e "$P/rec/wealthdb" ] && ok "and uninstall removes it there" || bad "$P/rec/wealthdb is still there"
+record container
+mk install || bad "make install failed: $(cat "$TMP/err")"
 
 echo "a second install:"
 echo stale > "$COPY/stale"
