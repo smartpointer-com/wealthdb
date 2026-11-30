@@ -36,7 +36,7 @@ from pathlib import Path
 import landmarks as sq  # local module
 import login  # local module: the shared browser knobs + state paths
 
-from collectorkit import bronze, cli, debugcap
+from collectorkit import bronze, clickdiag, cli, debugcap
 
 log = logging.getLogger("swissquote.download")
 
@@ -281,10 +281,19 @@ def export_positions(page, run_dir: Path) -> tuple[Path, str | None]:
     from the suggested filename, which Swissquote formats as
     `Positions_<customer>_<ddmmyyyy>_<hh>_<mm>.xls`.
     """
+    from playwright.sync_api import TimeoutError as PWTimeout
+
     dismiss_guide_overlays(page)
     button = page.locator(sq.POSITIONS_EXPORT_BUTTON)
     with page.expect_download(timeout=DOWNLOAD_TIMEOUT_MS) as dl_info:
-        button.click()
+        try:
+            button.click()
+        except PWTimeout:
+            # The guard cuts Playwright's call log, which names the cause:
+            # say what covers the button, or what else stops the click.
+            log.error("the positions Export button took no click: %s",
+                      clickdiag.describe_click_target(button))
+            raise
     dl = dl_info.value
 
     target = run_dir / "positions.xls"
