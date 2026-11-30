@@ -351,6 +351,17 @@ out="$(WEALTHDB_REPO="$TREE" run "$ROOT/bin/wealthdb-collect" dedup --dry-run)"
 -m
 collectorkit.dedup
 --dry-run" ] && ok "dedup runs the sweep on it" || bad "dedup: $(printf '%s ' $out)"
+# Help prints no color (AGENTS.md §6): each host Python runs with
+# PYTHON_COLORS=0, whatever the caller set.
+stub pycolors 'echo "colors=${PYTHON_COLORS-unset}" >> "$STUB_LOG"'
+printf 'ENGINE=native\nPYTHON=%s\n' "$TMP/bin/pycolors" > "$TREE/config.mk"
+has "prune runs it with Python's color off" "colors=0" "$(PYTHON_COLORS=1 col prune --dry-run)"
+has "...and so does dedup" "colors=0" \
+    "$(PYTHON_COLORS=1 WEALTHDB_REPO="$TREE" run "$ROOT/bin/wealthdb-collect" dedup --dry-run)"
+: > "$TREE/collectors/testcol/collector.py"
+has "...and describe" "colors=0" \
+    "$(PYTHON_COLORS=1 WEALTHDB_REPO="$TREE" run "$ROOT/bin/wealthdb-collect" describe testcol)"
+printf 'ENGINE=native\nPYTHON=%s\n' "$TMP/bin/pystub" > "$TREE/config.mk"
 
 echo "the container engine:"
 engine_stub

@@ -351,6 +351,7 @@ wrapper_host_prune() {
         debug_args=(--debug-dir "$HOST_DEBUG")
     fi
     exec env PYTHONPATH="$HERE/../../shared/collectorkit:${PYTHONPATH:-}" \
+        PYTHON_COLORS=0 \
         "$(wealthdb_tool "$_WRAPPER_ROOT" PYTHON python3)" "$HERE/prune.py" --bronze-dir "$DATA_DIR" \
         ${debug_args[@]+"${debug_args[@]}"} \
         ${rest[@]+"${rest[@]}"}

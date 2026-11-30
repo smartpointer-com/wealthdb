@@ -642,6 +642,9 @@ def main(argv: list[str]) -> int:
         "a terminal; the rest runs with no one there.",
         epilog=EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        # Help prints no color (AGENTS.md §6). Python 3.14's argparse
+        # colors by default; older ones have no such argument.
+        **({"color": False} if sys.version_info >= (3, 14) else {}),
     )
     p.add_argument(
         "collectors",

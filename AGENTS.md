@@ -207,6 +207,12 @@ Hold every change to the bar a senior engineer would.
 - **Config lives under `$XDG_CONFIG_HOME`** (default
   `$HOME/.config/<tool>.cfg`, or `$HOME/.config/<tool>/` for several
   files), not inside the tool's data tree.
+- **Color only marks what to type or pick.** Help and log messages
+  print none. An interactive step (`wealthdb config`, the setup
+  check's commands) may color, and only at a terminal with `NO_COLOR`
+  unset and `TERM` not `dumb`. A Python command passes
+  `color=False` to argparse on 3.14 and later, or runs with
+  `PYTHON_COLORS=0` (`shared/wrappers/host-lib.sh`).
 
 ## 7. Build & test entry points
 

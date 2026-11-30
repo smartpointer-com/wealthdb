@@ -89,6 +89,9 @@ col login >/dev/null; check "a bare login exits 0" "$?" 0
 check "login --check runs the probe" \
     "$(col login --check --secrets-dir "$TMP/s" | tr '\n' ' ')" \
     "$TMP/col/probe.py --key $TMP/s/k --check "
+printf '#!/bin/sh\necho "colors=${PYTHON_COLORS-unset}"\n' > "$TMP/col/.venv/bin/python"
+check "host_run turns Python's color off, whatever the caller set" \
+    "$(PYTHON_COLORS=1 FORCE_COLOR=1 col load)" "colors=0"
 
 echo "a collector with no .venv:"
 # The interpreter is the one ./configure recorded: a stub that prints

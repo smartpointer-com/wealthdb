@@ -145,12 +145,14 @@ host_begin() {
 # host_run SCRIPT [ARGS...] — exec the collector's SCRIPT on its
 # interpreter (host_python) with ARGS, then FORWARD_ARGS. ARGS name the
 # resolved paths, so a flag in FORWARD_ARGS overrides them (argparse
-# last-wins).
+# last-wins). PYTHON_COLORS=0 keeps the help free of color (AGENTS.md
+# §6), which Python 3.14's argparse would add at a terminal.
 host_run() {
     local py script="$1"
     shift
     py="$(host_python)"
     host_without_venv
+    export PYTHON_COLORS=0
     setup_exec "$py" "$HERE/$script" "$@" ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"}
 }
 

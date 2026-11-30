@@ -125,6 +125,7 @@ case "${1:-}" in
         # shellcheck disable=SC1091
         . "$REPO/shared/wrappers/engine-mode.sh"
         exec env PYTHONPATH="$REPO/shared/collectorkit:${PYTHONPATH:-}" \
+            PYTHON_COLORS=0 \
             "$(wealthdb_tool "$REPO" PYTHON python3)" -m collectorkit.spec describe "${dirs[@]}"
         ;;
     dedup)
@@ -138,6 +139,7 @@ case "${1:-}" in
         # shellcheck disable=SC1091
         . "$REPO/shared/wrappers/engine-mode.sh"
         exec env PYTHONPATH="$REPO/shared/collectorkit:${PYTHONPATH:-}" \
+            PYTHON_COLORS=0 \
             "$(wealthdb_tool "$REPO" PYTHON python3)" -m collectorkit.dedup "$@"
         ;;
 esac

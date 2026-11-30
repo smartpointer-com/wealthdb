@@ -325,6 +325,8 @@ reset_log
 out="$(python3 "$R" -h 2>&1)"
 has "-h explains each flag" "nothing waits for a person" "$out"
 has "...and the exit status" "stopped with Ctrl-C" "$out"
+out="$(FORCE_COLOR=1 python3 "$R" -h 2>&1)"
+lacks "...in no color, even where color is forced" $'\033[' "$out"
 STUB_DESCRIBE_RC=2 refresh ready
 check_rc "a declaration that cannot be read stops the run" 1
 has "...saying why" "describe: no declaration" "$out"
