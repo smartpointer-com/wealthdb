@@ -1,6 +1,9 @@
 # Single-stage image for wealthdb: development, testing, and production
 # all run in this image. See docs/DESIGN.md §12 for the rationale.
-FROM golang:1.26-bookworm
+# The tag names the Go release line, the digest one image of it, so
+# every machine builds the engine with the same Go. `make update` moves
+# the digest (shared/update/pin-go.py).
+FROM golang:1.26-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
 
 WORKDIR /src
 

@@ -1009,7 +1009,8 @@ $(foreach c,$(COLLECTORS),$(eval $(call COLLECTOR_RULES,$(c))))
 #
 #   - pip + project deps in every host venv: the collectors' own
 #     (schwab-api, ubs-psn, …) and the tool venvs below
-#   - Go modules in wealthdb/ (go get -u + go mod tidy, run by the
+#   - The engine's Go image, pinned to the newest digest of its tag, and
+#     the Go modules in wealthdb/ (go get -u + go mod tidy, run by the
 #     image's own toolchain — see update-wealthdb)
 #   - The Playwright base image tag, moved to the newest release together
 #     with the collectors' `playwright` pip pins and their user agents'
@@ -1063,13 +1064,16 @@ update: update-venvs update-wealthdb
 	@echo "==> update done. Run \`make all\` to rebuild collector images on top of the refreshed bases."
 
 # The module graph is refreshed by the IMAGE's Go toolchain, never the
-# host's: build first so the pinned toolchain exists, resolve against it,
-# then rebuild so the refreshed modules land in the build cache. The image
-# ships GOTOOLCHAIN=local, so a dependency that needs a newer Go fails here
+# host's: pin the newest Go of the base image's release line, build so
+# that toolchain exists, resolve against it, then rebuild so the
+# refreshed modules land in the build cache. The image ships
+# GOTOOLCHAIN=local, so a dependency that needs a newer Go fails here
 # with "go.mod requires go >= X" instead of raising the `go` directive past
-# what wealthdb/Dockerfile pins — the fix for that is to bump the base image,
-# which is the single place the toolchain version is declared.
+# what wealthdb/Dockerfile pins — the fix for that is to bump the base
+# image's tag, which is the single place the toolchain version is declared.
 update-wealthdb:
+	@echo "==> pin the engine's Go image to the newest of its tag"
+	@$(PYTHON) shared/update/pin-go.py
 	@echo "==> rebuild wealthdb image (its Go toolchain resolves the modules)"
 	@$(call LOCKED,wealthdb) $(WEALTHDB) build
 	@echo "==> update wealthdb/ go modules inside the image"
