@@ -5,6 +5,10 @@
 #     built FROM the Go image wealthdb/Dockerfile names (as on a CI
 #     runner, where nothing sets the tag);
 #   - a WEALTHDB_IMAGE_TAG names the build image's tag;
+#   - the image and the build are x86-64 whatever Docker runs, and say
+#     so where that is emulated; a build image that fails there names
+#     what Docker needs;
+#   - the build gets the commit's time as SOURCE_DATE_EPOCH;
 #   - the package lands in the folder named, and its checksum prints.
 set -uo pipefail
 
@@ -25,15 +29,20 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.
     GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 git -C "$T" init -q && git -C "$T" add -A && git -C "$T" commit -q -m tree || { bad "a git tree"; summary "deb build tests"; exit 1; }
 
-# The stand-in: `info` says x86-64, `build` records its arguments, `run`
-# reads the archive and leaves an empty package in the mounted folder.
+# The stand-in: `info` says STUB_ARCH (x86-64 by default), `build`
+# records its arguments and fails when STUB_BUILD_FAILS is set, `run`
+# records its arguments, reads the archive and leaves an empty package
+# in the mounted folder.
 cat > "$TMP/bin/docker" <<'STUB'
 #!/bin/sh
 case "$1" in
-    info) echo x86_64 ;;
-    build) shift; printf '%s\n' "$@" > "$STUB_BUILD"; cat > /dev/null ;;
+    info) echo "${STUB_ARCH:-x86_64}" ;;
+    build)
+        shift; printf '%s\n' "$@" > "$STUB_BUILD"; cat > /dev/null
+        [ -z "${STUB_BUILD_FAILS:-}" ] ;;
     run)
         cat > /dev/null
+        printf '%s\n' "$@" > "$STUB_RUN"
         out= deb=
         while [ "$#" -gt 0 ]; do
             case "$1" in
@@ -46,9 +55,8 @@ case "$1" in
 esac
 STUB
 chmod +x "$TMP/bin/docker"
-export STUB_BUILD="$TMP/build-args"
+export STUB_BUILD="$TMP/build-args" STUB_RUN="$TMP/run-args"
 build() { env PATH="$TMP/bin:$PATH" HOME="$TMP" WEALTHDB_BUILD_CONFIG=/dev/null \
-    WEALTHDB_DEB_MAINTAINER="Example Maintainer <12345+example@users.noreply.github.com>" \
     "$T/shared/deb/build.sh" "$@"; }
 
 echo "no image tag set:"
@@ -60,8 +68,24 @@ has_item "...built from the engine's Go image" "GO_IMAGE=golang:9.9-example" "$(
 [ -f "$TMP/out/wealthdb_0.0.0_amd64.deb" ] && ok "the package lands in the folder named" || bad "no package: $out"
 has "...and its checksum prints" "build.sh: sha256 " "$out"
 
+has_item "...for x86-64" "linux/amd64" "$(cat "$STUB_BUILD" 2>/dev/null)"
+has_item "...and builds there" "linux/amd64" "$(cat "$STUB_RUN" 2>/dev/null)"
+has_item "the package's dates are the commit's" \
+    "SOURCE_DATE_EPOCH=$(git -C "$T" log -1 --format=%ct)" "$(cat "$STUB_RUN" 2>/dev/null)"
+case "$out" in *emulation*) bad "a native build says emulation: $out" ;; *) ok "...not emulated" ;; esac
+
 echo "an image tag set:"
 out="$(WEALTHDB_IMAGE_TAG=t1 build 0.0.0 "$TMP/out" 2>&1)"
 has_item "it tags the build image" "wealthdb/deb-build:t1" "$(cat "$STUB_BUILD" 2>/dev/null)"
+
+echo "Docker on arm64:"
+out="$(STUB_ARCH=aarch64 build 0.0.0 "$TMP/out" 2>&1)"
+has_item "the build image is still x86-64" "linux/amd64" "$(cat "$STUB_BUILD" 2>/dev/null)"
+has_item "...and so is the build" "linux/amd64" "$(cat "$STUB_RUN" 2>/dev/null)"
+has "...under emulation, as it says" "x86-64, under emulation" "$out"
+out="$(STUB_ARCH=aarch64 STUB_BUILD_FAILS=1 build 0.0.0 "$TMP/out" 2>&1)"
+rc=$?
+[ "$rc" = 1 ] && ok "a build image that fails stops it" || bad "exit $rc: $out"
+has "...naming what Docker needs" "Docker must run x86-64 programs here" "$out"
 
 summary "deb build tests"

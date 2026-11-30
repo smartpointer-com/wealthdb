@@ -1,0 +1,60 @@
+#!/bin/sh
+# release-deb.sh VERSION OUT — build the Debian package of the release
+# vVERSION into the folder OUT, hold it to the release check's build of
+# the same commit, and print the line for the release notes.
+#
+# A release's package is built here, from the tag (build.sh), and goes on
+# the release. The release check, run on the commit with the version,
+# builds it a second time on GitHub's x86-64 runner and shows the sha256
+# of that package and of its engine (release-check.yml, ci-sums.py). Two
+# builds of one commit are the same file, so the two must be equal: then
+# no single build machine has to be trusted. A package that differs is
+# refused, saying whether its engine differs too.
+#
+# Run it on a checkout whose tags are trusted: the tag is the reference.
+# The scripts that build must be as the tag has them.
+set -eu
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+fail() { echo "release-deb.sh: $*" >&2; exit 1; }
+[ "$#" -eq 2 ] || { echo "usage: release-deb.sh VERSION OUT" >&2; exit 2; }
+VERSION="$1" OUT="$2"
+case "$VERSION" in
+    v*) echo "release-deb.sh: the version is the tag without its v" >&2; exit 2 ;;
+    *[!0-9.]* | '' | .* | *. | *..*) echo "release-deb.sh: '$VERSION' is no version such as 1.2.3" >&2; exit 2 ;;
+esac
+TAG="v$VERSION"
+commit="$(git -C "$ROOT" rev-parse -q --verify "refs/tags/$TAG^{commit}")" ||
+    fail "this checkout has no tag $TAG"
+git -C "$ROOT" diff --quiet "refs/tags/$TAG" -- shared/deb shared/images/deb-build.Dockerfile \
+    shared/wrappers/image-tag.sh wealthdb/Dockerfile ||
+    fail "the scripts that build differ from $TAG here; check the tag out first"
+
+# The release check's sums first: without them there is nothing to hold
+# the package to, and no reason to build it.
+ci="$(python3 -I "$ROOT/shared/deb/ci-sums.py" "$commit" "$VERSION")" || exit 1
+ci_package="$(printf '%s\n' "$ci" | sed -n 's/^package //p')"
+ci_engine="$(printf '%s\n' "$ci" | sed -n 's/^engine //p')"
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+# build.sh prints as it goes; its lines are kept for the sums. sh has no
+# pipefail, so its status travels in a file.
+{ "$ROOT/shared/deb/build.sh" "$VERSION" "$OUT" "$TAG"; echo "$?" > "$tmp/rc"; } | tee "$tmp/log"
+[ "$(cat "$tmp/rc")" = 0 ] || fail "the build failed"
+deb="wealthdb_${VERSION}_amd64.deb"
+package="$(sed -n "s/^build.sh: sha256 \([0-9a-f]*\)  $deb\$/\1/p" "$tmp/log")"
+engine="$(sed -n 's/^build.sh: engine sha256 \([0-9a-f]*\)$/\1/p' "$tmp/log")"
+[ -n "$package" ] && [ -n "$engine" ] || fail "build.sh printed no sha256"
+
+if [ "$package" != "$ci_package" ]; then
+    if [ "$engine" != "$ci_engine" ]; then
+        fail "$deb is not the release check's: the engine differs too (here $engine, there $ci_engine). Compare the toolchains the two builds print."
+    fi
+    fail "$deb is not the release check's, though the engine is (package here $package, there $ci_package)"
+fi
+echo
+echo "release-deb.sh: $OUT/$deb is the release check's own build of $TAG."
+echo "For the release notes:"
+echo
+echo "    $deb  sha256 $package"

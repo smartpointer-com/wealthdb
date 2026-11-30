@@ -292,29 +292,41 @@ A package installs from a staged copy:
     PYTHON=/usr/bin/python3 JAVA=/usr/bin/java
 make build-wealthdb
 make install DESTDIR=/tmp/stage
-WEALTHDB_DEB_MAINTAINER="Name <id+login@users.noreply.github.com>" \
-    shared/deb/package.sh 1.2.3 /tmp/stage wealthdb_1.2.3.deb
+shared/deb/package.sh 1.2.3 /tmp/stage wealthdb_1.2.3.deb
 ```
 
 `PYTHON` and `JAVA` name paths that every supported Ubuntu release
 has, so the package runs on each.
 
-The package's Maintainer is a GitHub noreply address, so a problem goes
-to the repository's issues.
+The package's Maintainer is SmartPointer AG, at the address its site
+publishes. Its description sends a problem to the repository's issues.
 
 `shared/deb/build.sh VERSION FOLDER [REF]` does all of that for a
 release:
 
-- It builds from git's archive of REF (default `HEAD`), in an Ubuntu
-  22.04 container, for x86-64.
+- It builds from git's archive of REF (default `HEAD`), in an x86-64
+  Ubuntu 22.04 container.
 - It writes `wealthdb_VERSION_amd64.deb` into FOLDER. FOLDER lies
   under the home folder, which Docker's virtual machine shares.
-- On a Mac with Apple silicon, the container is arm64. It builds the
-  x86-64 engine with Ubuntu's cross compilers.
+- On a Mac with Apple silicon, the container runs under Rosetta, all
+  but its Go: the Mac's own Go builds the x86-64 engine. Docker must
+  run x86-64 programs (Colima: `--vz-rosetta`).
+- Two builds of one commit write the same package, byte for byte. Go
+  is pinned by digest, the C compiler and libraries are Ubuntu's own,
+  and the package's dates are the commit's.
 
 `shared/deb/test-install.sh DEB` installs a package with apt on Ubuntu
 22.04, 24.04 and 26.04, and checks that it runs. It needs an x86-64
 machine. The release check (`release-check.yml`) runs both scripts.
+
+A release's package is built twice:
+
+- `shared/deb/release-deb.sh VERSION FOLDER` builds it from the tag.
+- The release check builds it again on GitHub's x86-64 runner, when it
+  runs with the version the commit is to be tagged with.
+
+The script reads the second build's sha256 from GitHub and refuses a
+package that differs. Then it prints the line for the release notes.
 
 ## Testing it
 

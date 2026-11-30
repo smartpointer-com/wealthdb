@@ -6,26 +6,29 @@
 # The tree is git's archive of REF, as the Homebrew formula's source is,
 # so nothing git does not track reaches the package and the engine states
 # the commit it was built from. It is built in wealthdb/deb-build
-# (shared/images/deb-build.Dockerfile), an Ubuntu 22.04: configured for
-# the native engine with the prefix /usr, staged (make install DESTDIR)
-# and packaged (package.sh beside this file). The package is for x86-64.
-# Where Docker runs arm64 (a Mac with Apple silicon), the container is
-# arm64 and builds the engine for x86-64 with Ubuntu's cross compilers:
-# nothing runs translated (Go's runtime faults under Rosetta), and the
-# engine links 22.04's x86-64 glibc either way.
+# (shared/images/deb-build.Dockerfile), an x86-64 Ubuntu 22.04:
+# configured for the native engine with the prefix /usr, staged (make
+# install DESTDIR) and packaged (package.sh beside this file).
 #
-# It prints the sha256 of the engine the package holds, and of the
-# package. Two builds of one commit are compared by the engine's: the
-# package's own differs between any two builds, since dpkg-deb stamps
-# the time of the build in it.
+# Two builds of one commit write the same package, byte for byte, so a
+# second build vouches for a release's package (release-check.yml). The
+# same:
+#   - Go: wealthdb/Dockerfile pins its image by digest;
+#   - C compiler and libraries: Ubuntu's own x86-64 ones. Ubuntu's cross
+#     compilers link an older C library, so a cross build differs;
+#   - dates: SOURCE_DATE_EPOCH, the commit's time, for dpkg-deb.
+# Where Docker runs arm64 (a Mac with Apple silicon), the image runs
+# under emulation (Colima's Rosetta), all but its Go: the machine's own,
+# which runs natively and builds for x86-64. There the C compiler
+# crashes in about one compile of six, so a failed engine build is tried
+# again, up to ten times; Go keeps what built and compiles the rest.
+#
+# It prints the Go and the C toolchain, the sha256 of the engine the
+# package holds, and of the package.
 #
 # WEALTHDB_DEB_DOCKER_CONTEXT is the Docker context, the current one by
 # default. OUT is a folder under the home folder, which Docker's VM
 # shares.
-#
-# WEALTHDB_DEB_MAINTAINER is the package's Maintainer (package.sh); unset,
-# it is "SmartPointer AG <address>" with the git identity's address, when
-# that is a GitHub noreply address.
 set -eu
 
 usage() { echo "usage: build.sh VERSION OUT [REF]" >&2; exit 2; }
@@ -43,51 +46,47 @@ commit="$(git -C "$ROOT" rev-parse --verify -q "$REF^{commit}")" || fail "$REF i
 mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd)"
 case "$OUT" in "$HOME"/*) ;; *) fail "OUT must be under $HOME, which Docker's VM shares" ;; esac
 
-if [ -z "${WEALTHDB_DEB_MAINTAINER:-}" ]; then
-    email="$(git -C "$ROOT" config user.email || true)"
-    case "$email" in
-        ?*@users.noreply.github.com) WEALTHDB_DEB_MAINTAINER="SmartPointer AG <$email>" ;;
-        *) fail "set WEALTHDB_DEB_MAINTAINER: the git identity has no GitHub noreply address" ;;
-    esac
-fi
-export WEALTHDB_DEB_MAINTAINER
-
 ctx="${WEALTHDB_DEB_DOCKER_CONTEXT:-}"
 dock() { if [ -n "$ctx" ]; then docker --context "$ctx" "$@"; else docker "$@"; fi; }
-# On arm64, the cross build: the image is arm64 with the x86-64 cross
-# compilers, and cgo is pointed at them.
-platform=linux/amd64 cross= cc= cxx=
+emulated=
 case "$(dock info --format '{{.Architecture}}' 2>/dev/null)" in
-    aarch64 | arm64)
-        platform=linux/arm64 cross="gcc-x86-64-linux-gnu g++-x86-64-linux-gnu"
-        cc=x86_64-linux-gnu-gcc cxx=x86_64-linux-gnu-g++ ;;
+    x86_64 | amd64) ;;
+    *) emulated=", under emulation" ;;
 esac
 # The tag names the build image, and a Dockerfile's FROM can hold it.
 wealthdb_export_image_tag "$ROOT" || exit 2
 image="wealthdb/deb-build:$WEALTHDB_IMAGE_TAG"
 go_image="$(wealthdb_from_ref "$ROOT/wealthdb/Dockerfile")"
+epoch="$(git -C "$ROOT" log -1 --format=%ct "$commit")"
 
-echo "build.sh: $image (Ubuntu 22.04, $platform${cross:+, building for x86-64})"
-dock build --quiet --provenance=false --platform "$platform" \
-    --build-arg GO_IMAGE="$go_image" --build-arg CROSS="$cross" \
-    -t "$image" - < "$ROOT/shared/images/deb-build.Dockerfile" >/dev/null
+echo "build.sh: $image (Ubuntu 22.04, x86-64$emulated)"
+dock build --quiet --provenance=false --platform linux/amd64 \
+    --build-arg GO_IMAGE="$go_image" \
+    -t "$image" - < "$ROOT/shared/images/deb-build.Dockerfile" >/dev/null ||
+    fail "no build image${emulated:+; Docker must run x86-64 programs here (Colima: --vz-rosetta)}"
 
 deb="wealthdb_${VERSION}_amd64.deb"
 echo "build.sh: building $deb from $(printf '%.12s' "$commit")"
 git -C "$ROOT" archive --format=tar --prefix=wealthdb/ "$commit" |
-    dock run --rm -i --pull=never --platform "$platform" --user "$(id -u):$(id -g)" \
+    dock run --rm -i --pull=never --platform linux/amd64 --user "$(id -u):$(id -g)" \
         -e HOME=/work/home -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
-        -e GOARCH=amd64 -e CGO_ENABLED=1 -e CC_FOR_TARGET="$cc" -e CXX_FOR_TARGET="$cxx" \
-        -e WEALTHDB_DEB_MAINTAINER -e VERSION="$VERSION" -e DEB="$deb" \
+        -e SOURCE_DATE_EPOCH="$epoch" \
+        -e VERSION="$VERSION" -e DEB="$deb" \
         -v "$OUT:/out" "$image" sh -euc '
             mkdir -p "$HOME" && tar -xf -
-            if [ -n "$CC_FOR_TARGET" ]; then export CC="$CC_FOR_TARGET" CXX="$CXX_FOR_TARGET"; fi
+            echo "build.sh: $(go version | cut -d" " -f3); $(dpkg-query -W \
+                -f "\${Package} \${Version}; " gcc-11 libc6-dev binutils dpkg)"
             cd wealthdb
             # The Python and Java every supported release puts at these
             # names once the package'"'"'s dependencies are installed.
             ./configure --engine=native --prefix=/usr --libexecdir=/usr/lib \
                 PYTHON=/usr/bin/python3 JAVA=/usr/bin/java
-            make --no-print-directory build-wealthdb
+            n=1
+            until make --no-print-directory build-wealthdb; do
+                [ "$n" -lt 10 ] || exit 1
+                n=$((n + 1))
+                echo "build.sh: the engine did not build; try $n of 10" >&2
+            done
             make --no-print-directory install DESTDIR=/work/stage
             WEALTHDB_DEB_ARCH=amd64 shared/deb/package.sh "$VERSION" /work/stage "/out/$DEB"
             # The engine as the package holds it, read with dpkg-deb.

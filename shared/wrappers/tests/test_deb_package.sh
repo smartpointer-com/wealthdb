@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Behaviour test of shared/deb/package.sh over a small staged install:
 #   - the control file names the package, its version, its architecture,
-#     its maintainer and what it depends on, with no Metabase;
-#   - it refuses a version with its v or of another shape, a maintainer
-#     that is not "Name <address>", a stage with no copy, and a stage
-#     that holds a jar;
+#     its maintainer (SmartPointer AG, whoever builds) and what it
+#     depends on, with no Metabase;
+#   - it refuses a version with its v or of another shape, a stage with
+#     no copy, and a stage that holds a jar;
 #   - where dpkg-deb is (Linux), the package holds the copy and its
 #     links, every file owned by root, and the copyright file.
 set -uo pipefail
@@ -24,7 +24,6 @@ printf '#!/bin/sh\necho dispatcher\n' > "$S/usr/lib/wealthdb/bin/wealthdb-collec
 chmod +x "$S/usr/lib/wealthdb/wealthdb/wealthdb" "$S/usr/lib/wealthdb/bin/wealthdb-collect"
 ln -s /usr/lib/wealthdb/wealthdb/wealthdb "$S/usr/bin/wealthdb"
 ln -s /usr/lib/wealthdb/bin/wealthdb-collect "$S/usr/bin/wealthdb-collect"
-export WEALTHDB_DEB_MAINTAINER="Example Maintainer <12345+example@users.noreply.github.com>"
 export WEALTHDB_DEB_ARCH=amd64
 
 echo "the control file:"
@@ -33,7 +32,8 @@ out="$(sh "$P" --control 1.2.3 "$S" "$TMP/x.deb" 2>&1)"; rc=$?
 has_item "the package" "Package: wealthdb" "$out"
 has_item "its version" "Version: 1.2.3" "$out"
 has_item "the architecture asked for" "Architecture: amd64" "$out"
-has_item "the maintainer" "Maintainer: Example Maintainer <12345+example@users.noreply.github.com>" "$out"
+has_item "the maintainer, at the address the site publishes" \
+    "Maintainer: SmartPointer AG <hello@smartpointer.com>" "$out"
 has_item "problems go to the issues" " Report a problem at https://github.com/smartpointer-com/wealthdb/issues" "$out"
 has_item "what it depends on, at Ubuntu 22.04's versions at least" \
     "Depends: libc6 (>= 2.35), libstdc++6 (>= 12), python3 (>= 3.10), openjdk-21-jre-headless, curl" "$out"
@@ -53,11 +53,6 @@ refused() {
 refused "a version with its v" "without its v" --control v1.2.3 "$S" "$TMP/x.deb"
 refused "a version of another shape" "is no version" --control 'latest' "$S" "$TMP/x.deb"
 refused "two arguments" "usage:" --control 1.2.3 "$S"
-WEALTHDB_DEB_MAINTAINER="" refused "no maintainer" "WEALTHDB_DEB_MAINTAINER" --control 1.2.3 "$S" "$TMP/x.deb"
-WEALTHDB_DEB_MAINTAINER="Just A Name" refused "a maintainer with no address" "GitHub noreply" \
-    --control 1.2.3 "$S" "$TMP/x.deb"
-WEALTHDB_DEB_MAINTAINER="A Name <someone@example.invalid>" refused "an address that is not GitHub's noreply" \
-    "GitHub noreply" --control 1.2.3 "$S" "$TMP/x.deb"
 refused "a stage with no copy" "holds no staged copy" --control 1.2.3 "$TMP/none" "$TMP/x.deb"
 : > "$S/usr/lib/wealthdb/metabase.jar"
 refused "a stage that holds a jar" "carries no Metabase" --control 1.2.3 "$S" "$TMP/x.deb"

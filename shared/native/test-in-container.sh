@@ -61,8 +61,7 @@ echo "==> package"
 # packaged (shared/deb/package.sh). Installing it needs root, which this
 # run is not; the package's files are checked instead.
 make --no-print-directory install DESTDIR=/work/stage PREFIX=/usr BINDIR=/usr/bin LIBEXECDIR=/usr/lib
-WEALTHDB_DEB_MAINTAINER="wealthdb test <12345+test@users.noreply.github.com>" \
-    shared/deb/package.sh 0.0.0 /work/stage /work/wealthdb.deb
+shared/deb/package.sh 0.0.0 /work/stage /work/wealthdb.deb
 files="$(dpkg-deb -c /work/wealthdb.deb)"
 for f in ./usr/lib/wealthdb/wealthdb/wealthdb-engine ./usr/lib/wealthdb/config.mk \
     ./usr/lib/wealthdb/bin/wealthdb-collect "./usr/bin/wealthdb -> /usr/lib/wealthdb/wealthdb/wealthdb"; do

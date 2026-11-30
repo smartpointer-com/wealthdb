@@ -245,7 +245,9 @@ root, no `cd`-ing into subdirectories:
     walked end to end under launchd;
   - `deb`: the Debian package built, then installed with apt on each
     Ubuntu release it supports
-    ([NATIVE.md](wealthdb/docs/NATIVE.md#installing-a-copy)).
+    ([NATIVE.md](wealthdb/docs/NATIVE.md#installing-a-copy)). Run with
+    the version to be tagged, its package is the second build of the
+    release's (`shared/deb/release-deb.sh`).
 - `make build-<name>` / `make test-<name>` — one component (the
   gold engine is `wealthdb`; e.g. `make test-wealthdb`).
 - `make update` — bring deps forward (host venvs, Go modules, base

@@ -22,10 +22,11 @@
 # docker.io, or Docker's own docker-ce-cli, the docker command that
 # Docker Engine and Docker Desktop install.
 #
-# WEALTHDB_DEB_MAINTAINER is the package's Maintainer field, "Name
-# <address>", with no default. The address is a GitHub noreply address:
-# a problem goes to the repository's issues, not to someone's mail. A
-# release build takes it from the git identity of whoever builds.
+# The Maintainer is SmartPointer AG at the address its site publishes,
+# the same for every build, so two builds of one commit are the same
+# file (build.sh). The description sends a problem to the repository's
+# issues.
+#
 # WEALTHDB_DEB_ARCH overrides the architecture, dpkg's own by default.
 # --control prints the control file only, and needs no dpkg-deb.
 #
@@ -44,13 +45,6 @@ case "$VERSION" in
     v*) fail "the version is the tag without its v" ;;
     *[!0-9A-Za-z.+~-]* | [!0-9]* | '') fail "'$VERSION' is no version" ;;
 esac
-maintainer="${WEALTHDB_DEB_MAINTAINER:-}"
-case "$maintainer" in
-    ?*' <'?*'@users.noreply.github.com>') ;;
-    *) fail "WEALTHDB_DEB_MAINTAINER is not 'Name <address>' with a GitHub noreply address" ;;
-esac
-case "$maintainer" in *"
-"*) fail "WEALTHDB_DEB_MAINTAINER holds a line break" ;; esac
 [ -x "$STAGE/usr/lib/wealthdb/wealthdb/wealthdb" ] ||
     fail "$STAGE holds no staged copy (./configure ... --libexecdir=/usr/lib, then make install DESTDIR=$STAGE)"
 [ -L "$STAGE/usr/bin/wealthdb" ] || fail "$STAGE holds no usr/bin/wealthdb link"
@@ -62,6 +56,7 @@ if [ -z "$arch" ]; then
     arch="$(dpkg --print-architecture)"
 fi
 size="$(du -sk "$STAGE/usr" | cut -f1)"
+maintainer="SmartPointer AG <hello@smartpointer.com>"
 
 control() {
     cat <<EOF
