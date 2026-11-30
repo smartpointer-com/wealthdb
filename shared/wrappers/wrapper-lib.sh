@@ -395,6 +395,68 @@ wrapper_check_mounts() {
     HOST_SECRETS="$(_abs_dir "$HOST_SECRETS")"
 }
 
+# wrapper_map_debug_paths ARGS... sets DEBUG_ARGS to ARGS with each
+# `--screenshot-dir DIR` (or `--screenshot-dir=DIR`) as the container
+# sees it. The container sees only the debug folder, at /debug, so a
+# host path inside $HOST_DEBUG becomes the same place under /debug, and
+# a path under /debug stays. Any other folder would be written inside
+# the container and lost, or fail where the container may not write, so
+# it is refused with the folder to use. Without HAS_DEBUG the args pass
+# unchanged. Runs after wrapper_check_mounts, which makes HOST_DEBUG
+# absolute.
+wrapper_map_debug_paths() {
+    DEBUG_ARGS=()
+    if [[ "${HAS_DEBUG:-0}" != "1" ]]; then
+        DEBUG_ARGS=("$@")
+        return 0
+    fi
+    local a next=0
+    for a in "$@"; do
+        if [[ "$next" == 1 ]]; then
+            _wrapper_debug_path "$a" || return 1
+            DEBUG_ARGS+=("$_DEBUG_PATH")
+            next=0
+        elif [[ "$a" == --screenshot-dir ]]; then
+            DEBUG_ARGS+=("$a")
+            next=1
+        elif [[ "$a" == --screenshot-dir=* ]]; then
+            _wrapper_debug_path "${a#--screenshot-dir=}" || return 1
+            DEBUG_ARGS+=("--screenshot-dir=$_DEBUG_PATH")
+        else
+            DEBUG_ARGS+=("$a")
+        fi
+    done
+}
+
+# _wrapper_debug_path DIR sets _DEBUG_PATH to DIR as the container sees
+# it, or says why it cannot and returns 1 (see wrapper_map_debug_paths).
+# A folder that does not exist yet is read as written, so one with a
+# `..` in it is refused rather than guessed.
+_wrapper_debug_path() {
+    local p="$1"
+    case "$p" in
+        /debug | /debug/*) _DEBUG_PATH="$p"; return 0 ;;
+        "~") p="$HOME" ;;
+        "~/"*) p="$HOME/${p#"~/"}" ;;
+    esac
+    [[ "$p" == /* ]] || p="$PWD/$p"
+    if [[ -d "$p" ]]; then
+        p="$(_abs_dir "$p")"
+    fi
+    p="${p%/}"
+    case "$p" in
+        */../* | */.. | */./* | */.) ;;
+        "$HOST_DEBUG") _DEBUG_PATH=/debug; return 0 ;;
+        "$HOST_DEBUG"/*) _DEBUG_PATH="/debug/${p#"$HOST_DEBUG"/}"; return 0 ;;
+    esac
+    {
+        echo "${NAME}: --screenshot-dir $1 is not a folder the container can write to."
+        echo "  The container sees only the debug folder: $HOST_DEBUG on this computer,"
+        echo "  /debug inside. Give a folder under either. ${ENV_PREFIX}_DEBUG_DIR moves it."
+    } >&2
+    return 1
+}
+
 # Allocate `-it` only when stdin AND stdout are TTYs, so the wrapper is
 # safe to pipe (log capture, cron) while still giving interactive
 # prompts at a terminal. Sets TTY_ARGS as an array; the `${arr[@]+...}`
@@ -532,6 +594,8 @@ wrapper_main() {
     wrapper_source_env_file
 
     wrapper_check_mounts
+    wrapper_map_debug_paths "$@" || exit 2
+    set -- ${DEBUG_ARGS[@]+"${DEBUG_ARGS[@]}"}
     wrapper_tty_args
 
     # A verb of VNC_SUBCOMMANDS gets a forwarded VNC port.
