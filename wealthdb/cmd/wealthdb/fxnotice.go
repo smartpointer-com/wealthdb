@@ -12,11 +12,11 @@ import (
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
 )
 
-// fxSourceName is the display name of the collector the setup offers
-// for exchange rates, as the catalogue states it; empty when no adapter
-// registers it.
+// fxSourceName is the display name of the collector the setup adds for
+// exchange rates (internal/wizard's fxSource), as the catalogue states
+// it; empty when no adapter registers it.
 func fxSourceName() string {
-	c, _ := silver.CollectorNamed("fred")
+	c, _ := silver.CollectorNamed("ecb")
 	return c.Display
 }
 

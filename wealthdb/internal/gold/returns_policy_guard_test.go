@@ -20,7 +20,7 @@ import (
 // compositions and security facts). Nothing of theirs reaches the
 // returns engine; TestRegisteredFlowPolicies pins their Known=false
 // fallback.
-var referenceKinds = []string{"curves", "fred", "refdata"}
+var referenceKinds = []string{"curves", "ecb", "fred", "refdata"}
 
 // TestEveryAccountKindHasPolicy pins the invariant between the adapter
 // registry and the policy registry: every registered kind but the

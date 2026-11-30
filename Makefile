@@ -11,7 +11,7 @@
 #
 # A collector with a Docker wrapper (collectors/<name>/<name>) builds via
 # `<wrapper> build` and tests with pytest inside the container; a host-venv
-# collector (curves, fred, manual, plaid, refdata, svb, ubs-psn) builds its
+# collector (curves, ecb, fred, manual, plaid, refdata, svb, ubs-psn) builds its
 # .venv from requirements.txt. schwab-api and fidelity-web are hybrids:
 # they Docker-build AND carry a host venv (`.host-venv` marker), and test
 # on that venv.

@@ -696,7 +696,7 @@ is the saved value, else the currency of the host locale's region, else
 USD. The wrapper forwards the host locale (`AppleLocale` on macOS, else
 `LC_ALL`, `LC_MONETARY` or `LANG`). Once the currency is saved, the
 step says that a bank or broker in another currency needs exchange
-rates, and names FRED as the source to add. It says nothing when a
+rates, and that the setup then adds the ECB's. It says nothing when a
 configured source states exchange rates.
 
 **Banks and brokers** first offers, all at once, the collected data
@@ -764,8 +764,8 @@ shape (the path form of a subsource kind, or a file no collector
 writes) shows as "edited by hand" and is left alone.
 
 While no configured source states exchange rates, the section says in
-one line, under the configured sources, that FRED is needed to convert
-(§10.6). The line applies in three cases, and the first that holds
+one line, under the configured sources, that the ECB's exchange rates
+are needed to convert (§10.6). The line applies in three cases, and the first that holds
 words it:
 
 1. The database holds amounts in a currency of money with no exchange
@@ -774,8 +774,10 @@ words it:
 3. A source of no one country is configured, such as Plaid: it can
    hold accounts in any currency.
 
-A step that makes the line apply shows it at once and offers to add
-FRED. A no leaves the line under the sources.
+A step that makes the line apply says why at once and adds the `ecb`
+source, with no question: it needs no key. A source removed later
+stays removed, and the line then stands under the sources until
+another step makes it apply.
 
 **Dashboards** and **MCP server** ask on or off. The menu also asks the
 port. Turning one on names `wealthdb web start` or `wealthdb mcp
@@ -3302,6 +3304,13 @@ needed cross resolves through one of them. Direct and reciprocal pairs
 are already both present in `fx_norm`, so leg 2 covers either
 direction without a separate fallback.
 
+The ECB (`collectors/ecb`) states every currency against the euro,
+which is no pivot. Its adapter adds each currency against USD from the
+same day's fixing: C per USD is C per EUR divided by USD per EUR
+(`internal/silver/series/crosses.go`). Its currencies then convert
+through USD, and the dollar's two rates cancel: the result is the euro
+cross. Silver holds the ECB's rates as published.
+
 **Which day's rate.** A line converts at the rate of its own
 snapshot's day. The as-of passed to a macro picks the snapshot, not
 the rate: the CLI passes the `-d` date (default today), and
@@ -3318,7 +3327,7 @@ on stderr which currencies of money gold holds amounts in with no
 exchange rate to that currency at all:
 
 ```
-wealthdb: no exchange rate from EUR to CHF: amounts in EUR are missing from every figure in CHF. Add exchange rates with 'wealthdb config banks' (FRED exchange and interest rates), or report in EUR with -x EUR.
+wealthdb: no exchange rate from EUR to CHF: amounts in EUR are missing from every figure in CHF. Add exchange rates with 'wealthdb config banks' (ECB exchange rates), or report in EUR with -x EUR.
 ```
 
 The report prints as it does without the line, and leaves those
@@ -4213,13 +4222,13 @@ wealthdb/
 ├── internal/
 │   ├── canonical/                  — change types + enums (asset_class, vehicle, …); zero deps
 │   ├── silver/                     — adapter interface + registry, one package per source kind
-│   │   │                             (series holds curves and fred):
+│   │   │                             (series holds curves, ecb and fred):
 │   │   │                             amex angellist carta chase cointracking equityzen
 │   │   │                             erstebank_at fidelity firstcitizens manual plaid
 │   │   │                             raiffeisen_at refdata relevate schwab series
 │   │   │                             swissquote synthetic ubs viac
 │   │   ├── all/                    — imports every backend once
-│   │   ├── curves/ · fred/         — the series fixtures (testdata only)
+│   │   ├── curves/ · ecb/ · fred/  — the series fixtures (testdata only)
 │   │   ├── bank/                   — the deposit and card adapter that amex, chase, erstebank_at, firstcitizens and raiffeisen_at declare
 │   │   └── <source>/               — impl (snapshots/transactions/classmap); adapter.go registers its silver.Source, with policy.go and lotpolicy.go where a policy needs code
 │   ├── gold/                       — DuckDB schema, writer, queries, report macros

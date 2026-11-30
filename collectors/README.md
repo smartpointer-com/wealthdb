@@ -1202,6 +1202,7 @@ restated here.
 | [`equityzen`](equityzen/) | EquityZen (pre-IPO secondary SPVs) | scraped session | Docker (Camoufox) |
 | [`svb`](svb/) | SVB brokerage, deposit and mortgage statements (historical sideload) | none — load-only | host venv |
 | [`manual`](manual/) | Private holdings with no portal (CSV) | none — manual entry | host venv |
+| [`ecb`](ecb/) | ECB Data Portal (the euro reference rates: about thirty currencies, every business day) | none — public reads | host venv |
 | [`fred`](fred/) | FRED / US Fed H.10 and H.15 (historic FX rates, Treasury yields) | API key | host venv |
 | [`curves`](curves/) | ECB and SNB data portals (the euro and franc government yield curves) | none — public reads | host venv |
 | [`refdata`](refdata/) | Public reference data: what each fund holds and states about itself (issuers' holdings files and fund pages, SEC N-PORT and N-MFP filings, fund reports, a local inbox), and what each security is, with each company's reported figures (SEC EDGAR, GLEIF, OpenFIGI), and the distributions of each fund and share (issuers' fund pages, SEC EDGAR, SIX, JPX, FINRA) | FINRA API client id + secret (`finra.env`) for its `finra` provider, off by default; the rest are public reads | host venv |

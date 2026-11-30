@@ -103,16 +103,16 @@ func (w *setup) editCurrency() error {
 }
 
 // noteExchangeRates says, once the reports' currency cur is chosen, that
-// an account in another currency needs the exchange-rate source. It
-// says nothing when a configured source states exchange rates.
+// an account in another currency needs exchange rates, and that the
+// setup adds their source then (addFX). It says nothing when a
+// configured source states exchange rates.
 func (w *setup) noteExchangeRates(cur string) {
 	fx, ok := fxSource()
 	if es, err := w.entries(); !ok || err == nil && statesFX(es) {
 		return
 	}
 	w.out.help("A bank or broker that reports in another currency than %s needs exchange rates. "+
-		"Add %s among the banks and brokers: without it, amounts in another currency are missing from every total.",
-		cur, fx.Display)
+		"The setup then adds %s, with no key to set up.", cur, fx.Display)
 }
 
 // ---- Banks and brokers ----
@@ -144,8 +144,7 @@ func (w *setup) sourcesSummary() string {
 // which takes an entry per login). Enter leaves; in the wizard, not
 // before a source is listed. The line that says an exchange-rate source
 // is needed (fxHint) stands under the configured sources; a step that
-// makes it apply is followed by it at once, with an offer to add that
-// source (offerFX).
+// makes it apply is followed by the source's addition (addFX).
 func (w *setup) editSources() error {
 	cat := silver.Catalogue()
 	hinted := w.fxNeeded()
@@ -154,7 +153,7 @@ func (w *setup) editSources() error {
 		return err
 	}
 	if added && !hinted {
-		if err := w.offerFX(); err != nil {
+		if err := w.addFX(); err != nil {
 			return err
 		}
 	}
@@ -264,7 +263,7 @@ func (w *setup) editSources() error {
 			return err
 		}
 		if hint == "" {
-			if err := w.offerFX(); err != nil {
+			if err := w.addFX(); err != nil {
 				return err
 			}
 		}
@@ -277,26 +276,25 @@ func (w *setup) fxNeeded() bool {
 	return err == nil && w.fxHint(es) != ""
 }
 
-// offerFX follows a step that made the line of fxHint apply: it shows
-// the line and offers to add the exchange-rate source at once, as a
-// pick of it from the list does. It does nothing while the line does
-// not apply. A no leaves the line under the configured sources.
-func (w *setup) offerFX() error {
+// addFX follows a step that made the line of fxHint apply: it says why
+// exchange rates are needed and adds their source at once, as a pick of
+// it from the list does. The source needs no key, so there is nothing
+// to ask. It does nothing while the line does not apply. A source
+// removed later stays removed: the line then stands under the
+// configured sources, and no step adds it again until another makes the
+// line apply.
+func (w *setup) addFX() error {
 	fx, ok := fxSource()
 	es, err := w.entries()
 	if !ok || err != nil {
 		return nil
 	}
-	hint := w.fxHint(es)
-	if hint == "" {
+	need, _ := w.fxNeed(es)
+	if need == "" {
 		return nil
 	}
 	w.out.gap()
-	w.out.help("%s", hint)
-	yes, err := w.p.yesNo("Add "+fx.Display+" now?", true)
-	if err != nil || !yes {
-		return err
-	}
+	w.out.help("%s The setup adds %s for that, with no key to set up.", need, fx.Display)
 	return w.pick(fx)
 }
 

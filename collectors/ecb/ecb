@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# ecb — host wrapper for the wealthdb "ecb" collector.
+#
+# Host-venv collector (no Docker): runs the collector's own .py under its
+# .venv. Pulls the ECB's euro foreign exchange reference rates from the
+# ECB Data Portal. No login anywhere, no key. Subcommands:
+#   login               No-op: there is no session. `login --check` asks
+#                       the portal for the newest rate of the US dollar
+#                       and writes nothing.
+#   download [args...]  Fetch every currency's rates into bronze. Bound the
+#                       window with --lookback (default ~90 days; `all`
+#                       for the whole history, from 1999); --currency
+#                       narrows it.
+#   load [args...]      Parse bronze into the silver SQLite DB.
+#   prune [args...]     Delete non-complete (crashed / in-flight) bronze run
+#                       dirs and the --debug trace in complete ones; their
+#                       load inputs are kept. --dry-run to preview.
+#
+# Uniform directory overrides (CLI flag > ${PREFIX}_* env > WEALTHDB_* env
+# > default):
+#   --data-dir    DIR   bronze dumps root          (default $XDG_DATA_HOME/wealthdb/ecb)
+#   --silver-db   PATH  silver DB path, load only  (default <data-dir>/ecb.db)
+# --secrets-dir is accepted and unused: the portal needs no credential, so
+# no env file is read.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NAME=ecb
+# shellcheck disable=SC1091
+source "$HERE/../../shared/wrappers/host-lib.sh"
+
+host_begin login download load prune -- "$@"
+
+case "$VERB" in
+    login)
+        # The portal mints no session. `--check` asks it for its
+        # cheapest answer instead.
+        host_login_probe download.py
+        setup_print_first
+        cat >&2 <<EOT
+ecb: no-op: there is no session to mint. To ask the portal for the
+newest rate of the US dollar, run: ${WEALTHDB_COLLECT:-wealthdb-collect} ecb login --check
+EOT
+        ;;
+    download) host_run download.py --bronze-dir "$DATA_DIR" ;;
+    load)     host_run load.py --silver-db "$SILVER_DB" --bronze-dir "$DATA_DIR" ;;
+    prune)    host_run prune.py --bronze-dir "$DATA_DIR" ;;
+esac

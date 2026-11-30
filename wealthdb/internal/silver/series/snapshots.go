@@ -7,14 +7,19 @@ import (
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
 )
 
-// Snapshots emits one FxRateChange per fx_rates row in the window, then
-// one RateObservationChange per rates row in it, each in batches of their
+// Snapshots emits one FxRateChange per fx_rates row in the window, with
+// ecb's crosses against the dollar (crosses.go), then one
+// RateObservationChange per rates row in it, each in batches of their
 // own, for the tables the file holds. SilverSourceID is filled by the
 // loader from config.
 func (c *Connection) Snapshots(_ context.Context, w canonical.Window) (silver.SnapshotStream, error) {
 	var streams []silver.SnapshotStream
 	if c.schema.fx {
-		streams = append(streams, silver.NewFxRateStream(c.db, w, c.kind))
+		fx := silver.NewFxRateStream(c.db, w, c.kind)
+		if c.kind == "ecb" {
+			fx = withUSDCrosses(c.db, w, fx)
+		}
+		streams = append(streams, fx)
 	}
 	if c.schema.rates {
 		streams = append(streams, silver.NewRateStream(c.db, w))

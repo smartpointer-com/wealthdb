@@ -18,6 +18,11 @@ import (
 // fetch run triggers it re-emits the full range, and the rows upsert by
 // date in silver, so the latest fetch's revisions win. A file that holds
 // neither table reports no snapshot range.
+//
+// ecb's history is about a quarter of a million rates, and a run reads a
+// few months of it. Each of its rows names the run that last wrote it
+// (loaded_at), so its window spans the days the runs past the watermark
+// wrote, and a load re-emits those alone.
 func (c *Connection) clock() silver.Clock {
 	var ranges []string
 	if c.schema.fx {
@@ -26,7 +31,12 @@ func (c *Connection) clock() silver.Clock {
 	if c.schema.rates {
 		ranges = append(ranges, silver.Range(silver.RatesTable, "as_of"))
 	}
-	return silver.Clock{Kind: c.kind, Runs: silver.LatestDump, Snapshot: ranges, Mode: silver.FullSpan{}}
+	var mode silver.Mode = silver.FullSpan{}
+	if c.kind == "ecb" {
+		mode = silver.Incremental{New: []string{`SELECT MIN(snapshot_at), MAX(snapshot_at) FROM ` +
+			silver.FxRatesTable + ` WHERE loaded_at > ?`}}
+	}
+	return silver.Clock{Kind: c.kind, Runs: silver.LatestDump, Snapshot: ranges, Mode: mode}
 }
 
 // Status and ChangeWindow are the clock's (silver.Clock).

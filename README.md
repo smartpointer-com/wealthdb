@@ -233,6 +233,7 @@ There is one collector per provider.
 - **Archives and reference** — [SVB](collectors/svb/) statement
   archives (load-only); [`manual`](collectors/manual/) for holdings
   with no portal, such as property, private loans and escrow claims;
+  [ECB](collectors/ecb/) exchange rates, with no key;
   [FRED](collectors/fred/) for historic FX rates and the Treasury curve;
   [`curves`](collectors/curves/) for the euro and franc government
   yield curves; [`refdata`](collectors/refdata/) for what each fund
@@ -320,8 +321,8 @@ wealthdb mcp start                # the reports for AI agents (optional; see mcp
 
 `wealthdb config` asks a few questions and names the next command at
 each step. Ctrl+C stops it, and the next run starts from the saved
-answers. A bank in another currency than the reports' needs the
-exchange-rate source, and the setup says so. Once every step holds an
+answers. A bank in another currency than the reports' needs exchange
+rates, and the setup adds the ECB's, which need no key. Once every step holds an
 answer, it is a menu that changes one part of the setup at a time, the
 AI model included. After an edit of the file by hand,
 `wealthdb config validate` checks it.

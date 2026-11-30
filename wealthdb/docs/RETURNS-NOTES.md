@@ -1077,8 +1077,8 @@ is inferred and the flag stays off.
 A load opens a source only through a registered adapter, and each
 adapter that emits accounts registers a policy from its `init()`. A
 guard test (`TestEveryAccountKindHasPolicy`) checks every registered
-kind against the policy registry. The reference sources (curves, fred,
-refdata) are exempt: they emit no accounts and never reach the returns
+kind against the policy registry. The reference sources (curves, ecb,
+fred, refdata) are exempt: they emit no accounts and never reach the returns
 engine. The flag stays as defense in depth, unit-tested at policy
 resolution.
 

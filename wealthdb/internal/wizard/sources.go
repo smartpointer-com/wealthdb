@@ -692,10 +692,11 @@ func (w *setup) loaded() map[string]bool {
 	return out
 }
 
-// fxSource is the collector the setup offers for exchange rates, as
-// the catalogue states it; false when no adapter registers it.
+// fxSource is the collector the setup adds for exchange rates, as the
+// catalogue states it; false when no adapter registers it. It needs no
+// key, so the setup adds it with no question (addFX).
 func fxSource() (silver.Collector, bool) {
-	return silver.CollectorNamed("fred")
+	return silver.CollectorNamed("ecb")
 }
 
 // statesFX says a source of es states exchange rates.
@@ -725,27 +726,42 @@ func (w *setup) unconvertible(currency string) []string {
 	return out
 }
 
-// fxHint is the line that says the exchange-rate source is needed,
-// while no source of es states exchange rates. It applies in three
-// cases, the first that holds:
+// fxHint is the line that says the exchange-rate source is needed, while
+// no source of es states exchange rates: why (fxNeed), then "Add" it.
+// Empty when it is not needed.
+func (w *setup) fxHint(es []entry) string {
+	need, them := w.fxNeed(es)
+	fx, ok := fxSource()
+	if need == "" || !ok {
+		return ""
+	}
+	object := ""
+	if them {
+		object = " them"
+	}
+	return fmt.Sprintf("%s Add %s so the reports can convert%s.", need, fx.Display, object)
+}
+
+// fxNeed says why exchange rates are needed, while no source of es
+// states them, and whether the reason names amounts the reports would
+// convert (them). It applies in three cases, the first that holds:
 //
 //   - the database holds amounts in a currency no rate connects to the
-//     reports' (unconvertible): the line names the currencies;
+//     reports' (unconvertible): the reason names the currencies;
 //   - a source's accounts are usually in a currency other than the
 //     reports', by its group;
 //   - a source of no one country, which can hold accounts in any
 //     currency. Market and reference data holds no account.
 //
 // Empty when none holds.
-func (w *setup) fxHint(es []entry) string {
+func (w *setup) fxNeed(es []entry) (need string, them bool) {
 	currency := w.currency()
-	fx, ok := fxSource()
-	if currency == "" || !ok || statesFX(es) {
-		return ""
+	if _, ok := fxSource(); currency == "" || !ok || statesFX(es) {
+		return "", false
 	}
 	if missing := w.unconvertible(currency); len(missing) > 0 {
-		return fmt.Sprintf("The reports are in %s, and the database holds amounts in %s with no exchange rate to %s. "+
-			"Add %s so the reports can convert them.", currency, joinAnd(missing), currency, fx.Display)
+		return fmt.Sprintf("The reports are in %s, and the database holds amounts in %s with no exchange rate to %s.",
+			currency, joinAnd(missing), currency), true
 	}
 	var other, anywhere *silver.Collector
 	for _, e := range es {
@@ -764,13 +780,13 @@ func (w *setup) fxHint(es []entry) string {
 	}
 	switch {
 	case other != nil:
-		return fmt.Sprintf("The reports are in %s and %s reports in %s. Add %s so the reports can convert.",
-			currency, other.Display, other.Group.Currency(), fx.Display)
+		return fmt.Sprintf("The reports are in %s and %s reports in %s.",
+			currency, other.Display, other.Group.Currency()), false
 	case anywhere != nil:
-		return fmt.Sprintf("The reports are in %s. %s can hold accounts in other currencies. Add %s so the reports can convert them.",
-			currency, anywhere.Display, fx.Display)
+		return fmt.Sprintf("The reports are in %s. %s can hold accounts in other currencies.",
+			currency, anywhere.Display), true
 	}
-	return ""
+	return "", false
 }
 
 // joinAnd is the names joined for a sentence: "a", "a and b",

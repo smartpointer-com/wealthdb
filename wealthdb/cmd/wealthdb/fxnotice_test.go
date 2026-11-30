@@ -74,7 +74,7 @@ func fxSentence(cfg, missing, first string) string {
 		other = "or report in one of them, such as " + first + " with -x " + first
 	}
 	return "no exchange rate from " + missing + " to CHF: amounts in " + missing + " are missing from every figure in CHF. " +
-		"Add exchange rates with 'wealthdb -c " + shellWord(cfg) + " config banks' (FRED exchange and interest rates), " + other + ".\n"
+		"Add exchange rates with 'wealthdb -c " + shellWord(cfg) + " config banks' (ECB exchange rates), " + other + ".\n"
 }
 
 // reportCommands are one view of every report family that prints
@@ -253,7 +253,7 @@ func TestNoticeLeavesTheReportAlone(t *testing.T) {
 		addCash(t, goldPath, "JPY")
 		after, se, code2 := runToday(t, argv...)
 		want := "wealthdb: no exchange rate from JPY to USD: amounts in JPY are missing from every figure in USD. " +
-			"Add exchange rates with 'wealthdb -c " + cfg + " config banks' (FRED exchange and interest rates), or report in JPY with -x JPY.\n"
+			"Add exchange rates with 'wealthdb -c " + cfg + " config banks' (ECB exchange rates), or report in JPY with -x JPY.\n"
 		if se != want {
 			t.Errorf("%v: stderr = %q, want %q", args, se, want)
 		}
@@ -269,7 +269,7 @@ func TestNoticeLeavesTheReportAlone(t *testing.T) {
 // for the default config.
 func TestNoticeNamesTheSetup(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "/x")
-	const rest = " (FRED exchange and interest rates), or report in USD with -x USD."
+	const rest = " (ECB exchange rates), or report in USD with -x USD."
 	for path, command := range map[string]string{
 		"/x/wealthdb.cfg":     "'wealthdb config banks'",
 		"/x/try/wealthdb.cfg": "'wealthdb -c /x/try/wealthdb.cfg config banks'",
@@ -285,7 +285,7 @@ func TestNoticeNamesTheSetup(t *testing.T) {
 		t.Errorf("nothing missing: %q", got)
 	}
 	want := "no exchange rate from EUR, GBP and USD to CHF: amounts in EUR, GBP and USD are missing from every figure in CHF. " +
-		"Add exchange rates with 'wealthdb config banks' (FRED exchange and interest rates), or report in one of them, such as EUR with -x EUR."
+		"Add exchange rates with 'wealthdb config banks' (ECB exchange rates), or report in one of them, such as EUR with -x EUR."
 	if got := fxNotice("/x/wealthdb.cfg", []string{"EUR", "GBP", "USD"}, "CHF"); got != want {
 		t.Errorf("three currencies: %q, want %q", got, want)
 	}
@@ -360,8 +360,8 @@ func TestSetupReadsWhatDoesNotConvert(t *testing.T) {
 		return strings.Join(strings.Fields(so.String()), " ")
 	}
 	hint := "The reports are in CHF, and the database holds amounts in USD with no exchange rate to CHF. " +
-		"Add FRED exchange and interest rates so the reports can convert them."
-	step := "wealthdb -c " + cfg + " config banks Adds FRED exchange and interest rates, so that the reports can convert amounts in another currency."
+		"Add ECB exchange rates so the reports can convert them."
+	step := "wealthdb -c " + cfg + " config banks Adds ECB exchange rates, so that the reports can convert amounts in another currency."
 	// The hint names USD, and none of the tokens gold holds beside it.
 	if out := banks(); strings.Count(out, hint) != 1 || !strings.Contains(out, step) {
 		t.Errorf("the section does not name the currency from the data, or the block the banks command:\n%s", out)

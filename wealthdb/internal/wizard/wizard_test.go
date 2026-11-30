@@ -534,7 +534,7 @@ func TestBanksIDsAndItems(t *testing.T) {
 	out, err := h.run(
 		"n",                 // the collected mortgage file is not added on the way in
 		num(t, "plaid"), "", // Enter backs out, with nothing added
-		num(t, "plaid"), "plaid", "n", // a login named plaid: the id clashes; no exchange-rate source
+		num(t, "plaid"), "plaid", // a login named plaid: the id clashes; the exchange-rate source follows
 		num(t, "plaid"), "my bank", "broker", // a name with a space is refused
 		num(t, "plaid"), "broker", // the same login twice
 		num(t, "svb"),                  // the brokerage file, and the mortgage file that is there
@@ -550,8 +550,8 @@ func TestBanksIDsAndItems(t *testing.T) {
 	for _, s := range cfg.SilverSources {
 		got = append(got, s.ID+"="+strings.TrimPrefix(s.Path, h.root))
 	}
-	want := []string{"plaid=/x/chase.db", "plaid-2=/plaid/plaid/plaid.db", "broker=/plaid/broker/broker.db",
-		"svb=/svb/svb.db", "svb-mortgage=/svb/svb-mortgage.db", "viac=/viac/viac.db"}
+	want := []string{"plaid=/x/chase.db", "plaid-2=/plaid/plaid/plaid.db", "ecb=/ecb/ecb.db",
+		"broker=/plaid/broker/broker.db", "svb=/svb/svb.db", "svb-mortgage=/svb/svb-mortgage.db", "viac=/viac/viac.db"}
 	if !slices.Equal(got, want) {
 		t.Errorf("sources = %v\nwant      %v", got, want)
 	}
@@ -722,13 +722,18 @@ func TestRemoveResetsLoadedSource(t *testing.T) {
 func flat(out string) string { return strings.Join(strings.Fields(out), " ") }
 
 const (
-	fxName = "FRED exchange and interest rates"
-	// The three wordings of the line that says exchange rates are
-	// needed, each for a setup that reports in CHF.
-	fxHintGroup    = "The reports are in CHF and Chase reports in USD. Add " + fxName + " so the reports can convert."
-	fxHintAnywhere = "The reports are in CHF. Plaid (linked banks) can hold accounts in other currencies. Add " + fxName + " so the reports can convert them."
-	fxHintData     = "The reports are in CHF, and the database holds amounts in EUR and USD with no exchange rate to CHF. Add " + fxName + " so the reports can convert them."
-	fxOffer        = "Add " + fxName + " now? [Y/n]: "
+	fxName = "ECB exchange rates"
+	// Why exchange rates are needed, in each of the three cases, for a
+	// setup that reports in CHF.
+	fxNeedGroup    = "The reports are in CHF and Chase reports in USD."
+	fxNeedAnywhere = "The reports are in CHF. Plaid (linked banks) can hold accounts in other currencies."
+	fxNeedData     = "The reports are in CHF, and the database holds amounts in EUR and USD with no exchange rate to CHF."
+	// The line that stands under the sources while it applies.
+	fxHintGroup    = fxNeedGroup + " Add " + fxName + " so the reports can convert."
+	fxHintAnywhere = fxNeedAnywhere + " Add " + fxName + " so the reports can convert them."
+	fxHintData     = fxNeedData + " Add " + fxName + " so the reports can convert them."
+	// What follows the reason when a step adds the source.
+	fxAdds = " The setup adds " + fxName + " for that, with no key to set up."
 )
 
 // fxConfig is a config that reports in CHF with the sources given, each
@@ -759,13 +764,14 @@ func TestFXHint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hint := "The reports are in USD and VIAC reports in CHF. Add FRED exchange and interest\nrates so the reports can convert."
-	if strings.Count(out, hint) != 1 {
+	hint := "The reports are in USD and VIAC reports in CHF. Add " + fxName + " so the reports can convert."
+	if strings.Count(flat(out), hint) != 1 {
 		t.Errorf("the hint is not shown once, before fred is added:\n%s", out)
 	}
-	// It stood there before the pick, so the pick is followed by no offer.
-	if strings.Contains(out, fxOffer) {
-		t.Errorf("an offer follows a pick that changed nothing about the hint:\n%s", out)
+	// It stood there before the pick, and fred states exchange rates, so
+	// the pick adds nothing more.
+	if strings.Contains(flat(out), fxAdds) || len(h.cfgOf().SilverSources) != 2 {
+		t.Errorf("a pick that changed nothing about the hint added the source:\n%s", out)
 	}
 
 	for _, tc := range []struct {
@@ -782,6 +788,7 @@ func TestFXHint(t *testing.T) {
 		{name: "the database says so", kinds: []string{"viac"}, unconvertible: []string{"EUR", "USD"}, want: fxHintData},
 		{name: "the database wins", kinds: []string{"plaid", "chase"}, unconvertible: []string{"EUR", "USD"}, want: fxHintData},
 		{name: "an exchange-rate source is configured", kinds: []string{"plaid", "chase", "fred"}},
+		{name: "the ECB's exchange rates are configured", kinds: []string{"plaid", "chase", "ecb"}},
 		{name: "an exchange-rate source is configured, whatever the database holds", kinds: []string{"chase", "fred"},
 			unconvertible: []string{"EUR", "USD"}},
 		{name: "a bank that states exchange rates", kinds: []string{"chase", "swissquote"}},
@@ -811,7 +818,7 @@ func TestFXHint(t *testing.T) {
 		}
 		// The database is asked about the reports' currency, and only
 		// while no source states exchange rates.
-		if fx := slices.Contains(tc.kinds, "fred") || slices.Contains(tc.kinds, "swissquote"); fx != (len(h.askedRates) == 0) ||
+		if fx := slices.ContainsFunc(tc.kinds, func(k string) bool { return k == "fred" || k == "ecb" || k == "swissquote" }); fx != (len(h.askedRates) == 0) ||
 			slices.ContainsFunc(h.askedRates, func(c string) bool { return c != "CHF" }) {
 			t.Errorf("%s: the database was asked for %v", tc.name, h.askedRates)
 		}
@@ -827,24 +834,26 @@ func TestFXHint(t *testing.T) {
 	}
 }
 
-// A source whose addition makes the line apply is followed by the line
-// and an offer to add the exchange-rate source at once. Yes adds it, as
-// its pick from the list does; no leaves the line in the section and
-// the step in the to-do block.
-func TestFXOfferAfterAdd(t *testing.T) {
-	// Yes, the default: FRED is added, with its collect command, and the
-	// line is gone.
+// A source whose addition makes the line apply is followed by the reason
+// and by the exchange-rate source's addition, with no question: it needs
+// no key. The line is gone then, and so is the step in the to-do block.
+// A second bank adds nothing more.
+func TestFXAddedAfterAdd(t *testing.T) {
 	h := newHarness(t)
 	h.write(fxConfig(h, "viac"), 0o600)
 	h.section = "banks"
-	out, err := h.run(num(t, "plaid"), "first", "", "")
+	out, err := h.run(num(t, "plaid"), "first", num(t, "chase"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := flat(out); strings.Count(got, fxHintAnywhere+" "+fxOffer) != 1 || strings.Count(got, fxHintAnywhere) != 1 {
-		t.Errorf("the line and the offer do not follow the pick once:\n%s", out)
+	got := flat(out)
+	if strings.Count(got, fxNeedAnywhere+fxAdds) != 1 || strings.Contains(got, fxHintAnywhere) {
+		t.Errorf("the reason and the addition do not follow the pick once:\n%s", out)
 	}
-	for _, w := range []string{"Added Plaid (linked banks): first.\n", "Added " + fxName + ".\n", "\n      wealthdb-collect fred login\n"} {
+	if strings.Contains(out, "[Y/n]") {
+		t.Errorf("the setup asks before it adds the source:\n%s", out)
+	}
+	for _, w := range []string{"Added Plaid (linked banks): first.\n", "Added " + fxName + ".\n"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
@@ -853,41 +862,21 @@ func TestFXOfferAfterAdd(t *testing.T) {
 	for _, s := range h.cfgOf().SilverSources {
 		ids = append(ids, s.ID)
 	}
-	if !slices.Equal(ids, []string{"viac", "first", "fred"}) {
-		t.Errorf("sources = %v, want fred added", ids)
+	if !slices.Equal(ids, []string{"viac", "first", "ecb", "chase"}) {
+		t.Errorf("sources = %v, want ecb added once, after the first bank", ids)
 	}
-	if strings.Contains(flat(out), "wealthdb config banks Adds") {
+	if strings.Contains(got, "wealthdb config banks Adds") {
 		t.Errorf("the to-do block still names the banks section:\n%s", out)
 	}
 
-	// No: nothing is added, the line stands under the sources, and the
-	// to-do block names the banks section. A second bank brings no
-	// second offer.
+	// The first walk adds it too, and so does the database's verdict
+	// after a load.
 	h = newHarness(t)
-	h.write(fxConfig(h, "viac"), 0o600)
-	h.section = "banks"
-	if out, err = h.run(num(t, "plaid"), "first", "n", num(t, "chase"), ""); err != nil {
+	if out, err = h.run("chf", num(t, "chase"), "", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	got := flat(out)
-	if strings.Count(got, fxOffer) != 1 || strings.Count(got, fxHintAnywhere) != 2 || strings.Count(got, fxHintGroup) != 1 {
-		t.Errorf("after a no: one offer, then the line under the sources:\n%s", out)
-	}
-	if n := len(h.cfgOf().SilverSources); n != 3 {
-		t.Errorf("%d sources, want viac, the bank and chase", n)
-	}
-	if !strings.Contains(got, " wealthdb config banks Adds "+fxName+", so that the reports can convert amounts in another currency.") {
-		t.Errorf("the to-do block does not name the banks section:\n%s", out)
-	}
-
-	// The first walk offers it too, and the database's verdict after a
-	// load does.
-	h = newHarness(t)
-	if out, err = h.run("chf", num(t, "chase"), "y", "", "", "", ""); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(flat(out), fxHintGroup+" "+fxOffer) || len(h.cfgOf().SilverSources) != 2 {
-		t.Errorf("the walk does not offer the exchange-rate source:\n%s", out)
+	if !strings.Contains(flat(out), fxNeedGroup+fxAdds) || len(h.cfgOf().SilverSources) != 2 {
+		t.Errorf("the walk does not add the exchange-rate source:\n%s", out)
 	}
 	h = newHarness(t)
 	h.write(fxConfig(h, "viac"), 0o600)
@@ -897,11 +886,11 @@ func TestFXOfferAfterAdd(t *testing.T) {
 	// The load of the source brings amounts in another currency.
 	loads := 0
 	h.afterLoad = func() { loads++; h.unconvertible = []string{"EUR", "USD"} }
-	if out, err = h.run("a", "l", "n", ""); err != nil {
+	if out, err = h.run("a", "l", ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := flat(out); loads != 1 || strings.Count(got, fxHintData+" "+fxOffer) != 1 {
-		t.Errorf("a load that brings another currency is not followed by the offer (%d loads):\n%s", loads, out)
+	if got := flat(out); loads != 1 || strings.Count(got, fxNeedData+fxAdds) != 1 {
+		t.Errorf("a load that brings another currency is not followed by the addition (%d loads):\n%s", loads, out)
 	}
 }
 
@@ -993,8 +982,8 @@ func TestGuidedCollect(t *testing.T) {
 // configured.
 func TestCurrencyStepNamesExchangeRates(t *testing.T) {
 	note := func(ccy string) string {
-		return "Saved: " + ccy + ". A bank or broker that reports in another currency than " + ccy + " needs exchange rates. Add " +
-			fxName + " among the banks and brokers: without it, amounts in another currency are missing from every total."
+		return "Saved: " + ccy + ". A bank or broker that reports in another currency than " + ccy + " needs exchange rates. " +
+			"The setup then adds " + fxName + ", with no key to set up."
 	}
 	h := newHarness(t)
 	out, err := h.run("chf", "q")
@@ -1011,6 +1000,7 @@ func TestCurrencyStepNamesExchangeRates(t *testing.T) {
 		{[]string{"viac"}, true},
 		{nil, true},
 		{[]string{"viac", "fred"}, false},
+		{[]string{"viac", "ecb"}, false},
 		{[]string{"swissquote"}, false},
 	} {
 		h := newHarness(t)
@@ -1546,15 +1536,15 @@ func TestWizardBacksUpOnce(t *testing.T) {
 	h := newHarness(t)
 	prior := `{"default_currency": "USD"}`
 	h.write(prior, 0o600)
-	// VIAC reports in another currency than EUR: the offer to add the
-	// exchange-rate source is declined.
-	if _, err := h.run("eur", num(t, "viac"), "n", num(t, "swissquote"), "", "on", "off", "q"); err != nil {
+	// VIAC reports in another currency than EUR: the exchange-rate
+	// source follows it.
+	if _, err := h.run("eur", num(t, "viac"), num(t, "swissquote"), "", "on", "off", "q"); err != nil {
 		t.Fatal(err)
 	}
 	if bak, err := os.ReadFile(h.cfg + ".bak"); err != nil || string(bak) != prior {
 		t.Errorf("backup = %q (%v), want %q", bak, err, prior)
 	}
-	if cfg := h.cfgOf(); len(cfg.SilverSources) != 2 || !cfg.Web.Enabled {
+	if cfg := h.cfgOf(); len(cfg.SilverSources) != 3 || !cfg.Web.Enabled {
 		t.Errorf("config = %+v", cfg)
 	}
 }
@@ -1826,7 +1816,7 @@ func TestCommandsNameTheConfig(t *testing.T) {
 	}
 	// VIAC reports in another currency than the reports', and no source
 	// states exchange rates: the block names the setup's banks section.
-	check(t, out, " 4. "+prog+" config banks Adds FRED exchange and interest rates, so that the reports can convert amounts in another currency.",
+	check(t, out, " 4. "+prog+" config banks Adds ECB exchange rates, so that the reports can convert amounts in another currency.",
 		" 5. "+prog+" resolve-symbols Asks", " 6. "+prog+" categorize Asks")
 	h.section = "settings"
 	if out, err = h.run(); err != nil {

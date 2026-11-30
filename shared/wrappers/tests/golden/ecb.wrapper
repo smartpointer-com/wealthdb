@@ -1,0 +1,181 @@
+=== 
+--- calls
+exit: 0
+--- stdout
+ecb — host wrapper for the wealthdb "ecb" collector.
+
+Host-venv collector (no Docker): runs the collector's own .py under its
+.venv. Pulls the ECB's euro foreign exchange reference rates from the
+ECB Data Portal. No login anywhere, no key. Subcommands:
+  login               No-op: there is no session. `login --check` asks
+                      the portal for the newest rate of the US dollar
+                      and writes nothing.
+  download [args...]  Fetch every currency's rates into bronze. Bound the
+                      window with --lookback (default ~90 days; `all`
+                      for the whole history, from 1999); --currency
+                      narrows it.
+  load [args...]      Parse bronze into the silver SQLite DB.
+  prune [args...]     Delete non-complete (crashed / in-flight) bronze run
+                      dirs and the --debug trace in complete ones; their
+                      load inputs are kept. --dry-run to preview.
+
+Uniform directory overrides (CLI flag > ${PREFIX}_* env > WEALTHDB_* env
+> default):
+  --data-dir    DIR   bronze dumps root          (default $XDG_DATA_HOME/wealthdb/ecb)
+  --silver-db   PATH  silver DB path, load only  (default <data-dir>/ecb.db)
+--secrets-dir is accepted and unused: the portal needs no credential, so
+no env file is read.
+--- stderr
+=== help
+--- calls
+exit: 0
+--- stdout
+ecb — host wrapper for the wealthdb "ecb" collector.
+
+Host-venv collector (no Docker): runs the collector's own .py under its
+.venv. Pulls the ECB's euro foreign exchange reference rates from the
+ECB Data Portal. No login anywhere, no key. Subcommands:
+  login               No-op: there is no session. `login --check` asks
+                      the portal for the newest rate of the US dollar
+                      and writes nothing.
+  download [args...]  Fetch every currency's rates into bronze. Bound the
+                      window with --lookback (default ~90 days; `all`
+                      for the whole history, from 1999); --currency
+                      narrows it.
+  load [args...]      Parse bronze into the silver SQLite DB.
+  prune [args...]     Delete non-complete (crashed / in-flight) bronze run
+                      dirs and the --debug trace in complete ones; their
+                      load inputs are kept. --dry-run to preview.
+
+Uniform directory overrides (CLI flag > ${PREFIX}_* env > WEALTHDB_* env
+> default):
+  --data-dir    DIR   bronze dumps root          (default $XDG_DATA_HOME/wealthdb/ecb)
+  --silver-db   PATH  silver DB path, load only  (default <data-dir>/ecb.db)
+--secrets-dir is accepted and unused: the portal needs no credential, so
+no env file is read.
+--- stderr
+=== login
+--- calls
+exit: 0
+--- stdout
+--- stderr
+ecb: Nothing to set up: the exchange rates are public.
+ecb: no-op: there is no session to mint. To ask the portal for the
+newest rate of the US dollar, run: wealthdb-collect ecb login --check
+=== download
+--- calls
+python3
+  <TMP>/w-ecb/tree/collectors/ecb/download.py
+  --bronze-dir
+  <TMP>/w-ecb/xdgdata/wealthdb/ecb
+exit: 0
+--- stdout
+--- stderr
+=== load
+--- calls
+python3
+  <TMP>/w-ecb/tree/collectors/ecb/load.py
+  --silver-db
+  <TMP>/w-ecb/xdgdata/wealthdb/ecb/ecb.db
+  --bronze-dir
+  <TMP>/w-ecb/xdgdata/wealthdb/ecb
+exit: 0
+--- stdout
+--- stderr
+=== prune
+--- calls
+python3
+  <TMP>/w-ecb/tree/collectors/ecb/prune.py
+  --bronze-dir
+  <TMP>/w-ecb/xdgdata/wealthdb/ecb
+exit: 0
+--- stdout
+--- stderr
+=== login --check
+--- calls
+python3
+  <TMP>/w-ecb/tree/collectors/ecb/download.py
+  --check
+exit: 0
+--- stdout
+--- stderr
+=== download --dry-run --lookback 1w
+--- calls
+python3
+  <TMP>/w-ecb/tree/collectors/ecb/download.py
+  --bronze-dir
+  <TMP>/w-ecb/xdgdata/wealthdb/ecb
+  --dry-run
+  --lookback
+  1w
+exit: 0
+--- stdout
+--- stderr
+=== load --silver-db <TMP>/w-ecb/silver/x.db
+--- calls
+python3
+  <TMP>/w-ecb/tree/collectors/ecb/load.py
+  --silver-db
+  <TMP>/w-ecb/silver/x.db
+  --bronze-dir
+  <TMP>/w-ecb/xdgdata/wealthdb/ecb
+exit: 0
+--- stdout
+--- stderr
+=== load --silver-db=<TMP>/w-ecb/silver/x.db
+--- calls
+python3
+  <TMP>/w-ecb/tree/collectors/ecb/load.py
+  --silver-db
+  <TMP>/w-ecb/silver/x.db
+  --bronze-dir
+  <TMP>/w-ecb/xdgdata/wealthdb/ecb
+exit: 0
+--- stdout
+--- stderr
+=== load --data-dir <TMP>/w-ecb/alt-data
+--- calls
+python3
+  <TMP>/w-ecb/tree/collectors/ecb/load.py
+  --silver-db
+  <TMP>/w-ecb/alt-data/ecb.db
+  --bronze-dir
+  <TMP>/w-ecb/alt-data
+exit: 0
+--- stdout
+--- stderr
+=== load --data-dir=<TMP>/w-ecb/alt-data
+--- calls
+python3
+  <TMP>/w-ecb/tree/collectors/ecb/load.py
+  --silver-db
+  <TMP>/w-ecb/alt-data/ecb.db
+  --bronze-dir
+  <TMP>/w-ecb/alt-data
+exit: 0
+--- stdout
+--- stderr
+=== download --secrets-dir <TMP>/w-ecb/alt-secrets
+--- calls
+python3
+  <TMP>/w-ecb/tree/collectors/ecb/download.py
+  --bronze-dir
+  <TMP>/w-ecb/xdgdata/wealthdb/ecb
+exit: 0
+--- stdout
+--- stderr
+=== download --secrets-dir=<TMP>/w-ecb/alt-secrets
+--- calls
+python3
+  <TMP>/w-ecb/tree/collectors/ecb/download.py
+  --bronze-dir
+  <TMP>/w-ecb/xdgdata/wealthdb/ecb
+exit: 0
+--- stdout
+--- stderr
+=== bogus-verb
+--- calls
+exit: 2
+--- stdout
+--- stderr
+ecb: unknown command 'bogus-verb' (expected: login|download|load|prune)

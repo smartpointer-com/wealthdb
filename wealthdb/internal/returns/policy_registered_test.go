@@ -64,7 +64,7 @@ func TestRegisteredFlowPolicies(t *testing.T) {
 			p.OnboardScope, p.Inception = returns.OnboardPerEntityOnce, returns.InceptionFirstRealSnapshot
 			p.ConduitKinds, p.ExternalOnly = []canonical.AccountKind{canonical.AccountKindCash}, true
 		}),
-		"curves": unknown, "fred": unknown, "refdata": unknown,
+		"curves": unknown, "ecb": unknown, "fred": unknown, "refdata": unknown,
 	}
 	for _, k := range silver.Kinds() {
 		w, ok := want[k]
