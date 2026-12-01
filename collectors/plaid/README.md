@@ -88,6 +88,7 @@ short name for it, such as `bank` or `broker`.
 ## Examples
 
 ```sh
+wealthdb-collect plaid setup --item bank                            # a new bank: link, all history, load
 wealthdb-collect plaid banks                                        # the linked banks, by name
 wealthdb-collect plaid login --check                                # keys and links, at Plaid
 wealthdb-collect plaid link --item bank                             # link a bank or a card
@@ -103,6 +104,13 @@ wealthdb-collect plaid load --item broker                           # one Item
 wealthdb-collect plaid prune --dry-run                              # what prune would delete
 ```
 
+`setup` collects a bank for the first time, in one command: it asks for
+the app keys when `plaid.env` lacks them, links the bank, downloads its
+whole history and loads it. A run that stops goes on from there when it
+runs again: a bank that is linked already is not linked again.
+`wealthdb config` offers to run it when a bank is added, where the
+engine runs on this computer (Homebrew, the Debian package).
+
 `download` reads the bank and card ledger and the investment transactions
 from the `--lookback` date to today. Plaid holds about two years of each
 from the day of the link, and keeps every row it sees after that.
@@ -117,6 +125,7 @@ a deployment's:
 ```sh
 wealthdb-collect plaid link --item test-bank --sandbox              # sign in as user_good / pass_good
 wealthdb-collect plaid link --item test-platypus --sandbox-institution ins_109508   # no browser
+wealthdb-collect plaid setup --item test-platypus --sandbox --sandbox-institution ins_109508 --data-dir ~/plaid-sandbox
 wealthdb-collect plaid login --check --sandbox
 wealthdb-collect plaid download --sandbox --lookback 2y --data-dir ~/plaid-sandbox
 ```
@@ -154,7 +163,9 @@ are the three products the collector reads.
 1. Open <https://dashboard.plaid.com/developers/keys>. The page lists the
    client ID and two secrets, one per environment.
 2. Copy the client ID, the Production secret and the Sandbox secret.
-3. Write them to `~/.secrets/plaid.env`:
+3. Write them to `~/.secrets/plaid.env`. At a terminal, `setup` and
+   `link` ask for the client ID and the Production secret when the file
+   lacks them, and write it themselves. By hand:
 
    ```sh
    export PLAID_CLIENT_ID='<client id>'

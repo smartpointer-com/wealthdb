@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -130,8 +131,36 @@ WEALTHDB_DATA_ROOT, else $XDG_DATA_HOME/wealthdb, else
 				return unconvertibleCurrencies(ctx, path, currency)
 			},
 			TestModel: func(m config.ModelConfig) (string, error) { return testModel(ctx, m) },
+			Collect:   hostCollect(kind, g.ConfigPath, stdin, stdout, stderr),
+			Report: func() error {
+				return subcommands["holdings"](ctx, g, []string{"global"}, stdin, stdout, stdout)
+			},
 		},
 	})
+}
+
+// hostCollect is the setup's Collect action (wizard.Actions.Collect): a
+// collect command run on the computer with the terminal, as collectFor
+// writes it for the config at path. Only the native engine runs on the
+// computer. The container engine holds no collector, so it has none,
+// and the setup names the command to run instead.
+func hostCollect(kind, path string, stdin io.Reader, stdout, stderr io.Writer) func([]string) error {
+	if kind != engineNative {
+		return nil
+	}
+	return func(args []string) error {
+		argv := []string{"wealthdb-collect"}
+		if path != "" && !config.IsDefault(path) {
+			argv = []string{"wealthdb", "-c", path, "collect"}
+		}
+		bin, err := exec.LookPath(argv[0])
+		if err != nil {
+			return fmt.Errorf("%s is not on the PATH", argv[0])
+		}
+		c := exec.Command(bin, append(argv[1:], args...)...)
+		c.Stdin, c.Stdout, c.Stderr = stdin, stdout, stderr
+		return c.Run()
+	}
 }
 
 // validateConfig is `wealthdb config validate`: the verdict on the

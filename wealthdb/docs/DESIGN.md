@@ -723,8 +723,9 @@ end a run.
 
 Each silver adapter states its collectors (`silver.Collector`): the
 collector's name, display name, group, a line on what it covers, the
-subsource kind or the silver file names, and whether its silver holds
-exchange rates. A pick writes the entry at once, at the collector's
+subsource kind or the silver file names, whether its silver holds
+exchange rates, and the command that collects a login for the first
+time, where it has one. A pick writes the entry at once, at the collector's
 default silver path, `${WEALTHDB_DATA_ROOT}/<collector>/<file>` (an
 absolute path for the default config when the variable is unset). The
 entry id is the file's
@@ -734,8 +735,9 @@ once, and offers to drop an entry of the collector that never got
 data. For one more bank it asks the bank's name, the one the
 collector's `--item` flag takes, and offers no default. The entry is
 `${WEALTHDB_DATA_ROOT}/plaid/<item>/<item>.db`, and its collect command
-names the login: `wealthdb-collect plaid link --item <item>`, the start
-the catalogue states for a collector that links one login at a time.
+names the login: `wealthdb-collect plaid setup --item <item>`, the first
+collection the catalogue states for a collector that links one login at
+a time.
 An svb pick also writes an entry for each of svb's other silvers that
 exists. UBS and Schwab entries use the subsources form, with the kind
 as the id. A pick of the second feed adds its subsource to the
@@ -746,7 +748,16 @@ section names the collect command instead, and offers the feed once
 its data is there. After a pick the section prints the collect
 command, `wealthdb-collect <collector> login`, on a line of its own
 with space around it, and says to run it after the setup; or it offers
-a load when the silver exists already. The catalogue is listed on the
+a load when the silver exists already. A collector that collects a
+login in one command, from its sign-in to its silver (Plaid's `setup
+--item <name>`), has that command named instead. Where the engine runs
+on the computer (the native engine), the section offers to run it at
+once, with the terminal: it asks for the keys a missing env file
+lacks (the setup check, [collectors/README.md](../../collectors/README.md#the-setup-declaration--setuptxt)),
+opens the sign-in, downloads and loads. The source then goes into the
+database, made first where there is none, and `holdings global` shows
+the first report. A run that stops names the command, which goes on
+from there. The catalogue is listed on the
 way in and when `?` asks for it, and not again after a pick, so the
 command stays on the screen above the prompt. An entry in another
 shape (the path form of a subsource kind, or a file no collector

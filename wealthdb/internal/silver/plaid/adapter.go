@@ -38,6 +38,7 @@ var collectors = []silver.Collector{
 		PerItem: true,
 		Logins:  "banks",
 		Start:   "link --item {item}",
+		Setup:   "setup --item {item}",
 	},
 }
 

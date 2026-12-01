@@ -346,9 +346,12 @@ func (w *setup) pick(c silver.Collector) error {
 		// the name is a new one of the person's choice, and Enter backs
 		// out with nothing added.
 		w.out.title(c.Display)
-		w.out.help("It links one bank at a time. Choose a short name for the bank you want\n" +
-			"to add, such as chase or schwab. After this setup, you link the bank\n" +
-			"with that name:")
+		how := "After this setup, you link the bank\nwith that name:"
+		if c.Setup != "" {
+			how = "Under that name, this command links\nthe bank and collects its data:"
+		}
+		w.out.help("It links one bank at a time. Choose a short name for the bank you want\n"+
+			"to add, such as chase or schwab. %s", how)
 		w.out.command(w.opts.collect(config.CollectArgs(config.Feed{Collector: c.Name, Item: "<name>"})))
 		if c.Logins != "" {
 			w.out.help("A bank you linked already keeps its name. To see those names, run:")
@@ -497,6 +500,9 @@ func (w *setup) afterAdd(abs string) error {
 				continue
 			}
 			if !exists(f.Path) {
+				if c, _ := silver.CollectorNamed(f.Collector); c.Setup != "" && w.opts.Actions.Collect != nil {
+					return w.offerCollect(e, f, c)
+				}
 				w.printNext(f)
 				return nil
 			}
@@ -513,6 +519,51 @@ func (w *setup) afterAdd(abs string) error {
 func (w *setup) printNext(f config.Feed) {
 	c, _ := silver.CollectorNamed(f.Collector)
 	w.runLater("To collect the data of "+cmp.Or(c.Display, f.Collector), w.opts.collect(config.CollectArgs(f)))
+}
+
+// offerCollect offers to collect f's data at once: its collector
+// collects a login from its sign-in to its silver in one command
+// (silver.Collector.Setup), and the setup can run it (Actions.Collect).
+// Yes runs it with the terminal. It asks for what it needs, opens the
+// sign-in, downloads and loads. Then the source goes into the database,
+// made first where there is none, and the first report shows. A stop
+// leaves what is done in place, and the setup names the command, which
+// goes on from there. No names it to run later.
+func (w *setup) offerCollect(e entry, f config.Feed, c silver.Collector) error {
+	bank := cmp.Or(f.Item, c.Display)
+	w.out.help("This collects %s now: it asks for what it needs, opens the sign-in, then downloads and loads.", bank)
+	ok, err := w.p.yesNo("Collect "+bank+" now?", true)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		w.printNext(f)
+		return nil
+	}
+	args := config.CollectArgs(f)
+	w.out.gap()
+	err = w.opts.Actions.Collect(strings.Fields(args))
+	w.out.outside()
+	if err != nil {
+		w.out.fail("Collecting %s stopped (%s). To go on from where it stopped, run:", bank, err.Error())
+		w.out.command(w.opts.collect(args))
+		return nil
+	}
+	if !w.goldExists() && w.opts.Actions.Init != nil {
+		if err := w.opts.Actions.Init(); err != nil {
+			return w.explain(err)
+		}
+	}
+	if w.opts.Actions.Load == nil {
+		return nil
+	}
+	if err := w.load(e.src.ID); err != nil || w.opts.Actions.Report == nil {
+		return err
+	}
+	w.out.gap()
+	err = w.opts.Actions.Report()
+	w.out.outside()
+	return err
 }
 
 // offerLoad offers to load e's collected data, when the database exists

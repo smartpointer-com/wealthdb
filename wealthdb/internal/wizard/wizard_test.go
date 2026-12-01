@@ -53,6 +53,14 @@ type harness struct {
 	asked    []config.ModelConfig
 	reply    string
 	replyErr error
+	// canCollect sets Actions.Collect: it records each command's words
+	// in collects and, unless collectErr, writes the silver of the
+	// --item it names, as a first collection does. reports counts the
+	// Report action.
+	canCollect bool
+	collects   [][]string
+	collectErr error
+	reports    int
 }
 
 func newHarness(t *testing.T) *harness {
@@ -164,9 +172,29 @@ func (h *harness) run(lines ...string) (string, error) {
 				h.asked = append(h.asked, m)
 				return h.reply, h.replyErr
 			},
+			Collect: h.collectAction(),
+			Report:  func() error { h.reports++; return nil },
 		},
 	})
 	return out.String(), err
+}
+
+// collectAction is Actions.Collect where the harness can collect, else
+// nil (canCollect).
+func (h *harness) collectAction() func([]string) error {
+	if !h.canCollect {
+		return nil
+	}
+	return func(args []string) error {
+		h.collects = append(h.collects, args)
+		if h.collectErr != nil {
+			return h.collectErr
+		}
+		if i := slices.Index(args, "--item"); i >= 0 && i+1 < len(args) {
+			h.collect(args[0], args[i+1], args[i+1]+".db")
+		}
+		return nil
+	}
 }
 
 // cfgOf loads the config the setup wrote, and fails unless it loads.
@@ -528,12 +556,12 @@ func TestBanksIDsAndItems(t *testing.T) {
 		t.Errorf("sources = %v\nwant      %v", got, want)
 	}
 	// A per-item collector's command names the login it starts with.
-	if !strings.Contains(out, "\n      wealthdb-collect plaid link --item broker\n") {
+	if !strings.Contains(out, "\n      wealthdb-collect plaid setup --item broker\n") {
 		t.Errorf("the plaid command does not name the login:\n%s", out)
 	}
 	for _, w := range []string{"Use letters, digits, - and _ only.", "Plaid (linked banks) is in the list already.",
 		"\nPlaid (linked banks)\nIt links one bank at a time. Choose a short name for the bank you want\nto add",
-		"After this setup, you link the bank\nwith that name:\n\n      wealthdb-collect plaid link --item <name>\n\n",
+		"Under that name, this command links\nthe bank and collects its data:\n\n      wealthdb-collect plaid setup --item <name>\n\n",
 		"\n\nName for the bank (Enter to go back): ",
 		"Type one of the numbers or letters on the list.", "Chase (plaid)", "Plaid (linked banks) (broker)",
 		"SVB statement archive (svb-mortgage)"} {
@@ -874,6 +902,88 @@ func TestFXOfferAfterAdd(t *testing.T) {
 	}
 	if got := flat(out); loads != 1 || strings.Count(got, fxHintData+" "+fxOffer) != 1 {
 		t.Errorf("a load that brings another currency is not followed by the offer (%d loads):\n%s", loads, out)
+	}
+}
+
+// A collector that collects a login in one command (silver.Collector.Setup)
+// is offered to collect at once, where the setup can run collect
+// commands: yes runs it, then makes the database where there is none,
+// loads the source and shows the first report. No, a run that stops, and
+// a setup that cannot run commands (the container engine) name the
+// command instead, which goes on where a stop left off.
+func TestGuidedCollect(t *testing.T) {
+	cmd := "\n      wealthdb-collect plaid setup --item first\n"
+	offer := "Collect first now? [Y/n]: "
+
+	h := newHarness(t)
+	h.canCollect = true
+	h.write(fxConfig(h, "fred"), 0o600)
+	h.section = "banks"
+	out, err := h.run(num(t, "plaid"), "first", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(flat(out), "This collects first now: it asks for what it needs, opens the sign-in, then downloads and loads. "+offer) {
+		t.Errorf("the offer is not made:\n%s", out)
+	}
+	if !slices.EqualFunc(h.collects, [][]string{{"plaid", "setup", "--item", "first"}}, slices.Equal) {
+		t.Errorf("collects = %v, want the first collection of first", h.collects)
+	}
+	if h.inits != 1 || !slices.Equal(h.loads, []string{"first"}) || h.reports != 1 {
+		t.Errorf("inits %d, loads %v, reports %d; want the database made, first loaded, a report", h.inits, h.loads, h.reports)
+	}
+	if strings.Contains(out, cmd) {
+		t.Errorf("a collection that ran names its command to run later:\n%s", out)
+	}
+
+	// No: the command is named, to run later; nothing runs.
+	h = newHarness(t)
+	h.canCollect = true
+	h.write(fxConfig(h, "fred"), 0o600)
+	h.section = "banks"
+	if out, err = h.run(num(t, "plaid"), "first", "n", ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.collects) != 0 || len(h.loads) != 0 || !strings.Contains(out, cmd) {
+		t.Errorf("after a no: collects %v, loads %v:\n%s", h.collects, h.loads, out)
+	}
+
+	// A run that stops: nothing is loaded, and the command that goes on
+	// from there is named.
+	h = newHarness(t)
+	h.canCollect = true
+	h.collectErr = errors.New("exit status 1")
+	h.write(fxConfig(h, "fred"), 0o600)
+	h.section = "banks"
+	if out, err = h.run(num(t, "plaid"), "first", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Collecting first stopped (exit status 1). To go on from where it stopped, run:\n"+cmd) ||
+		len(h.loads) != 0 || h.reports != 0 {
+		t.Errorf("a stopped collection: loads %v, reports %d:\n%s", h.loads, h.reports, out)
+	}
+
+	// No Collect action (the container engine): no offer, the command.
+	h = newHarness(t)
+	h.write(fxConfig(h, "fred"), 0o600)
+	h.section = "banks"
+	if out, err = h.run(num(t, "plaid"), "first", ""); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, offer) || !strings.Contains(out, cmd) {
+		t.Errorf("without Collect: an offer, or no command:\n%s", out)
+	}
+
+	// A collector with no such command is never offered.
+	h = newHarness(t)
+	h.canCollect = true
+	h.write(fxConfig(h, "fred"), 0o600)
+	h.section = "banks"
+	if out, err = h.run(num(t, "viac"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "now? [Y/n]") || len(h.collects) != 0 || !strings.Contains(out, "wealthdb-collect viac login") {
+		t.Errorf("viac: an offer, or no login command:\n%s", out)
 	}
 }
 
@@ -1323,7 +1433,7 @@ func TestNextSteps(t *testing.T) {
 		{{Path: filepath.Join(dir, "a.db"), Collector: "ubs-web"}},
 		{{Path: filepath.Join(dir, "first", "first.db"), Collector: "plaid", Item: "first"}},
 	})
-	for _, w := range []string{"\n  1.  " + prog + " collect ubs-web login\n", "\n  2.  " + prog + " collect plaid link --item first\n",
+	for _, w := range []string{"\n  1.  " + prog + " collect ubs-web login\n", "\n  2.  " + prog + " collect plaid setup --item first\n",
 		"\n  3.  " + prog + " load -a\n"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("the block lacks %q:\n%s", w, got)
@@ -1772,7 +1882,7 @@ func TestRegisteredFileIsTheOneLoaded(t *testing.T) {
 	if out, err = h.run("n", num(t, "plaid"), "n", "schwab", ""); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "\n      wealthdb-collect plaid link --item schwab\n") || strings.Contains(out, "Its data is collected already") {
+	if !strings.Contains(out, "\n      wealthdb-collect plaid setup --item schwab\n") || strings.Contains(out, "Its data is collected already") {
 		t.Errorf("the next step of the login just named:\n%s", out)
 	}
 }
@@ -1930,9 +2040,9 @@ func TestSetupOfItsOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, w := range []string{
-		"with that name:\n\n      " + collect + " plaid link --item <name>\n\n",
+		"collects its data:\n\n      " + collect + " plaid setup --item <name>\n\n",
 		"To see those names, run:\n\n      " + collect + " plaid banks\n\n",
-		"\n      " + collect + " plaid link --item chase\n",
+		"\n      " + collect + " plaid setup --item chase\n",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)

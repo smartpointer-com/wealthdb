@@ -24,6 +24,15 @@
 #                       closed. Opens no page; with none left open, it
 #                       does nothing. With no Item linked yet, it names
 #                       link as the first step.
+#   setup --item NAME   Collect one bank for the first time: link it unless
+#                       its Item exists, then download its whole history
+#                       and load it. A re-run goes on where a stop left
+#                       off: an Item that exists is not linked again, and
+#                       the download and the load add to what is there.
+#                       `wealthdb config` runs it. --sandbox,
+#                       --sandbox-institution, --require and --new-link go
+#                       to link, --sandbox and --lookback (default all) to
+#                       download.
 #   banks               List the linked banks: each Item's name, its bank,
 #                       when it was linked, its newest download and whether
 #                       that is loaded. Reads only files on this computer
@@ -71,8 +80,44 @@ NAME=plaid
 # shellcheck disable=SC1091
 source "$HERE/../../shared/wrappers/host-lib.sh"
 
-host_begin link banks login download load prune -- "$@"
+host_begin link setup banks login download load prune -- "$@"
 host_source_env_file
+
+# plaid_setup ARGS... — the verb setup (see above). Each step is this
+# wrapper's own verb, run as a child, so it gets the same check, env
+# file and folders. The steps name no next command: setup is the run
+# of them all (WEALTHDB_SETUP_NEXT=0).
+plaid_setup() {
+    local item="" lookback=all
+    local -a sandbox=() link=()
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --item) item="${2:-}"; shift ;;
+            --item=*) item="${1#*=}" ;;
+            --sandbox) sandbox=(--sandbox) ;;
+            --sandbox-institution|--require) link+=("$1" "${2:-}"); shift ;;
+            --sandbox-institution=*|--require=*|--new-link) link+=("$1") ;;
+            --lookback) lookback="${2:-}"; shift ;;
+            --lookback=*) lookback="${1#*=}" ;;
+            *) echo "plaid setup: unknown argument $1 (see: ${WEALTHDB_COLLECT:-wealthdb-collect} plaid --help)" >&2
+               exit 2 ;;
+        esac
+        shift
+    done
+    if [[ -z "$item" ]]; then
+        echo "plaid setup: name the bank with --item NAME, such as --item chase" >&2
+        exit 2
+    fi
+    local -a dirs=(--secrets-dir "$SECRETS_DIR" --data-dir "$DATA_DIR")
+    export WEALTHDB_SETUP_NEXT=0
+    if [[ -f "$SECRETS_DIR/plaid-token-$item.json" ]]; then
+        echo "plaid: $item is linked already." >&2
+    else
+        "$HERE/plaid" link --item "$item" ${sandbox[@]+"${sandbox[@]}"} ${link[@]+"${link[@]}"} "${dirs[@]}" || exit
+    fi
+    "$HERE/plaid" download --item "$item" --lookback "$lookback" ${sandbox[@]+"${sandbox[@]}"} "${dirs[@]}" || exit
+    "$HERE/plaid" load --item "$item" "${dirs[@]}" || exit
+}
 
 case "$VERB" in
     link|login)
@@ -83,6 +128,9 @@ case "$VERB" in
             setup_print_first
         fi
         host_run "$VERB.py" --secrets-dir "$SECRETS_DIR"
+        ;;
+    setup)
+        plaid_setup ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"}
         ;;
     banks)
         host_run banks.py --bronze-dir "$DATA_DIR" --secrets-dir "$SECRETS_DIR"

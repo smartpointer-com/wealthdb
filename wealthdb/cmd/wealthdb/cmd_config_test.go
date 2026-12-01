@@ -656,14 +656,14 @@ func TestLoadNamesWhatTheConfigLeavesOut(t *testing.T) {
 				t.Fatalf("load -a: exit %d\n%s%s", code, so, se)
 			}
 			wants := []string{
-				"load: first: no data yet. Run: wealthdb-collect plaid link --item first\n",
+				"load: first: no data yet. Run: wealthdb-collect plaid setup --item first\n",
 				"load: collected, but not in the config, so not loaded: Plaid (linked banks): second, Plaid (linked banks): third\n",
 				"load: to add it, run: wealthdb config banks\n",
 			}
 			if tc.own {
 				prog := `wealthdb -c "` + cfg + `"`
 				wants = []string{
-					"load: first: no data yet. Run: " + prog + " collect plaid link --item first\n",
+					"load: first: no data yet. Run: " + prog + " collect plaid setup --item first\n",
 					"load: collected, but not in the config, so not loaded: Plaid (linked banks): second\n",
 					"load: to add it, run: " + prog + " config banks\n",
 				}

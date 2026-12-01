@@ -91,6 +91,14 @@ type Actions struct {
 	// TestModel sends the model a short question and returns its reply.
 	// A failure the server answered is a *ModelRefused.
 	TestModel func(m config.ModelConfig) (string, error)
+	// Collect runs a collect command on the computer, with the
+	// terminal: args are the words after `wealthdb-collect`. Nil where
+	// the setup cannot run one (the container engine, which holds no
+	// collector): it names the command to run later instead.
+	Collect func(args []string) error
+	// Report shows the first report: what the database holds, in the
+	// reports' currency.
+	Report func() error
 }
 
 // command is the engine command args as this setup's program runs it:
@@ -384,10 +392,15 @@ func collectSteps(sources [][]config.Feed, load bool, collect, loadAll string) [
 			}
 			waiting = append(waiting, command)
 			c, _ := silver.CollectorNamed(f.Collector)
-			steps = append(steps, Step{command,
-				"Starts collecting the data of " + cmp.Or(c.Display, f.Collector) + ".\n" +
-					"It lists the sign-in details to save first, and the commands\n" +
-					"that follow it."})
+			what := "Starts collecting the data of " + cmp.Or(c.Display, f.Collector) + ".\n" +
+				"It lists the sign-in details to save first, and the commands\n" +
+				"that follow it."
+			if c.Setup != "" {
+				what = "Collects the data of " + cmp.Or(f.Item, c.Display) + ": it asks for what it needs,\n" +
+					"opens the sign-in, then downloads and loads. A run that stops\n" +
+					"goes on from there when you run it again."
+			}
+			steps = append(steps, Step{command, what})
 		}
 	}
 	switch {

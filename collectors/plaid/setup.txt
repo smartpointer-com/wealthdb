@@ -4,7 +4,7 @@ var PLAID_CLIENT_ID required plain <client-id> The client ID on the Keys page of
 flag PLAID_CLIENT_ID --client-id
 var PLAID_SECRET required secret <secret> The Production secret on the same page
 var PLAID_SANDBOX_SECRET optional secret <secret> The Sandbox secret, for test runs with --sandbox
-checks link
+checks link setup
 skip --sandbox
 provider Make a free Plaid account and start the Trial plan. Then
 provider copy the keys from the Keys page of the Plaid Dashboard.
