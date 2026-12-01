@@ -25,8 +25,8 @@ Same CLI surface as the rest of the cointracking subcommands:
                        / COINTRACKING_PASSWORD.
   --check              Probe the existing profile via GET
                        /dashboard, exit 0 if authenticated, 1 if
-                       not. No credentials posted, no 2FA
-                       challenge.
+                       not, 3 if the probe cannot tell. No
+                       credentials posted, no 2FA challenge.
 """
 from __future__ import annotations
 
@@ -86,22 +86,23 @@ def prompt_for_2fa() -> str:
         "CoinTracking 2FA: enter your authenticator code, then press Enter.")
 
 
+def signed_out(page) -> bool:
+    """Whether `page` shows the signed-out state: the unauthenticated
+    marker, or the login form. The form covers a /dashboard that
+    embeds it and a redirect to /login.php."""
+    if page.locator(UNAUTH_MARKER).count() > 0:
+        return True
+    return (page.locator(USER_SELECTOR).count() > 0
+            and page.locator(PWD_SELECTOR).count() > 0)
+
+
 def is_dashboard(page) -> bool:
     """Return True if `page` is currently the AUTHENTICATED
     dashboard. cointracking serves the same /dashboard URL to both
     auth states; the unauthenticated view contains a marketing demo
     with the literal text 'You need to be logged in'. Absence of
     that marker is the canonical positive signal."""
-    if "/dashboard" not in page.url:
-        return False
-    if page.locator(UNAUTH_MARKER).count() > 0:
-        return False
-    # Belt-and-braces: if cointracking ever switches to embedding
-    # the login form on /dashboard, detect that too.
-    if (page.locator(USER_SELECTOR).count() > 0
-            and page.locator(PWD_SELECTOR).count() > 0):
-        return False
-    return True
+    return "/dashboard" in page.url and not signed_out(page)
 
 
 def probe(page) -> bool:
@@ -109,6 +110,21 @@ def probe(page) -> bool:
     (page settles on /dashboard without surfacing a login form)."""
     page.goto(DASHBOARD_URL, wait_until="domcontentloaded", timeout=30_000)
     return is_dashboard(page)
+
+
+def check_session(page) -> bool | None:
+    """Navigate to /dashboard and read the answer for --check: True for
+    the authenticated dashboard, False for the signed-out state or a
+    401/403, None for neither (another error status, or a page other
+    than /dashboard)."""
+    response = page.goto(DASHBOARD_URL, wait_until="domcontentloaded",
+                         timeout=30_000)
+    status = response.status if response is not None else 200
+    if status in (401, 403) or signed_out(page):
+        return False
+    if status >= 400 or "/dashboard" not in page.url:
+        return None
+    return True
 
 
 def login(page, username: str, password: str) -> None:
@@ -235,11 +251,57 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--check", action="store_true",
         help=("Probe the stored profile by GET /dashboard. Exits 0 "
-              "if authenticated, 1 if not. No credentials posted, "
-              "no 2FA challenge."),
+              "if authenticated, 1 if not, 3 if the probe cannot tell "
+              "(no browser, no network, an error page). No credentials "
+              "posted, no 2FA challenge."),
     )
     cli.add_standard_args(p, verb="login")
     return p.parse_args(argv)
+
+
+def open_context(pw, profile_dir: Path):
+    """Headless Playwright Firefox on the persistent profile."""
+    return pw.firefox.launch_persistent_context(
+        user_data_dir=str(profile_dir),
+        headless=True,
+        viewport={"width": 1280, "height": 800},
+        firefox_user_prefs=launch.firefox_prefs(),
+    )
+
+
+def run_check(profile_dir: Path) -> int:
+    """Probe the stored profile (check_session). Exit 0 when /dashboard
+    shows the authenticated dashboard, 1 when it shows the signed-out
+    state or the server refuses (401/403), and 3 when the probe could not
+    run or its answer says neither: no verdict either way. Posts no
+    credential and raises no 2FA challenge."""
+    try:
+        # Imported lazily, as in main().
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as pw:
+            context = open_context(pw, profile_dir)
+            try:
+                page = context.new_page()
+                state = check_session(page)
+                url = page.url
+            finally:
+                # Writes back what the visit refreshed in the profile.
+                context.close()
+    except Exception as exc:
+        log.error("no verdict: the session probe could not run (%s)",
+                  debugcap.safe_error(exc))
+        return cli.EXIT_NO_VERDICT
+    if state:
+        log.info("session OK — /dashboard reached without login form")
+        return cli.EXIT_OK
+    if state is False:
+        log.error("session invalid — the server refused it, or the "
+                  "signed-out view or login form is showing")
+        return cli.EXIT_FAILED
+    log.warning("no verdict: landed on %s, neither the dashboard nor the "
+                "sign-in (the site may be down)", url)
+    return cli.EXIT_NO_VERDICT
 
 
 def main(argv: list[str]) -> int:
@@ -252,29 +314,17 @@ def main(argv: list[str]) -> int:
     # with its regenerable startupCache relocated out of the secrets tree.
     launch.prepare_profile_dir(args.profile_dir)
 
+    if args.check:
+        return run_check(args.profile_dir)
+
     # Imported lazily so `--help` doesn't pay the Playwright import
     # cost.
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
-        context = pw.firefox.launch_persistent_context(
-            user_data_dir=str(args.profile_dir),
-            headless=True,
-            viewport={"width": 1280, "height": 800},
-            firefox_user_prefs=launch.firefox_prefs(),
-        )
+        context = open_context(pw, args.profile_dir)
         try:
             page = context.new_page()
-
-            if args.check:
-                ok = probe(page)
-                if ok:
-                    log.info("session OK — /dashboard reached without "
-                             "login form")
-                    return 0
-                log.error("session invalid — /dashboard not reached "
-                          "or login form is showing")
-                return 1
 
             if probe(page):
                 log.info("existing profile is still valid — no "

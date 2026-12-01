@@ -41,8 +41,10 @@ portal for its cheapest answer and reports it:
 - the SNB for the latest update of its cube, since it asks clients not
   to poll its data (see Terms).
 
-It writes nothing. `download --dry-run` asks the portals as a download
-does and writes no bronze.
+It exits 0 when both answer. It exits 3 when one does not: no portal has
+a key to refuse, so a failure gives no verdict. It writes nothing.
+`download --dry-run` asks the portals as a download does and writes no
+bronze.
 
 ## Series
 

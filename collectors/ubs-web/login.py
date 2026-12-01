@@ -104,7 +104,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     p.add_argument(
         "--check", action="store_true",
-        help=("Validate the existing state file against a landmark URL. "
+        help=("Validate the existing state file against a landmark URL: "
+              "exit 0 alive, 1 dead (or no state file), 3 no verdict. "
               "No new login, no QR challenge."),
     )
     p.add_argument(
@@ -197,14 +198,40 @@ def run_check(state_path: Path, screenshot_dir: Path | None,
 
     Hits a single protected URL with the stored cookies; if UBS
     redirects the page into the workbench (`?navitemid=...`), the
-    session is alive. If it serves the contract-entry dialog or
-    a Nevis logout interstitial, the session has expired.
+    session is alive (exit 0). If it serves the sign-in, the session has
+    expired (exit 1, as with no state file). A page that is neither, a
+    page that did not load, or a browser that did not start is no
+    verdict (exit 3).
     """
-    from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
-
     if not state_path.exists():
         log.error("state file does not exist: %s", state_path)
-        return 1
+        return cli.EXIT_FAILED
+    try:
+        return _probe_session(state_path, screenshot_dir, trace)
+    except Exception as e:  # noqa: BLE001 — any failure is no verdict
+        log.error("no verdict: the session probe could not run (%s)",
+                  debugcap.safe_error(e))
+        return cli.EXIT_NO_VERDICT
+
+
+def _signin_shown(page) -> bool:
+    """Whether the page is the sign-in: the auth dialog's `?login` URL on
+    a UBS host, or the contract-number form."""
+    url = page.url
+    if ubs.HOST_RE.match(url) and (f"?{ubs.LOGIN_QUERY}" in url
+                                   or f"&{ubs.LOGIN_QUERY}" in url):
+        return True
+    try:
+        return page.locator(
+            f'input[name="{ubs.CONTRACT_INPUT_NAME}"]').count() > 0
+    except Exception:  # noqa: BLE001 — a page mid-navigation shows nothing
+        return False
+
+
+def _probe_session(state_path: Path, screenshot_dir: Path | None,
+                   trace: bool) -> int:
+    """Open the entry URL on the stored state and read where it lands."""
+    from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
     log.info("validating session at %s", ubs.LOGIN_ENTRY_URL)
     with sync_playwright() as pw:
@@ -238,14 +265,18 @@ def run_check(state_path: Path, screenshot_dir: Path | None,
             maybe_screenshot(page, screenshot_dir, "check-final")
             if ubs.is_post_auth_url(url):
                 log.info("session OK: %s", url)
-                rc = 0
-            else:
+                rc = cli.EXIT_OK
+            elif _signin_shown(page):
                 log.error("session DEAD: landed at %s — run login.py (no --check)", url)
-                rc = 2
+                rc = cli.EXIT_FAILED
+            else:
+                log.error("no verdict: landed at %s, neither the workbench "
+                          "nor the sign-in", url)
+                rc = cli.EXIT_NO_VERDICT
         except PWTimeout as e:
             maybe_screenshot(page, screenshot_dir, "check-timeout")
             log.error("timeout during --check: %s", e)
-            rc = 3
+            rc = cli.EXIT_NO_VERDICT
         finally:
             debugcap.stop_trace_if_active(context, trace, screenshot_dir,
                                           "check", log=log)

@@ -6,10 +6,12 @@ credentials or live navigation.
 """
 from __future__ import annotations
 
+import contextlib
 import sys
 from pathlib import Path
 
 import pytest
+from collectorkit import cli
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -363,3 +365,79 @@ def test_a_submit_button_that_fails_its_trial_gives_way_to_verify():
     frame = _ChallengeFrame({"Submit": "covered", "Verify": "ok"})
     assert login._submit_otp(_ChallengePage(frame)) is True
     assert frame.gestures == ["click Verify"]
+
+
+# ============================================================
+# login --check: alive, dead, or no verdict
+# ============================================================
+
+class _CheckFrame(_StubFrame):
+    """A chase frame for the check: `authed` is what the app-shell probe
+    answers, and `signin` puts a visible password field on it."""
+
+    def __init__(self, *, authed=False, signin=False):
+        super().__init__("https://secure.chase.com/web/auth/dashboard",
+                         {PWD_SEL: _Match([_El()])} if signin else {})
+        self.authed = authed
+
+    def evaluate(self, _js):
+        return self.authed
+
+
+class _CheckPage(_StubFramedPage):
+    def __init__(self, frame, goto_error=None):
+        super().__init__([frame])
+        self.goto_error = goto_error
+
+    def goto(self, url, **_kwargs):
+        if self.goto_error is not None:
+            raise self.goto_error
+
+
+class _CheckContext:
+    def on(self, _event, _handler):
+        pass
+
+
+@pytest.fixture
+def check(monkeypatch):
+    """Run login.run_check on a stub browser. A wait evaluates its
+    predicate once, as a wait whose condition already holds (or never
+    will) ends."""
+    monkeypatch.setattr(login, "wait_for",
+                        lambda pred, _page, _timeout: bool(pred()))
+
+    def run(page=None, launch_error=None):
+        @contextlib.contextmanager
+        def browser(_profile_dir):
+            if launch_error is not None:
+                raise launch_error
+            yield _CheckContext(), page
+        monkeypatch.setattr(login.launch, "persistent_camoufox", browser)
+        return login.run_check(Path("/nonexistent-profile"))
+
+    return run
+
+
+def test_the_check_reads_an_app_shell_as_alive(check):
+    assert check(_CheckPage(_CheckFrame(authed=True))) == cli.EXIT_OK
+
+
+def test_the_check_reads_the_sign_in_form_as_dead(check):
+    assert check(_CheckPage(_CheckFrame(signin=True))) == cli.EXIT_FAILED
+
+
+@pytest.mark.parametrize("page", [
+    _CheckPage(_CheckFrame()),
+    _CheckPage(_CheckFrame(), goto_error=TimeoutError("synthetic timeout")),
+], ids=["neither shows", "the page did not load"])
+def test_the_check_gives_no_verdict_when_neither_shows(check, page):
+    # A page that is neither the app nor the sign-in form, as with no
+    # network, says nothing about the session. A 1 would send a person
+    # to sign in with a 2FA push for nothing.
+    assert check(page) == cli.EXIT_NO_VERDICT
+
+
+def test_the_check_gives_no_verdict_when_the_browser_does_not_start(check):
+    assert check(launch_error=RuntimeError("synthetic launch failure")) \
+        == cli.EXIT_NO_VERDICT

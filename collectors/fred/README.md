@@ -29,7 +29,9 @@ FRED authenticates with an API key, not a session, so a bare `login` is
 a no-op. Without a key, it says how to get and store one.
 `login --check` is the credential probe. It resolves the key and asks
 FRED for a single observation, so a key that is present but rejected
-fails there rather than at the next `download`. It writes nothing.
+fails there rather than at the next `download`. It writes nothing. It
+exits 1 when the key is missing or FRED refuses it, and 3 when FRED
+does not answer or its answer says neither: no verdict on the key.
 `download --dry-run` fetches with the key and writes no bronze. Neither
 one mints a session or raises a challenge.
 

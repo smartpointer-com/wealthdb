@@ -5,6 +5,7 @@ servers. Every ticker and rate is invented."""
 import base64
 import json
 import logging
+import urllib.error
 from datetime import date
 from pathlib import Path
 
@@ -17,7 +18,7 @@ import load
 from collectorkit import bronze, debugcap
 from providers import REGISTRY
 from providers import finra as finra_mod
-from providers.base import Context, Provider, ProviderError, read_bytes, read_meta
+from providers.base import Context, Provider, ProviderError, Refused, read_bytes, read_meta
 from providers.finra import (BUDGET, CAL, DATA_URL, HISTORY_START, REF, REQUEST_MAX, TALLY, TOKEN_KEY, TOKEN_URL,
                              Finra, covered, events)
 from tests.helpers import TODAY, FakeClient, FakeHttps, Fetched, kept_run, make_run, rows, wanted_doc
@@ -146,10 +147,12 @@ def test_a_credential_unset_or_with_a_control_character_is_refused_before_any_re
     for call in (lambda: p.plan_bulk([receipt("symbol:QEXPY")], c, TODAY, {}, 30),
                  lambda: p.fetch_bulk(plan([receipt("symbol:QEXPY")])[0][1], tmp_path / "out", c),
                  lambda: p.probe(c)):
-        with pytest.raises(ProviderError, match=refusal) as e:
+        with pytest.raises(Refused, match=refusal) as e:
             call()
         # Every value here holds "example"; the refusal names none.
         assert "example" not in str(e.value)
+    # A person has to set the credential: the check says dead.
+    assert download.probe([p], c) == download.cli.EXIT_FAILED
     assert client.asked == [] and not (tmp_path / TALLY).exists()
 
 
@@ -326,6 +329,39 @@ def test_probe_takes_a_token_asks_no_data_and_reports_the_month(tmp_path):
     assert client.urls() == [TOKEN_URL]
     assert json.loads((tmp_path / TALLY).read_text()) == {MONTH: 1_234_567, "2026-06": 9 * 10**9}
     assert Finra().probe(ctx(finra_client())) == "a token taken; no data dir, so no tally"
+
+
+@pytest.mark.parametrize("status", finra_mod.REFUSED)
+def test_a_credential_the_token_endpoint_refuses_is_dead(tmp_path, status):
+    client = FakeClient({"oauth2/access_token": status})
+    with pytest.raises(Refused, match=f"refused the credential: {status}"):
+        Finra().probe(ctx(client, tmp_path))
+    assert download.probe([Finra()], ctx(client, tmp_path)) == download.cli.EXIT_FAILED == 1
+
+
+@pytest.mark.parametrize("answer", [404, 429, 500, 503, fetcher.FetchError(TOKEN_URL, None, "timed out"),
+                                    {"token_type": "Bearer"}])
+def test_a_token_endpoint_that_says_neither_gives_no_verdict(tmp_path, answer):
+    """No answer, a status that is no refusal, or an answer without a
+    token: the credential is not known to work, and not known to fail."""
+    def token(url, data):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    client = FakeClient({"oauth2/access_token": token})
+    assert download.probe([Finra()], ctx(client, tmp_path)) == download.cli.EXIT_NO_VERDICT == 3
+
+
+@pytest.mark.parametrize("answer,verdict", [
+    ((401, b'{"error": "invalid_client"}', {"Content-Type": "application/json"}), 1),
+    ((503, b"", {}), 3),
+    (urllib.error.URLError("no route"), 3),
+    (TimeoutError("timed out"), 3)])
+def test_the_check_reads_the_token_endpoint_through_the_real_client(tmp_path, answer, verdict):
+    https = FakeHttps({TOKEN_URL: answer})
+    c = ctx(fetcher.Client(https=https, sleep=lambda s: None), tmp_path)
+    assert download.probe([Finra()], c) == verdict
+    assert [r.full_url for r in https.seen] == [TOKEN_URL]
 
 
 def test_the_credential_and_token_are_written_nowhere(tmp_path, caplog):

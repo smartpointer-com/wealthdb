@@ -89,8 +89,10 @@ POST   /rest/web/customer/loginHook                         (204; web-side activ
 ```
 
 `GET /rest/web/heartbeat` probes a stored session: 204 when it is
-live. `login --check` sends only this call, and `download` sends it
-before its walk.
+live, and a redirect, a 401 or a 403 when VIAC has ended it.
+`login --check` sends only this call, and `download` sends it before
+its walk. The check exits 0 on a live session and 1 on an ended one.
+Any other answer, or none, gives no verdict: exit 3.
 
 After step 4 the `AL_SESS-S` cookie is server-side promoted
 from anonymous to authenticated; the cookie value itself

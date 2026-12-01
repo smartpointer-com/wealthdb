@@ -28,8 +28,9 @@ CLI surface (shared with the other carta subcommands):
   --env-file PATH      Bash-sourced env with CARTA_USERNAME (or its alias
                        CARTA_EMAIL) / CARTA_PASSWORD.
   --check              Probe the existing profile (load app.carta.com), exit
-                       0 if authenticated, 1 if not. No credentials posted,
-                       no 2FA challenge.
+                       0 if authenticated, 1 if the sign-in shows, 3 if the
+                       probe cannot tell. No credentials posted, no 2FA
+                       challenge.
 
 Auth discipline (root AGENTS.md §3): never weaken or skip 2FA, never add a
 --password flag, never lower the profile dir below 0700. The fix for a
@@ -44,7 +45,7 @@ import re
 import sys
 from pathlib import Path
 
-from collectorkit import cli, envfile, launch
+from collectorkit import cli, envfile, launch, redact
 
 log = logging.getLogger("carta.login")
 
@@ -121,28 +122,31 @@ def page_summary(page) -> str:
         return f"Current URL: {page.url} (page inspection failed: {exc!r})"
 
 
-def is_authenticated(page) -> bool:
-    """True if `page` is currently on the authenticated app (not bounced to
-    the Cloudflare-fronted login host and not showing a login form). Carta
-    sends app.carta.com → login.app.carta.com when the session is missing,
-    and → /investors/individual/<id>/portfolio/ when it is valid."""
+def on_signin(page) -> bool:
+    """True if `page` shows Carta's sign-in: the Cloudflare-fronted login
+    host, a login path, or a login form."""
     url = page.url
     if LOGIN_HOST in url or "/accounts/login" in url or "/credentials/" in url:
-        return False
-    if "app.carta.com" not in url:
-        return False
-    # Belt-and-braces: a stray login form on an app.carta.com URL = not in.
-    if (page.locator(PWD_SELECTOR).count() > 0
-            and page.locator(USER_SELECTOR).count() > 0):
-        return False
-    return True
+        return True
+    return (page.locator(PWD_SELECTOR).count() > 0
+            and page.locator(USER_SELECTOR).count() > 0)
 
 
-def probe(page) -> bool:
-    """Load app.carta.com and report whether the session is authenticated.
-    Carta resolves the redirect chain client-side, so the probe waits for
-    the app (or the login host) to settle rather than trusting the first
-    response."""
+def is_authenticated(page) -> bool:
+    """True if `page` is currently on the authenticated app: an
+    app.carta.com URL that is not the sign-in. Carta sends app.carta.com →
+    login.app.carta.com when the session is missing, and →
+    /investors/individual/<id>/portfolio/ when it is valid."""
+    return "app.carta.com" in page.url and not on_signin(page)
+
+
+def probe(page) -> bool | None:
+    """Load app.carta.com and report whether the session is authenticated:
+    True on the app, False on the sign-in, None when the page settles on
+    neither (a challenge, an error page, another site). Carta resolves the
+    redirect chain client-side, so the probe waits for the app (or the
+    login host) to settle rather than trusting the first response. A page
+    that does not load raises."""
     page.goto(BASE, wait_until="domcontentloaded", timeout=45_000)
     # Give the SPA redirect chain a moment to resolve to its final host.
     for _ in range(20):
@@ -151,7 +155,35 @@ def probe(page) -> bool:
         if LOGIN_HOST in page.url:
             return False
         page.wait_for_timeout(500)
-    return is_authenticated(page)
+    if is_authenticated(page):
+        return True
+    return False if on_signin(page) else None
+
+
+def run_check(args: argparse.Namespace) -> int:
+    """Probe the stored profile by loading app.carta.com. Exit 0 when the
+    session is authenticated, 1 when Carta shows its sign-in, and 3 when
+    the probe could not tell: the browser did not start, the page did not
+    load, or it settled on neither. Posts no credentials and fires no 2FA
+    challenge."""
+    try:
+        with launch.headed_camoufox(args.profile_dir) as context:
+            signed_in = probe(context.new_page())
+    except Exception as exc:
+        log.error("no verdict: the session probe could not run (%s)",
+                  redact.safe_error(exc))
+        return cli.EXIT_NO_VERDICT
+    if signed_in:
+        log.info("session OK — app.carta.com reached, authenticated")
+        return cli.EXIT_OK
+    if signed_in is False:
+        log.error("session invalid — bounced to the login host or a "
+                  "login form is showing")
+        return cli.EXIT_FAILED
+    log.warning("no verdict: the page showed neither the app nor the "
+                "sign-in (a Cloudflare challenge, an error page, another "
+                "site?)")
+    return cli.EXIT_NO_VERDICT
 
 
 def login(page, email: str, password: str) -> None:
@@ -285,8 +317,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--check", action="store_true",
         help=("Probe the stored profile by loading app.carta.com. Exits 0 if "
-              "authenticated, 1 if not. No credentials posted, no 2FA "
-              "challenge."),
+              "authenticated, 1 if the sign-in shows, 3 if the probe cannot "
+              "tell (no network, a page that is neither). No credentials "
+              "posted, no 2FA challenge."),
     )
     cli.add_standard_args(p, verb="login")
     return p.parse_args(argv)
@@ -301,17 +334,12 @@ def main(argv: list[str]) -> int:
     # regenerable startupCache relocated out of the secrets tree.
     launch.prepare_profile_dir(args.profile_dir)
 
+    if args.check:
+        return run_check(args)
+
     # Headed under the entrypoint's Xvfb: that is what clears Cloudflare.
     with launch.headed_camoufox(args.profile_dir) as context:
         page = context.new_page()
-
-        if args.check:
-            if probe(page):
-                log.info("session OK — app.carta.com reached, authenticated")
-                return 0
-            log.error("session invalid — bounced to the login host or a "
-                      "login form is showing")
-            return 1
 
         if probe(page):
             log.info("existing profile is still valid — no re-login needed")

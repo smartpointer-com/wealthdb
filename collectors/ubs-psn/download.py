@@ -163,9 +163,11 @@ def parse_args() -> argparse.Namespace:
                       help="Probe the configured credential and exit: load "
                            "the RSA key, open an SSH session (host-key "
                            "checked) and close it. Exit 0 when UBS accepts "
-                           "the key, non-zero when it is missing, unloadable "
-                           "or rejected. Lists nothing and consumes no "
-                           "files. This is what `ubs-psn login --check` "
+                           "the key, 1 when it is missing, unloadable or "
+                           "rejected, 3 when the session ends before UBS "
+                           "answers for the key (no network, a timeout, an "
+                           "untrusted host key). Lists nothing and consumes "
+                           "no files. This is what `ubs-psn login --check` "
                            "runs — PSN has no session to mint, so the key "
                            "IS the session.")
     mode.add_argument("--recover", action="store_true",
@@ -469,21 +471,27 @@ def _check_credential(args: argparse.Namespace) -> int:
     SFTP channel, no listing, and above all no download (UBS deletes each
     queue zip on a successful fetch, so a probe must never touch one).
     `connect` raises SystemExit for a missing or unloadable key, which is the
-    same failure.
+    same failure as a rejected one.
+
+    0 when UBS accepts the key, 1 when it rejects it, and 3 when the session
+    ends before UBS answers for the key: no route, a timeout, a dropped
+    connection or a host key not in host_fingerprints.txt. No verdict on the
+    key either way.
     """
     try:
         client = connect(args)
     except paramiko.AuthenticationException:
         log.error("credential rejected by UBS — the key is not authorised "
                   "for this client-id")
-        return 1
+        return cli.EXIT_FAILED
     except (paramiko.SSHException, OSError) as e:
-        log.error("probe could not reach the PSN endpoint: %s", e)
-        return 1
+        log.error("no verdict: the session ended before UBS answered for the "
+                  "key: %s", e)
+        return cli.EXIT_NO_VERDICT
     client.close()
     log.info("credential accepted — UBS authorised the key for this "
              "client-id")
-    return 0
+    return cli.EXIT_OK
 
 
 def main() -> int:

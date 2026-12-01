@@ -11,7 +11,7 @@ import download
 import fetcher
 import wanted as wantedmod
 import wants
-from providers.base import Context, Provider, ProviderError, Unavailable
+from providers.base import Context, Provider, ProviderError, Refused, Unavailable
 from providers.inbox import Inbox
 from tests import helpers
 from tests.helpers import TODAY, FakeHttps, FakeLookup, FakeProvider, Fetched, fund, wanted_doc, write_wanted
@@ -369,11 +369,32 @@ def test_probe_asks_every_provider_and_names_the_ones_that_fail(caplog):
     assert "1 of 2 sources did not answer (bad)" in caplog.text
 
 
-def test_probe_is_dead_when_a_credential_fails_and_says_nothing_when_none_answers():
-    keyed = _Probed("keyed", ProviderError("token refused"))
+def _keyed(answer):
+    """A provider with a credential, whose probe gives `answer`."""
+    keyed = _Probed("keyed", answer)
     keyed.credential = True
+    return keyed
+
+
+def test_probe_is_dead_when_a_credential_is_refused():
     good = _Probed("good", "answered 200")
-    assert download.probe([keyed, good], ctx()) == 1
+    assert download.probe([_keyed(Refused("token refused")), good], ctx()) == download.cli.EXIT_FAILED == 1
+    # A refusal is a verdict, beside a provider that gives none.
+    down = _keyed(fetcher.FetchError("https://x", None, "timed out"))
+    assert download.probe([down, _keyed(Refused("token refused"))], ctx()) == download.cli.EXIT_FAILED
+
+
+@pytest.mark.parametrize("error", [fetcher.FetchError("https://x", None, "timed out"),
+                                   fetcher.FetchError("https://x", 503, "Service Unavailable"),
+                                   ProviderError("answered without an access_token"), ValueError("garbled"),
+                                   RuntimeError("surprise")])
+def test_probe_gives_no_verdict_when_a_credential_could_not_be_tried(error):
+    # The public source answers, but the credential is not known to work.
+    good = _Probed("good", "answered 200")
+    assert download.probe([_keyed(error), good], ctx()) == download.cli.EXIT_NO_VERDICT == 3
+
+
+def test_probe_gives_no_verdict_when_no_provider_answers():
     bad = _Probed("bad", fetcher.FetchError("https://x", 503))
     assert download.probe([bad, _Probed("worse", RuntimeError("down"))], ctx()) == download.cli.EXIT_NO_VERDICT
 

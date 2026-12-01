@@ -178,6 +178,13 @@ class Unavailable(ProviderError):
     no filing in that period). Not a failure of the run."""
 
 
+class Refused(ProviderError):
+    """The provider's credential does not work: it is not set, or the
+    source refused it. A person has to set or renew it; asking again
+    changes nothing. A probe that fails any other way gives no verdict
+    on the credential."""
+
+
 @dataclass
 class Context:
     """What a provider gets from the run: the HTTP client
@@ -336,8 +343,9 @@ class Provider:
     # The SEC asks every client to name a contact; such a provider does not
     # run without one.
     needs_contact = False
-    # A provider that signs in with a credential of its own: its failing
-    # probe means the credential, and `login --check` says dead.
+    # A provider that signs in with a credential of its own. Its probe
+    # raises Refused when the credential does not work, and `login --check`
+    # says dead; a probe of it that fails any other way gives no verdict.
     credential = False
     # The refdata.cfg setting a provider reads what to fetch from; it does
     # not run while the setting is empty.

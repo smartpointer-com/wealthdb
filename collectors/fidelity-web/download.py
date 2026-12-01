@@ -3321,40 +3321,81 @@ def logout(page, screenshot_dir):
     )
 
 
+# Seconds --check waits, past the landing, for the page to show either
+# the portfolio or the sign-in.
+CHECK_SETTLE_S = 15
+
+
+def _signed_in(page):
+    """What the page shows: True for the signed-in portfolio, False for
+    the sign-in (its URL, its form, or the International Usage Agreement
+    in front of it), None for neither."""
+    url = live_url(page)
+    if url.startswith(POST_AUTH_PREFIX):
+        return True
+    if url.startswith(SIGNIN_URL):
+        return False
+    for sel in (SEL_PASSWORD_INPUT, *SEL_IUA_ACCEPT_CANDIDATES):
+        try:
+            if page.locator(sel).count() > 0:
+                return False
+        except Exception as e:
+            log.debug("sign-in probe (%s): %s", sel, e)
+    return None
+
+
 def run_check(args):
     """Validate the existing profile dir by navigating to the
-    post-auth landing. Returns 0 if alive, non-zero otherwise."""
+    post-auth landing. Exit 0 when the portfolio loads (alive), 1 when
+    Fidelity shows its sign-in instead or there is no profile dir
+    (dead), and 3 when the probe could not run or the page is neither:
+    no verdict either way."""
     if not args.profile_dir.exists():
         log.error("--profile-dir does not exist: %s", args.profile_dir)
-        return 2
-    # snapshots=True: --check navigates to the landing page and types
-    # nothing, so there is no credential for a DOM snapshot to catch.
-    with open_camoufox_context(args.profile_dir, args.trace,
-                               snapshots=True) as context:
-        try:
-            page = open_page(context)
-            landing = POST_AUTH_PREFIX + "summary"
-            log.info("navigating to %s", landing)
+        return cli.EXIT_FAILED
+    try:
+        # snapshots=True: --check navigates to the landing page and
+        # types nothing, so there is no credential for a DOM snapshot
+        # to catch.
+        with open_camoufox_context(args.profile_dir, args.trace,
+                                   snapshots=True) as context:
             try:
-                page.goto(landing, wait_until="domcontentloaded")
-            except Exception as e:
-                log.error("navigation failed: %s", e)
+                page = open_page(context)
+                landing = POST_AUTH_PREFIX + "summary"
+                log.info("navigating to %s", landing)
+                try:
+                    page.goto(landing, wait_until="domcontentloaded")
+                except Exception as e:
+                    log.error("navigation failed: %s", e)
+                    return cli.EXIT_NO_VERDICT
+                capture(page, args.screenshot_dir, "check-landed")
+                time.sleep(2.0)
+                launch.wait_for(lambda: _signed_in(page) is not None, page,
+                                CHECK_SETTLE_S)
+                url = live_url(page)
+                state = _signed_in(page)
+                if state:
+                    log.info("session ALIVE — landed at %s", url)
+                    return cli.EXIT_OK
+                if state is False:
+                    log.warning("session DEAD — landed on the sign-in at %s",
+                                url)
+                    return cli.EXIT_FAILED
+                log.warning(
+                    "no verdict: landed at %s, neither the portfolio "
+                    "(%s) nor the sign-in (the site may be down)",
+                    url, POST_AUTH_PREFIX,
+                )
                 return cli.EXIT_NO_VERDICT
-            capture(page, args.screenshot_dir, "check-landed")
-            time.sleep(2.0)
-            url = live_url(page)
-            if url.startswith(POST_AUTH_PREFIX):
-                log.info("session ALIVE — landed at %s", url)
-                return 0
-            log.warning(
-                "session DEAD — landed at %s (expected prefix %s)",
-                url, POST_AUTH_PREFIX,
-            )
-            return 1
-        finally:
-            debugcap.stop_trace_if_active(
-                context, args.trace, args.screenshot_dir, "check", log=log,
-            )
+            finally:
+                debugcap.stop_trace_if_active(
+                    context, args.trace, args.screenshot_dir, "check",
+                    log=log,
+                )
+    except Exception as e:
+        log.error("no verdict: the session probe could not run (%s)",
+                  debugcap.safe_error(e))
+        return cli.EXIT_NO_VERDICT
 
 
 def run_oneshot(args):
@@ -3453,7 +3494,9 @@ def parse_args(argv):
         "--check", action="store_true",
         help=("Verify the session is alive (navigate to post-auth "
               "landing, no credential submit, no MFA). Exits 0 if "
-              "alive, non-zero otherwise. Skips walk + logout."),
+              "alive, 1 if Fidelity shows its sign-in, 3 if the probe "
+              "cannot tell (no browser, no network, another page). "
+              "Skips walk + logout."),
     )
     p.add_argument(
         "--vnc", action="store_true",

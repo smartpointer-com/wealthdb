@@ -223,7 +223,10 @@ The **persistent Camoufox profile** holds the device trust for later
 unattended runs. A small `firstcitizens-state.json` in the secrets dir
 records the last successful login. `login --check` submits the form on
 the trusted device and reads the route. It sends no code, so it fires no
-2FA. Exit `0` means the device is still trusted.
+2FA. Exit `0` means the device is still trusted. Exit `1` means the logon
+asks for 2FA, or `logonUser` refuses the credentials with a 401 or 403.
+Exit `3` means no verdict: the browser did not start, the form was not
+submitted, or no outcome came in time.
 
 **`download` (Camoufox, unattended).** It pre-fills and submits the same
 form. On a trusted device `logonUser` returns **200** with no 2FA. A

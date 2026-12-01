@@ -30,7 +30,8 @@ once 2FA has completed.
 
 Modes:
   --check   probe the persisted profile against an authenticated surface and
-            exit 0 (alive) / 1 (dead). Dead between runs is expected (§F).
+            exit 0 (alive) / 1 (dead: the sign-in form shows) / 3 (no
+            verdict). Dead between runs is expected (§F).
   default   pre-fill, complete 2FA (CLI or VNC), then scrape via
             download.walk() into --bronze-dir.
 
@@ -123,8 +124,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                    help="Bash-sourced env file with CHASE_USERNAME / "
                         "CHASE_PASSWORD. Default: %(default)s.")
     p.add_argument("--check", action="store_true",
-                   help="Probe the persisted session and exit 0/1; no 2FA "
-                        "push. Reports DEAD between runs by design (§F).")
+                   help="Probe the persisted session: exit 0 alive, 1 "
+                        "dead, 3 no verdict; no 2FA push. Reports DEAD "
+                        "between runs by design (§F).")
     p.add_argument("--cli-mfa", dest="cli_mfa", action="store_true",
                    default=True,
                    help="Drive 2FA from the terminal, no VNC (default).")
@@ -251,21 +253,42 @@ def _capture(page, args, name: str) -> None:
                     encoding="utf-8")
 
 
+def _signin_shown(page) -> bool:
+    """Whether a chase frame shows the sign-in form: its password field."""
+    return _locate(page, "input[type='password']") is not None
+
+
 def run_check(profile_dir: Path) -> int:
     """Load the dashboard on the persisted profile and watch for an
-    authenticated `/svc/` call. Exit 0 if the session is alive, 1 otherwise
-    (dead between runs is expected — §F)."""
-    with launch.persistent_camoufox(profile_dir) as (ctx, page):
-        watch = _AuthWatch().attach(ctx)
-        try:
-            page.goto(START_URL, wait_until="domcontentloaded", timeout=45_000)
-        except Exception as exc:
-            log.warning("check navigation failed: %r", exc)
-        if wait_for(lambda: _session_authed(page, watch), page, 20):
-            log.info("session ALIVE")
-            return 0
-    log.info("session DEAD — a fresh login is required (expected between runs)")
-    return 1
+    authenticated `/svc/` call. Exit 0 if the session is alive, 1 when the
+    sign-in form shows instead (dead between runs is expected — §F), and 3
+    when neither appeared or the browser did not start: no verdict either
+    way. It fills and submits nothing, so no 2FA fires."""
+    try:
+        with launch.persistent_camoufox(profile_dir) as (ctx, page):
+            watch = _AuthWatch().attach(ctx)
+            try:
+                page.goto(START_URL, wait_until="domcontentloaded",
+                          timeout=45_000)
+            except Exception as exc:
+                log.warning("check navigation failed: %s",
+                            debugcap.safe_error(exc))
+            if wait_for(lambda: _session_authed(page, watch), page, 20):
+                log.info("session ALIVE")
+                return cli.EXIT_OK
+            # The form lives in an iframe that can mount late.
+            if wait_for(lambda: _signin_shown(page), page,
+                        SIGNIN_FORM_WAIT_S):
+                log.info("session DEAD — a fresh login is required "
+                         "(expected between runs)")
+                return cli.EXIT_FAILED
+    except Exception as exc:
+        log.error("no verdict: the session probe could not run (%s)",
+                  debugcap.safe_error(exc))
+        return cli.EXIT_NO_VERDICT
+    log.warning("no verdict: neither a session nor the sign-in form "
+                "appeared (no network, or the site is down?)")
+    return cli.EXIT_NO_VERDICT
 
 
 # How long the sign-in form gets to mount. The form lives in an iframe

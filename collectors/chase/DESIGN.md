@@ -542,7 +542,9 @@ login and scrape run in one browser lifetime, and `login` folds into
     sync event loop (`wait_for_timeout`, not `time.sleep`): a bare sleep
     never delivers `.on()` events.
   - `--check` probes the persisted profile read-only. It reports DEAD
-    between runs, by design (§F).
+    between runs, by design (§F). It exits 0 when the session is alive,
+    1 when the sign-in form shows, and 3 when neither appears or the
+    browser does not start.
 - **download.py** `walk()` builds the account roster from the overview's
   `/svc/` responses and the download-options list (§B, §E), each record
   stamped with its `product`. Per account, deposit and card alike, it

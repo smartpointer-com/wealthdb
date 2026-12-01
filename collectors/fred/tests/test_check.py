@@ -9,11 +9,13 @@ merely *present* must not pass; only one FRED accepts does.
 """
 from __future__ import annotations
 
+import http.client
 import logging
 import urllib.error
 import urllib.request
 
 import pytest
+from collectorkit import cli
 
 import download
 
@@ -70,49 +72,63 @@ def test_accepted_key_returns_zero(monkeypatch):
     assert seen["days"] <= 31
 
 
-def test_rejected_key_returns_nonzero(monkeypatch):
+@pytest.mark.parametrize("code", download.REFUSED)
+def test_a_refused_key_is_dead(monkeypatch, code):
     # FRED answers a bad key with 400 + an error_message body. This is the
     # case a presence-only check would miss.
-    for code in (400, 403):
-        monkeypatch.setattr(download, "fetch_observations",
-                            lambda *a, code=code, **k: (_ for _ in ()).throw(_http_error(code)))
-        assert download._check_credential("https://example.invalid", "BAD") == 1
-
-
-def test_other_http_error_returns_nonzero(monkeypatch):
     monkeypatch.setattr(download, "fetch_observations",
-                        lambda *a, **k: (_ for _ in ()).throw(_http_error(503)))
-    assert download._check_credential("https://example.invalid", "SYNTHETIC") == 1
+                        lambda *a, **k: (_ for _ in ()).throw(_http_error(code)))
+    assert download._check_credential("https://example.invalid",
+                                      "BAD") == cli.EXIT_FAILED == 1
 
 
-def test_unreachable_endpoint_returns_nonzero(monkeypatch):
-    monkeypatch.setattr(
-        download, "fetch_observations",
-        lambda *a, **k: (_ for _ in ()).throw(urllib.error.URLError("no route")))
-    assert download._check_credential("https://example.invalid", "SYNTHETIC") == 1
+@pytest.mark.parametrize("code", [404, 429, 500, 503])
+def test_another_http_status_gives_no_verdict(monkeypatch, code):
+    # A rate limit or a fault on FRED's side says nothing about the key.
+    monkeypatch.setattr(download, "fetch_observations",
+                        lambda *a, **k: (_ for _ in ()).throw(_http_error(code)))
+    assert download._check_credential("https://example.invalid",
+                                      "SYNTHETIC") == cli.EXIT_NO_VERDICT == 3
+
+
+@pytest.mark.parametrize("error", [
+    urllib.error.URLError("no route"),
+    TimeoutError("timed out"),
+    http.client.IncompleteRead(b"{", 10),
+])
+def test_no_answer_gives_no_verdict(monkeypatch, error):
+    monkeypatch.setattr(download, "fetch_observations",
+                        lambda *a, **k: (_ for _ in ()).throw(error))
+    assert download._check_credential("https://example.invalid",
+                                      "SYNTHETIC") == cli.EXIT_NO_VERDICT
 
 
 @pytest.mark.parametrize("answer", [
     ValueError("Expecting value: line 1 column 1 (char 0)"),
     ["not", "an", "object"],
+    {"error_message": "Bad Request."},
 ])
-def test_a_body_that_is_not_a_json_object_returns_nonzero(monkeypatch,
-                                                          answer):
-    # A proxy's HTML page or a bare list is a failed probe, not a crash.
+def test_an_answer_of_another_shape_gives_no_verdict(monkeypatch, answer):
+    # A proxy's HTML page, a bare list or a 200 that is no observations
+    # document is no verdict, and no crash.
     def fetch(*a, **k):
         if isinstance(answer, Exception):
             raise answer
         return answer
 
     monkeypatch.setattr(download, "fetch_observations", fetch)
-    assert download._check_credential("https://example.invalid", "SYNTHETIC") == 1
+    assert download._check_credential("https://example.invalid",
+                                      "SYNTHETIC") == cli.EXIT_NO_VERDICT
 
 
-def test_unexpected_body_returns_nonzero(monkeypatch):
-    # A 200 that isn't an observations document is not a pass.
-    monkeypatch.setattr(download, "fetch_observations",
-                        lambda *a, **k: {"error_message": "Bad Request."})
-    assert download._check_credential("https://example.invalid", "SYNTHETIC") == 1
+def test_main_check_without_an_answer_exits_no_verdict(monkeypatch):
+    # Through the real transport: urlopen finds no route.
+    def urlopen(req, timeout=None):
+        raise urllib.error.URLError("no route")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setenv("FRED_API_KEY", "SYNTHETIC")
+    assert download.main(["--check"]) == cli.EXIT_NO_VERDICT
 
 
 def test_main_check_probes_and_writes_nothing(monkeypatch, tmp_path):

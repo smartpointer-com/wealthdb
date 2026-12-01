@@ -101,9 +101,15 @@ Flow:
 9. `context.close()` writes the updated cookies and localStorage back
    to the profile.
 
-`--check` runs step 2 only. It exits 0 when /dashboard shows no login
-form and 1 otherwise. It posts no credentials and raises no 2FA
-challenge.
+`--check` runs step 2 only. It exits:
+
+- 0 when /dashboard shows the signed-in dashboard;
+- 1 when it shows the signed-out view or the login form, or the server
+  answers 401 or 403;
+- 3 when the probe cannot tell: no browser, no network, another error
+  status, or a page other than /dashboard.
+
+It posts no credentials and raises no 2FA challenge.
 
 Because of step 2, running `login` against a signed-in profile costs
 nothing. The `ctfa<user_id>` cookie keeps that path live until the next

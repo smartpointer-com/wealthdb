@@ -205,7 +205,11 @@ left open is claimed only if `login` or `link` runs soon after.
 proves the app keys. It then asks `/item/get` for each Item of the
 environment, and lists the pending files. It exits 0 when the keys are
 accepted, one Item or more is stored, and every Item is free of errors.
-A pending file does not change the exit status.
+It exits 1 when Plaid refuses the keys or an Item, an Item has an error,
+no Item is stored, or a token file cannot be read. Otherwise it exits 3
+when Plaid gives no verdict on the keys or an Item: no answer, a
+transient error (a fault on Plaid's side, a rate limit), or an answer
+that is no Plaid error. A pending file does not change the exit status.
 
 ## 5. The `download` verb
 

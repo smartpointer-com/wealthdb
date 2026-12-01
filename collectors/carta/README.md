@@ -102,7 +102,7 @@ wealthdb-collect carta load
 Cheaper runs:
 
 ```sh
-wealthdb-collect carta login --check          # exit 0 if the session is valid, 1 if not
+wealthdb-collect carta login --check          # exit 0 if the session is valid, 1 if not, 3 if it cannot tell
 wealthdb-collect carta download --dry-run     # list the held entities; write nothing
 wealthdb-collect carta download --no-documents
 wealthdb-collect carta load --force           # rebuild silver from all bronze

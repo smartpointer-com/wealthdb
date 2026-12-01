@@ -43,7 +43,7 @@ angellist_login() {
         case "$a" in
             -h|--help)
                 echo "angellist login — BYO-cookie auth path." >&2
-                echo "  --check  probe the saved session (exit 0 valid / 1 stale); never opens Firefox." >&2
+                echo "  --check  probe the saved session (exit 0 valid / 1 stale / 3 no verdict); never opens Firefox." >&2
                 echo "  --fresh  skip the check and always re-login by hand over VNC." >&2
                 echo "  (no flag) probe; if stale, open Firefox under VNC for a by-hand login." >&2
                 exit 0 ;;
@@ -90,11 +90,12 @@ angellist_login() {
                 echo "login:   $COOKIES. No VNC login needed (pass --fresh to re-login)." >&2
                 exit 0
             elif [[ "$probe_rc" -ge 2 ]]; then
-                # Probe exits ≥2 when it could not run at all (browser/
-                # environment failure) — not a session verdict. Forcing a
-                # re-login here would burn a by-hand 2FA on a broken
-                # container; surface the real failure instead.
-                echo "login: session probe could not run (exit $probe_rc) — not a stale session." >&2
+                # Probe exits ≥2 when it could not tell (no browser, no
+                # network, a page that is neither the portal nor its
+                # login) — not a session verdict. Forcing a re-login here
+                # would burn a by-hand 2FA for nothing; surface the real
+                # failure instead.
+                echo "login: the session probe gave no verdict (exit $probe_rc) — not a stale session." >&2
                 echo "login: fix the failure above and re-run." >&2
                 exit "$probe_rc"
             fi
@@ -157,7 +158,8 @@ Subcommands:
               no unattended login (the SPA is bot-walled). Optionally grab
               K-1 / financial docs while logged in (they save to the mounted
               documents dir). Flags: --check (probe only, never opens Firefox,
-              exit 1 if stale), --fresh (always re-login).
+              exit 1 if stale, 3 if it cannot tell), --fresh (always
+              re-login).
   download    Headless Camoufox + injected cookie: navigate the LP-portfolio
               routes and capture the venture GraphQL (positions / summary /
               commitments / funding-account cash ledger) the SPA signs

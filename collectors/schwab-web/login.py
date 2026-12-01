@@ -305,49 +305,84 @@ def log_cookie_jar(context) -> None:
 # Flows
 # ============================================================
 
+# Seconds --check waits, past the navigation, for the landing page to
+# show either the signed-in site or a sign-in.
+CHECK_SETTLE_S = 15
+
+
+def _signed_in(page) -> bool | None:
+    """What the page shows: True for the signed-in SPA, False for a
+    sign-in (its URL, or the homepage's login iframe), None for
+    neither."""
+    url = _live_url(page)
+    if schwab.is_post_auth_url(url):
+        return True
+    if schwab.is_signin_url(url):
+        return False
+    try:
+        if page.locator(f"#{schwab.LOGIN_IFRAME_ID}").count() > 0:
+            return False
+    except Exception:
+        pass
+    return None
+
+
 def run_check(profile_dir: Path, screenshot_dir: Path | None,
               trace: bool) -> int:
     """Validate the persisted profile by navigating to the Account
-    Summary URL. If Schwab serves the SPA at client.schwab.com/app/...
-    the session is alive; if it redirects to Areas/Access/Login the
-    session is dead (Schwab tends to kill sessions when the
-    originating Firefox process exits, so --check after a manual
-    login that closed Firefox typically reports DEAD even though
-    the cookies are on disk)."""
+    Summary URL. Exit 0 when Schwab serves the SPA at
+    client.schwab.com/app/... (alive), 1 when it shows a sign-in
+    instead (dead), and 3 when the probe could not run or the page is
+    neither: no verdict either way. Schwab kills a session when the
+    Firefox that minted it exits, so --check after a closed browser
+    reports DEAD even though the cookies are on disk."""
     from playwright.sync_api import TimeoutError as PWTimeout
 
     if not profile_dir.is_dir():
         log.error("profile dir does not exist: %s", profile_dir)
-        return 1
+        return cli.EXIT_FAILED
 
     log.info("validating session at %s", schwab.ACCOUNT_SUMMARY_URL)
-    with open_camoufox_context(profile_dir, trace) as context:
-        page = open_page(context)
-        page.set_default_navigation_timeout(download.NAV_TIMEOUT_MS)
-        try:
-            page.goto(schwab.ACCOUNT_SUMMARY_URL, wait_until="domcontentloaded")
-            url = _live_url(page)
-            log.info("landed at %s", url)
-            maybe_screenshot(page, screenshot_dir, "check-final")
-            log_cookie_jar(context)
-            if schwab.is_post_auth_url(url):
-                log.info("session OK: %s", url)
-                rc = 0
-            else:
-                log.error(
-                    "session DEAD: %s — run `%s schwab-web download` "
-                    "(or `vnc-login`) to mint a new session",
-                    url, os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"),
-                )
-                rc = 2
-        except PWTimeout as e:
-            maybe_screenshot(page, screenshot_dir, "check-timeout")
-            log.error("timeout during --check: %s", e)
-            rc = 3
-        finally:
-            debugcap.stop_trace_if_active(context, trace, screenshot_dir,
-                                          "check", log=log)
-        return rc
+    try:
+        with open_camoufox_context(profile_dir, trace) as context:
+            page = open_page(context)
+            page.set_default_navigation_timeout(download.NAV_TIMEOUT_MS)
+            try:
+                page.goto(schwab.ACCOUNT_SUMMARY_URL,
+                          wait_until="domcontentloaded")
+                launch.wait_for(lambda: _signed_in(page) is not None, page,
+                                CHECK_SETTLE_S)
+                url = _live_url(page)
+                log.info("landed at %s", url)
+                maybe_screenshot(page, screenshot_dir, "check-final")
+                log_cookie_jar(context)
+                state = _signed_in(page)
+                if state:
+                    log.info("session OK: %s", url)
+                    return cli.EXIT_OK
+                if state is False:
+                    log.error(
+                        "session DEAD: %s — run `%s schwab-web download` "
+                        "(or `vnc-login`) to mint a new session",
+                        url,
+                        os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"),
+                    )
+                    return cli.EXIT_FAILED
+                log.warning("no verdict: %s is neither the signed-in site "
+                            "nor a sign-in (the site may be down)", url)
+                return cli.EXIT_NO_VERDICT
+            except PWTimeout as e:
+                maybe_screenshot(page, screenshot_dir, "check-timeout")
+                log.error("no verdict: timeout during --check (%s)",
+                          debugcap.safe_error(e))
+                return cli.EXIT_NO_VERDICT
+            finally:
+                debugcap.stop_trace_if_active(context, trace, screenshot_dir,
+                                              "check", log=log)
+    except Exception as e:
+        log.error("no verdict: the session probe could not run (%s)",
+                  debugcap.safe_error(e))
+        return cli.EXIT_NO_VERDICT
 
 
 def run_manual(profile_dir: Path,

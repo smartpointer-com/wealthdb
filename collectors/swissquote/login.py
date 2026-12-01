@@ -85,7 +85,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     p.add_argument(
         "--check", action="store_true",
-        help="Validate the existing state file against a landmark URL. "
+        help="Validate the existing state file against a landmark URL: "
+             "exit 0 alive, 1 dead (or no state file), 3 no verdict. "
              "No new login, no MFA push.",
     )
     p.add_argument(
@@ -264,19 +265,30 @@ def _maybe_start_trace(context, enabled: bool):
 
 
 def check_session(args: argparse.Namespace) -> int:
-    """Return 0 if the saved session still authenticates, 1 otherwise."""
-    from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
-
+    """Return 0 if the saved session still authenticates, 1 when F5 serves
+    its sign-in form instead, and 3 when the probe cannot tell: the browser
+    did not start, the page did not load, or it settled on neither."""
     state_path = args.state_path
     if not state_path.is_file():
         raise SystemExit(
             f"No state file at {state_path}. Nothing to check; "
             f"run `login` to mint one."
         )
+    try:
+        return _probe_session(args)
+    except Exception as e:  # noqa: BLE001 - any failure is no verdict
+        log.error("no verdict: the session probe could not run (%s)",
+                  debugcap.safe_error(e))
+        return cli.EXIT_NO_VERDICT
+
+
+def _probe_session(args: argparse.Namespace) -> int:
+    """Open the trigger URL on the saved state and read where it settles."""
+    from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
     ts = bronze.ts_slug()
     with sync_playwright() as p:
-        browser, context = new_context(p, storage_state=state_path)
+        browser, context = new_context(p, storage_state=args.state_path)
         _maybe_start_trace(context, args.trace)
         page = context.new_page()
         try:
@@ -297,18 +309,26 @@ def check_session(args: argparse.Namespace) -> int:
             # Trading Platform F5 may redirect on to — rather than the
             # auth form. `is_post_auth_url`
             # checks both halves — a bare "no /my.policy" test would
-            # false-positive on F5's transient intermediates.
-            log.info("Final URL: %s", page.url)
-            if sq.is_post_auth_url(page.url):
+            # false-positive on F5's transient intermediates. A page that
+            # is neither says nothing about the session.
+            url = page.url
+            log.info("Final URL: %s", url)
+            if sq.is_post_auth_url(url):
                 print("session OK")
-                return 0
-            else:
+                return cli.EXIT_OK
+            if sq.F5_AUTH_PATH in url:
                 print(
-                    f"session expired (final URL: {page.url}). "
+                    f"session expired (final URL: {url}). "
                     f"Run `login` to refresh it.",
                     file=sys.stderr,
                 )
-                return 1
+                return cli.EXIT_FAILED
+            print(
+                f"no verdict: the page settled at {url}, neither the "
+                f"signed-in app nor the sign-in form.",
+                file=sys.stderr,
+            )
+            return cli.EXIT_NO_VERDICT
         finally:
             debugcap.stop_trace_if_active(context, args.trace,
                                           args.screenshot_dir, "check",

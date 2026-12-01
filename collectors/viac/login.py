@@ -56,6 +56,12 @@ DEFAULT_STATE_PATH = Path("/secrets/viac-state.json")
 LOGIN_ENV = "VIAC_LOGIN"
 PASSWORD_ENV = "VIAC_PASSWORD"
 
+HEARTBEAT = "/rest/web/heartbeat"
+# The heartbeat's answers to a session VIAC has ended: a redirect to the
+# sign-in, or a 401 or 403. A live session gets 204.
+HEARTBEAT_REFUSED = frozenset({301, 302, 303, 307, 308, 401, 403})
+
+
 def normalize_login(raw: str) -> str:
     """Cosmetic cleanup of an E.164 phone-number login.
 
@@ -114,37 +120,45 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--check", action="store_true",
         help=("Probe an existing state file. No credential submit, "
-              "no SMS push. Exits 0 if the session is alive, 1 if dead."),
+              "no SMS push. Exits 0 if the session is alive, 1 if there "
+              "is no state file or VIAC refuses the session, 3 if the "
+              "probe cannot tell (no network, a 5xx, another answer)."),
     )
     cli.add_standard_args(p, verb="login")
     return p.parse_args(argv)
 
 
 def check_session(state_path: Path) -> int:
-    """Probe an existing state file. Returns process exit code."""
+    """Probe an existing state file with one heartbeat GET, which is cheap
+    and side-effect-free. Exit 0 when the session is alive (204); 1 when
+    there is no usable state file or VIAC refuses the session (a redirect,
+    a 401 or a 403); 3 when the probe cannot tell: a network error, a
+    timeout, a 5xx or any other answer."""
     if not state_path.is_file():
         log.error("no state file at %s; run login.py to mint one.", state_path)
-        return 1
+        return cli.EXIT_FAILED
     try:
         client = ViacClient.from_state(state_path)
     except Exception as e:
         log.error("could not load state file %s: %s", state_path, e)
-        return 1
+        return cli.EXIT_FAILED
     with client:
         try:
-            # `heartbeat` returns 204 on a live session, redirects /
-            # 401s on a dead one. Cheap and side-effect-free.
-            resp = client.get("/rest/web/heartbeat")
+            resp = client.get(HEARTBEAT)
         except httpx.HTTPError as e:
-            log.error("heartbeat failed: %s", e)
-            print("DEAD")
-            return 1
+            log.warning("no verdict: the heartbeat did not answer (%s)", e)
+            return cli.EXIT_NO_VERDICT
     if resp.status_code == 204:
         print("ALIVE")
-        return 0
-    log.warning("heartbeat returned %d (expected 204)", resp.status_code)
-    print("DEAD")
-    return 1
+        return cli.EXIT_OK
+    if resp.status_code in HEARTBEAT_REFUSED:
+        log.warning("heartbeat returned %d: VIAC refused the session",
+                    resp.status_code)
+        print("DEAD")
+        return cli.EXIT_FAILED
+    log.warning("no verdict: the heartbeat returned %d (204 when alive; a "
+                "redirect, 401 or 403 when ended)", resp.status_code)
+    return cli.EXIT_NO_VERDICT
 
 
 def mint_session(state_path: Path, username: str, password: str) -> int:

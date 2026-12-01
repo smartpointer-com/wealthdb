@@ -107,7 +107,7 @@ wealthdb-collect equityzen load
 Checks that send no TOTP prompt and write no data:
 
 ```sh
-wealthdb-collect equityzen login --check          # exit 0 if the session is valid, 1 if not
+wealthdb-collect equityzen login --check          # exit 0 if the session is valid, 1 if not, 3 if it cannot tell
 wealthdb-collect equityzen download --dry-run     # read the offerings list, write nothing
 wealthdb-collect equityzen prune --dry-run        # print the deletion plan
 ```

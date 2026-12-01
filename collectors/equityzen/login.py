@@ -44,8 +44,9 @@ CLI surface:
   --env-file PATH      Bash-sourced env with EQUITYZEN_USERNAME /
                        EQUITYZEN_EMAIL / EQUITYZEN_PASSWORD.
   --check              Probe the existing profile (load the dashboard),
-                       exit 0 if authenticated, 1 if not. No credentials
-                       posted, no code asked for.
+                       exit 0 if authenticated, 1 if EquityZen sends it to
+                       the sign-in, 3 if the probe cannot tell. No
+                       credentials posted, no code asked for.
   --totp CODE          Supply the 6-digit code as an argument instead of
                        the prompt.
 
@@ -65,13 +66,14 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-from collectorkit import cli, envfile, launch, loginform
+from collectorkit import cli, envfile, launch, loginform, redact
 
 log = logging.getLogger("equityzen.login")
 
 LOGIN_URL = "https://equityzen.com/accounts/login/"
 DASHBOARD_URL = "https://equityzen.com/welcome/"
 LOGIN_PATH = "/accounts/login"
+SITE = "equityzen.com"
 
 DEFAULT_PROFILE_DIR = Path("/secrets/equityzen-profile")
 DEFAULT_ENV_FILE = Path("/secrets/equityzen.env")
@@ -106,7 +108,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--check", action="store_true",
         help=("Probe the stored profile. Exits 0 if authenticated, 1 if "
-              "not. No credentials posted, no code asked for."),
+              "EquityZen sends it to the sign-in, 3 if the probe cannot tell "
+              "(no network, an error page, another site). No credentials "
+              "posted, no code asked for."),
     )
     p.add_argument(
         "--totp", default=None, metavar="CODE",
@@ -197,6 +201,53 @@ def _await_settled_auth(page, timeout_ms: int) -> bool:
         # read of whatever state the page is in.
         pass
     return _authenticated(page)
+
+
+def _on_site(url: str) -> bool:
+    """Whether `url` is on EquityZen's own site."""
+    host = urlparse(url).hostname or ""
+    return host == SITE or host.endswith("." + SITE)
+
+
+def probe(page, timeout_ms: int) -> bool | None:
+    """Load the dashboard on the stored profile and report whether the
+    session is signed in: True when the page settles off the login path on
+    EquityZen's own site, False when EquityZen sends it to the sign-in, and
+    None when it does neither: an error answer (4xx or 5xx) or another
+    site. A page that does not load raises."""
+    response = page.goto(DASHBOARD_URL, wait_until="domcontentloaded")
+    if not _await_settled_auth(page, timeout_ms):
+        return False
+    if response is not None and response.status >= 400:
+        log.warning("the dashboard answered HTTP %d", response.status)
+        return None
+    if not _on_site(page.url):
+        log.warning("the dashboard settled on another site: %s",
+                    urlparse(page.url).hostname)
+        return None
+    return True
+
+
+def run_check(args: argparse.Namespace, timeout_ms: int) -> int:
+    """Probe only: no credentials, no 2FA. Exit 0 when the session is
+    signed in, 1 when EquityZen sends the dashboard to its sign-in, and 3
+    when the probe could not tell: the browser did not start, the page did
+    not load, or it settled on neither."""
+    try:
+        with launch.headed_camoufox(args.profile_dir) as context:
+            page = context.new_page()
+            page.set_default_timeout(timeout_ms)
+            signed_in = probe(page, timeout_ms)
+    except Exception as exc:
+        log.error("no verdict: the session probe could not run (%s)",
+                  redact.safe_error(exc))
+        return cli.EXIT_NO_VERDICT
+    if signed_in is None:
+        log.warning("no verdict: the page is neither the dashboard nor the "
+                    "sign-in")
+        return cli.EXIT_NO_VERDICT
+    log.info("session %s", "valid" if signed_in else "INVALID / expired")
+    return cli.EXIT_OK if signed_in else cli.EXIT_FAILED
 
 
 def _fill_verify(page, selector: str, value: str, label: str, timeout_ms: int) -> None:
@@ -357,29 +408,22 @@ def main(argv: list[str]) -> int:
     launch.prepare_profile_dir(args.profile_dir)
     timeout_ms = args.timeout * 1000
 
-    username = password = ""
-    if not args.check:
-        envfile.load(None, candidates=(args.env_file,), logger=log)
-        username = next((os.environ[k] for k in USER_ENVS if os.environ.get(k)), "")
-        password = os.environ.get(PASS_ENV, "")
-        if not (username and password):
-            raise SystemExit(
-                f"{'/'.join(USER_ENVS)} and {PASS_ENV} must be set (via "
-                f"{args.env_file} or the environment) for a fresh login."
-            )
+    if args.check:
+        return run_check(args, timeout_ms)
+
+    envfile.load(None, candidates=(args.env_file,), logger=log)
+    username = next((os.environ[k] for k in USER_ENVS if os.environ.get(k)), "")
+    password = os.environ.get(PASS_ENV, "")
+    if not (username and password):
+        raise SystemExit(
+            f"{'/'.join(USER_ENVS)} and {PASS_ENV} must be set (via "
+            f"{args.env_file} or the environment) for a fresh login."
+        )
 
     with launch.headed_camoufox(args.profile_dir) as context:
         _attach_graphql_logger(context)
         page = context.new_page()
         page.set_default_timeout(timeout_ms)
-
-        if args.check:
-            # Probe only — no credentials, no 2FA. Load the dashboard; if
-            # the session is dead EquityZen redirects to the login form.
-            page.goto(DASHBOARD_URL, wait_until="domcontentloaded")
-            ok = _await_settled_auth(page, timeout_ms)
-            log.info("session %s", "valid" if ok else "INVALID / expired")
-            return 0 if ok else 1
 
         page.goto(LOGIN_URL, wait_until="domcontentloaded")
         if _await_settled_auth(page, timeout_ms):

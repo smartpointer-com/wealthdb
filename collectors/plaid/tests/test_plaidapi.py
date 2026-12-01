@@ -313,6 +313,21 @@ def test_an_error_says_whether_asking_again_can_help(status, transient):
     assert plaidapi.PlaidError("/item/get", status, {}).transient is transient
 
 
+@pytest.mark.parametrize("status,error,refusal", [
+    (400, {"error_type": "INVALID_INPUT"}, True),
+    (401, {"error_type": "INVALID_INPUT"}, True),
+    (400, {"error_type": "ITEM_ERROR"}, True),
+    (429, {"error_type": "RATE_LIMIT_EXCEEDED"}, False),
+    (500, {"error_type": "API_ERROR"}, False),
+    # An answer that is no Plaid error, such as a proxy's page.
+    (403, {"error_message": "the answer was not a JSON object"}, False),
+    (200, {}, False),
+])
+def test_an_error_says_whether_plaid_refused_the_request(status, error,
+                                                         refusal):
+    assert plaidapi.PlaidError("/item/get", status, error).refusal is refusal
+
+
 def test_an_error_status_is_not_retried():
     recorder = Recorder((500, json.dumps({"error_code": "INTERNAL_SERVER_ERROR",
                                           "error_message": "x"}).encode()))

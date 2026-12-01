@@ -4,6 +4,7 @@ when the code sleeps."""
 from __future__ import annotations
 
 import pytest
+from collectorkit import cli
 from conftest import (
     access_token,
     leave_pending,
@@ -325,11 +326,63 @@ def test_check_reports_the_other_items_beside_a_damaged_file(
     assert "bank: ok" in out
 
 
-def test_check_without_an_answer_fails(plaid, secrets, capsys):
+def test_check_without_an_answer_gives_no_verdict(plaid, secrets, capsys):
     fake = plaid()
+    store(secrets)
     fake.keys_answer = plaidapi.TransportError("URLError: no route")
-    assert run(secrets, "--check", "--sandbox") == 1
+    assert run(secrets, "--check", "--sandbox") == cli.EXIT_NO_VERDICT == 3
     assert "no answer from Plaid" in capsys.readouterr().out
+    assert fake.called("item_get") == []
+
+
+@pytest.mark.parametrize("answer", [
+    plaid_error("INTERNAL_SERVER_ERROR", status=500, error_type="API_ERROR"),
+    plaid_error("RATE_LIMIT_EXCEEDED", status=429,
+                error_type="RATE_LIMIT_EXCEEDED"),
+    plaidapi.PlaidError("/institutions/get", 200, {
+        "error_message": "the answer was not a JSON object"}),
+])
+def test_check_of_keys_plaid_gives_no_verdict_on(plaid, secrets, capsys,
+                                                 answer):
+    fake = plaid()
+    store(secrets)
+    fake.keys_answer = answer
+    assert run(secrets, "--check", "--sandbox") == cli.EXIT_NO_VERDICT
+    out = capsys.readouterr().out
+    assert "sandbox: no verdict from Plaid on the app keys" in out
+    assert "rejects" not in out
+    assert fake.called("item_get") == []
+
+
+@pytest.mark.parametrize("answer", [
+    plaidapi.TransportError("TimeoutError: timed out"),
+    plaid_error("INTERNAL_SERVER_ERROR", status=500, error_type="API_ERROR"),
+    plaid_error("RATE_LIMIT_EXCEEDED", status=429,
+                error_type="RATE_LIMIT_EXCEEDED"),
+])
+def test_check_of_an_item_plaid_gives_no_verdict_on(plaid, secrets, capsys,
+                                                    answer):
+    fake = plaid()
+    store(secrets, "a-bank", n=1)
+    store(secrets, "b-bank", n=2)
+    fake.item_docs[access_token(n=1)] = answer
+    assert run(secrets, "--check", "--sandbox") == cli.EXIT_NO_VERDICT
+    out = capsys.readouterr().out
+    assert "a-bank: Plaid refuses" not in out
+    assert "b-bank: ok" in out
+
+
+def test_check_says_dead_beside_an_item_with_no_verdict(plaid, secrets):
+    # An Item that needs a person is a verdict, whatever the others say.
+    fake = plaid()
+    store(secrets, "a-bank", n=1)
+    store(secrets, "b-bank", n=2)
+    fake.item_docs[access_token(n=1)] = plaidapi.TransportError(
+        "URLError: no route")
+    fake.item_docs[access_token(n=2)] = {"item": {"error": {
+        "error_type": "ITEM_ERROR", "error_code": "ITEM_LOGIN_REQUIRED",
+        "error_message": "synthetic sign-in text"}}}
+    assert run(secrets, "--check", "--sandbox") == cli.EXIT_FAILED
 
 
 def test_check_lists_the_sign_ins_left_open(plaid, secrets, capsys):

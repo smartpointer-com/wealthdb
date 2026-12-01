@@ -298,7 +298,9 @@ form (§3: email screen, then password screen; a single-screen variant is
 also handled) with `CARTA_USERNAME` (or its alias `CARTA_EMAIL`) and
 `CARTA_PASSWORD`, submit, read the 2FA code from stdin, tick the "remember
 this device" box (`#enable-bypass`), and `context.close()` to flush the
-session back to the profile. `--check` loads the app and exits 0 or 1. It
+session back to the profile. `--check` loads the app and exits 0 when it
+lands there, 1 when the sign-in shows, and 3 when it could not tell: the
+browser did not start, the page did not load, or it settled on neither. It
 posts no credentials and fires no 2FA push.
 
 ### download — per-surface bronze capture

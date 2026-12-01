@@ -60,6 +60,8 @@ without asking and those that are real sessions. For relevate:
   to bronze. Both are allowed without asking.
   - `login --check` prints `ALIVE` (exit 0), `DEAD` (a dead session) or
     `MISSING` (no state file). Both mean a login is needed: exit 6.
+    A probe that gets no answer it can read (no network, a timeout, a
+    5xx) prints none of them and exits 3: no verdict.
   - `download`, `--dry-run` included, exits 6 with a dead session or no
     state file.
 - A real `download` reuses the stored session and never signs in, but it

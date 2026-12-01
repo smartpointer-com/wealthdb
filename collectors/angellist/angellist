@@ -52,7 +52,8 @@ Subcommands:
                       The tool types no credentials — you log in yourself;
                       there is no unattended login.
                         --check   probe only; exit 0 if the saved session is
-                                  valid, 1 otherwise — never opens Firefox.
+                                  valid, 1 if it is stale, 3 if the probe
+                                  cannot tell — never opens Firefox.
                         --fresh   skip the check and always re-login.
   download [args...]  Capture bronze for every LP investment: portfolio
                       summary, per-vehicle detail (commitment / called /

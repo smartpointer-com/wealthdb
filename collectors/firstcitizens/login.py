@@ -577,27 +577,42 @@ def run_login(args: argparse.Namespace) -> int:
         return 0
 
 
+# A logonUser status that refuses the credentials outright.
+REFUSED_STATUSES = (401, 403)
+
+
 def run_check(args: argparse.Namespace) -> int:
     """Probe whether the trusted-device logon still skips 2FA — submit the
     form and read the SPA outcome. No Secure Access Code is ever sent, so this
-    fires no MFA (root AGENTS.md §2). Exit 0 = trusted (signed in), 1 = 2FA
-    now required or no session."""
-    with camoufox(args.profile_dir) as (context, page):
-        watch = _LogonWatch().attach(context)
-        if not _reveal_prefill_submit(page, args):
-            log.info("session state UNKNOWN — could not submit the form")
-            return 1
-        state = _await_outcome(context, page, watch)
-        if state == "authed":
-            log.info("device TRUSTED — logon skipped 2FA")
-            return 0
-        if state == "mfa":
-            log.info("device trust EXPIRED — logon now requires 2FA "
-                     "(run login)")
-            return 1
-        log.info("session state UNKNOWN — no outcome within %ds",
-                 OUTCOME_TIMEOUT_S)
-        return 1
+    fires no MFA (root AGENTS.md §2). Exit 0 = trusted (signed in); 1 = the
+    logon asks for 2FA, or logonUser refuses the credentials (401 or 403);
+    3 = no verdict: the browser did not start, the form was not submitted,
+    or no outcome came within OUTCOME_TIMEOUT_S."""
+    try:
+        with camoufox(args.profile_dir) as (context, page):
+            watch = _LogonWatch().attach(context)
+            if not _reveal_prefill_submit(page, args):
+                log.warning("no verdict: the sign-in form was not submitted")
+                return cli.EXIT_NO_VERDICT
+            state = _await_outcome(context, page, watch)
+            if state == "authed":
+                log.info("device TRUSTED — logon skipped 2FA")
+                return cli.EXIT_OK
+            if state == "mfa":
+                log.info("device trust EXPIRED — logon now requires 2FA "
+                         "(run login)")
+                return cli.EXIT_FAILED
+            if watch.status in REFUSED_STATUSES:
+                log.info("logon REFUSED (HTTP %s) — run login",
+                         watch.status)
+                return cli.EXIT_FAILED
+            log.warning("no verdict: no logon outcome within %ds (no "
+                        "network, or the site is down?)", OUTCOME_TIMEOUT_S)
+            return cli.EXIT_NO_VERDICT
+    except Exception as exc:
+        log.error("no verdict: the check could not run (%s)",
+                  debugcap.safe_error(exc))
+        return cli.EXIT_NO_VERDICT
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -616,7 +631,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                         "Default: %(default)s.")
     p.add_argument("--check", action="store_true",
                    help="Probe whether the trusted-device logon still skips "
-                        "2FA; exit 0/1. Sends no code, fires no MFA.")
+                        "2FA: exit 0 trusted, 1 2FA required or credentials "
+                        "refused, 3 no verdict. Sends no code, fires no MFA.")
     p.add_argument("--fresh", action="store_true",
                    help="Wipe the persistent Camoufox profile before "
                         "launching, so the login is treated as an "

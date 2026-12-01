@@ -42,6 +42,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import logging
 import sys
@@ -126,8 +127,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help=("Ask each portal for its cheapest answer and exit: the ECB "
               "for one series' newest observation, the SNB for its latest "
               "update (it asks clients not to poll its data). Exit 0 when "
-              "both answer. Writes nothing. This is what `curves login "
-              "--check` runs: no portal has a session or a key."),
+              "both answer, 3 when one does not: no portal has a key to "
+              "refuse, so a failure gives no verdict. Writes nothing. This "
+              "is what `curves login --check` runs: no portal has a "
+              "session or a key."),
     )
     p.add_argument(
         "--series", default=None,
@@ -287,7 +290,9 @@ PROBES = {"ecb": _probe_ecb, "snb": _probe_snb}
 
 def check() -> int:
     """Ask each portal for its cheapest answer (PROBES) and report it.
-    0 when both answer. Writes nothing."""
+    0 when both answer. 3 (no verdict) when one does not: no answer, an
+    HTTP error, or an answer of another shape. No portal has a key to
+    refuse, so a failure never means dead. Writes nothing."""
     ok = True
     for portal, probe in PROBES.items():
         try:
@@ -295,10 +300,11 @@ def check() -> int:
         except urllib.error.HTTPError as e:
             log.error("%s: probe failed: HTTP %d %s", portal, e.code, e.reason)
             ok = False
-        except (OSError, ValueError, KeyError) as e:
+        except (OSError, http.client.HTTPException, ValueError,
+                KeyError) as e:
             log.error("%s: probe failed: %s", portal, e)
             ok = False
-    return 0 if ok else 1
+    return cli.EXIT_OK if ok else cli.EXIT_NO_VERDICT
 
 
 def _describe(sid: str) -> str:

@@ -28,8 +28,9 @@ Persists the cookie jar to ~/.secrets/relevate-state.json (chmod
 session until Airlock expires it server-side.
 
 --check loads an existing state file and probes the landmark
-without re-authenticating. Reports ALIVE / DEAD / MISSING. Allowed
-without asking (no credential submit, no mTAN push).
+without re-authenticating. Reports ALIVE / DEAD / MISSING, or
+gives no verdict (exit 3) when the probe gets no answer it can
+read. Allowed without asking (no credential submit, no mTAN push).
 
 Credentials are read from the RELEVATE_LOGIN / RELEVATE_PASSWORD
 env vars. The host wrapper sources ~/.secrets/relevate.env before
@@ -59,6 +60,10 @@ B2C_ACCESS = f"{BASE}/auth/rest/public/authentication/applications/b2c/access"
 PASSWORD_CHECK = f"{BASE}/auth/rest/public/authentication/password/check"
 MTAN_CHECK = f"{BASE}/auth/rest/public/authentication/mtan/otp/check"
 PROBE = f"{BASE}/auth/rest/protected/self-service/ui/configuration/portal"
+
+# The landmark's answers to a session Airlock has ended: a redirect back
+# to the sign-in, or a 401 or 403. A live session gets 200.
+PROBE_REFUSED = frozenset({301, 302, 303, 307, 308, 401, 403})
 
 DEFAULT_STATE_PATH = Path("/secrets/relevate-state.json")
 
@@ -289,19 +294,25 @@ def step_mtan_check(
         )
 
 
-def step_probe(session: requests.Session) -> bool:
+def step_probe(session: requests.Session) -> bool | None:
     """
-    GET the protected landmark. 200 → authenticated, anything
-    else → session not authenticated (most likely 401 or a
-    redirect back to the login page).
+    GET the protected landmark. True on 200: the session is
+    authenticated. False when Airlock refuses it: a 401, a 403 or
+    a redirect back to the login page. None when the probe cannot
+    tell: a network error, a timeout, a 5xx or any other answer.
     """
     logger.info("probe %s", PROBE)
     try:
         resp = session.get(PROBE, timeout=15, allow_redirects=False)
     except RequestException as exc:
         logger.warning("probe failed: %s", exc)
+        return None
+    if resp.status_code == 200:
+        return True
+    if resp.status_code in PROBE_REFUSED:
         return False
-    return resp.status_code == 200
+    logger.warning("probe returned HTTP %d", resp.status_code)
+    return None
 
 
 # ----------------------------------------------------------------------
@@ -309,6 +320,9 @@ def step_probe(session: requests.Session) -> bool:
 # ----------------------------------------------------------------------
 
 def do_check(state_path: Path) -> int:
+    """Probe the stored session. Prints ALIVE (exit 0), DEAD or
+    MISSING (exit 6: a login is needed), and nothing when the probe
+    cannot tell (exit 3)."""
     state = ck_session.load_state(state_path)
     if state is None:
         print("MISSING", flush=True)
@@ -321,9 +335,14 @@ def do_check(state_path: Path) -> int:
         "loaded state: %d cookies, minted_at=%s",
         cookie_count, minted,
     )
-    if step_probe(session):
+    alive = step_probe(session)
+    if alive is None:
+        logger.warning("no verdict: the session probe got no answer it "
+                       "can read")
+        return cli.EXIT_NO_VERDICT
+    if alive:
         print("ALIVE", flush=True)
-        return 0
+        return cli.EXIT_OK
     print("DEAD", flush=True)
     return cli.EXIT_NEEDS_PERSON
 
@@ -473,7 +492,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help=(
             "Probe the existing session without credential submit "
-            "or mTAN. Prints ALIVE / DEAD / MISSING."
+            "or mTAN. Prints ALIVE (exit 0), DEAD or MISSING (exit "
+            "6); exits 3 when the probe cannot tell (no network, a "
+            "5xx, another answer)."
         ),
     )
     p.add_argument(

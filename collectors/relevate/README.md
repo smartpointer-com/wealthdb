@@ -64,7 +64,7 @@ similar REST + mTAN shape).
 
 | Verb | What it does |
 | --- | --- |
-| `login` | Replays the Airlock sign-in, prompts for the SMS mTAN, and saves the cookie jar to `relevate-state.json` (chmod 0600). `--check` probes the session and prints `ALIVE` / `DEAD` / `MISSING`; it sends no mTAN. |
+| `login` | Replays the Airlock sign-in, prompts for the SMS mTAN, and saves the cookie jar to `relevate-state.json` (chmod 0600). `--check` probes the session and prints `ALIVE` / `DEAD` / `MISSING`, or exits 3 when it cannot tell; it sends no mTAN. |
 | `download` | Walks the REST API with the stored session and writes one bronze run dir. It never signs in; with no live session it exits and asks for `login`. |
 | `load` | Applies the migrations and parses each new dump into silver. It skips a dump whose `run.json` status is set to anything but `complete`. Idempotent on `dump_runs`. |
 | `prune` | Reclaims non-complete dumps and `download --debug` HTTP traces. |

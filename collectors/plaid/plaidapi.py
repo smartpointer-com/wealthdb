@@ -131,6 +131,13 @@ class PlaidError(Exception):
         side or a rate limit, as opposed to a refusal of the request."""
         return self.status >= 500 or self.status == 429
 
+    @property
+    def refusal(self) -> bool:
+        """Whether Plaid refused the request: an error answer of its own,
+        with its type, that asking again does not change. A transient
+        error, or an answer that is no Plaid error, refuses nothing."""
+        return self.error_type is not None and not self.transient
+
     def _describe(self) -> str:
         code = self.error_code or f"HTTP {self.status}"
         text = self.error_message or "no error message in the answer"

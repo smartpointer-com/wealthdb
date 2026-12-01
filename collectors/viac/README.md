@@ -76,7 +76,7 @@ benefits, a similar Airlock-shaped auth stack).
 
 ```sh
 make build-viac                                           # from the repo root: the image and its base images
-wealthdb-collect viac login --check                       # session alive? exit 0 or 1; no SMS
+wealthdb-collect viac login --check                       # session alive? exit 0 yes, 1 no, 3 cannot tell; no SMS
 wealthdb-collect viac login                               # mint a session; sends an SMS mTAN
 wealthdb-collect viac download --dry-run                  # walk the JSON endpoints; write nothing
 wealthdb-collect viac download                            # bronze dump; documents from the last ~90 days

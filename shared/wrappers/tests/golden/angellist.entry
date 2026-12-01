@@ -21,7 +21,8 @@ Subcommands:
               no unattended login (the SPA is bot-walled). Optionally grab
               K-1 / financial docs while logged in (they save to the mounted
               documents dir). Flags: --check (probe only, never opens Firefox,
-              exit 1 if stale), --fresh (always re-login).
+              exit 1 if stale, 3 if it cannot tell), --fresh (always
+              re-login).
   download    Headless Camoufox + injected cookie: navigate the LP-portfolio
               routes and capture the venture GraphQL (positions / summary /
               commitments / funding-account cash ledger) the SPA signs
@@ -69,7 +70,8 @@ Subcommands:
               no unattended login (the SPA is bot-walled). Optionally grab
               K-1 / financial docs while logged in (they save to the mounted
               documents dir). Flags: --check (probe only, never opens Firefox,
-              exit 1 if stale), --fresh (always re-login).
+              exit 1 if stale, 3 if it cannot tell), --fresh (always
+              re-login).
   download    Headless Camoufox + injected cookie: navigate the LP-portfolio
               routes and capture the venture GraphQL (positions / summary /
               commitments / funding-account cash ledger) the SPA signs
@@ -129,7 +131,7 @@ exit: 0
 --- stdout
 --- stderr
 angellist login — BYO-cookie auth path.
-  --check  probe the saved session (exit 0 valid / 1 stale); never opens Firefox.
+  --check  probe the saved session (exit 0 valid / 1 stale / 3 no verdict); never opens Firefox.
   --fresh  skip the check and always re-login by hand over VNC.
   (no flag) probe; if stale, open Firefox under VNC for a by-hand login.
 === download

@@ -707,7 +707,9 @@ def profile_trust_cookie(profile_dir: Path) -> dict | None:
     Reads the file rather than opening a browser on it: launching Camoufox
     resolves the egress IP over the network, and creates or relinks profile
     contents, neither of which a probe advertised as free may do. A missing
-    profile or jar is simply "not registered".
+    profile or jar is simply "not registered". A jar that is there but
+    cannot be copied or read raises OSError or sqlite3.Error: it says
+    neither "registered" nor "not registered".
 
     The jar is copied with its `-wal` / `-shm` siblings and opened
     read-only, so a browser holding the write lock cannot block the read and
@@ -737,10 +739,6 @@ def profile_trust_cookie(profile_dir: Path) -> dict | None:
                 (amexclient.DEVICE_TRUST_COOKIE,)).fetchone()
         finally:
             conn.close()
-    except sqlite3.Error as exc:
-        log.warning("could not read the profile cookie jar (%s): %s",
-                    db, exc)
-        return None
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     if not row or not row[0]:
@@ -773,15 +771,21 @@ def run_check(args: argparse.Namespace) -> int:
     would see that. The limit is real, it is stated here and in the help,
     and it is the honest trade for not spending a sign-in on a question.
 
-    Exit 0 = registered; 1 = not (the next `download` will be challenged).
+    Exit 0 = registered; 1 = not (the next `download` will be challenged);
+    3 = no verdict, because the jar is there but could not be read.
     """
-    cookie = profile_trust_cookie(args.profile_dir)
+    try:
+        cookie = profile_trust_cookie(args.profile_dir)
+    except (OSError, sqlite3.Error) as exc:
+        log.error("no verdict: could not read the profile cookie jar in "
+                  "%s (%s)", args.profile_dir, exc)
+        return cli.EXIT_NO_VERDICT
     if cookie is None:
         log.info("device NOT registered — no %s cookie in %s. The next "
                  "`download` will be challenged; run it with a terminal "
                  "so it can answer, or `vnc-login` by hand.",
                  amexclient.DEVICE_TRUST_COOKIE, args.profile_dir)
-        return 1
+        return cli.EXIT_FAILED
     expires = cookie.get("expires")
     when = ""
     if expires:
@@ -791,7 +795,7 @@ def run_check(args: argparse.Namespace) -> int:
              "passcode. (Read from the profile: the provider can still "
              "revoke trust server-side, which only a sign-in would see.)",
              when)
-    return 0
+    return cli.EXIT_OK
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -813,8 +817,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                    help="Report whether this device is registered, read from "
                         "the profile's own device-trust cookie. Opens no "
                         "browser and signs in to nothing: no network, no "
-                        "passcode, no MFA. Exit 0 = "
-                        "registered. It cannot see a trust the provider "
+                        "passcode, no MFA. Exit 0 = registered, 1 = not "
+                        "registered, 3 = the cookie jar could not be read. "
+                        "It cannot see a trust the provider "
                         "revoked server-side — only a sign-in would, and on "
                         "this source sign-ins are the scarce thing.")
     p.add_argument("--debug", action="store_true",

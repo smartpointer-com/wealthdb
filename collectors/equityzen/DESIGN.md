@@ -190,8 +190,11 @@ checkbox), but closing the browser does **not** log the account out — the
 session cookie in the profile dir stays valid until an explicit logout or
 server-side expiry, so the renewal short-circuit keeps later runs from
 asking for a fresh TOTP code (cf. `cointracking`). **Never log out at the end of
-any verb.** `--check` probes the dashboard and exits 0/1 without asking for
-a code.
+any verb.** `--check` probes the dashboard without asking for a code. It
+exits 0 when the dashboard shows and 1 when EquityZen sends it to the
+sign-in. It exits 3 when it could not tell: the browser did not start, the
+page did not load, the answer was an error (4xx or 5xx), or the page landed
+on another site.
 
 ### download — per-surface bronze capture
 

@@ -35,6 +35,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import logging
 import os
@@ -54,6 +55,10 @@ from load import FX_MEANING, RATE_MEANING, dated_observations
 log = logging.getLogger("fred.download")
 
 DEFAULT_BASE_URL = "https://api.stlouisfed.org/fred/series/observations"
+
+# The HTTP statuses of a refused key. FRED answers a bad key with 400 and
+# an error_message body.
+REFUSED = (400, 401, 403)
 
 # FRED H.10 series -> (base_iso, quote_iso) in the canonical FX
 # convention, where (base, quote, value) means "1 quote = value base"
@@ -133,7 +138,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--check", action="store_true",
         help=("Probe the configured credential and exit: resolve the API "
               "key, then ask FRED for a single observation. Exit 0 when the "
-              "key is accepted, non-zero when it is missing or rejected. "
+              "key is accepted, 1 when it is missing or rejected, 3 when "
+              "FRED does not answer or its answer says neither. "
               "Writes nothing. This is what `fred login --check` runs — "
               "FRED has no session to mint, so the key IS the session."),
     )
@@ -207,6 +213,11 @@ def _check_credential(base_url: str, api_key: str) -> int:
     so the equivalent is the cheapest possible authenticated read. A key that
     is merely present but rejected is the failure this catches; checking the
     env var alone would not.
+
+    0 when FRED answers with observations. 1 when it refuses the key
+    (REFUSED). 3 when the probe could not tell: no answer, another HTTP
+    status (a rate limit, a fault on FRED's side), or an answer that is no
+    observations document.
     """
     probe_series = next(iter(FX_SERIES))
     today = date.today()
@@ -214,27 +225,27 @@ def _check_credential(base_url: str, api_key: str) -> int:
         doc = fetch_observations(base_url, probe_series, api_key,
                                  today - timedelta(days=7), today, timeout=30)
     except urllib.error.HTTPError as e:
-        # FRED answers a bad key with 400 + an error_message body.
-        if e.code in (400, 403):
+        if e.code in REFUSED:
             log.error("credential rejected by FRED (HTTP %d) — check "
                       "FRED_API_KEY in the env file", e.code)
-            return 1
-        log.error("probe failed: HTTP %d %s", e.code, e.reason)
-        return 1
-    except OSError as e:
-        # URLError, TimeoutError and the socket/TLS errors.
-        log.error("probe could not reach FRED: %s", e)
-        return 1
+            return cli.EXIT_FAILED
+        log.error("no verdict: FRED answered HTTP %d %s", e.code, e.reason)
+        return cli.EXIT_NO_VERDICT
+    except (OSError, http.client.HTTPException) as e:
+        # URLError, TimeoutError, the socket/TLS errors, and an answer cut
+        # off part-way.
+        log.error("no verdict: the probe could not reach FRED: %s", e)
+        return cli.EXIT_NO_VERDICT
     except ValueError as e:
-        log.error("unexpected FRED response (not JSON): %s", e)
-        return 1
+        log.error("no verdict: unexpected FRED response (not JSON): %s", e)
+        return cli.EXIT_NO_VERDICT
     if not isinstance(doc, dict) or "observations" not in doc:
-        log.error("unexpected FRED response (no observations): %s",
-                  sorted(doc)[:5] if isinstance(doc, dict)
+        log.error("no verdict: unexpected FRED response (no observations): "
+                  "%s", sorted(doc)[:5] if isinstance(doc, dict)
                   else type(doc).__name__)
-        return 1
+        return cli.EXIT_NO_VERDICT
     log.info("credential accepted — FRED answered the %s probe", probe_series)
-    return 0
+    return cli.EXIT_OK
 
 
 def _describe(sid: str) -> str:

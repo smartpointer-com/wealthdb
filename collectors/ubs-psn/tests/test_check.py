@@ -18,6 +18,7 @@ from pathlib import Path
 
 import paramiko
 import pytest
+from collectorkit import cli
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -63,23 +64,52 @@ def test_accepted_key_returns_zero_and_closes(monkeypatch):
     assert client.sftp_opened is False
 
 
-def test_rejected_key_returns_nonzero(monkeypatch):
+@pytest.mark.parametrize("error", [
+    paramiko.AuthenticationException("not authorised"),
+    paramiko.BadAuthenticationType("publickey refused", ["password"]),
+])
+def test_a_rejected_key_is_dead(monkeypatch, error):
     def boom(args):
-        raise paramiko.AuthenticationException("not authorised")
+        raise error
     monkeypatch.setattr(download, "connect", boom)
-    assert download._check_credential(_args()) == 1
+    assert download._check_credential(_args()) == cli.EXIT_FAILED == 1
 
 
-def test_unreachable_endpoint_returns_nonzero(monkeypatch):
+@pytest.mark.parametrize("error", [
+    paramiko.SSHException("Error reading SSH protocol banner"),
+    OSError("connection refused"),
+    TimeoutError("timed out"),
+    paramiko.ssh_exception.NoValidConnectionsError(
+        {("192.0.2.1", 26701): OSError("no route to host")}),
+])
+def test_a_session_that_ends_before_the_key_is_answered_gives_no_verdict(
+        monkeypatch, error):
     def boom(args):
-        raise paramiko.SSHException("no route to host")
+        raise error
     monkeypatch.setattr(download, "connect", boom)
-    assert download._check_credential(_args()) == 1
+    assert download._check_credential(_args()) == cli.EXIT_NO_VERDICT == 3
 
-    def oserr(args):
-        raise OSError("connection refused")
-    monkeypatch.setattr(download, "connect", oserr)
-    assert download._check_credential(_args()) == 1
+
+def test_an_untrusted_host_key_gives_no_verdict(monkeypatch):
+    # The policy refuses the server before any key is offered, so UBS has
+    # said nothing about the key.
+    policy = download.FingerprintPolicy(frozenset({"SYNTHETIC-FINGERPRINT"}))
+    host_key = paramiko.RSAKey.generate(1024)
+
+    def boom(args):
+        policy.missing_host_key(None, args.host, host_key)
+    monkeypatch.setattr(download, "connect", boom)
+    assert download._check_credential(_args()) == cli.EXIT_NO_VERDICT
+
+
+def test_main_check_without_a_route_exits_no_verdict(monkeypatch):
+    def boom(args):
+        raise OSError("no route to host")
+    monkeypatch.setattr(download, "connect", boom)
+    monkeypatch.delenv("UBS_PSN_ENV_FILE", raising=False)
+    monkeypatch.setattr(sys, "argv", ["download.py", "--check",
+                                      "--client-id", "SYNTHETIC-ID"])
+    assert download.main() == cli.EXIT_NO_VERDICT
 
 
 def test_missing_key_file_still_exits(monkeypatch):

@@ -112,7 +112,9 @@ Other verbs:
 - `wealthdb-collect chase login` does nothing: it folds into `download`. With a
   credential missing, it says what to set up first.
   `wealthdb-collect chase login --check` probes the stored profile without a 2FA push. It
-  reports the session dead between runs, by design.
+  reports the session dead between runs, by design. It exits 0 when the
+  session is alive and 1 when the sign-in form shows. It exits 3 when it
+  cannot tell, such as with no network.
 - `wealthdb-collect chase prune --dry-run` previews the reclaim; `wealthdb-collect chase prune` deletes
   non-complete dumps, the `--debug` bodies under `raw/svc/` and the aged
   debug cache.

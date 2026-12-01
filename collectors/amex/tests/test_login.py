@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from collectorkit import cli
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -743,6 +744,26 @@ def test_the_check_never_opens_a_browser(tmp_path, monkeypatch):
     profile = tmp_path / "amex-profile"
     _cookie_jar(profile, [TRUST_COOKIE_ROW])
     assert _check(profile) == 0
+
+
+def test_a_jar_that_is_not_a_database_is_no_verdict(tmp_path):
+    # A jar that is there but cannot be read says neither "registered" nor
+    # "not registered". Reading it as "not registered" would send a run
+    # after a person for a passcode the device may not need.
+    profile = tmp_path / "amex-profile"
+    profile.mkdir()
+    (profile / login.COOKIE_DB).write_text("synthetic, not a database")
+    assert _check(profile) == cli.EXIT_NO_VERDICT
+
+
+def test_a_jar_that_cannot_be_copied_is_no_verdict(tmp_path, monkeypatch):
+    profile = tmp_path / "amex-profile"
+    _cookie_jar(profile, [TRUST_COOKIE_ROW])
+
+    def _denied(*_args, **_kwargs):
+        raise PermissionError("synthetic: permission denied")
+    monkeypatch.setattr(login.shutil, "copy2", _denied)
+    assert _check(profile) == cli.EXIT_NO_VERDICT
 
 
 # ============================================================

@@ -71,6 +71,9 @@ log = logging.getLogger("angellist.download")
 VENTURE = "https://venture.angellist.com"
 GRAPHQL_RE = re.compile(r"/venture/graphql")
 
+# The login form's password field: a stale session's /v/login shows it.
+LOGIN_FORM_SELECTOR = "input[type='password']"
+
 DEFAULT_COOKIES = Path("/secrets/angellist-cookies.json")
 DEFAULT_BRONZE_DIR = Path("/data")
 
@@ -125,6 +128,18 @@ def _exchanges(body, payload) -> list[dict]:
             "errors": result.get("errors"),
         })
     return entries
+
+
+def _signed_out(viewer, page) -> bool:
+    """Whether the portal turned the session away: its Viewer answer
+    names no user, or the page shows the login form."""
+    if (isinstance(viewer, dict) and "currentUser" in viewer
+            and not viewer["currentUser"]):
+        return True
+    try:
+        return page.locator(LOGIN_FORM_SELECTOR).count() > 0
+    except Exception:
+        return False
 
 
 def _resolve_documents_dir(documents_dir: Path | None, bronze_dir: Path) -> Path:
@@ -264,7 +279,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--check", action="store_true",
                    help="Probe only whether the BYO session is still accepted by "
                         "the server (bootstrap identity, navigate nothing else, "
-                        "write nothing); exit 0 if valid, non-zero if stale. "
+                        "write nothing); exit 0 if valid, 1 if stale, 3 if the "
+                        "probe cannot tell (no browser, no network, a page that "
+                        "is neither the portal nor its login). "
                         "`login` uses this to decide whether a fresh sign-in is "
                         "needed — a cookie can be unexpired yet server-rejected.")
     p.add_argument(
@@ -290,7 +307,7 @@ def main(argv: list[str]) -> int:
         log.error("cookie jar not found: %s — run `%s angellist login` "
                   "first to lift a session.", args.cookies,
                   os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"))
-        return 1
+        return cli.EXIT_FAILED
     cookies = json.loads(args.cookies.read_text(encoding="utf-8"))
     log.info("loaded %d BYO cookie(s) from %s", len(cookies), args.cookies)
 
@@ -404,6 +421,17 @@ def main(argv: list[str]) -> int:
                 # Fallback: the SPA may have redirected straight onto a
                 # slug URL even if ViewerQuery wasn't seen.
                 m = re.search(r"/v/([^/]+)/i/([^/]+)", page.url)
+                if not m and args.check:
+                    if _signed_out(viewer, page):
+                        log.error("session stale — the portal turned the saved "
+                                  "cookie away; re-run `%s angellist login`.",
+                                  os.environ.get("WEALTHDB_COLLECT",
+                                                 "wealthdb-collect"))
+                        return cli.EXIT_FAILED
+                    log.warning("no verdict: neither an identity nor the login "
+                                "form appeared (landed on %s). No network, a "
+                                "bot wall, or the site is down?", page.url)
+                    return cli.EXIT_NO_VERDICT
                 if not m:
                     log.error("could not establish identity (no ViewerQuery, "
                               "no slug URL — landed on %s). The session may be "
@@ -422,7 +450,7 @@ def main(argv: list[str]) -> int:
                 # session is live. Nothing to capture or write.
                 log.info("session valid — the saved cookie is still accepted; "
                          "no fresh login needed")
-                return 0
+                return cli.EXIT_OK
 
             # Capture names and log lines carry the account's ordinal, never
             # its slug, which can carry a name: the walk order is what makes
@@ -515,13 +543,15 @@ def main(argv: list[str]) -> int:
                 wait_for_ops(page, FUNDING_OPS, args.settle + 10)
                 capture(page, f"50-acct{n}-funding")
     except Exception as exc:
-        if args.check and not launched:
-            # A browser that cannot even start is an environment failure,
-            # not a session verdict. Exiting 1 here would read as "stale"
+        if args.check:
+            # A probe that broke off, or a browser that cannot even start,
+            # is no session verdict. Exiting 1 here would read as "stale"
             # to the entrypoint and burn a needless by-hand 2FA login;
             # exit 3 (no verdict) so the probe caller can tell the two apart.
-            log.error("--check aborted: browser failed to launch (%s) — "
-                      "not a session verdict", exc)
+            log.error("--check aborted: %s (%s) — not a session verdict",
+                      "the probe failed" if launched
+                      else "browser failed to launch",
+                      debugcap.safe_error(exc))
             return cli.EXIT_NO_VERDICT
         raise
     finally:

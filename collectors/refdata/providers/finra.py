@@ -59,11 +59,12 @@ from datetime import date
 from pathlib import Path
 
 import config
+import fetcher
 from collectorkit import bronze
 from collectorkit.parse import iso_date
 
-from .base import (Parsed, Provider, ProviderError, blank_to_none, dec, earlier_metas, event_id, ident, present,
-                   read_bytes, read_meta, read_state, row, through_day, today_utc, write_file, write_meta)
+from .base import (Parsed, Provider, ProviderError, Refused, blank_to_none, dec, earlier_metas, event_id, ident,
+                   present, read_bytes, read_meta, read_state, row, through_day, today_utc, write_file, write_meta)
 
 TOKEN_URL = "https://ews.fip.finra.org/fip/rest/ews/oauth2/access_token?grant_type=client_credentials"
 API_HOST = "api.finra.org"
@@ -74,6 +75,8 @@ CAL = "dividend_calendar"
 HISTORY_START = date(2015, 1, 1)
 # How long a token is used before a new one is taken.
 TOKEN_SECONDS = 30 * 60
+# The token endpoint's statuses for a credential it refuses.
+REFUSED = (400, 401, 403)
 TOKEN_KEY = "finra-token"
 # Rows a page asks for: half the 5,000 records a request may bring, so a
 # page also stays well under the 3 MB a request may bring.
@@ -118,21 +121,21 @@ class Token:
 
 
 def credential(ctx) -> tuple[str, str]:
-    """The run's FINRA client id and secret; a plain refusal, naming
-    neither value, where either is not set or holds a control
+    """The run's FINRA client id and secret; a plain refusal (Refused),
+    naming neither value, where either is not set or holds a control
     character."""
     cid = getattr(ctx.config, "finra_client_id", "")
     secret = getattr(ctx.config, "finra_client_secret", "")
     values = ((config.FINRA_CLIENT_ID, cid), (config.FINRA_CLIENT_SECRET, secret))
     unset = [name for name, value in values if not value]
     if unset:
-        raise ProviderError(f"FINRA's API needs its credential, and {' and '.join(unset)} "
-                            f"{'is' if len(unset) == 1 else 'are'} not set: the wrapper sources both from "
-                            f"<secrets-dir>/finra.env (--client-id gives the id). Nothing is asked of FINRA.")
+        raise Refused(f"FINRA's API needs its credential, and {' and '.join(unset)} "
+                      f"{'is' if len(unset) == 1 else 'are'} not set: the wrapper sources both from "
+                      f"<secrets-dir>/finra.env (--client-id gives the id). Nothing is asked of FINRA.")
     marred = [name for name, value in values if not value.isprintable()]
     if marred:
-        raise ProviderError(f"{' and '.join(marred)} {'holds' if len(marred) == 1 else 'hold'} a control "
-                            f"character; check <secrets-dir>/finra.env. Nothing is asked of FINRA.")
+        raise Refused(f"{' and '.join(marred)} {'holds' if len(marred) == 1 else 'hold'} a control "
+                      f"character; check <secrets-dir>/finra.env. Nothing is asked of FINRA.")
     return cid, secret
 
 
@@ -353,8 +356,16 @@ class Finra(Provider):
                                              provider=self.name))
 
     def probe(self, ctx) -> str:
-        """A token, and the month's tally; no request for data."""
-        self._token(ctx)
+        """A token, and the month's tally; no request for data. Raises
+        Refused when the credential is not set or the token endpoint
+        refuses it (REFUSED), and any other failure as it is."""
+        try:
+            self._token(ctx)
+        except fetcher.FetchError as e:
+            if e.status in REFUSED:
+                raise Refused(f"FINRA's token endpoint refused the credential: {e.status} {e.reason}; "
+                              f"check <secrets-dir>/finra.env") from e
+            raise
         month = today_utc().strftime("%Y-%m")
         if ctx.data_dir is None:
             return "a token taken; no data dir, so no tally"

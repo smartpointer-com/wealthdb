@@ -415,8 +415,9 @@ coding against:
   path's `ReadDeviceIdentityRegistrationChallenge.v1`.
 
 `login --check` reads the profile's own `device-id` cookie and reports
-it: **exit 0 when the device is registered, 1 when it is not**. It makes no
-navigation and no call to the source (§L).
+it: **exit 0 when the device is registered, 1 when it is not**, and 3 when
+the cookie jar is there but cannot be read. It makes no navigation and no
+call to the source (§L).
 
 ### §H — Further surfaces
 

@@ -349,12 +349,18 @@ def _wait_for_update(client: plaidapi.Client, link_token: str, *,
 
 # ---- reporting ---------------------------------------------------------------
 
-def report_item(client: plaidapi.Client, item: items.Item) -> bool:
+def report_item(client: plaidapi.Client, item: items.Item) -> bool | None:
     """Ask Plaid for the Item's state, print it, and return whether the
-    Item is usable. This is the proof a token works: one free read."""
+    Item is usable. This is the proof a token works: one free read. True
+    when it is usable. False when Plaid refuses the Item or reports an
+    error on it. None when Plaid gave no verdict: no answer, a transient
+    error, or an answer that is no Plaid error."""
     try:
         doc = client.item_get(item.access_token)
     except plaidapi.PlaidError as e:
+        if not e.refusal:
+            say(f"{item.name}: no verdict from Plaid: {e}")
+            return None
         say(f"{item.name}: Plaid refuses the Item: {e}")
         hint = items.remedy(item, e.error_code, e.error_type)
         if hint:
@@ -362,7 +368,7 @@ def report_item(client: plaidapi.Client, item: items.Item) -> bool:
         return False
     except plaidapi.TransportError as e:
         say(f"{item.name}: no answer from Plaid: {e}")
-        return False
+        return None
     state = doc.get("item") or {}
     error = state.get("error")
     if not error:

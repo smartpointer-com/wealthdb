@@ -256,7 +256,10 @@ login.py [--state-path PATH] [--check] [--max-otp-attempts N]
   the existing state file, restores the cookie jar, hits the
   landmark probe, and prints `ALIVE` / `DEAD` / `MISSING` on stdout.
   Exit codes: 0 (ALIVE), and 6 for MISSING and DEAD (a login is
-  needed, `collectorkit.cli.EXIT_NEEDS_PERSON`).
+  needed, `collectorkit.cli.EXIT_NEEDS_PERSON`). DEAD is a 401, a 403
+  or a redirect. A probe that gets no answer it can read (a network
+  error, a timeout, a 5xx, another status) prints none of them and exits 3
+  (`collectorkit.cli.EXIT_NO_VERDICT`).
 - `--max-otp-attempts` — how many OTP submissions before giving up
   (default 3). The prompt has no deadline: `input()` blocks on stdin
   until a code arrives.

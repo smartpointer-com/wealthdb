@@ -24,7 +24,7 @@ Subcommands:
                       challenge control: exposes VNC for a by-hand sign-in.
   login [args...]     Folds into download (the session dies with Firefox,
                       §F). `login --check` probes a session read-only
-                      (exit 0 alive / 1 dead).
+                      (exit 0 alive / 1 dead / 3 no verdict).
   load [args...]      Ingest bronze into the SQLite silver (accounts,
                       transactions, statements). --force rebuilds from all
                       bronze.
@@ -82,7 +82,7 @@ Subcommands:
                       challenge control: exposes VNC for a by-hand sign-in.
   login [args...]     Folds into download (the session dies with Firefox,
                       §F). `login --check` probes a session read-only
-                      (exit 0 alive / 1 dead).
+                      (exit 0 alive / 1 dead / 3 no verdict).
   load [args...]      Ingest bronze into the SQLite silver (accounts,
                       transactions, statements). --force rebuilds from all
                       bronze.

@@ -56,7 +56,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--check", action="store_true",
         help="Probe the app keys and the stored Items, and change nothing. "
              "Exit 0 when Plaid accepts the keys, an Item is linked, and "
-             "every Item is healthy.")
+             "every Item is healthy. Exit 3 when Plaid gives no verdict: "
+             "no answer, a fault on its side or a rate limit. Exit 1 "
+             "otherwise.")
     link.add_country_codes(
         p, "With --check: the countries the app-key probe asks about.")
     cli.add_standard_args(p, verb="login")
@@ -129,16 +131,26 @@ def settle_all(args: argparse.Namespace, environment: str) -> int:
 
 def check(args: argparse.Namespace, client: plaidapi.Client) -> int:
     """`login --check`: the app keys, then each Item, in one environment,
-    then the sign-ins left open."""
+    then the sign-ins left open. The exit code:
+
+    - 1 when Plaid refuses the keys or an Item, an Item has an error, no
+      Item is linked, or a token file cannot be read;
+    - 3 (no verdict) when none of these holds, but Plaid gave no verdict
+      on the keys or an Item: no answer, a transient error, or an answer
+      that is no Plaid error;
+    - 0 otherwise."""
     environment = client.environment
     try:
         client.institutions_first(args.country_codes)
     except plaidapi.PlaidError as e:
+        if not e.refusal:
+            say(f"{environment}: no verdict from Plaid on the app keys: {e}")
+            return cli.EXIT_NO_VERDICT
         say(f"{environment}: Plaid rejects the app keys: {e}")
-        return 1
+        return cli.EXIT_FAILED
     except plaidapi.TransportError as e:
         say(f"{environment}: no answer from Plaid: {e}")
-        return 1
+        return cli.EXIT_NO_VERDICT
     say(f"{environment}: Plaid accepts the app keys")
     names = [args.item] if args.item else None
     linked, unreadable = items.select(args.secrets_dir, environment, names)
@@ -148,7 +160,7 @@ def check(args: argparse.Namespace, client: plaidapi.Client) -> int:
         say(f"no {environment} Item is linked; "
             f"{items.command('link --item NAME', environment)} links one")
     # Every Item is reported, including the ones after a failing one.
-    healthy = all([link.report_item(client, i) for i in linked])
+    verdicts = [link.report_item(client, i) for i in linked]
     # A sign-in left open is no fault of an Item, so it is listed and
     # leaves the exit status alone.
     left, damaged = items.open_sign_ins(args.secrets_dir, environment, names)
@@ -161,7 +173,11 @@ def check(args: argparse.Namespace, client: plaidapi.Client) -> int:
         collect = os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect")
         say(f"{items.command(f'{collect} plaid banks', environment)} "
             f"lists the linked banks and where their data stands")
-    return 0 if linked and healthy and not unreadable else 1
+    if not linked or unreadable or any(v is False for v in verdicts):
+        return cli.EXIT_FAILED
+    if None in verdicts:
+        return cli.EXIT_NO_VERDICT
+    return cli.EXIT_OK
 
 
 def main(argv: list[str] | None = None) -> int:

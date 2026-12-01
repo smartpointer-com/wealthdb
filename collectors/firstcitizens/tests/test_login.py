@@ -6,10 +6,12 @@ Synthetic values only.
 """
 from __future__ import annotations
 
+import contextlib
 import sys
 from pathlib import Path
 
 import pytest
+from collectorkit import cli
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -359,3 +361,62 @@ def test_no_q2_button_is_no_gesture():
     host = _Q2Btn(_Button(present=False), present=False)
     assert login._click_q2btn(host) is False
     assert host.events == []
+
+
+# ============================================================
+# login --check: trusted, refused, or no verdict
+# ============================================================
+
+class _CheckContext:
+    def on(self, _event, _handler):
+        pass
+
+
+@pytest.fixture
+def check(monkeypatch):
+    """run_check on a stub browser. `run(submitted, state, status,
+    launch_error)` sets what the front half returns, the outcome the poll
+    reads, and the logonUser status the watcher saw."""
+    def run(*, submitted=True, state=None, status=None, launch_error=None):
+        @contextlib.contextmanager
+        def browser(_profile_dir, fresh=False):
+            if launch_error is not None:
+                raise launch_error
+            yield _CheckContext(), _StubPage()
+
+        def outcome(_context, _page, watch):
+            watch.status = status
+            return state
+        monkeypatch.setattr(login, "camoufox", browser)
+        monkeypatch.setattr(login, "_reveal_prefill_submit",
+                            lambda _page, _args: submitted)
+        monkeypatch.setattr(login, "_await_outcome", outcome)
+        return login.run_check(login.parse_args(["--check"]))
+    return run
+
+
+def test_the_check_reads_a_signed_in_logon_as_trusted(check):
+    assert check(state="authed", status=200) == cli.EXIT_OK
+
+
+@pytest.mark.parametrize("state,status", [
+    ("mfa", 203),
+    (None, 401),
+    (None, 403),
+])
+def test_the_check_reads_a_challenge_or_a_refusal_as_dead(check, state,
+                                                          status):
+    assert check(state=state, status=status) == cli.EXIT_FAILED
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"state": None, "status": None},
+    {"state": None, "status": 503},
+    {"submitted": False},
+    {"launch_error": RuntimeError("synthetic launch failure")},
+], ids=["no outcome", "a 5xx", "form not submitted", "browser did not start"])
+def test_the_check_gives_no_verdict_when_it_cannot_tell(check, kwargs):
+    # No network, an outage or a page that never offered the form says
+    # nothing about the device trust. A 1 would send a person to sign in
+    # with a Secure Access Code for nothing.
+    assert check(**kwargs) == cli.EXIT_NO_VERDICT

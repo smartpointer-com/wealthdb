@@ -251,6 +251,21 @@ def is_post_auth_url(url: str) -> bool:
     return url.startswith("https://client.schwab.com/app/")
 
 
+def is_signin_url(url: str) -> bool:
+    """True for a Schwab sign-in page: a schwab.com path that names a
+    login, or a `SessionTimeOut` query. A dead session's Account Summary
+    redirects to one (`…/Login?SessionTimeOut=y`)."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    host = parts.netloc.lower()
+    if not (host == "schwab.com" or host.endswith(".schwab.com")):
+        return False
+    return ("login" in parts.path.lower()
+            or "sessiontimeout=" in parts.query.lower())
+
+
 # The login + 2FA flow runs on Schwab's gateway SPA
 # (sws-gateway*.schwab.com — this flow sees the sws-gateway-nr host,
 # schwab-api's OAuth flow sws-gateway). When the gateway ends a session
