@@ -105,9 +105,25 @@ class RedactUrlTest(unittest.TestCase):
         self.assertEqual(debugcap.redact_url(url), url)
 
     def test_unparseable_url_is_dropped_not_guessed_at(self):
-        # A string we cannot parse is exactly where a naive mask would miss,
+        # A string we cannot parse is exactly where a naive mask could miss,
         # so drop it whole rather than write something we did not understand.
         self.assertEqual(debugcap.redact_url("http://[oops"), debugcap.REDACTED)
+
+    def test_masks_a_token_in_a_url_handed_on_as_a_value(self):
+        # A sign-in hands the page on in `next=`, and that page can hold
+        # the token; no parameter name marks it.
+        out = debugcap.redact_url(
+            "https://x.invalid/login?next=https%3A%2F%2Fapp.invalid%2Fcb"
+            "%3Ftoken%3DLEAKME&lang=de")
+        self.assertNotIn("LEAKME", out)
+        self.assertIn("lang=de", out)
+        out = debugcap.redact_url(
+            "https://x.invalid/#next=HTTPS://app.invalid/cb#access_token=LEAKME")
+        self.assertNotIn("LEAKME", out)
+
+    def test_a_url_with_nothing_to_mask_keeps_its_spelling(self):
+        url = "https://x.invalid/a?q=a+b%20c&next=https%3A%2F%2Fapp.invalid%2F"
+        self.assertEqual(debugcap.redact_url(url), url)
 
 
 class SecretRedactorTest(unittest.TestCase):
@@ -1300,6 +1316,28 @@ class RedactBodyTest(unittest.TestCase):
                                    debugcap.secret_redactor("EXAMPLESECRET"))
         self.assertEqual(out, f"plain {debugcap.REDACTED} text")
 
+    def test_masks_a_json_body_sent_as_text(self):
+        # navigator.sendBeacon posts its JSON as text/plain.
+        out = debugcap.redact_body(
+            json.dumps({"event": "view", "session": "LEAKMESESSION"}),
+            "text/plain;charset=UTF-8")
+        self.assertNotIn("LEAKMESESSION", out)
+        self.assertIn('"event": "view"', out)
+
+    def test_masks_each_line_of_a_json_lines_body(self):
+        body = ('{"event": "a"}\n'
+                '{"event": "b", "token": "LEAKMETOKEN"}\n')
+        out = debugcap.redact_body(body, "application/x-ndjson")
+        self.assertNotIn("LEAKMETOKEN", out)
+        self.assertTrue(out.startswith('{"event": "a"}\n'))
+        self.assertTrue(out.endswith("\n"))
+        clean = '{"event": "a"}\n{"event": "b"}\n'
+        self.assertEqual(debugcap.redact_body(clean, "application/x-ndjson"), clean)
+
+    def test_a_text_body_that_only_looks_like_json_keeps_its_bytes(self):
+        self.assertEqual(debugcap.redact_body("{not json", "text/plain"),
+                         "{not json")
+
     def test_a_json_body_that_does_not_parse_is_not_mangled(self):
         # Best effort: a body the mime type mislabels keeps its bytes.
         self.assertEqual(
@@ -1443,6 +1481,17 @@ class SafeTextTest(unittest.TestCase):
         out = redact.safe_text("GET http://[bank.test/a?x=SECRETKEY failed")
         self.assertEqual(out, f"GET {redact.REDACTED} failed")
 
+    def test_masks_a_token_in_a_fragment(self):
+        # An implicit grant's redirect, quoted in an error message.
+        out = redact.safe_text(
+            "redirected to https://app.test/cb#access_token=SECRETKEY&state=1 then")
+        self.assertNotIn("SECRETKEY", out)
+        self.assertIn("state=1 then", out)
+
+    def test_masks_a_url_whatever_the_case_of_its_scheme(self):
+        out = redact.safe_text("GET HTTPS://bank.test/a?token=SECRETKEY failed")
+        self.assertNotIn("SECRETKEY", out)
+
     def test_leaks_looks_along_the_chain(self):
         try:
             try:
@@ -1513,6 +1562,29 @@ class RedactHeadersTest(unittest.TestCase):
         self.assertTrue(out["Location"].startswith(
             "https://app.example.invalid/#access_token="))
         self.assertTrue(out["refresh"].startswith("0; url=https://"))
+
+    def test_masks_a_relative_redirect_whole(self):
+        # A relative Location is one URL: its own token goes, though it
+        # also names an absolute URL in its query.
+        out = debugcap.redact_headers({
+            "Location": "/cb?token=LEAKME&next=https://app.invalid/x"})
+        self.assertNotIn("LEAKME", out["Location"])
+        self.assertTrue(out["Location"].startswith("/cb?token="))
+
+    def test_a_comma_in_a_url_does_not_end_it(self):
+        out = debugcap.redact_headers({
+            "link": '<https://x.invalid/p?ids=1,2&token=LEAKME>; rel="next", '
+                    '<https://x.invalid/q>; rel="last"',
+            "refresh": "0; url=https://x.invalid/p?a=1,2&token=LEAKME"})
+        for name, value in out.items():
+            with self.subTest(name):
+                self.assertNotIn("LEAKME", value)
+        self.assertIn('rel="next", <https://x.invalid/q>; rel="last"', out["link"])
+
+    def test_masks_a_url_whatever_the_case_of_its_scheme(self):
+        out = debugcap.redact_headers(
+            {"Link": "<HTTPS://x.invalid/p?sig=LEAKME>; rel=next"})
+        self.assertNotIn("LEAKME", out["Link"])
 
     def test_empty_and_unmappable_inputs_are_safe(self):
         self.assertEqual(debugcap.redact_headers(None), {})

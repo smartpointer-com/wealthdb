@@ -74,16 +74,38 @@ _FRAGMENT_PAIR_RE = re.compile(r"(?P<name>[^=&?;/#]+)=(?P<value>[^&;]*)")
 
 # Response headers whose value is a URL, or holds one. A redirect is how a
 # sign-in hands its token to the next page, so the URL it names is masked
-# like any recorded URL.
+# like any recorded URL. Location and Content-Location are one URL, which
+# may be relative; Refresh and Link hold URLs among other words.
 _URL_HEADERS = frozenset({"location", "content-location", "refresh", "link"})
-_EMBEDDED_URL_RE = re.compile(r"https?://[^\s<>\"',]+")
+_ONE_URL_HEADERS = frozenset({"location", "content-location"})
+
+# An absolute URL written among other text, any case of its scheme. A comma
+# belongs to a URL (`?ids=1,2&token=…`): a Link header's URLs end at their
+# `>`, and a URL in prose ends at a blank.
+_EMBEDDED_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
+
+# A value that is itself an absolute URL: a page handed on as `next=` or
+# `redirect_uri=`, or posted in a body.
+_URL_VALUE_RE = re.compile(r"^https?://", re.I)
+
+# An absolute URL in a message, any case of its scheme, up to a blank.
+_TEXT_URL_RE = re.compile(r"https?://\S+", re.I)
+
+
+def _mask_value(name: str, value: str) -> str:
+    """A query or fragment value as it is recorded: masked whole when its
+    name marks a credential, masked as a URL when it is one."""
+    if name.lower() in _SECRET_PARAMS:
+        return REDACTED
+    if _URL_VALUE_RE.match(value):
+        return redact_url(value)
+    return value
 
 
 def _mask_fragment(fragment: str) -> str:
     def mask(m):
-        if m["name"].lower() in _SECRET_PARAMS:
-            return f"{m['name']}={REDACTED}"
-        return m.group(0)
+        value = _mask_value(m["name"], m["value"])
+        return m.group(0) if value == m["value"] else f"{m['name']}={value}"
     return _FRAGMENT_PAIR_RE.sub(mask, fragment)
 
 
@@ -92,9 +114,11 @@ def redact_url(url: str) -> str:
     and in the fragment.
 
     Keeps the parameter NAME — that a request carried an `api_key` is the
-    diagnostic; its value is the secret. A URL that cannot be parsed is
-    dropped entirely rather than guessed at: an unparseable string is
-    precisely the case where a naive mask could miss.
+    diagnostic; its value is the secret. A value that is itself a URL is
+    masked the same way, so a page handed on in `next=` keeps no token
+    either. A URL with nothing to mask keeps its spelling. One that cannot
+    be parsed is dropped entirely rather than guessed at: an unparseable
+    string is precisely the case where a naive mask could miss.
     """
     try:
         parts = urllib.parse.urlsplit(url)
@@ -105,9 +129,9 @@ def redact_url(url: str) -> str:
     query = parts.query
     if query:
         pairs = urllib.parse.parse_qsl(query, keep_blank_values=True)
-        query = urllib.parse.urlencode(
-            [(k, REDACTED if k.lower() in _SECRET_PARAMS else v)
-             for k, v in pairs])
+        masked = [(k, _mask_value(k, v)) for k, v in pairs]
+        if masked != pairs:
+            query = urllib.parse.urlencode(masked)
     fragment = _mask_fragment(parts.fragment)
     if query == parts.query and fragment == parts.fragment:
         return url
@@ -115,12 +139,13 @@ def redact_url(url: str) -> str:
         parts._replace(query=query, fragment=fragment))
 
 
-def _redact_url_header(value):
-    """A URL-valued header with every URL in it masked: a bare (possibly
-    relative) `Location`, or URLs embedded in a `Refresh` / `Link` value."""
+def _redact_url_header(name, value):
+    """A URL-valued header with every URL in it masked: `Location` and
+    `Content-Location` as the one URL they are, relative or not, and the
+    URLs written in a `Refresh` or `Link` value."""
     if not isinstance(value, str):
         return value
-    if "://" not in value:
+    if str(name).lower() in _ONE_URL_HEADERS or "://" not in value:
         return redact_url(value)
     return _EMBEDDED_URL_RE.sub(lambda m: redact_url(m.group(0)), value)
 
@@ -137,8 +162,8 @@ def safe_error(exc: BaseException) -> str:
 
     This keeps what diagnoses (the exception class and its first line,
     which carries the failure and the timeout) and drops what leaks
-    (everything from the call log on), then masks credential-bearing query
-    parameters in whatever URL survives.
+    (everything from the call log on), then masks the credential-bearing
+    parameters of whatever URL survives, in its query and its fragment.
     """
     first = safe_text(str(exc).split("\n", 1)[0]).strip()
     return f"{type(exc).__name__}: {first}" if first else type(exc).__name__
@@ -156,22 +181,7 @@ def safe_text(text: str) -> str:
     if marker >= 0:
         text = text[:marker].rstrip()
 
-    def mask(m):
-        url = m.group(0)
-        return redact_url(url) if _carries_secret(url) else url
-
-    return re.sub(r"https?://\S+", mask, text)
-
-
-def _carries_secret(url: str) -> bool:
-    """Whether redact_url would mask a parameter of `url` (or the whole
-    of a URL it cannot parse)."""
-    try:
-        query = urllib.parse.urlsplit(url).query
-    except ValueError:
-        return True
-    return any(k.lower() in _SECRET_PARAMS
-               for k, _ in urllib.parse.parse_qsl(query, keep_blank_values=True))
+    return _TEXT_URL_RE.sub(lambda m: redact_url(m.group(0)), text)
 
 
 def _chain(exc: BaseException) -> list[BaseException]:
@@ -247,7 +257,7 @@ def redact_headers(headers) -> dict:
     except AttributeError:
         return {}
     return {k: (REDACTED if k.lower() in _SECRET_HEADERS
-                else _redact_url_header(v) if k.lower() in _URL_HEADERS
+                else _redact_url_header(k, v) if k.lower() in _URL_HEADERS
                 else v)
             for k, v in items}
 
@@ -289,7 +299,24 @@ def _mask_har_pairs(pairs, names, found) -> None:
             pair["value"] = REDACTED
 
 
-_URL_VALUE_RE = re.compile(r"^https?://", re.I)
+def _url_secrets(url: str) -> list[str]:
+    """The credential values written in `url`: those its parameter names
+    mark, in its query and its fragment, and those of the URLs written as
+    its values. Empty for a URL that cannot be parsed."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return []
+    pairs = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    pairs += [(m["name"], m["value"])
+              for m in _FRAGMENT_PAIR_RE.finditer(parts.fragment)]
+    out = []
+    for name, value in pairs:
+        if name.lower() in _SECRET_PARAMS:
+            out.append(value)
+        elif _URL_VALUE_RE.match(value):
+            out += _url_secrets(value)
+    return out
 
 
 def _mask_url_value(value, found):
@@ -303,15 +330,7 @@ def _mask_url_value(value, found):
     """
     if not isinstance(value, str) or not _URL_VALUE_RE.match(value):
         return None
-    try:
-        parts = urllib.parse.urlsplit(value)
-    except ValueError:
-        return None
-    secrets = [v for k, v in urllib.parse.parse_qsl(parts.query,
-                                                    keep_blank_values=True)
-               if k.lower() in _SECRET_PARAMS]
-    secrets += [m["value"] for m in _FRAGMENT_PAIR_RE.finditer(parts.fragment)
-                if m["name"].lower() in _SECRET_PARAMS]
+    secrets = _url_secrets(value)
     if not secrets:
         return None
     for secret in secrets:
@@ -399,27 +418,54 @@ def _mask_urlencoded(text: str, found) -> str | None:
     return "&".join(out) if hit else None
 
 
+def _mask_json_text(text: str, found) -> str | None:
+    """A JSON body with its credential-named members masked: one document,
+    or one per line (NDJSON, a telemetry or log batch). None when it is
+    neither, or names no credential, which leaves the text as it was."""
+    try:
+        body = json.loads(text)
+    except (ValueError, RecursionError):
+        pass
+    else:
+        return json.dumps(body) if _mask_json_secrets(body, found) else None
+    lines = text.splitlines()
+    try:
+        docs = [json.loads(line) if line.strip() else None for line in lines]
+    except (ValueError, RecursionError):
+        return None
+    out, hit = [], False
+    for line, doc in zip(lines, docs, strict=True):
+        if doc is not None and _mask_json_secrets(doc, found):
+            out.append(json.dumps(doc))
+            hit = True
+        else:
+            out.append(line)
+    if not hit:
+        return None
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
 def _mask_body_by_name(text: str, mime, found) -> str:
     """`text` with every field or member a credential NAME selects masked,
     recording what was masked in `found`.
 
     The body's own syntax says what the names are: a form's field names, a
-    JSON object's keys. A body in neither shape has no names to read; only
-    the URLs written in it are masked, by their own parameter names, and
-    the rest is left to the value-based mask.
+    JSON object's keys. JSON is read as JSON whatever type the body was
+    sent as: `navigator.sendBeacon` posts it as text/plain, and a batch
+    holds one document per line. A body in neither shape has no names to
+    read; only the URLs written in it are masked, by their own parameter
+    names, and the rest is left to the value-based mask.
     """
     kind = str(mime or "").lower()
     if "urlencoded" in kind:
         masked = _mask_urlencoded(text, found)
         return text if masked is None else masked
-    if "json" in kind:
-        try:
-            body = json.loads(text)
-        except (ValueError, RecursionError):
+    if "json" in kind or text.lstrip()[:1] in ("{", "["):
+        masked = _mask_json_text(text, found)
+        if masked is not None:
+            return masked
+        if "json" in kind:
             return text
-        if _mask_json_secrets(body, found):
-            return json.dumps(body)
-        return text
     return _EMBEDDED_URL_RE.sub(
         lambda m: _mask_url_value(m.group(0), found) or m.group(0), text)
 
@@ -505,7 +551,7 @@ def _redact_har_entry(entry: dict, redact) -> None:
             if isinstance(pair, dict):
                 pair["value"] = clean(pair.get("value"))
                 if str(pair.get("name", "")).lower() in _URL_HEADERS:
-                    pair["value"] = _redact_url_header(pair["value"])
+                    pair["value"] = _redact_url_header(pair["name"], pair["value"])
     # Both fields on both halves. The spec puts `url` on the request and
     # `redirectURL` on the response, but a recorder that also writes the
     # other spelling would otherwise leave a URL — and the hop carrying a
