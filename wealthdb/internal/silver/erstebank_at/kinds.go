@@ -2,6 +2,7 @@ package erstebankat
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/bank"
@@ -37,16 +38,22 @@ func txKind(r bank.Row, card bool) (kind canonical.TxKind, known, resign bool) {
 //
 // BANKFEE is the account-closing entry (Abschluss), which carries the
 // account fee, the interest either way, and the capital-gains tax withheld
-// on credit interest. Its text tells them apart: KESt (Kapitalertragsteuer)
-// marks the tax, Zins the interest, and anything else is a fee.
+// on credit interest, as a row each or as one row that lists them. A row
+// that names one part takes its kind: KESt (Kapitalertragsteuer) is the
+// tax, Zins the interest, and anything else a fee. A row that names more
+// than one part books their sum, so its sign sets the kind: interest when
+// it credits the account (interest net of the tax), a fee when it charges
+// it.
 func checkingTxKind(txType, text string, amt canonical.Decimal) (canonical.TxKind, bool) {
 	if txType == "BANKFEE" {
-		t := strings.ToUpper(text)
-		switch {
-		case strings.Contains(t, "KEST"):
-			return canonical.TxKindTax, true
-		case strings.Contains(t, "ZINS"):
+		tax, interest, fee := closingParts(text)
+		switch n := btoi(tax) + btoi(interest) + btoi(fee); {
+		case n > 1 && amt.IsNegative():
+			return canonical.TxKindFee, true
+		case n > 1, interest:
 			return canonical.TxKindInterest, true
+		case tax:
+			return canonical.TxKindTax, true
 		default:
 			return canonical.TxKindFee, true
 		}
@@ -56,6 +63,36 @@ func checkingTxKind(txType, text string, amt canonical.Decimal) (canonical.TxKin
 		return canonical.TxKindWithdrawal, known
 	}
 	return canonical.TxKindDeposit, known
+}
+
+// closingParts says which parts of an account closing a text names: the
+// tax (KESt), interest (a word with Zins, but not the Zinsen of "KESt auf
+// Zinsen", which the tax is levied on), and the account fee
+// (Kontoführung, Entgelt, Spesen, Gebühr).
+func closingParts(text string) (tax, interest, fee bool) {
+	words := strings.FieldsFunc(strings.ToUpper(text), func(r rune) bool {
+		return !unicode.IsLetter(r)
+	})
+	for i, w := range words {
+		switch {
+		case strings.HasPrefix(w, "KEST"):
+			tax = true
+		case strings.Contains(w, "ZINS"):
+			levied := i >= 2 && words[i-1] == "AUF" && strings.HasPrefix(words[i-2], "KEST")
+			interest = interest || !levied
+		case strings.HasPrefix(w, "KONTOFÜHRUNG"), strings.HasPrefix(w, "ENTGELT"),
+			strings.HasPrefix(w, "SPESEN"), strings.HasPrefix(w, "GEBÜHR"):
+			fee = true
+		}
+	}
+	return tax, interest, fee
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // cardTxKind maps a card row and reports whether its type was recognised.

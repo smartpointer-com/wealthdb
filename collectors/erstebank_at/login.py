@@ -377,6 +377,14 @@ def _drive_to_push(context, page, watch: Watch, args) -> bool:
         return False
     if not appeared or not (code or watch.token):
         _capture(page, args, "no-push-screen")
+        if _withdraw_push(page):
+            log.error("the comparison code did not appear within %ds, so "
+                      "the run withdrew its push with the wait screen's "
+                      "cancel link. Do not approve a push for this sign-in: "
+                      "this run shows no code to compare. Re-run to send a "
+                      "new one, or use vnc-login. (DOM captured with "
+                      "--debug.)", CHALLENGE_SCREEN_TIMEOUT_S)
+            return False
         log.error("the push wait screen with its comparison code did not "
                   "appear within %ds. A push may have been sent. Do not "
                   "approve it: this run shows no code to compare. Re-run "
@@ -391,6 +399,22 @@ def _drive_to_push(context, page, watch: Watch, args) -> bool:
     return True
 
 
+def _withdraw_push(page) -> bool:
+    """Withdraw a push this run sent and no one approved, with the wait
+    screen's own cancel link (DESIGN §B), so that it is not left pending
+    once the run has stopped. One click, never repeated. True when the link
+    was shown and took the click; a failure here never makes the run end
+    worse."""
+    try:
+        link = page.locator(george.SEL_CANCEL).first
+        if not link.is_visible():
+            return False
+        link.click(timeout=5_000)
+    except Exception:  # noqa: BLE001 - the run is stopping either way
+        return False
+    return True
+
+
 def authenticate(context, page, watch: Watch, *, args, cli_mfa: bool,
                  mfa_timeout: int = MFA_TIMEOUT_S) -> str | None:
     """Take a sign-in to a working bearer and return it, or None.
@@ -401,7 +425,9 @@ def authenticate(context, page, watch: Watch, *, args, cli_mfa: bool,
       VNC.
 
     Either way the wait ends on a working bearer (`probe`), on the page's
-    own error text, or on `mfa_timeout`."""
+    own error text, or on `mfa_timeout`. A terminal sign-in that ends
+    without a bearer, an interrupt included, withdraws the push it sent
+    (`_withdraw_push`)."""
     if cli_mfa:
         if not _drive_to_push(context, page, watch, args):
             return None
@@ -411,18 +437,25 @@ def authenticate(context, page, watch: Watch, *, args, cli_mfa: bool,
                       timeout=60_000)
         log.info("Sign in over VNC (user name, then the push) — waiting up "
                  "to %ds.", mfa_timeout)
-    token = _wait_for_token(context, page, watch, mfa_timeout,
-                            watch_errors=cli_mfa)
+    try:
+        token = _wait_for_token(context, page, watch, mfa_timeout,
+                                watch_errors=cli_mfa)
+    except BaseException:
+        if cli_mfa:
+            _withdraw_push(page)
+        raise
     if token is None:
         _capture(page, args, "not-signed-in")
         error = read_error(page)
         if error:
             log.error("George ended the sign-in: %s", _shown(error))
         else:
+            withdrawn = cli_mfa and _withdraw_push(page)
             log.error("no working session within %ds (last push status: "
-                      "%s). Re-run to send a new push, or use vnc-login. "
+                      "%s)%s. Re-run to send a new push, or use vnc-login. "
                       "(DOM captured with --debug.)", mfa_timeout,
-                      watch.push_status or "unknown")
+                      watch.push_status or "unknown",
+                      "; the run withdrew its push" if withdrawn else "")
         return None
     log.info("signed in")
     return token

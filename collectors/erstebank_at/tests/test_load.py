@@ -188,7 +188,12 @@ def test_transaction_row_reads_vienna_dates_and_card_signs():
                                _tx("k1", date(2026, 1, 13), -2500, -2500))
     assert row["posted_at"] == _epoch(date(2026, 1, 13))
     assert row["amount"] == -25.0 and row["balance"] == 25.0
-    assert row["reference"] == "ref one ref two"
+    assert row["purpose"] == "ref one ref two"
+    assert row["reference"] is None
+    referenced = {**_tx("r1", date(2026, 1, 13), -100, 0),
+                  "reference": "Synthetic Reference 01"}
+    assert load.transaction_row(IBAN, load.KIND_CHECKING, referenced)[
+        "reference"] == "Synthetic Reference 01"
     assert row["counterparty"] == "Synthetic Partner"
     pos = {**_tx("p1", date(2026, 1, 13), -100, 0), "partnerName": None,
            "merchantName": "Synthetic Merchant"}
@@ -374,3 +379,28 @@ def test_a_product_without_history_loads_without_a_ledger(tmp_path):
     assert _load(tmp_path) == 0
     db = _db(tmp_path)
     assert db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 2
+
+
+def test_migration_2_names_the_purpose_and_fills_the_reference():
+    # A silver loaded under schema v1 held the joined lines in `reference`.
+    # v2 names that column `purpose` and fills `reference` from each
+    # row's stored payload.
+    migrations = sorted((Path(load.__file__).parent / "migrations").glob("*.sql"))
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(migrations[0].read_text())
+    payloads = [json.dumps({"id": "t1", "reference": "Synthetic Reference 01"}),
+                json.dumps({"id": "t2"}),
+                json.dumps({"id": "t3", "reference": {"not": "text"}})]
+    for i, payload in enumerate(payloads, 1):
+        conn.execute("INSERT INTO transactions (txn_id, account_external_id,"
+                     " posted_at, amount, reference, snapshot_at, payload)"
+                     " VALUES (?, ?, 0, 1, ?, 0, ?)",
+                     (f"t{i}", IBAN, f"lines {i}", payload))
+    for script in migrations[1:]:
+        conn.executescript(script.read_text())
+    rows = conn.execute("SELECT txn_id, purpose, reference FROM transactions"
+                        " ORDER BY txn_id").fetchall()
+    assert rows == [("t1", "lines 1", "Synthetic Reference 01"),
+                    ("t2", "lines 2", None), ("t3", "lines 3", None)]
+    assert conn.execute("SELECT MAX(silver_schema_version) FROM schema_meta"
+                        ).fetchone() == (2,)

@@ -113,9 +113,11 @@ real push, `--dry-run` included. Run it deliberately and never in quick
 succession.
 
 Approve a push only when it shows the code the terminal printed. A run
-that exits with "A push may have been sent" printed no code to compare.
-Do not approve that push. Re-run once it has lapsed
-([DESIGN.md](DESIGN.md) §B).
+that cannot show the code, or stops before the approval, withdraws its
+push with the wait screen's cancel link. Do not approve a push for that
+run. A run that exits with "A push may have been sent" could not
+withdraw it. Do not approve that push either, and re-run once it has
+lapsed ([DESIGN.md](DESIGN.md) §B).
 
 `download` exits 0 when the run is whole, 4 when it came back short
 (a history read only in part, a statement listing or PDF that failed),

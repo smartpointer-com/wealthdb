@@ -172,6 +172,7 @@ def transaction_row(account: str, kind: str, row: dict) -> dict | None:
         balance = _negate(balance)
     texts = row.get("additionalTexts")
     lines = texts.get("lineItems") if isinstance(texts, dict) else None
+    reference = row.get("reference")
     return {
         "txn_id": str(txn_id),
         "account_external_id": account,
@@ -185,7 +186,8 @@ def transaction_row(account: str, kind: str, row: dict) -> dict | None:
         "direction": row.get("txDirection"),
         "description": row.get("title"),
         "counterparty": row.get("partnerName") or row.get("merchantName"),
-        "reference": " ".join(str(x) for x in lines if x) if lines else None,
+        "purpose": " ".join(str(x) for x in lines if x) if lines else None,
+        "reference": reference if isinstance(reference, str) and reference else None,
         "payload": row,
     }
 
@@ -316,7 +318,7 @@ _ACCOUNT_COLUMNS = ("snapshot_at", "account_external_id", "account_kind",
 _TXN_COLUMNS = ("txn_id", "account_external_id", "posted_at", "value_at",
                 "amount", "currency", "balance", "balance_relevant",
                 "tx_type", "direction", "description", "counterparty",
-                "reference", "snapshot_at", "payload")
+                "purpose", "reference", "snapshot_at", "payload")
 _STATEMENT_COLUMNS = ("account_external_id", "statement_id",
                       "statement_kind", "period_start", "period_end",
                       "statement_date", "snapshot_at", "payload")

@@ -105,6 +105,11 @@ class Locator:
 
     def click(self, timeout=None):
         self.page.clicked.append(self.selector)
+        if self.selector == george.SEL_CANCEL:
+            if self.page.cancel_raises:
+                raise TimeoutError("the cancel click timed out")
+            self.page.state = "cancelled"
+            return
         if self.selector == george.SEL_SUBMIT:
             self.page.submit()
             if self.page.click_raises:
@@ -131,13 +136,16 @@ class SignInPage:
     from `code_after` ticks on), then (after `approve_after` ticks) the
     redirect. With `error` the wait screen shows that text at once; with
     `error_later` too, it shows the code first and the text in place of
-    the redirect."""
+    the redirect. The wait screen's cancel link ends the push; with
+    `cancel_raises` its click raises."""
 
     def __init__(self, *, approve_after=3, code_after=0, error=None,
                  error_later=False, silent=False, click_raises=False,
-                 submit_button=True, vanish_after_fill=False):
+                 submit_button=True, vanish_after_fill=False,
+                 cancel_raises=False):
         self.silent = silent
         self.click_raises = click_raises
+        self.cancel_raises = cancel_raises
         self.submit_button = submit_button
         self.vanish_after_fill = vanish_after_fill
         self.pressed = []
@@ -185,7 +193,7 @@ class SignInPage:
         if self.state == "push":
             if self.error and not self.error_later:
                 return {"#error": self.error}
-            screen = {george.SEL_USER: ""}
+            screen = {george.SEL_USER: "", george.SEL_CANCEL: "Abbrechen"}
             if self.ticks - self.push_at >= self.code_after:
                 screen[george.SEL_VERIFICATION_CODE] = "Q7X2"
             return screen
@@ -435,6 +443,50 @@ def test_no_approval_times_out(tmp_path, caplog):
                                mfa_timeout=1)
     assert token is None
     assert "no working session within 1s" in caplog.text
+    # The push it sent is withdrawn, not left pending.
+    assert page.clicked.count(george.SEL_CANCEL) == 1
+    assert "the run withdrew its push" in caplog.text
+
+
+# --- a push no one approved is withdrawn ----------------------------------
+
+def test_a_wait_screen_without_its_code_withdraws_the_push(
+        tmp_path, caplog, monkeypatch):
+    monkeypatch.setattr(login, "CHALLENGE_SCREEN_TIMEOUT_S", 1)
+    page = SignInPage(code_after=10 ** 9, approve_after=10 ** 9)
+    assert _sign_in(tmp_path, page) is None
+    assert page.clicked.count(george.SEL_CANCEL) == 1
+    assert "Push sent" not in caplog.text
+    assert "the run withdrew its push with the wait screen's cancel link" in caplog.text
+    assert "Do not approve a push for this sign-in" in caplog.text
+
+
+def test_an_interrupted_wait_withdraws_the_push(tmp_path):
+    class Interrupted(SignInPage):
+        def wait_for_timeout(self, ms):
+            super().wait_for_timeout(ms)
+            if self.state == "push" and self.ticks - self.push_at >= 2:
+                raise KeyboardInterrupt
+
+    page = Interrupted(approve_after=10 ** 9)
+    with pytest.raises(KeyboardInterrupt):
+        _sign_in(tmp_path, page)
+    assert page.clicked.count(george.SEL_CANCEL) == 1
+
+
+def test_a_withdrawal_that_fails_ends_the_run_as_before(
+        tmp_path, caplog, monkeypatch):
+    monkeypatch.setattr(login, "CHALLENGE_SCREEN_TIMEOUT_S", 1)
+    page = SignInPage(code_after=10 ** 9, approve_after=10 ** 9,
+                      cancel_raises=True)
+    assert _sign_in(tmp_path, page) is None
+    assert "A push may have been sent. Do not approve it" in caplog.text
+
+
+def test_a_push_is_never_withdrawn_once_approved_or_ended(tmp_path):
+    for page in (SignInPage(), SignInPage(error="Synthetic refusal.")):
+        _sign_in(tmp_path, page)
+        assert george.SEL_CANCEL not in page.clicked
 
 
 # --- one push per sign-in -------------------------------------------------
@@ -522,6 +574,8 @@ def test_a_missing_wait_screen_stops_without_asking_for_approval(
     assert "Do not approve it: this run shows no code" in caplog.text
     assert "Re-run once it has lapsed (DESIGN §B)" in caplog.text
     assert "vnc-login" in caplog.text
+    # No wait screen, so no cancel link to withdraw a push with.
+    assert george.SEL_CANCEL not in page.clicked
 
 
 def test_a_refused_candidate_is_probed_once(tmp_path):

@@ -52,24 +52,24 @@ func seed(t *testing.T, db *sql.DB) {
 	account(t, db, loadUnix, card, "credit_card", "Kreditkarte", "…5678", 60.00)
 	exec(`INSERT INTO run_accounts VALUES (?,?), (?,?)`, loadUnix, iban, loadUnix, card)
 
-	tx := func(id, acct string, d int64, amt float64, relevant int, txType, desc, cp, ref, payload string) {
-		// The loader derives the reference from the payload's free-text
+	tx := func(id, acct string, d int64, amt float64, relevant int, txType, desc, cp, purpose, payload string) {
+		// The loader derives the purpose from the payload's free-text
 		// lines, and the adapter reads the memo from the same place.
-		if ref != "" {
+		if purpose != "" {
 			var p map[string]any
 			if err := json.Unmarshal([]byte(payload), &p); err != nil {
 				t.Fatal(err)
 			}
-			p["additionalTexts"] = map[string]any{"lineItems": []string{ref}}
+			p["additionalTexts"] = map[string]any{"lineItems": []string{purpose}}
 			b, err := json.Marshal(p)
 			if err != nil {
 				t.Fatal(err)
 			}
 			payload = string(b)
 		}
-		exec(`INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		exec(`INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			id, acct, d, d, amt, "EUR", nil, relevant, txType, nil,
-			nilIfEmpty(desc), nilIfEmpty(cp), nilIfEmpty(ref), loadUnix, payload)
+			nilIfEmpty(desc), nilIfEmpty(cp), nilIfEmpty(purpose), nil, loadUnix, payload)
 	}
 	cat := func(sub string) string {
 		return `{"categories":[{"mainCategory":"X","subCategory":"` + sub + `"}]}`
@@ -312,6 +312,12 @@ func TestTxKinds(t *testing.T) {
 		{"BANKFEE", "Sollzinsen", neg, canonical.TxKindInterest, true},
 		{"BANKFEE", "Habenzinsen", pos, canonical.TxKindInterest, true},
 		{"BANKFEE", "KESt auf Zinsen", neg, canonical.TxKindTax, true},
+		{"BANKFEE", "KESt", pos, canonical.TxKindTax, true},
+		{"BANKFEE", "Abschluss Kontoführung Habenzinsen KESt", pos, canonical.TxKindInterest, true},
+		{"BANKFEE", "Abschluss Kontoführung Habenzinsen KESt", neg, canonical.TxKindFee, true},
+		{"BANKFEE", "Abschluss Habenzinsen KESt auf Zinsen", pos, canonical.TxKindInterest, true},
+		{"BANKFEE", "Abschluss Sollzinsen Kontoführungsentgelt", neg, canonical.TxKindFee, true},
+		{"BANKFEE", "Abschluss Sollzinsen", neg, canonical.TxKindInterest, true},
 		{"", "", neg, canonical.TxKindWithdrawal, false},
 		{"SOMETHINGNEW", "", pos, canonical.TxKindDeposit, false},
 	}

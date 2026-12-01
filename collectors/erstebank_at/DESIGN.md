@@ -159,10 +159,13 @@ identified: no known vendor's cookie or script name appears.
 - A new sign-in after an unapproved one meets the user-name form and
   fires a new push with a new comparison code. The old push leaves
   nothing behind.
-- A run that submits the form but cannot read the comparison code exits
-  with "A push may have been sent". That push is never approved: the run
-  shows no code to compare it with. It is left to lapse, as above. A
-  re-run after that fires a new push with its own code.
+- A run that sent a push and stops before its approval clicks the wait
+  screen's cancel link once. That covers a comparison code that never
+  appears, the run's own timeout, and an interrupt. Such a push is never
+  approved: the run shows no code to compare it with, or no longer waits
+  for it. A run whose click fails exits with "A push may have been sent",
+  and its push lapses, as above. A re-run fires a new push with its own
+  code.
 - **Completion is a JSON poll.** The page calls
   `POST /sts/secapp/secondfactor?client_id=georgeclient` (no body,
   `X-Requested-With: XMLHttpRequest`) every `pollingIntervalMs` (3000).
@@ -172,8 +175,9 @@ identified: no known vendor's cookie or script name appears.
 - The poll lives on the login host. It touches no authenticated data
   surface, so a collector can read it without disturbing the challenge.
 - Open: the poll's answer for a declined push, and the error text the
-  page shows then. Open: whether a fallback factor exists; the wait
-  screen offers none.
+  page shows then. Open: whether the cancel link also withdraws the push
+  in the George app, or only ends the wait screen. Open: whether a
+  fallback factor exists; the wait screen offers none.
 
 ### §C — The data API and transaction history
 
@@ -328,6 +332,10 @@ point here.
 
 - The push's declined answer (§B). The first run that meets one records
   it; the collector shows the page's own error text.
+- What the cancel link does in the George app (§B).
+- The shape of the account-closing entry: a row for each part (fee,
+  interest, tax), or one row that lists them. The kind rule (§6) reads
+  either.
 - The card history's floor and the invoice listing's cap (§G).
 - Two facts of the card roster (§G): whether George ever pages it, and
   whether a `CREDIT` row's `balance` is negative while money is owed, as
@@ -356,7 +364,7 @@ point here.
   - The user name from the env file is filled into `input#user`, read
     back, and submitted.
   - The comparison code is read from `b#verificationCode` and printed.
-    A run that cannot read it exits and says a push may have been sent
+    A run that cannot read it withdraws its push with the cancel link
     (§B).
   - The wait is five minutes. It ends on a working bearer, on the page's
     own error text (`#errorContainer`, `#error`), shown verbatim, or on
@@ -436,8 +444,15 @@ raiffeisen_at also use.
 - **Transactions.** Both ledgers, keyed by George's row id. Rows without
   `IS_BAL_RELEVANT` book no amount and are left out.
 - **Kinds on checking.** `BANKFEE` is the account-closing entry. Its text
-  sets the kind: `KESt` is tax, `Zins` is interest, anything else is a
-  fee. The other known types are a deposit or a withdrawal by sign.
+  sets the kind:
+  - A row that names one part takes its kind. `KESt` is tax, `Zins` is
+    interest, anything else is a fee. The `Zinsen` of "KESt auf Zinsen"
+    is what the tax is levied on, not a part.
+  - A row that names more than one part (fee words are `Kontoführung`,
+    `Entgelt`, `Spesen`, `Gebühr`) books their sum. It is interest when
+    it credits the account, a fee when it charges it.
+
+  The other known types are a deposit or a withdrawal by sign.
 - **Kinds on a card.** George books every card row as `CREDITCARD`. A
   charge is a purchase. A credit that carries a merchant category code
   (`mcc`) is a refund. A credit without one is the card's repayment.

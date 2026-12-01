@@ -46,6 +46,7 @@ CREATE TABLE transactions (
     direction           TEXT,
     description         TEXT,
     counterparty        TEXT,
+    purpose             TEXT,
     reference           TEXT,
     snapshot_at         INTEGER NOT NULL,
     payload             TEXT    NOT NULL

@@ -40,6 +40,7 @@ SEL_USER = "form#credentials input#user"
 SEL_SUBMIT = "form#credentials #submitButton"
 SEL_COOKIE_CLOSE = "#cookiebutton"           # a notice's "Close", no consent
 SEL_VERIFICATION_CODE = "b#verificationCode"
+SEL_CANCEL = "a#cancelLink"                  # the wait screen's own cancel link
 SEL_ERRORS = ("#errorContainer", "#error")
 
 # The push poll the wait screen runs on its own (§B).

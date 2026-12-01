@@ -57,10 +57,11 @@ view, and a single submit plus a George app approval can move real money
 irreversibly. The George app signs payments with the same push that
 signs the login, so **any push other than the one the sign-in itself
 fired must never be approved**. That push, too, is approved only when it
-shows the comparison code the run printed. A run that exits with "A push
-may have been sent" printed no code. Do not approve that push. Re-run
-only once it has lapsed (DESIGN.md §B). Navigation stays
-allow-list-tight.
+shows the comparison code the run printed. A run that stops before the
+approval withdraws its push with the wait screen's cancel link. A run
+that exits with "A push may have been sent" printed no code and could
+not withdraw it. Do not approve that push. Re-run only once it has
+lapsed (DESIGN.md §B). Navigation stays allow-list-tight.
 
 Allowed — only these surfaces may be driven (all read-only except the
 sign-in itself):
