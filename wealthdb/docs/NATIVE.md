@@ -308,9 +308,9 @@ release:
   Ubuntu 22.04 container.
 - It writes `wealthdb_VERSION_amd64.deb` into FOLDER. FOLDER lies
   under the home folder, which Docker's virtual machine shares.
-- On a Mac with Apple silicon, the container runs under Rosetta, all
+- On a Mac with Apple silicon, the container runs under emulation, all
   but its Go: the Mac's own Go builds the x86-64 engine. Docker must
-  run x86-64 programs (Colima: `--vz-rosetta`).
+  run x86-64 programs, as Colima does by default with QEMU.
 - Two builds of one commit write the same package, byte for byte. Go
   is pinned by digest, the C compiler and libraries are Ubuntu's own,
   and the package's dates are the commit's.

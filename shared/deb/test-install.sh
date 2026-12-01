@@ -10,7 +10,7 @@
 #   - the package removes cleanly.
 # Prints one ok / FAIL line per check and exits 1 when any failed.
 #
-# It needs an x86-64 machine: Rosetta runs the package's apt steps, but
+# It needs an x86-64 machine: emulation runs the package's apt steps, but
 # not its engine. The release check runs it (release-check.yml).
 # WEALTHDB_DEB_DOCKER_CONTEXT is the Docker context, as for build.sh.
 # DEB lives under the home folder, which Docker's VM shares.

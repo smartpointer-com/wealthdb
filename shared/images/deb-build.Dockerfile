@@ -11,7 +11,7 @@
 # The Go is the one of the machine that builds (BUILDPLATFORM). Go's
 # programs are static, so an arm64 Go runs natively in this image where
 # Docker runs arm64 and the rest of the image under emulation; Go's own
-# runtime faults under Rosetta. It builds for x86-64 either way, and Go's
+# runtime faults under QEMU's. It builds for x86-64 either way, and Go's
 # output does not depend on the machine it runs on.
 ARG GO_IMAGE
 ARG UBUNTU=ubuntu:22.04

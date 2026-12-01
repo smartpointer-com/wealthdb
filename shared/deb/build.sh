@@ -18,8 +18,9 @@
 #     compilers link an older C library, so a cross build differs;
 #   - dates: SOURCE_DATE_EPOCH, the commit's time, for dpkg-deb.
 # Where Docker runs arm64 (a Mac with Apple silicon), the image runs
-# under emulation (Colima's Rosetta), all but its Go: the machine's own,
-# which runs natively and builds for x86-64. There the C compiler
+# under emulation (QEMU, which Colima's VM registers by default), all
+# but its Go: the machine's own, which runs natively and builds for
+# x86-64. There the C compiler
 # crashes in about one compile of six, so a failed engine build is tried
 # again, up to ten times; Go keeps what built and compiles the rest.
 #
@@ -63,7 +64,7 @@ echo "build.sh: $image (Ubuntu 22.04, x86-64$emulated)"
 dock build --quiet --provenance=false --platform linux/amd64 \
     --build-arg GO_IMAGE="$go_image" \
     -t "$image" - < "$ROOT/shared/images/deb-build.Dockerfile" >/dev/null ||
-    fail "no build image${emulated:+; Docker must run x86-64 programs here (Colima: --vz-rosetta)}"
+    fail "no build image${emulated:+; Docker must run x86-64 programs here (Colima: binfmt: true)}"
 
 deb="wealthdb_${VERSION}_amd64.deb"
 echo "build.sh: building $deb from $(printf '%.12s' "$commit")"
