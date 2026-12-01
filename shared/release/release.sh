@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# release.sh VERSION [--wait] — walk the release of vVERSION, from the
+# release check to the Homebrew formula. Each run checks every step in
+# order and goes on from the first one not done. A step that needs a
+# person stops the run with what to do; the next run goes on from there.
+# It asks before each push, and pushes nothing else.
+#
+# The steps:
+#   1. the commit: main as GitHub has it, nothing changed here, the notes
+#      written, the version past the last tag;
+#   2. the release check passed on that commit with the version
+#      (.github/workflows/release-check.yml), started by a person;
+#   3. each collector's image of the release is public on GHCR;
+#   4. the signed tag vVERSION;
+#   5. the Debian package and images.lock, both the release check's own
+#      (shared/deb/release-deb.sh);
+#   6. the tag on GitHub;
+#   7. the release, published by a person with the notes and both files;
+#   8. the Homebrew formula (shared/brew/release-formula.sh), committed
+#      signed in the tap and pushed.
+#
+# --wait waits for a release check that is running, instead of stopping.
+#
+# The folders come from ${XDG_CONFIG_HOME:-~/.config}/wealthdb-release.cfg
+# (WEALTHDB_RELEASE_CFG names another), bash with one assignment each:
+#   RELEASE_NOTES=DIR   the notes of each release, DIR/vVERSION.md
+#   RELEASE_OUT=DIR     each release's files, built into DIR/vVERSION,
+#                       under the home folder, which Docker's VM shares
+#   RELEASE_TAP=DIR     a checkout of the tap, smartpointer-com/homebrew-tap
+#
+# Exit status: 0 when the release is out, or the run stopped at a step
+# that needs a person; 1 when a step failed; 2 a usage error.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO=smartpointer-com/wealthdb
+OWNER=smartpointer-com
+POLL_S="${WEALTHDB_RELEASE_POLL_S:-60}"
+# shellcheck source=../wrappers/envfile-lib.sh
+. "$ROOT/shared/wrappers/envfile-lib.sh"
+
+usage() { echo "usage: release.sh VERSION [--wait]" >&2; exit 2; }
+fail() { echo "release.sh: $*" >&2; exit 1; }
+step() { echo "==> $1"; }
+done_() { echo "    done: $1"; }
+# stop LINES...: the run ends here, at a step that needs a person.
+stop() {
+    printf '    %s\n' "$@"
+    echo "    Then run this again: shared/release/release.sh $VERSION"
+    exit 0
+}
+# ask QUESTION: yes when the answer is y or yes.
+ask() {
+    local answer=
+    printf '    %s [y/N] ' "$1" >&2
+    read -r answer || true
+    [[ "$answer" == y || "$answer" == yes ]]
+}
+sha() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d' ' -f1; }
+py() { python3 -I "$@"; }
+
+VERSION= WAIT=
+for a in "$@"; do
+    case "$a" in
+        --wait) WAIT=1 ;;
+        -h | --help) sed -n '2,/^set -euo/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
+        -*) usage ;;
+        *) [[ -z "$VERSION" ]] || usage; VERSION="$a" ;;
+    esac
+done
+[[ -n "$VERSION" ]] || usage
+case "$VERSION" in
+    v*) echo "release.sh: the version is the tag without its v" >&2; exit 2 ;;
+    *[!0-9.]* | .* | *. | *..*) echo "release.sh: '$VERSION' is no version such as 1.2.3" >&2; exit 2 ;;
+esac
+TAG="v$VERSION"
+
+cfg="${WEALTHDB_RELEASE_CFG:-${XDG_CONFIG_HOME:-$HOME/.config}/wealthdb-release.cfg}"
+[[ -f "$cfg" ]] || fail "no $cfg: it names RELEASE_NOTES, RELEASE_OUT and RELEASE_TAP (release.sh --help)"
+wealthdb_source_bash "$cfg" || fail "$cfg is no bash that parses"
+for k in RELEASE_NOTES RELEASE_OUT RELEASE_TAP; do
+    [[ -n "${!k:-}" ]] || fail "$cfg sets no $k"
+done
+NOTES="$RELEASE_NOTES/$TAG.md"
+OUT="$RELEASE_OUT/$TAG"
+DEB="$OUT/wealthdb_${VERSION}_amd64.deb"
+LOCK="$OUT/images.lock"
+g() { git -C "$ROOT" "$@"; }
+
+step "1. the commit"
+g fetch -q origin main || fail "git could not fetch main from origin"
+[[ -z "$(g status --porcelain --untracked-files=no)" ]] || fail "this checkout has changes; the release is built from it"
+if commit="$(g rev-parse -q --verify "refs/tags/$TAG^{commit}")"; then
+    g merge-base --is-ancestor "$commit" origin/main || fail "$TAG is a commit that main on GitHub does not hold"
+else
+    commit="$(g rev-parse origin/main)"
+    [[ "$(g rev-parse HEAD)" == "$commit" ]] ||
+        fail "this checkout is not at main as GitHub has it ($(g rev-parse --short origin/main)); pull, or push first"
+    last="$(g tag -l 'v[0-9]*' --sort=-v:refname | head -n 1)"
+    if [[ -n "$last" && "$(printf '%s\n%s\n' "$last" "$TAG" | sort -V | tail -n 1)" != "$TAG" ]] ||
+        [[ "$last" == "$TAG" ]]; then
+        fail "$TAG is not past the last tag, $last"
+    fi
+fi
+[[ -s "$NOTES" ]] || fail "no notes at $NOTES"
+done_ "$TAG is $(g rev-parse --short "$commit"); notes $NOTES"
+
+step "2. the release check"
+while :; do
+    report="$(py "$ROOT/shared/release/github.py" check "$commit")" || fail "GitHub's API could not be read"
+    url="$(sed -n 's/^run //p' <<<"$report")"
+    if [[ "$report" == none ]]; then
+        stop "Start it: https://github.com/$REPO/actions/workflows/release-check.yml" \
+            "Run workflow, on main, with the version $VERSION."
+    fi
+    # A job's name may hold spaces ("images (amd64, ...)"): its state is
+    # the line's last word.
+    failed="$(sed -n 's/ failed$//p' <<<"$report" | paste -sd ';' -)"
+    [[ -z "$failed" ]] || fail "the release check failed ($failed): $url"
+    if grep -q ' running$' <<<"$report"; then
+        [[ -n "$WAIT" ]] || stop "It is running: $url" "Or run this with --wait."
+        echo "    running; asking again in ${POLL_S} s"
+        sleep "$POLL_S"
+        continue
+    fi
+    break
+done
+if grep -q ' skipped$' <<<"$report" || ! ci="$(py "$ROOT/shared/deb/ci-sums.py" "$commit" "$VERSION" 2>/dev/null)"; then
+    stop "It ran without the version $VERSION: $url" \
+        "Start it again: https://github.com/$REPO/actions/workflows/release-check.yml" \
+        "Run workflow, on main, with the version $VERSION."
+fi
+done_ "passed: $url"
+
+step "3. the images on GHCR"
+private=()
+for f in "$ROOT"/collectors/*/Dockerfile; do
+    name="$(basename "$(dirname "$f")")"
+    py "$ROOT/shared/release/lock.py" "$VERSION" "$OWNER" "$name" >/dev/null 2>&1 || private+=("$name")
+done
+if [[ ${#private[@]} -gt 0 ]]; then
+    lines=("These images cannot be read without a sign-in. Make each public, once:")
+    for name in "${private[@]}"; do
+        lines+=("  https://github.com/orgs/$OWNER/packages/container/wealthdb-$name/settings")
+    done
+    lines+=("(Danger Zone, Change visibility, Public.)")
+    stop "${lines[@]}"
+fi
+done_ "every image of $TAG is public"
+
+step "4. the tag"
+if g rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+    done_ "$TAG is there"
+else
+    echo "    Signing $TAG: touch your key when it asks."
+    g tag -s "$TAG" -m "wealthdb $TAG" "$commit" || fail "the tag could not be signed"
+    done_ "$TAG signed"
+fi
+
+step "5. the Debian package and images.lock"
+ci_package="$(sed -n 's/^package //p' <<<"$ci")"
+ci_lock="$(sed -n 's/^lock //p' <<<"$ci")"
+if [[ -f "$DEB" && -f "$LOCK" && "$(sha "$DEB")" == "$ci_package" && "$(sha "$LOCK")" == "$ci_lock" ]]; then
+    done_ "$DEB and $LOCK are the release check's"
+else
+    "$ROOT/shared/deb/release-deb.sh" "$VERSION" "$OUT" || fail "the Debian package failed"
+fi
+
+step "6. the tag on GitHub"
+local_tag="$(g rev-parse "refs/tags/$TAG")"
+remote_tag="$(g ls-remote origin "refs/tags/$TAG" | cut -f1)" || fail "git could not read origin"
+if [[ "$remote_tag" == "$local_tag" ]]; then
+    done_ "GitHub has $TAG"
+elif [[ -n "$remote_tag" ]]; then
+    fail "GitHub's $TAG is another tag object than this checkout's"
+elif ask "Push $TAG to GitHub?"; then
+    g push -q origin "refs/tags/$TAG" || fail "the push failed"
+    done_ "$TAG pushed"
+else
+    stop "$TAG is not pushed."
+fi
+
+step "7. the release"
+rc=0
+diffs="$(py "$ROOT/shared/release/github.py" release "$TAG" "$NOTES" "$DEB" "$LOCK")" || rc=$?
+case "$rc" in
+    0) done_ "published with the notes and both files" ;;
+    3) stop "Publish it: https://github.com/$REPO/releases/new?tag=$TAG" \
+            "  - the notes: $NOTES (pbcopy < $NOTES copies them on a Mac)" \
+            "  - attach $DEB" \
+            "  - attach $LOCK" \
+            "  - publish: a published release cannot change." ;;
+    1) fail "the release differs: $(tr '\n' ';' <<<"$diffs")" ;;
+    *) fail "GitHub's API could not be read" ;;
+esac
+
+step "8. the Homebrew formula"
+tap() { git -C "$RELEASE_TAP" "$@"; }
+[[ -f "$RELEASE_TAP/Formula/wealthdb.rb" ]] || fail "$RELEASE_TAP holds no Formula/wealthdb.rb"
+tap fetch -q origin main || fail "git could not fetch the tap"
+[[ -z "$(tap status --porcelain --untracked-files=no)" ]] || fail "the tap has changes"
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+"$ROOT/shared/brew/release-formula.sh" "$VERSION" > "$tmp" || fail "no formula of $TAG"
+if ! cmp -s "$tmp" "$RELEASE_TAP/Formula/wealthdb.rb"; then
+    [[ "$(tap rev-parse HEAD)" == "$(tap rev-parse origin/main)" ]] ||
+        fail "the tap is not at main as GitHub has it"
+    cp "$tmp" "$RELEASE_TAP/Formula/wealthdb.rb"
+    tap add Formula/wealthdb.rb
+    echo "    Signing the tap's commit: touch your key when it asks."
+    tap commit -q -S -m "wealthdb $VERSION: the formula of the release" || fail "the tap's commit could not be signed"
+fi
+if [[ "$(tap rev-parse HEAD)" == "$(tap rev-parse origin/main)" ]]; then
+    done_ "the tap has the formula of $TAG"
+elif ask "Push the tap's formula of $TAG to GitHub?"; then
+    tap push -q origin HEAD:main || fail "the push failed"
+    done_ "the tap's formula pushed"
+else
+    stop "The tap's commit is not pushed."
+fi
+
+echo
+echo "$TAG is out. Homebrew offers it after: brew update"
+echo "A checkout runs it after: make all, then wealthdb mcp restart"

@@ -257,6 +257,11 @@ root, no `cd`-ing into subdirectories:
     the version to be tagged, its package holds the release's
     `images.lock` and is the second build of the release's
     (`shared/deb/release-deb.sh`).
+- `shared/release/release.sh VERSION` walks a release, from that check
+  to the Homebrew formula. Each run goes on from the first step not
+  done, and stops with what to do at a step a person takes (start the
+  check, publish the release). It signs the tag and the tap's commit,
+  and asks before each push (`--help`).
 - `make build-<name>` / `make test-<name>` — one component (the
   gold engine is `wealthdb`; e.g. `make test-wealthdb`).
 - `make update` — bring deps forward (host venvs, Go modules, base
