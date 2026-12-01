@@ -70,7 +70,11 @@ The session token / cookie jar is the keys to the kingdom.
   Never add a `--password VALUE` flag (it leaks into `ps` /
   shell history); use `--client-id VALUE` with an env-var
   fallback, never the `--client-id-env NAME` indirection.
-- Never persist a password to disk or cache it across runs.
+- Never persist a password to disk or cache it across runs. The one
+  place a credential is kept is its env file, `~/.secrets/<source>.env`.
+  The setup check may write that file from what a person types at a
+  terminal (mode 0600, in a folder of mode 0700), and only a file it
+  wrote itself (`shared/wrappers/setup-lib.sh`).
 - Never lower a secrets/state file below `chmod 0600`, or store
   it wider than `~/.secrets/`.
 - Never default a debug/transient artefact (trace, screenshot,

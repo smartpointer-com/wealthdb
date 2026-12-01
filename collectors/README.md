@@ -398,7 +398,7 @@ sourced.
 | Keyword | Value | Meaning |
 | --- | --- | --- |
 | `envfile` | `FILE.env [FALLBACK.env...]` | A file the sign-in reads from the secrets folder. The first name that exists is read. Several lines: several files. With none, `<name>.env`. |
-| `var` | `NAME need kind shape label` | A variable. `need` is `required` or `optional`. `kind` is `secret` or `plain`; it is for the reader, and the wrappers do not use it. `shape` is the placeholder of the template, with no space. `label` is the rest of the line. |
+| `var` | `NAME need kind shape label` | A variable. `need` is `required` or `optional`. `kind` is `secret` or `plain`: a secret does not show as it is typed when the check asks for it. `shape` is the placeholder of the template, with no space. `label` is the rest of the line. |
 | `alias` | `NAME OTHER` | `OTHER` is accepted in place of `NAME`. |
 | `flag` | `NAME --flag` | `--flag VALUE` on the command line gives `NAME`. |
 | `keyfile` | `FILE label` | A file that must be in the secrets folder, such as an SSH key. |
@@ -442,9 +442,19 @@ runs before each verb of `checks`, in both wrapper families:
 - It reads an env file the way root [AGENTS.md](../AGENTS.md) §3 sets:
   `bash -n`, then `source` in a subshell. Only the names of the
   variables leave the subshell. No value is ever printed.
-- A required variable or a key file that is missing, or a missing
-  secrets folder of a Docker collector, prints the instructions and
-  stops the verb with exit status **78**. No collector uses 78 for
+- At a terminal, the check asks for the variables that are missing and
+  saves them in the env file, which only its owner can read, in a
+  secrets folder only its owner can open. A secret does not show as it
+  is typed, and Enter skips an optional variable. Then the verb goes
+  on. It asks only where every gap is a value to type (no key file
+  missing, no placeholder), for a collector of one env file, and only
+  when that file is not there yet or the setup wrote it: its first
+  line is `# Written by the wealthdb setup.` A file a person wrote is
+  never changed. `WEALTHDB_SETUP_ASK=1` asks without a terminal, `0`
+  never.
+- Otherwise a required variable or a key file that is missing, or a
+  missing secrets folder of a Docker collector, prints the
+  instructions and stops the verb with exit status **78**. No collector uses 78 for
   anything else. The instructions give the provider steps, the
   commands that make the folder (`chmod 700`) and the file
   (`chmod 600`), a template of the lines to add, how the sign-in runs,

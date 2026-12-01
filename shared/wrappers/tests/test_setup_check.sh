@@ -591,6 +591,82 @@ out="$(docker_run host "$DECL" login --check)"
 is "host: login --check" "host verb ran
 rc=0" "$out"
 
+echo
+echo "at a terminal, the check asks for what is missing and saves it:"
+OWN_LINE="# Written by the wealthdb setup."
+# ask ANSWERS MODE DECL ARGS...: docker_run with ANSWERS on stdin, as
+# a person at a terminal types them (WEALTHDB_SETUP_ASK=1).
+ask() {
+    local answers="$1"
+    shift
+    printf '%s' "$answers" | WEALTHDB_SETUP_ASK=1 docker_run "$@"
+}
+# valueof FILE NAME: NAME once FILE is sourced in a subshell.
+valueof() { ( set +u; source "$1" >/dev/null 2>&1; printf '%s' "${!2:-}" ); }
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+ENVF="$SECRETS/testcol.env"
+
+fresh_secrets
+out="$(ask $'synthetic-user\n'"$SECRET_MARK"$'\n' host "$DECL" login)"
+has "asked: the verb goes on" "host verb ran" "$out"
+has "asked: exit 0" "rc=0" "$out"
+has "asked: the provider step comes first" "Ask the provider for access first." "$out"
+has "asked: each variable by its label" "The email you sign in with: " "$out"
+has "asked: ...the secret too" "Your password: " "$out"
+has "asked: where it is saved" "Saved in $ENVF." "$out"
+has "asked: how the sign-in runs" "A code arrives by SMS." "$out"
+lacks "asked: no instructions to edit a file" "open -e" "$out"
+is "asked: the file says the setup wrote it" "$OWN_LINE" "$(head -n 1 "$ENVF")"
+is "asked: the file is the owner's alone" "600" "$(mode "$ENVF")"
+is "asked: ...in a folder only the owner opens" "700" "$(mode "$SECRETS")"
+is "asked: the username, as typed" "synthetic-user" "$(valueof "$ENVF" TESTCOL_USERNAME)"
+is "asked: the secret, as typed" "$SECRET_MARK" "$(valueof "$ENVF" TESTCOL_PASSWORD)"
+
+fresh_secrets
+out="$(ask $'synthetic-user\n'"it's \$HOME \"q\""$'\n' docker "$DECL" login)"
+has "asked, Docker family: the container starts" "docker=yes" "$out"
+is "asked: a quote, a \$ and double quotes stay as typed" "it's \$HOME \"q\"" "$(valueof "$ENVF" TESTCOL_PASSWORD)"
+
+printf '%s\n%s\n' "$OWN_LINE" "TESTCOL_USERNAME='synthetic-user'" > "$ENVF"
+out="$(ask "$SECRET_MARK"$'\n' host "$DECL" login)"
+has "the setup's own file: it asks for what is missing" "Your password: " "$out"
+lacks "...and only that" "The email you sign in with: " "$out"
+is "...and adds it" "$SECRET_MARK" "$(valueof "$ENVF" TESTCOL_PASSWORD)"
+is "...keeping what was there" "synthetic-user" "$(valueof "$ENVF" TESTCOL_USERNAME)"
+
+printf '%s\n' "TESTCOL_USERNAME='synthetic-user'" > "$ENVF"
+before="$(cat "$ENVF")"
+out="$(ask "$SECRET_MARK"$'\n' host "$DECL" login)"
+has "a file a person wrote: never changed, the instructions instead" "rc=78" "$out"
+lacks "...and nothing is asked" "Your password: " "$out"
+is "...the file as it was" "$before" "$(cat "$ENVF")"
+
+fresh_secrets
+out="$(ask $'\n\n\n' host "$DECL" login)"
+has "a required value left empty is asked again" "A value is needed here." "$out"
+has "...three times, then the instructions" "rc=78" "$out"
+has "...which name the file to write" "touch $ENVF" "$out"
+[[ ! -e "$ENVF" ]] && ok "...and nothing is saved" || bad "a file was saved: $(cat "$ENVF")"
+
+cp "$DECL" "$TMP/decl-opt"
+echo "var TESTCOL_NOTE optional plain <note> A note for the provider" >> "$TMP/decl-opt"
+fresh_secrets
+out="$(ask $'synthetic-user\n'"$SECRET_MARK"$'\n\n' host "$TMP/decl-opt" login)"
+has "an optional value: Enter skips it" "host verb ran" "$out"
+lacks "...and it gets no line" "TESTCOL_NOTE" "$(cat "$ENVF")"
+
+fresh_secrets
+out="$(printf 'x\n' | WEALTHDB_SETUP_ASK=0 docker_run host "$DECL" login)"
+has "WEALTHDB_SETUP_ASK=0: the instructions" "rc=78" "$out"
+lacks "...and nothing asked" "The email you sign in with: " "$out"
+
+cp "$DECL" "$TMP/decl-key"
+echo "keyfile testcol_key The key the provider issued" >> "$TMP/decl-key"
+fresh_secrets
+out="$(ask $'synthetic-user\n'"$SECRET_MARK"$'\n' host "$TMP/decl-key" login)"
+has "a key file missing: the instructions" "rc=78" "$out"
+lacks "...since a file cannot be typed" "The email you sign in with: " "$out"
+
 lacks "no output ever holds a value from an env file" "$SECRET_MARK" "$(cat "$ALL")"
 lacks "no output ever holds the username" "synthetic-user" "$(cat "$ALL")"
 

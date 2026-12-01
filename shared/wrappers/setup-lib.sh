@@ -1,9 +1,11 @@
 # shellcheck shell=bash
 # The setup check: before a verb that signs in, a wrapper reads the
 # collector's setup declaration (collectors/<name>/setup.txt) and tests
-# that every credential it needs is in place. A missing one prints
-# step-by-step instructions and stops the verb with SETUP_EXIT. A
-# complete setup prints nothing. Sourced by wrapper-lib.sh and
+# that every credential it needs is in place. At a terminal it asks for
+# a missing one and saves it in the env file (_setup_ask), when that
+# file is one the setup wrote or none yet. Otherwise a missing one
+# prints step-by-step instructions and stops the verb with SETUP_EXIT.
+# A complete setup prints nothing. Sourced by wrapper-lib.sh and
 # host-lib.sh, after image-tag.sh (wealthdb_abs_path, wealthdb_shell_word,
 # wealthdb_engine_paths) and paths-lib.sh (collector_env_prefix). The
 # declaration format is in collectors/README.md, "The setup declaration".
@@ -40,12 +42,16 @@ SETUP_EXIT=78
 # The flags that turn the check off for one run, on every collector.
 _SETUP_FLEET_SKIP="--help -h --check --env-file"
 
+# The first line of an env file the setup wrote. It adds lines to such
+# a file only, never to one a person wrote.
+_SETUP_OWN_FILE="# Written by the wealthdb setup."
+
 # setup_read FILE — parse the declaration FILE into the _S_* globals.
 # A line is a keyword, one space and its value. Blank lines and lines
 # whose first character is `#` are skipped, and so is a keyword this
 # version does not know.
 setup_read() {
-    _S_VARS=() _S_NEED=() _S_SHAPE=() _S_LABEL=()
+    _S_VARS=() _S_NEED=() _S_KIND=() _S_SHAPE=() _S_LABEL=()
     _S_ALIAS=() _S_FLAG=() _S_FILES=() _S_KEYS=() _S_KEYLABEL=()
     _S_SESSIONS=() _S_PROVIDER=() _S_SIGNIN=() _S_FIRST=() _S_THEN=()
     _S_CHECKS="" _S_SKIP="" _S_DOCS=""
@@ -60,10 +66,10 @@ setup_read() {
         rest="${rest# }"
         case "$kw" in
             var)
-                # The third field, the variable's kind, is for a reader of
-                # the declaration alone.
+                # The third field, the variable's kind: a secret is not
+                # shown as it is typed (_setup_ask).
                 read -r a b c d e <<< "$rest"
-                _S_VARS+=("$a") _S_NEED+=("$b") _S_SHAPE+=("$d") _S_LABEL+=("$e")
+                _S_VARS+=("$a") _S_NEED+=("$b") _S_KIND+=("$c") _S_SHAPE+=("$d") _S_LABEL+=("$e")
                 ;;
             alias)    _S_ALIAS+=("$rest") ;;
             flag)     _S_FLAG+=("$rest") ;;
@@ -291,6 +297,9 @@ setup_check() {
     done
     [[ "$mode" == docker && ! -d "$secrets" ]] && block=1
 
+    if [[ $block == 1 ]] && _setup_can_ask; then
+        _setup_ask "$secrets" "$verb" && return 0
+    fi
     if [[ $block == 1 ]]; then
         setup_print_instructions "$secrets" "$verb"
         exit "$SETUP_EXIT"
@@ -298,6 +307,107 @@ setup_check() {
     if [[ $any_file == 0 && $missing_opt == 1 ]]; then
         _setup_print_note
     fi
+    return 0
+}
+
+# _setup_can_ask — can the check ask for what is missing, rather than
+# print what to write where? Only a person at a terminal can answer
+# (stdin and stderr are terminals; WEALTHDB_SETUP_ASK=1 asks without
+# one, 0 never). Only typed values can be asked: no key file may be
+# missing, and no placeholder stand in a file. Only one env file is
+# written: a declaration of one file, which is the setup's own or not
+# there yet (_SETUP_OWN_FILE).
+_setup_can_ask() {
+    case "${WEALTHDB_SETUP_ASK:-}" in
+        0) return 1 ;;
+        1) ;;
+        *) [[ -t 0 && -t 2 ]] || return 1 ;;
+    esac
+    [[ ${#_S_MISSING_KEYS[@]} -eq 0 && ${#_S_PLACEHOLDERS[@]} -eq 0 ]] || return 1
+    [[ ${#_S_TARGET[@]} -eq 1 && ${#_S_MISSING[@]} -gt 0 ]] || return 1
+    local f="${_S_TARGET[0]}"
+    [[ ! -e "$f" ]] && return 0
+    [[ -f "$f" && "${_S_PATH[0]}" == "$f" ]] || return 1
+    [[ "$(head -n 1 "$f" 2>/dev/null)" == "$_SETUP_OWN_FILE" ]]
+}
+
+# _setup_ask SECRETS VERB — ask for each missing variable and add it to
+# the env file, made readable by its owner alone in a folder only its
+# owner can open. A secret is not shown as it is typed, and no value is
+# ever printed. Enter skips an optional variable. A required one is
+# asked three times at most; then nothing is saved and the instructions
+# follow (returns 1). Returns 0 once the file holds every answer.
+_setup_ask() {
+    local secrets="$1" verb="$2" f="${_S_TARGET[0]}" i v tries value step=1 l
+    local q="'" r="'\\''"
+    local -a lines=()
+    _setup_colors
+    {
+        echo "$NAME: some setup is needed first."
+        if [[ ${#_S_PROVIDER[@]} -gt 0 ]]; then
+            echo
+            echo "$(_setup_paint 1 "1. Do this first:")"
+            for l in "${_S_PROVIDER[@]}"; do
+                _setup_text "$l"
+                echo "   $_S_LINE"
+            done
+            if [[ -n "$_S_DOCS" ]]; then
+                echo "   More: $(wealthdb_shell_word "$HERE/README.md"), section \"$_S_DOCS\"."
+            fi
+            step=2
+        fi
+        echo
+        echo "$(_setup_paint 1 "$step. Type each value and press Enter.")"
+        echo "   They are saved in $(wealthdb_shell_word "$f"),"
+        echo "   which only you can read. A secret does not show as you type it."
+        echo
+    } >&2
+    for i in "${_S_MISSING[@]}"; do
+        v="${_S_VARS[$i]}"
+        for ((tries = 0; tries < 3; tries++)); do
+            value=""
+            # The prompt is printed, not left to `read -p`, which shows it
+            # only when stdin is a terminal.
+            printf '   %s: ' "${_S_LABEL[$i]}" >&2
+            if [[ "${_S_KIND[$i]}" == secret ]]; then
+                IFS= read -r -s value || return 1
+                echo >&2
+            else
+                IFS= read -r value || return 1
+            fi
+            [[ -n "$value" || "${_S_NEED[$i]}" != required ]] && break
+            echo "   A value is needed here. To stop, press Ctrl+C." >&2
+        done
+        if [[ -z "$value" ]]; then
+            [[ "${_S_NEED[$i]}" == required ]] && return 1
+            continue
+        fi
+        # In single quotes; a quote inside the value as '\'' (AGENTS.md §3
+        # reads the file with bash).
+        lines+=("$v='${value//$q/$r}'")
+    done
+    (
+        umask 077
+        mkdir -p "$secrets" "$(dirname "$f")" && chmod 700 "$secrets" || exit 1
+        if [[ ! -e "$f" ]]; then
+            printf '%s\n%s\n' "$_SETUP_OWN_FILE" \
+                "# It adds a line for each value it asks for. Edit a line to change a value." > "$f" || exit 1
+        fi
+        printf '%s\n' ${lines[@]+"${lines[@]}"} >> "$f" && chmod 600 "$f"
+    ) || return 1
+    {
+        echo
+        echo "Saved in $(wealthdb_shell_word "$f")."
+        if [[ ${#_S_SIGNIN[@]} -gt 0 ]]; then
+            echo
+            echo "How the sign-in runs:"
+            for l in "${_S_SIGNIN[@]}"; do
+                _setup_text "$l"
+                echo "   $_S_LINE"
+            done
+        fi
+        echo
+    } >&2
     return 0
 }
 
