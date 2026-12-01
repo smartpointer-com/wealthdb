@@ -10,16 +10,25 @@
 #     UTC, the suites of the launcher and the server scripts (a Mac has
 #     its own sed and tar, and launchd), and an install with a walk end
 #     to end under launchd;
+#   - images, with a version only: each collector that runs in a
+#     container, built with its code inside (make release-images) and
+#     tested inside, on GitHub's x86-64 and arm64 runners, then pushed to
+#     GHCR as ghcr.io/<owner>/wealthdb-<name>:<version>-<arch>;
+#   - images-index: the two joined into ghcr.io/<owner>/wealthdb-<name>:
+#     <version>, one index of both architectures;
 #   - deb: the Debian package built on x86-64 (shared/deb/build.sh) and
 #     installed with apt on each Ubuntu release it supports
 #     (shared/deb/test-install.sh). This build uploads nothing. A
 #     release's package is built outside CI (shared/deb/release-deb.sh),
 #     and this build is the second one, which must be the same file.
-#     So the run takes the version the commit is to be tagged with. The
-#     sha256 of the package and of its engine are notices of the run,
+#     So the run takes the version the commit is to be tagged with. With
+#     a version the package holds the release's images.lock, which this
+#     job writes from GHCR (shared/release/lock.py). The sha256 of the
+#     package, of its engine and of the lock are notices of the run,
 #     which the API shows without a sign-in.
-# Like ci.yml, the jobs build and run the tree's own code, so they hold
-# a read-only token and no secrets.
+# Like ci.yml, the jobs build and run the tree's own code with a
+# read-only token and no secrets. The image jobs' token may also write
+# packages, and the deb job's read them.
 name: release-check
 
 on:
@@ -90,13 +99,99 @@ jobs:
           make install
           shared/native/e2e.sh "$RUNNER_TEMP/prefix/bin/wealthdb" "$PWD" "$RUNNER_TEMP/e2e"
 
-  deb:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  # The architectures an install runs: Colima's VM on a Mac with Apple
+  # silicon is arm64, and the Debian package is for x86-64.
+  images:
+    if: inputs.version != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # The bases and the images take more room than a runner has free;
+      # the runner's tools for other languages give it.
+      - name: Make room
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Build and test
+        env:
+          WEALTHDB_RELEASE_SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: make release-images WEALTHDB_IMAGE_TAG=ci
+      - name: Push
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          for f in collectors/*/Dockerfile; do
+              name="$(basename "$(dirname "$f")")"
+              ref="ghcr.io/$OWNER/wealthdb-$name:$VERSION-$ARCH"
+              docker tag "wealthdb/$name:ci-release" "$ref"
+              docker push --quiet "$ref"
+          done
+          docker logout ghcr.io
+
+  images-index:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Join the architectures
+        env:
+          VERSION: ${{ inputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          for f in collectors/*/Dockerfile; do
+              repo="ghcr.io/$OWNER/wealthdb-$(basename "$(dirname "$f")")"
+              docker buildx imagetools create -t "$repo:$VERSION" "$repo:$VERSION-amd64" "$repo:$VERSION-arm64"
+          done
+          docker logout ghcr.io
+
+  # Without a version no image is built, and the package holds no lock.
+  deb:
+    needs: images-index
+    if: ${{ !cancelled() && (needs.images-index.result == 'success' || inputs.version == '') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Lock
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 -I shared/release/lock.py "$VERSION" "$OWNER" > "$HOME/images.lock"
+          cat "$HOME/images.lock"
       # The engine states the release it is built from, by the tag that
       # git's archive describes (wealthdb/.archive-version), and the tag
       # waits for this check. So the commit gets that tag here, in this
@@ -122,8 +217,11 @@ jobs:
           VERSION: ${{ inputs.version || '0.0.0' }}
         run: |
           set -o pipefail
-          shared/deb/build.sh "$VERSION" "$HOME/deb" HEAD | tee "$RUNNER_TEMP/build.log"
+          lock=
+          if [ -f "$HOME/images.lock" ]; then lock="$HOME/images.lock"; fi
+          shared/deb/build.sh "$VERSION" "$HOME/deb" HEAD ${lock:+"$lock"} | tee "$RUNNER_TEMP/build.log"
           sed -n -e "s/^build.sh: engine sha256 \([0-9a-f]*\)$/::notice title=deb v$VERSION engine::\1/p" \
+              -e "s/^build.sh: lock sha256 \([0-9a-f]*\)$/::notice title=deb v$VERSION lock::\1/p" \
               -e "s/^build.sh: sha256 \([0-9a-f]*\)  .*/::notice title=deb v$VERSION package::\1/p" \
               "$RUNNER_TEMP/build.log"
       - name: Install on each Ubuntu release

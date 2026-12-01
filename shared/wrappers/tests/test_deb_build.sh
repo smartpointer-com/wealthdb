@@ -9,7 +9,9 @@
 #     so where that is emulated; a build image that fails there names
 #     what Docker needs;
 #   - the build gets the commit's time as SOURCE_DATE_EPOCH;
-#   - the package lands in the folder named, and its checksum prints.
+#   - the package lands in the folder named, and its checksum prints;
+#   - a release's images.lock reaches the build read-only; one that is
+#     no file, or not under the home folder, stops it.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -46,7 +48,7 @@ case "$1" in
         out= deb=
         while [ "$#" -gt 0 ]; do
             case "$1" in
-                -v) out="${2%%:*}"; shift ;;
+                -v) case "$2" in *:/out) out="${2%%:*}" ;; esac; shift ;;
                 DEB=*) deb="${1#DEB=}" ;;
             esac
             shift
@@ -87,5 +89,22 @@ out="$(STUB_ARCH=aarch64 STUB_BUILD_FAILS=1 build 0.0.0 "$TMP/out" 2>&1)"
 rc=$?
 [ "$rc" = 1 ] && ok "a build image that fails stops it" || bad "exit $rc: $out"
 has "...naming what Docker needs" "Docker must run x86-64 programs here" "$out"
+
+echo "a release's images.lock:"
+printf 'alpha registry.example/o/wealthdb-alpha@sha256:%s\n' "$(printf 'e%.0s' $(seq 64))" > "$TMP/images.lock"
+out="$(build 0.0.0 "$TMP/out" HEAD "$TMP/images.lock" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && ok "build.sh runs with a lock" || bad "exit $rc: $out"
+has_item "...which reaches the build read-only" "$TMP/images.lock:/images.lock:ro" "$(cat "$STUB_RUN" 2>/dev/null)"
+build 0.0.0 "$TMP/out" >/dev/null 2>&1
+lacks "a build without one mounts none" ":/images.lock:ro" "$(cat "$STUB_RUN" 2>/dev/null)"
+out="$(build 0.0.0 "$TMP/out" HEAD "$TMP/none.lock" 2>&1)"; rc=$?
+[ "$rc" = 1 ] && ok "a lock that is no file stops it" || bad "exit $rc: $out"
+has "...saying so" "is no file" "$out"
+outside="$(mktemp "${TMPDIR:-/tmp}/lock.XXXXXX")"
+out="$(env PATH="$TMP/bin:$PATH" HOME="$TMP/home" WEALTHDB_BUILD_CONFIG=/dev/null \
+    "$T/shared/deb/build.sh" 0.0.0 "$TMP/home/out" HEAD "$outside" 2>&1)"; rc=$?
+rm -f "$outside"
+[ "$rc" = 1 ] && ok "a lock outside the home folder stops it" || bad "exit $rc: $out"
+has "...as Docker's VM shares only that" "LOCK must be under" "$out"
 
 summary "deb build tests"

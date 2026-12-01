@@ -18,10 +18,16 @@ base-camoufox.Dockerfile and re-validate the collectors against their
 sources' bot detection (the browser build, camoufox-py, and Playwright
 versions are a matched set — see the Dockerfile comments).
 
-Usage: fetch-camoufox.py <version>-<release>   e.g. 152.0.4-beta.26
+A download is checked before it is unpacked: the zip's SHA-256 must be
+the one pinned for this architecture (GitHub lists it beside the
+release's assets). A pin left empty stops a download.
+
+Usage: fetch-camoufox.py <version>-<release> ZIP_SHA256
+    e.g. fetch-camoufox.py 152.0.4-beta.26 1757d46f…
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 from importlib.metadata import version as dist_version
@@ -54,7 +60,23 @@ def _installed() -> str | None:
         return None
 
 
-def _fetch(version: str, release: str, pin: str) -> None:
+def _checked(extract, want: str):
+    """extract_zip that unpacks only a zip whose SHA-256 is want."""
+    def run(zip_file) -> None:
+        zip_file.flush()
+        zip_file.seek(0)
+        h = hashlib.sha256()
+        for chunk in iter(lambda: zip_file.read(1 << 20), b""):
+            h.update(chunk)
+        zip_file.seek(0)
+        if h.hexdigest() != want:
+            sys.exit(f"fetch-camoufox: the downloaded zip has SHA-256 "
+                     f"{h.hexdigest()}, not the pinned {want}")
+        extract(zip_file)
+    return run
+
+
+def _fetch(version: str, release: str, pin: str, zip_sum: str) -> None:
     # The fetcher's constructor looks up the newest supported release
     # through the GitHub API, which serves 60 unauthenticated calls an
     # hour per address; a shared CI runner can exhaust that. The pin makes
@@ -76,10 +98,13 @@ def _fetch(version: str, release: str, pin: str) -> None:
         read = None
     if read != (url, version, release):
         _stale("CamoufoxFetcher.url/version/release over _url and _version_obj")
+    if not callable(getattr(fetcher, "extract_zip", None)):
+        _stale("CamoufoxFetcher.extract_zip")
+    fetcher.extract_zip = _checked(fetcher.extract_zip, zip_sum)
     fetcher.install()
 
 
-def main(pin: str) -> int:
+def main(pin: str, zip_sum: str) -> int:
     version, sep, release = pin.partition("-")
     if not sep or not version or not release:
         print(f"fetch-camoufox: bad pin {pin!r}; expected "
@@ -88,7 +113,12 @@ def main(pin: str) -> int:
         return 2
 
     if _installed() != pin:
-        _fetch(version, release, pin)
+        if not zip_sum:
+            print(f"fetch-camoufox: no zip checksum is pinned for this "
+                  f"architecture, so {pin} is not downloaded",
+                  file=sys.stderr)
+            return 1
+        _fetch(version, release, pin, zip_sum)
 
     installed = Version.from_path()
     if installed.full_string != pin:
@@ -125,7 +155,7 @@ def main(pin: str) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
         sys.exit(2)
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main(sys.argv[1], sys.argv[2]))

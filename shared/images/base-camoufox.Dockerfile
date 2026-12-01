@@ -1,42 +1,90 @@
-# Shared base for the camoufox-using collectors.
-# Layers camoufox-pinned Playwright and, unless built with
-# CAMOUFOX_BROWSER=none, the pinned Firefox bundle onto base-playwright,
-# which already carries Xvfb/x11vnc and the shared entrypoint bootstrap
-# (/opt/entrypoint-lib.sh) that each collector's entrypoint.sh sources.
+# Shared base for the camoufox-using collectors: Ubuntu, Python, the
+# system libraries and fonts a browser needs, Xvfb/x11vnc, the shared
+# entrypoint bootstrap (/opt/entrypoint-lib.sh) that each collector's
+# entrypoint.sh sources, collectorkit, camoufox-pinned Playwright and,
+# unless built with CAMOUFOX_BROWSER=none, the pinned Camoufox browser.
 # Collectors FROM this skip their own camoufox setup; their
 # requirements.txt only needs to add per-collector extras (pdfplumber,
 # pypdfium2, pytest).
 #
-# Build context is shared/ (so collectorkit/ in the base layers is
-# resolvable):
+# It carries none of Playwright's browsers: the collectors on it run
+# Camoufox, and cointracking installs the Firefox its own Playwright pin
+# needs. What a site sees of the system is that of base-playwright: the
+# same Ubuntu release, and the libraries and fonts Playwright installs
+# for all three of its browsers, so a Camoufox launch finds the graphics
+# and font stack of base-playwright.
+#
+# Build context is shared/ (so collectorkit/ is resolvable):
 #   docker build -f images/base-camoufox.Dockerfile -t wealthdb/base-camoufox:latest .
 #
-# That command builds on whatever wealthdb/base-playwright:latest is
-# already local (the WEALTHDB_IMAGE_TAG build argument picks another
-# tag), so it must be preceded by a base-playwright rebuild —
-# Xvfb/x11vnc, /opt/entrypoint-lib.sh and the baked-in collectorkit all
-# live one layer down, and a stale parent yields a camoufox image
-# whose collectors start without them or redact with an old collectorkit
-# while their unit tests still pass. `make base-images` (or `make all`,
-# or any `make build-<name>`) builds the pair in order and is the way in.
-# It also passes the two inputs below that the command above leaves out:
-# the browser mode and the local archive.
-ARG WEALTHDB_IMAGE_TAG=latest
-FROM wealthdb/base-playwright:${WEALTHDB_IMAGE_TAG} AS base
+# `make base-images` (or `make all`, or any `make build-<name>`) is the
+# way in: it also passes the two inputs below that the command above
+# leaves out, the browser mode and the local archive.
+FROM ubuntu:24.04 AS base
 
-# Xvfb, x11vnc and the shared entrypoint bootstrap come from
-# base-playwright — running a browser headed in a container is not a
-# camoufox-specific need, so it lives one layer down.
+ARG DEBIAN_FRONTEND=noninteractive
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_BREAK_SYSTEM_PACKAGES=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
+# Ubuntu's archives over HTTPS, as in base-playwright: port 80 to them is
+# unreachable from some networks. Ubuntu's image has no CA certificates
+# to check the archive's server with, so the first fetch checks it with
+# the bundle of base-python's parent image, and installs Ubuntu's own
+# ca-certificates, which then replaces that bundle.
+COPY --from=python:3.12-slim-bookworm /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN sed -i -E 's#http://(ports|archive|security)\.ubuntu\.com#https://\1.ubuntu.com#g' \
+        /etc/apt/sources.list.d/ubuntu.sources && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
 
 # The browser build, camoufox-py, and Playwright are a matched set: the
-# browser's juggler patches target a specific Playwright protocol, and
-# base-playwright's bundled Playwright is much newer and crashes
-# camoufox-launched Firefox — so Playwright is pinned back here for every
-# collector built on this image. Bump CAMOUFOX_BUILD deliberately and re-validate the
-# collectors against their sources' bot detection; camoufox-py's own
-# fetch constraint spans Firefox majors, which is why the build is
-# pinned explicitly below (see fetch-camoufox.py).
-RUN pip install 'camoufox[geoip]>=0.4.11,<0.5' 'playwright==1.49.0'
+# browser's juggler patches target a specific Playwright protocol, and a
+# newer Playwright crashes camoufox-launched Firefox, so Playwright is
+# pinned here for every collector built on this image. Bump
+# CAMOUFOX_BUILD deliberately and re-validate the collectors against
+# their sources' bot detection; camoufox-py's own fetch constraint spans
+# Firefox majors, which is why the build is pinned explicitly below (see
+# fetch-camoufox.py).
+#
+# `playwright install-deps` with no browser named installs the system
+# packages of all three browsers and of Playwright's own tools (Xvfb and
+# the fonts), as base-playwright's image has them. Camoufox may load some
+# that Playwright lists for Chromium or WebKit only, such as the Mesa
+# graphics stack, so none is left out. /ms-playwright stays empty here: a
+# collector that runs Playwright's own Firefox installs it there
+# (cointracking).
+#
+# Xvfb gives a browser a virtual display to run headed with no GPU or
+# monitor; x11vnc serves that display over VNC for the explore harnesses
+# and the vnc-login fallbacks. /tmp/.X11-unix is made world-writable and
+# sticky at build time: Xvfb's own mkdir of it fails for the non-root
+# user the containers run as.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends python3 python3-pip && \
+    pip install 'camoufox[geoip]>=0.4.11,<0.5' 'playwright==1.49.0' && \
+    playwright install-deps && \
+    apt-get install -y --no-install-recommends xvfb x11vnc && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /ms-playwright /tmp/.X11-unix && \
+    chmod 1777 /tmp/.X11-unix && \
+    chmod 0777 /ms-playwright
+
+WORKDIR /app
+
+# Bake in the shared collector library.
+COPY collectorkit /opt/collectorkit
+RUN pip install /opt/collectorkit
+
+# The entrypoint engine (verb dispatch, Xvfb / x11vnc and the
+# browser-cache link), sourced by every collector's entrypoint.
+COPY images/entrypoint-lib.sh /opt/entrypoint-lib.sh
 
 # The directory of the local browser archive, as the named build context
 # camoufox-archive (docker build --build-context camoufox-archive=DIR).
@@ -45,12 +93,16 @@ FROM scratch AS camoufox-archive
 
 FROM base
 
-# The pinned build, and the checksum its local archive must have
-# (camoufox-archive.py), per CPU architecture. An empty checksum: no
-# archive of that architecture is known, and one present fails the build.
+# The pinned build and, per CPU architecture, two checksums: the one its
+# local archive must have (camoufox-archive.py; empty: no archive of that
+# architecture is known, and one present fails the build), and the
+# SHA-256 of the release's zip, as GitHub lists it, which a download must
+# have (fetch-camoufox.py).
 ARG CAMOUFOX_BUILD=152.0.4-beta.26
 ARG CAMOUFOX_SUM_ARM64=4f11de50b1ecc0cc4527a6d4af0b22f8ad33f494cd94d8b4049d62f830d440d4
 ARG CAMOUFOX_SUM_AMD64=
+ARG CAMOUFOX_ZIP_SUM_ARM64=1757d46f03f62ae01b48b8f2c288acd92652835dac3f5e2bfe046470336d76d4
+ARG CAMOUFOX_ZIP_SUM_AMD64=a03872a221ab766f58d04fdaf0d7f3431c2662d5086844c67d2fc01154ebc1f8
 
 # CAMOUFOX_BROWSER=bundle (the default) bakes in the browser; none
 # leaves it out, for the images the unit tests run in, which never start
@@ -66,7 +118,8 @@ ENV WEALTHDB_CAMOUFOX_BROWSER=${CAMOUFOX_BROWSER}
 # archive camoufox-cache-<build>-lin.<arch>.tgz when the archive context
 # holds it. The archive is checked against the pinned checksum and
 # unpacked into the cache, and fetch-camoufox.py then keeps it. Without
-# the archive, fetch-camoufox.py downloads the build. Either way it
+# the archive, fetch-camoufox.py downloads the build and checks the zip
+# against its pinned SHA-256 before unpacking it. Either way it
 # lands under /root/.cache/camoufox/. The runtime user has HOME=/tmp,
 # so a naive setup would force a 700MB re-download on every container
 # start. The tree moves to a world-readable /opt/camoufox-cache, and
@@ -80,15 +133,15 @@ RUN --mount=type=bind,from=camoufox-archive,target=/archive \
     bundle) \
         archive="/archive/camoufox-cache-$CAMOUFOX_BUILD-lin.$TARGETARCH.tgz"; \
         case "$TARGETARCH" in \
-            arm64) sum="$CAMOUFOX_SUM_ARM64" ;; \
-            amd64) sum="$CAMOUFOX_SUM_AMD64" ;; \
-            *) sum= ;; \
+            arm64) sum="$CAMOUFOX_SUM_ARM64"; zipsum="$CAMOUFOX_ZIP_SUM_ARM64" ;; \
+            amd64) sum="$CAMOUFOX_SUM_AMD64"; zipsum="$CAMOUFOX_ZIP_SUM_AMD64" ;; \
+            *) sum=; zipsum= ;; \
         esac; \
         mkdir -p /root/.cache; \
         if [ -e "$archive" ]; then \
             python3 /tmp/camoufox-archive.py unpack "$archive" "$sum" /root/.cache/camoufox; \
         fi; \
-        python3 /tmp/fetch-camoufox.py "$CAMOUFOX_BUILD"; \
+        python3 /tmp/fetch-camoufox.py "$CAMOUFOX_BUILD" "$zipsum"; \
         mv /root/.cache/camoufox /opt/camoufox-cache; \
         ln -s /opt/camoufox-cache /root/.cache/camoufox; \
         chmod -R go+rX /opt/camoufox-cache ;; \

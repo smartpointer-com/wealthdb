@@ -1,9 +1,11 @@
-"""Every Docker collector runs the checkout's code, never its image's.
+"""A Docker collector's own image holds none of its code.
 
-Every Docker wrapper mounts the checkout over `/app`, so a Dockerfile
+A checkout's run mounts the checkout over `/app`, so a Dockerfile
 copies `requirements.txt` alone: the wrapper hashes only the Dockerfile
 and that file to decide on a rebuild, and anything else copied would go
-stale. Static only: nothing is built or run.
+stale. A release's image adds the code on top
+(shared/release/release.Dockerfile). Static only: nothing is built or
+run.
 """
 from __future__ import annotations
 

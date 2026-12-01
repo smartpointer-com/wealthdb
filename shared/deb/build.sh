@@ -1,7 +1,11 @@
 #!/bin/sh
-# build.sh VERSION OUT [REF] — build the Debian package wealthdb_VERSION_amd64.deb
-# into the folder OUT, from the tree at REF (default HEAD; a release
-# passes its tag, v VERSION).
+# build.sh VERSION OUT [REF [LOCK]] — build the Debian package
+# wealthdb_VERSION_amd64.deb into the folder OUT, from the tree at REF
+# (default HEAD; a release passes its tag, v VERSION). LOCK is the
+# release's images.lock (shared/release/lock.py), which the package
+# installs at the copy's root, so its collectors that run in a container
+# run the release's images. A package built without one installs none,
+# and those collectors stop with a message.
 #
 # The tree is git's archive of REF, as the Homebrew formula's source is,
 # so nothing git does not track reaches the package and the engine states
@@ -25,17 +29,17 @@
 # again, up to ten times; Go keeps what built and compiles the rest.
 #
 # It prints the Go and the C toolchain, the sha256 of the engine the
-# package holds, and of the package.
+# package holds, of the lock when there is one, and of the package.
 #
 # WEALTHDB_DEB_DOCKER_CONTEXT is the Docker context, the current one by
-# default. OUT is a folder under the home folder, which Docker's VM
+# default. OUT and LOCK are under the home folder, which Docker's VM
 # shares.
 set -eu
 
-usage() { echo "usage: build.sh VERSION OUT [REF]" >&2; exit 2; }
+usage() { echo "usage: build.sh VERSION OUT [REF [LOCK]]" >&2; exit 2; }
 fail() { echo "build.sh: $*" >&2; exit 1; }
-[ "$#" -ge 2 ] && [ "$#" -le 3 ] || usage
-VERSION="$1" OUT="$2" REF="${3:-HEAD}"
+[ "$#" -ge 2 ] && [ "$#" -le 4 ] || usage
+VERSION="$1" OUT="$2" REF="${3:-HEAD}" LOCK="${4:-}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/shared/wrappers/image-tag.sh"
 
@@ -46,6 +50,11 @@ esac
 commit="$(git -C "$ROOT" rev-parse --verify -q "$REF^{commit}")" || fail "$REF is no commit here"
 mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd)"
 case "$OUT" in "$HOME"/*) ;; *) fail "OUT must be under $HOME, which Docker's VM shares" ;; esac
+if [ -n "$LOCK" ]; then
+    [ -f "$LOCK" ] || fail "$LOCK is no file"
+    LOCK="$(cd "$(dirname "$LOCK")" && pwd)/$(basename "$LOCK")"
+    case "$LOCK" in "$HOME"/*) ;; *) fail "LOCK must be under $HOME, which Docker's VM shares" ;; esac
+fi
 
 ctx="${WEALTHDB_DEB_DOCKER_CONTEXT:-}"
 dock() { if [ -n "$ctx" ]; then docker --context "$ctx" "$@"; else docker "$@"; fi; }
@@ -73,7 +82,7 @@ git -C "$ROOT" archive --format=tar --prefix=wealthdb/ "$commit" |
         -e HOME=/work/home -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
         -e SOURCE_DATE_EPOCH="$epoch" \
         -e VERSION="$VERSION" -e DEB="$deb" \
-        -v "$OUT:/out" "$image" sh -euc '
+        -v "$OUT:/out" ${LOCK:+-v "$LOCK:/images.lock:ro"} "$image" sh -euc '
             mkdir -p "$HOME" && tar -xf -
             echo "build.sh: $(go version | cut -d" " -f3); $(dpkg-query -W \
                 -f "\${Package} \${Version}; " gcc-11 libc6-dev binutils dpkg)"
@@ -88,6 +97,10 @@ git -C "$ROOT" archive --format=tar --prefix=wealthdb/ "$commit" |
                 n=$((n + 1))
                 echo "build.sh: the engine did not build; try $n of 10" >&2
             done
+            if [ -f /images.lock ]; then
+                cp /images.lock images.lock
+                echo "build.sh: lock sha256 $(sha256sum images.lock | cut -d" " -f1)"
+            fi
             make --no-print-directory install DESTDIR=/work/stage
             WEALTHDB_DEB_ARCH=amd64 shared/deb/package.sh "$VERSION" /work/stage "/out/$DEB"
             # The engine as the package holds it, read with dpkg-deb.

@@ -3,8 +3,10 @@
 # no Metabase (the dashboards download theirs on first start), installs
 # from the main branch without a release and from the release's archive
 # alone with one, keeps the build to what a checksum names, refuses half
-# a release, and is Ruby that parses. And of release-formula.sh: it
-# prints a release's formula only for an archive that is the tag's tree.
+# a release, and is Ruby that parses; with a lock's checksum it installs
+# the release's images.lock too. And of release-formula.sh: it prints a
+# release's formula only for an archive that is the tag's tree, and a
+# lock that is the release check's.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -47,6 +49,18 @@ refused() {
     if [ -n "$out" ]; then bad "$desc: a formula is printed"; return; fi
     has "$desc: refused" "$needle" "$err"
 }
+lsum="$(printf '%032d' 0 | tr 0 b)$(printf '%032d' 0)"
+locked="$("$F" 1.2.3 "$sum" "$lsum")" || bad "formula.sh 1.2.3 SUM LOCK_SUM failed"
+has "a release with a lock names the release's images.lock" \
+    'url "https://github.com/smartpointer-com/wealthdb/releases/download/v1.2.3/images.lock"' "$locked"
+has "...with its checksum" "sha256 \"$lsum\"" "$locked"
+has "...and puts it at the root before make install copies the tree" \
+    'resource("images").stage { buildpath.install "images.lock" }' "$locked"
+if [ "$(grep -c 'sha256 "' <<<"$locked")" = 2 ] && [ "$(grep -c ' url "' <<<"$locked")" = 2 ]; then
+    ok "every download of a release with a lock has a checksum"
+else bad "a download of a release with a lock has no checksum"; fi
+lacks "a release without a lock names none" "images.lock" "$rel"
+
 refused "a version with no checksum" "usage: formula.sh" 1.2.3
 refused "a version with an empty checksum" "not 64 hex digits" 1.2.3 ""
 refused "a checksum that is too short" "not 64 hex digits" 1.2.3 abc123
@@ -54,11 +68,15 @@ refused "a checksum with another character" "not 64 hex digits" 1.2.3 "${sum%?}g
 refused "a checksum with no version" "is no version" "" "$sum"
 refused "a version that is no number" "is no version" latest "$sum"
 refused "a version with its v" "the tag without its v" v1.2.3 "$sum"
+refused "a lock checksum that is too short" "the lock's checksum is not 64 hex digits" 1.2.3 "$sum" abc123
+refused "four arguments" "usage: formula.sh" 1.2.3 "$sum" "$lsum" more
 
 if command -v ruby >/dev/null 2>&1; then
     printf '%s\n' "$head" > "$TMP/head.rb"
     printf '%s\n' "$rel" > "$TMP/rel.rb"
-    if ruby -c "$TMP/head.rb" >/dev/null 2>&1 && ruby -c "$TMP/rel.rb" >/dev/null 2>&1; then ok "both forms parse as Ruby"
+    printf '%s\n' "$locked" > "$TMP/locked.rb"
+    if ruby -c "$TMP/head.rb" >/dev/null 2>&1 && ruby -c "$TMP/rel.rb" >/dev/null 2>&1 &&
+        ruby -c "$TMP/locked.rb" >/dev/null 2>&1; then ok "all three forms parse as Ruby"
     else bad "the formula does not parse as Ruby"; fi
 fi
 
@@ -70,9 +88,25 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 R="$TMP/repo"
-mkdir -p "$R/shared/brew" "$R/wealthdb"
+mkdir -p "$R/shared/brew" "$R/shared/deb" "$R/wealthdb"
 cp "$ROOT/shared/brew/formula.sh" "$ROOT/shared/brew/release-formula.sh" \
     "$ROOT/shared/brew/same_tree.py" "$R/shared/brew/"
+# The release check's sums, as ci-sums.py would read them from GitHub:
+# its lock's sum is STUB_LOCK_SUM, the one of the lock made here.
+cat > "$R/shared/deb/ci-sums.py" <<'PY'
+import os
+print("package " + "a" * 64)
+print("engine " + "b" * 64)
+print("lock " + os.environ["STUB_LOCK_SUM"])
+PY
+printf '# wealthdb v1.2.3: the image of each collector that runs in a container\nalpha registry.example/o/wealthdb-alpha@sha256:%s\n' \
+    "$(printf 'c%.0s' $(seq 64))" > "$TMP/images.lock"
+printf 'another\n' > "$TMP/other.lock"
+sha_of() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+    else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+export STUB_LOCK_SUM="$(sha_of "$TMP/images.lock")"
 echo "package main" > "$R/wealthdb/main.go"
 # As the real tree has them: a link, and a file git fills in on export.
 echo "rules" > "$R/AGENTS.md" && ln -s AGENTS.md "$R/CLAUDE.md"
@@ -91,9 +125,10 @@ mkdir "$TMPDIR"
 left_nothing() {
     if [ -z "$(ls -A "$TMPDIR")" ]; then ok "$1"; else bad "$1: $(ls -A "$TMPDIR")"; fi
 }
-out="$("$RF" 1.2.3 "$TMP/good.tar.gz" 2>"$TMP/err")" || bad "an archive of the tag is refused: $(cat "$TMP/err")"
+out="$("$RF" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock" 2>"$TMP/err")" || bad "an archive of the tag is refused: $(cat "$TMP/err")"
 has "an archive that is the tag's tree gives the formula" 'archive/refs/tags/v1.2.3.tar.gz' "$out"
 has "with that archive's checksum" "sha256 \"$good_sum\"" "$out"
+has "...and the release check's lock, with its checksum" "sha256 \"$STUB_LOCK_SUM\"" "$out"
 left_nothing "and the run leaves no file behind"
 
 # Without ARCHIVE the archive is downloaded: a curl of this test's own
@@ -101,9 +136,10 @@ left_nothing "and the run leaves no file behind"
 mkdir "$TMP/bin"
 cat > "$TMP/bin/curl" <<EOF
 #!/bin/sh
-printf '%s\n' "\$*" > "$TMP/curl-args"
+printf '%s\n' "\$*" >> "$TMP/curl-args"
+case "\$*" in *images.lock*) src="$TMP/images.lock" ;; *) src="$TMP/good.tar.gz" ;; esac
 while [ \$# -gt 0 ]; do
-    [ "\$1" = -o ] && cp "$TMP/good.tar.gz" "\$2"
+    [ "\$1" = -o ] && cp "\$src" "\$2"
     shift
 done
 EOF
@@ -112,6 +148,9 @@ out="$(PATH="$TMP/bin:$PATH" "$RF" 1.2.3 2>"$TMP/err")" || bad "the downloaded a
 has "the downloaded archive gives the formula too" "sha256 \"$good_sum\"" "$out"
 has "it is GitHub's archive of the tag" "https://github.com/smartpointer-com/wealthdb/archive/refs/tags/v1.2.3.tar.gz" "$(cat "$TMP/curl-args")"
 has "asked for over https alone" "--proto =https --tlsv1.2" "$(cat "$TMP/curl-args")"
+has "...as is the release's images.lock" \
+    "https://github.com/smartpointer-com/wealthdb/releases/download/v1.2.3/images.lock" "$(cat "$TMP/curl-args")"
+has "...whose checksum the formula names" "sha256 \"$STUB_LOCK_SUM\"" "$out"
 
 # held_back DESC NEEDLE ARGS...: release-formula.sh ARGS fails, prints no
 # formula, and its message holds NEEDLE.
@@ -187,13 +226,19 @@ left_nothing "a refused archive leaves no file behind either"
 held_back "a version with no tag" "has no tag v9.9.9" 9.9.9 "$TMP/good.tar.gz"
 held_back "an archive that is no file" "is no file" 1.2.3 "$TMP/none.tar.gz"
 held_back "no version" "usage: release-formula.sh"
-held_back "three arguments" "usage: release-formula.sh" 1.2.3 "$TMP/good.tar.gz" more
+held_back "four arguments" "usage: release-formula.sh" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock" more
+held_back "a lock that is not the release check's" "is not the one the release check's package holds" \
+    1.2.3 "$TMP/good.tar.gz" "$TMP/other.lock"
+held_back "a lock that is no file" "is no file" 1.2.3 "$TMP/good.tar.gz" "$TMP/none.lock"
 held_back "a version with its v" "the tag without its v" v1.2.3
 held_back "a version that is no number" "is no version" latest
 
 # The formula comes from shared/brew/, which must be as the tag has it.
 echo "# edited" >> "$R/shared/brew/formula.sh"
-held_back "a formula script that differs from the tag's" "differs from v1.2.3" 1.2.3 "$TMP/good.tar.gz"
+held_back "a formula script that differs from the tag's" "differs from v1.2.3" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock"
 git -C "$R" checkout -q -- shared/brew/formula.sh
+echo "# edited" >> "$R/shared/deb/ci-sums.py"
+held_back "a ci-sums.py that differs from the tag's" "differs from v1.2.3" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock"
+git -C "$R" checkout -q -- shared/deb/ci-sums.py
 
 summary "brew formula tests"

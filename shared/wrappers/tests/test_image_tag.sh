@@ -619,9 +619,16 @@ has "a bundle build replaces a base-camoufox without the browser" \
     "build base image wealthdb/base-camoufox:feature (browser: bundle)" "$out"
 out="$(camo_bases "$(camo_hash bundle)" update-bases CAMOUFOX_BROWSER=none)"
 has "update-bases builds a none base-camoufox over one with the browser" \
-    "build base image wealthdb/base-camoufox:feature (browser: none)" "$out"
+    "build base image wealthdb/base-camoufox:feature (--pull) (browser: none)" "$out"
 # A base FROM a wealthdb/ image is built only when that image is local:
-# `docker build` would ask a registry for the name.
+# `docker build` would ask a registry for the name. No base builds on
+# another today, so the copy of base-camoufox here is made to.
+sed -i.orig 's#^FROM ubuntu:24.04 AS base$#FROM wealthdb/base-playwright:${WEALTHDB_IMAGE_TAG} AS base#' \
+    "$TREE/shared/images/base-camoufox.Dockerfile"
+sed -i.orig '1i\
+ARG WEALTHDB_IMAGE_TAG=latest
+' "$TREE/shared/images/base-camoufox.Dockerfile"
+rm -f "$TREE/shared/images/base-camoufox.Dockerfile.orig"
 out="$(STUB_MISSING=1 STUB_FAIL=1 camo_bases stale base-images)"; rc=$?
 [ "$rc" != 0 ] && ok "base-images fails at a base whose wealthdb/ parent is not local" ||
     bad "base-images went on with no local parent"

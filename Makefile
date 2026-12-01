@@ -133,6 +133,7 @@ endef
         test-wrappers test-pii pii pii-history \
         clean cleanall clean-wealthdb cleanall-wealthdb clean-build-locks \
         clean-collectors cleanall-collectors base-images camoufox-archive cleanall-bases \
+        release-images \
         update update-venvs update-wealthdb update-playwright update-bases \
         lint lint-go lint-python cleanall-lint \
         demo demo-roll demo-web demo-web-stop demo-mcp demo-mcp-stop test-demo \
@@ -189,14 +190,17 @@ list-collectors:
 #     A tree with no .git, such as a source archive, has no such list,
 #     and gives every file but a browser's core file, a log and web/lib,
 #     where an older tree kept Metabase;
-#   - INSTALL_BUILT: config.mk, .image-tag when there is one, and the
-#     engine of a native tree. No Metabase: the dashboards download
-#     theirs on first start;
+#   - INSTALL_BUILT: config.mk, .image-tag when there is one, a
+#     release's images.lock when a package build put one at the root,
+#     and the engine of a native tree. No Metabase: the dashboards
+#     download theirs on first start;
 #   - no test, venv or source of the engine (INSTALL_SKIP).
 # The copy runs the engine, both servers and the collectors in plain
-# Python that need no package. It builds nothing: a collector in a
-# container runs the image the checkout built, under the same tag, and
-# a collector that needs Python packages runs from the checkout only.
+# Python that need no package. It builds nothing. A collector in a
+# container runs the release's image its images.lock pins, fetched on
+# first use, with the code inside (shared/wrappers/wrapper-lib.sh); with
+# no lock, the image the checkout built, under the same tag. A collector
+# that needs Python packages runs from the checkout only.
 # An install extracts beside the copy that is there, then takes its
 # place as a whole, so a file the tree dropped is gone from the copy.
 # uninstall removes the copy. In a native tree it first stops both
@@ -217,7 +221,7 @@ LIBEXEC = $(LIBEXECDIR)/wealthdb
 STAGE = $(DESTDIR)$(LIBEXECDIR)
 INSTALL_TREE  = LICENSE README.md bin/wealthdb-collect bin/wealthdb-refresh wealthdb/wealthdb \
                 mcp/mcp web shared/wrappers shared/collectorkit collectors demo skills
-INSTALL_BUILT = config.mk $(wildcard .image-tag) \
+INSTALL_BUILT = config.mk $(wildcard .image-tag) $(wildcard images.lock) \
                 $(if $(filter native,$(ENGINE)),wealthdb/wealthdb-engine)
 INSTALL_SKIP  = .venv __pycache__ .pytest_cache tests test_* *.egg-info
 INSTALL_SKIP_UNTRACKED = core *.log web/lib
@@ -320,9 +324,8 @@ test-collectors:  $(addprefix test-,$(COLLECTORS))
 # context=shared/ so they can bake in collectorkit. Docker collectors
 # FROM these.
 #
-# The order matters: base-camoufox FROMs base-playwright, so the parent
-# has to be built first. Explicit list rather than the alphabetised glob
-# (which would put camoufox before playwright).
+# Each builds FROM an upstream image; none builds on another. An explicit
+# list, not a glob, so a helper Dockerfile there is no base.
 BASE_IMAGES := base-python base-playwright base-camoufox
 
 # CAMOUFOX_BROWSER is base-camoufox's browser mode: bundle bakes in the
@@ -417,6 +420,17 @@ endef
 base-images:
 	@$(call LOCKED,bases) \
 	$(call BUILD_BASES,quiet,)
+
+# The collectors that run in a container: they have a Dockerfile.
+DOCKER_COLLECTORS := $(foreach c,$(COLLECTORS),$(if $(wildcard collectors/$(c)/Dockerfile),$(c)))
+
+# release-images — each container collector's release image,
+# wealthdb/<name>:<TAG>-release: its image with its code inside, which an
+# installed copy runs, as it mounts none (shared/release/images.sh). Each
+# one's tests run inside it. The release check builds these and pushes
+# them; nothing here pushes.
+release-images: $(addprefix build-,$(DOCKER_COLLECTORS))
+	@sh shared/release/images.sh "$(TAG)" $(DOCKER_COLLECTORS)
 
 # The local archive of the pinned Camoufox build, written from the
 # image CAMOUFOX_KEEP into CAMOUFOX_ARCHIVE_DIR and checked against the
@@ -1136,6 +1150,8 @@ help:
 	@echo "                          unless the one there has it)"
 	@echo "  make camoufox-archive   write the local Camoufox browser archive from the image"
 	@echo "                          wealthdb/base-camoufox:keep-<build> (CAMOUFOX_KEEP=)"
+	@echo "  make release-images     each container collector's image with its code inside,"
+	@echo "                          as a release ships it (<name>:<tag>-release), tested inside"
 	@echo ""
 	@echo "  make install            symlink wealthdb + wealthdb-collect into BINDIR (~/.local/bin);"
 	@echo "                          after ./configure --prefix=DIR, copy the tree under DIR"

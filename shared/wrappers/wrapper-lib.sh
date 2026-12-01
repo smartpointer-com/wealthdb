@@ -123,6 +123,13 @@ wrapper_init() {
     collector_default_paths
     wealthdb_export_image_tag "$_WRAPPER_ROOT" || exit 2
     IMAGE="$(_collector_envvar IMAGE "wealthdb/${NAME}:${WEALTHDB_IMAGE_TAG}")"
+    # An installed copy runs the release's image of the collector, which
+    # holds its code, as images.lock pins it (RELEASE_IMAGE=1).
+    # ${PREFIX}_IMAGE still names another.
+    RELEASE_IMAGE=
+    if _wrapper_installed_copy && [[ "$IMAGE" == "wealthdb/${NAME}:${WEALTHDB_IMAGE_TAG}" ]]; then
+        _wrapper_lock_image
+    fi
     CONTAINER_NAME="$(_collector_envvar CONTAINER "$NAME")"
 
     HOST_SECRETS="$SECRETS_DIR"
@@ -227,10 +234,52 @@ _wrapper_installed_copy() {
     [[ ! -f "$_WRAPPER_ROOT/Makefile" ]]
 }
 
+# _wrapper_lock_image — set IMAGE to this collector's image in the
+# installed copy's images.lock, and RELEASE_IMAGE=1, when the lock has a
+# line for it. A line is the collector's name and its image's full
+# reference, pinned by digest
+# (`chase ghcr.io/<owner>/wealthdb-chase@sha256:<64 hex>`); a blank line
+# or one that starts with # says nothing. The reference names its
+# registry and owner, so a collector kept outside this repository can
+# name an image of its own. A line for this collector that is no
+# reference pinned by digest stops the wrapper with status 2.
+_wrapper_lock_image() {
+    local lock="$_WRAPPER_ROOT/images.lock" name ref rest
+    [[ -f "$lock" ]] || return 0
+    while read -r name ref rest; do
+        [[ "$name" == "$NAME" ]] || continue
+        if [[ -n "$rest" || ! "$ref" =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+            echo "$NAME: $lock names no image pinned by digest for it: $name $ref $rest" >&2
+            exit 2
+        fi
+        IMAGE="$ref" RELEASE_IMAGE=1
+        return 0
+    done < <(sed -e 's/#.*//' "$lock")
+}
+
+# _wrapper_fetch_image — fetch the image of an installed copy's lock,
+# once, by its digest, so no one but its publisher can change what runs;
+# Docker shows the progress. Without Docker the verb stops with
+# _wrapper_require_docker's message, and without a line for this
+# collector in the lock with _wrapper_stop_installed's.
+_wrapper_fetch_image() {
+    _wrapper_require_docker
+    [[ "$IMAGE" == *@sha256:* ]] || _wrapper_stop_installed
+    echo "$NAME: fetching this collector's image once (${IMAGE%@*}). The first one can take a few minutes." >&2
+    if ! docker pull "$IMAGE" >&2; then
+        echo "$NAME: the image could not be fetched. Check the network, then run this again." >&2
+        exit 2
+    fi
+    wealthdb_image_state "$IMAGE"
+    if [[ "$IMAGE_STATE" != present ]]; then
+        echo "$NAME: Docker fetched $IMAGE but does not list it." >&2
+        exit 2
+    fi
+}
+
 # _wrapper_stop_installed — stop, with status 2, a verb that needs an
-# image an installed copy does not have. A missing image, a Docker that
-# does not answer and no Docker at all end in this one message there:
-# none of them can be mended in an installed copy.
+# image an installed copy cannot have: one its images.lock does not
+# name, or one it would build.
 _wrapper_stop_installed() {
     echo "$NAME: this collector runs in a container, and an installed copy has no image for it yet. Run it from a checkout of wealthdb." >&2
     exit 2
@@ -260,11 +309,15 @@ _wrapper_require_docker() {
 # else of a verb that needs a container, and asks Docker once
 # (wealthdb_image_state): a run that goes on asks nothing more. A run
 # passes --pull=never as well, so a missing image is never fetched from
-# a registry, where the name may belong to anyone.
+# a registry by its name, which may belong to anyone. An installed copy
+# fetches the image its lock pins by digest (_wrapper_fetch_image).
 wrapper_require_image() {
     wealthdb_image_state "$IMAGE"
     [[ "$IMAGE_STATE" == present ]] && return 0
-    if _wrapper_installed_copy; then _wrapper_stop_installed; fi
+    if _wrapper_installed_copy; then
+        _wrapper_fetch_image
+        return 0
+    fi
     _wrapper_require_docker
     echo "$NAME: the image $IMAGE is not built yet. $(_wrapper_build_hint)" >&2
     exit 2
@@ -649,7 +702,11 @@ wrapper_main() {
     if [[ "${HAS_DEBUG:-0}" == "1" ]]; then
         docker_args+=(-v "$HOST_DEBUG:/debug")
     fi
-    docker_args+=(-v "$HERE:/app")
+    # The collector's code is mounted over /app, but for a release's
+    # image, which holds it: an installed copy may be in a folder the
+    # container engine does not reach (Colima shares only the home
+    # folder).
+    if [[ -z "${RELEASE_IMAGE:-}" ]]; then docker_args+=(-v "$HERE:/app"); fi
 
     wrapper_silver_lock "$@"
     setup_exec ${SILVER_LOCK[@]+"${SILVER_LOCK[@]}"} docker run "${docker_args[@]}" "$IMAGE" "$@"

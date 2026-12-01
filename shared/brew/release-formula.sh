@@ -1,7 +1,8 @@
 #!/bin/sh
-# release-formula.sh VERSION [ARCHIVE] — print the Homebrew formula of the
-# release vVERSION, for the tap, after holding the source archive it
-# will name to this checkout's own tag.
+# release-formula.sh VERSION [ARCHIVE [LOCK]] — print the Homebrew
+# formula of the release vVERSION, for the tap, after holding the source
+# archive it will name to this checkout's own tag, and the release's
+# images.lock to the release check's.
 #
 # The formula tells Homebrew to download GitHub's archive of the tag and
 # gives its checksum. A checksum taken from a download vouches only for
@@ -12,8 +13,15 @@
 # unpacked. An archive that holds anything else, or lacks anything, is
 # refused, and no formula is printed.
 #
-# ARCHIVE is a file to check in place of the download. The formula
-# comes from shared/brew/, so that folder must be as the tag has it.
+# The formula also names the release's images.lock, a file on the
+# release, with its checksum: the images of the collectors that run in a
+# container. That file must be the one the release check's Debian
+# package holds, whose sha256 the check shows (shared/deb/ci-sums.py):
+# Homebrew then installs the same images as the package.
+#
+# ARCHIVE and LOCK are files to check in place of the downloads. The
+# formula comes from shared/brew/, so that folder must be as the tag has
+# it, and so must ci-sums.py.
 #
 # Run it on a checkout whose tags are trusted: the tag is the reference.
 set -eu
@@ -21,10 +29,10 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 fail() { echo "release-formula.sh: $*" >&2; exit 1; }
 
-VERSION="${1:-}" ARCHIVE="${2:-}"
+VERSION="${1:-}" ARCHIVE="${2:-}" LOCK="${3:-}"
 case "$#" in
-    1 | 2) ;;
-    *) echo "usage: release-formula.sh VERSION [ARCHIVE]" >&2; exit 2 ;;
+    1 | 2 | 3) ;;
+    *) echo "usage: release-formula.sh VERSION [ARCHIVE [LOCK]]" >&2; exit 2 ;;
 esac
 case "$VERSION" in
     v*) echo "release-formula.sh: the version is the tag without its v" >&2; exit 2 ;;
@@ -33,10 +41,10 @@ esac
 TAG="v$VERSION" REF="refs/tags/v$VERSION"
 command -v python3 >/dev/null 2>&1 || fail "python3 is needed to compare the archive"
 
-git -C "$ROOT" rev-parse -q --verify "$REF^{commit}" >/dev/null ||
+commit="$(git -C "$ROOT" rev-parse -q --verify "$REF^{commit}")" ||
     fail "this checkout has no tag $TAG"
-git -C "$ROOT" diff --quiet "$REF" -- shared/brew ||
-    fail "shared/brew differs from $TAG here; check the tag out first"
+git -C "$ROOT" diff --quiet "$REF" -- shared/brew shared/deb/ci-sums.py ||
+    fail "shared/brew or shared/deb/ci-sums.py differs from $TAG here; check the tag out first"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -57,11 +65,26 @@ if ! python3 -I "$ROOT/shared/brew/same_tree.py" "$tmp/tag.tar" "$tmp/archive.ta
     exit 1
 fi
 
-if command -v sha256sum >/dev/null 2>&1; then
-    sum="$(sha256sum "$tmp/archive.tar.gz" | cut -d' ' -f1)"
-else
-    sum="$(shasum -a 256 "$tmp/archive.tar.gz" | cut -d' ' -f1)"
-fi
+sha() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+    else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+sum="$(sha "$tmp/archive.tar.gz")"
 echo "release-formula.sh: the archive is the tree of $TAG; sha256 $sum" >&2
+
+ci="$(python3 -I "$ROOT/shared/deb/ci-sums.py" "$commit" "$VERSION")" || exit 1
+ci_lock="$(printf '%s\n' "$ci" | sed -n 's/^lock //p')"
+if [ -n "$LOCK" ]; then
+    [ -f "$LOCK" ] || fail "$LOCK is no file"
+    cp -- "$LOCK" "$tmp/images.lock"
+else
+    url="https://github.com/smartpointer-com/wealthdb/releases/download/$TAG/images.lock"
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/images.lock" "$url" ||
+        fail "could not download $url"
+fi
+lock="$(sha "$tmp/images.lock")"
+[ "$lock" = "$ci_lock" ] ||
+    fail "the release's images.lock is not the one the release check's package holds (here $lock, there $ci_lock)"
+echo "release-formula.sh: the lock is the release check's; sha256 $lock" >&2
 # No exec: the trap above removes the archive when this shell ends.
-"$ROOT/shared/brew/formula.sh" "$VERSION" "$sum"
+"$ROOT/shared/brew/formula.sh" "$VERSION" "$sum" "$lock"

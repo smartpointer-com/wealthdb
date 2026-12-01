@@ -16,9 +16,14 @@
 #   - a run never pulls, and a missing image stops the verb with the
 #     command that builds it;
 #   - a verb that cannot have its container stops with status 2 and one
-#     message, before any folder is made: in an installed copy whatever
-#     Docker says, and in a checkout when Docker does not answer or is
-#     not installed. A run that has its image asks Docker once.
+#     message, before any folder is made: when Docker does not answer or
+#     is not installed, and in an installed copy when its images.lock
+#     names no image for the collector. A run that has its image asks
+#     Docker once;
+#   - an installed copy runs the image its images.lock pins by digest,
+#     fetches it once by that digest when Docker lacks it, and mounts no
+#     code over /app, as that image holds it; any other image gets the
+#     code mounted; a checkout ignores a lock.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -35,7 +40,9 @@ unset WEALTHDB_DATA_ROOT TESTCOL_SECRETS_DIR TESTCOL_DATA_DIR TESTCOL_DEBUG_DIR 
 # A fake `docker` that prints its argv (one item per line) and exits, so
 # wrapper_main's `exec docker run ...` is captured rather than really
 # launching a container. With STUB_NO_IMAGE it holds no image, and with
-# STUB_DOWN it is a Docker that does not answer, in two lines. When
+# STUB_DOWN it is a Docker that does not answer, in two lines. With
+# STUB_PULLED naming a file, a `pull` makes that file, and the image is
+# there once it exists; with STUB_PULL_FAILS a pull fails. When
 # STUB_CALLS names a file, the first two words of each call are appended
 # to it. A fake `lsof` reports host port 5900 as taken.
 mkdir -p "$TMP/bin"
@@ -47,7 +54,14 @@ if [[ -n "${STUB_DOWN:-}" ]]; then
     echo "a second line of Docker's" >&2
     exit 1
 fi
-if [[ "${1:-} ${2:-}" == "image inspect" && -n "${STUB_NO_IMAGE:-}" ]]; then
+if [[ "${1:-}" == pull ]]; then
+    if [[ -n "${STUB_PULL_FAILS:-}" ]]; then echo "pull access denied" >&2; exit 1; fi
+    if [[ -n "${STUB_PULLED:-}" ]]; then : > "$STUB_PULLED"; fi
+    echo "pulled ${2:-}"
+    exit 0
+fi
+if [[ "${1:-} ${2:-}" == "image inspect" && -n "${STUB_NO_IMAGE:-}" &&
+      ! ( -n "${STUB_PULLED:-}" && -e "${STUB_PULLED:-}" ) ]]; then
     echo "Error response from daemon: No such image: ${*: -1}" >&2
     exit 1
 fi
@@ -211,17 +225,68 @@ INST="$TMP/installed"
 mkdir -p "$INST/shared/wrappers"
 cp "$HERE"/../*.sh "$INST/shared/wrappers/"
 INSTALLED="nocol: this collector runs in a container, and an installed copy has no image for it yet. Run it from a checkout of wealthdb."
-stopped "Docker down" "$INSTALLED" TEST_LIB="$INST/shared/wrappers" STUB_DOWN=1
-stopped "Docker up, no image" "$INSTALLED" TEST_LIB="$INST/shared/wrappers" STUB_NO_IMAGE=1
-stopped "no docker program" "$INSTALLED" TEST_LIB="$INST/shared/wrappers" STUB_NO_CLIENT=1
+stopped "Docker down" "nocol: Docker does not answer. Start it, then run this again. With Colima: colima start
+    failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running" \
+    TEST_LIB="$INST/shared/wrappers" STUB_DOWN=1
+stopped "Docker up, no image, no lock" "$INSTALLED" TEST_LIB="$INST/shared/wrappers" STUB_NO_IMAGE=1
+stopped "no docker program" "nocol: this collector runs in a container, and Docker is not installed." \
+    TEST_LIB="$INST/shared/wrappers" STUB_NO_CLIENT=1
 out="$(TEST_LIB="$INST/shared/wrappers" docker_argv login 2>&1)"; rc=$?
 [[ "$rc" == 0 ]] && ok "an image that is there: the verb goes on" || bad "an installed copy with its image exits $rc"
 has_item "...to the run" "run" "$out"
+has "...with the copy's code mounted, as no lock names a release's image" ":/app" "$out"
 : > "$TMP/calls"
 out="$(STUB_CALLS="$TMP/calls" TEST_LIB="$INST/shared/wrappers" docker_argv build 2>&1)"; rc=$?
 [[ "$rc" == 2 && "$out" == "testcol: this collector runs in a container, and an installed copy has no image for it yet. Run it from a checkout of wealthdb." ]] &&
     ok "build: an installed copy builds none" || bad "an installed copy's build: rc=$rc $out"
 [[ ! -s "$TMP/calls" ]] && ok "...and Docker is not asked" || bad "an installed copy's build called docker"
+
+echo "wrapper-lib, an installed copy's images.lock:"
+DIGEST="$(printf 'a%.0s' {1..64})"
+REF="registry.example/someone/wealthdb-testcol@sha256:$DIGEST"
+printf '# images of a release\n\notherc registry.example/someone/wealthdb-otherc@sha256:%s\ntestcol %s\n' \
+    "$DIGEST" "$REF" > "$INST/images.lock"
+: > "$TMP/calls"
+out="$(STUB_CALLS="$TMP/calls" TEST_LIB="$INST/shared/wrappers" docker_argv login 2>/dev/null)"; rc=$?
+[[ "$rc" == 0 ]] && ok "an image the lock pins and Docker holds: the verb goes on" || bad "exit $rc"
+[[ "$(tr '\n' '|' < "$TMP/calls")" == "image inspect|run --rm|" ]] &&
+    ok "...asks Docker once, then runs, and fetches nothing" || bad "the docker calls: $(tr '\n' '|' < "$TMP/calls")"
+[[ "$(tail -n 2 <<<"$out" | head -n 1)" == "$REF" ]] && ok "...runs the image by its digest" ||
+    bad "the image run: $(tail -n 2 <<<"$out" | head -n 1)"
+lacks "...and mounts no code over /app" ":/app" "$out"
+rm -f "$TMP/pulled"; : > "$TMP/calls"
+out="$(STUB_CALLS="$TMP/calls" STUB_NO_IMAGE=1 STUB_PULLED="$TMP/pulled" TEST_LIB="$INST/shared/wrappers" docker_argv login 2>"$TMP/err")"; rc=$?
+[[ "$rc" == 0 ]] && ok "an image Docker lacks: fetched, then the verb goes on" || bad "exit $rc: $(cat "$TMP/err")"
+[[ "$(tr '\n' '|' < "$TMP/calls")" == "image inspect|pull $REF|image inspect|run --rm|" ]] &&
+    ok "...pulled by its digest, once, then run" || bad "the docker calls: $(tr '\n' '|' < "$TMP/calls")"
+has "...saying so first" "testcol: fetching this collector's image once (registry.example/someone/wealthdb-testcol)." "$(cat "$TMP/err")"
+has "...with Docker's progress on stderr, not the verb's output" "pulled $REF" "$(cat "$TMP/err")"
+lacks "...whose output holds none of it" "pulled" "$out"
+: > "$TMP/calls"
+out="$(STUB_CALLS="$TMP/calls" STUB_NO_IMAGE=1 STUB_PULL_FAILS=1 TEST_LIB="$INST/shared/wrappers" docker_argv login 2>&1)"; rc=$?
+[[ "$rc" == 2 ]] && ok "a fetch that fails exits 2" || bad "a failed fetch exits $rc"
+has "...and says what to check" "testcol: the image could not be fetched. Check the network, then run this again." "$out"
+grep -q '^run' "$TMP/calls" && bad "...but docker ran" || ok "...and nothing runs"
+out="$(TEST_NAME=nocol TEST_PREFIX=NOCOL STUB_NO_IMAGE=1 TEST_LIB="$INST/shared/wrappers" docker_argv login 2>&1)"; rc=$?
+[[ "$rc" == 2 && "$out" == "$INSTALLED" ]] && ok "a collector the lock does not name stops as before" || bad "rc=$rc: $out"
+out="$(TESTCOL_IMAGE=mine/testcol:dev TEST_LIB="$INST/shared/wrappers" docker_argv login 2>&1)"
+has_item "TESTCOL_IMAGE still names another image" "mine/testcol:dev" "$out"
+has "...with the copy's code mounted" ":/app" "$out"
+printf 'testcol registry.example/someone/wealthdb-testcol:1.0\n' > "$INST/images.lock"
+out="$(TEST_LIB="$INST/shared/wrappers" docker_argv login 2>&1)"; rc=$?
+[[ "$rc" == 2 ]] && ok "a lock line that pins no digest exits 2" || bad "an unpinned lock line exits $rc"
+has "...naming the line" "names no image pinned by digest for it: testcol registry.example/someone/wealthdb-testcol:1.0" "$out"
+
+echo "wrapper-lib, a checkout with an images.lock:"
+CO="$TMP/checkout"
+mkdir -p "$CO/shared/wrappers"
+cp "$HERE"/../*.sh "$CO/shared/wrappers/"
+: > "$CO/Makefile"
+printf 'testcol %s\n' "$REF" > "$CO/images.lock"
+out="$(TEST_LIB="$CO/shared/wrappers" WEALTHDB_IMAGE_TAG=t docker_argv login 2>&1)"
+has_item "...runs the image it builds" "wealthdb/testcol:t" "$out"
+lacks "...not the lock's" "$REF" "$out"
+has "...and mounts its code over /app" ":/app" "$out"
 
 echo
 summary "wrapper_main docker argv tests"

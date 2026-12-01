@@ -341,24 +341,30 @@ A bare `login` then prints a notice and starts no container.
 `wrapper_main` runs `build`, and runs `prune` on the host through
 `wrapper_host_prune`; fidelity-web and schwab-api route `prune`
 themselves. The library bind-mounts the dirs listed under Docker mounts
-and Caches, plus the checkout over `/app` (and `/silver` and `/debug`
-when applicable), and runs as `--user $(id -u):$(id -g)`.
+and Caches, plus the collector's code over `/app` (and `/silver` and
+`/debug` when applicable), and runs as `--user $(id -u):$(id -g)`. A
+release's image holds its code, so nothing is mounted over `/app` for
+it.
 
-The library runs only an image built on this computer. It checks the
-image first, before any folder is made or a credential is asked for:
+The library runs an image built on this computer, or, in an installed
+copy, the release's image (Release images, below). It checks the image
+first, before any folder is made or a credential is asked for:
 
 - In a checkout, a missing image stops the run and names
   `make build-<name>`, which builds the base images first.
 - A Docker that does not answer stops the run with `Docker does not
   answer. Start it, then run this again. With Colima: colima start`
   and Docker's own first line.
-- An installed copy holds no image and builds none. Every such run,
-  and `build`, end with `this collector runs in a container, and an
-  installed copy has no image for it yet. Run it from a checkout of
-  wealthdb.`
+- An installed copy builds no image. It runs the image its
+  `images.lock` names for the collector, pinned by digest. A missing
+  one is fetched once, by that digest, after a line that says so; Docker
+  shows the progress. A collector the lock does not name, and `build`,
+  end with `this collector runs in a container, and an installed copy
+  has no image for it yet. Run it from a checkout of wealthdb.`
 
 Every run passes `--pull=never`, so no registry is asked for an image
-of that name. `wealthdb-collect <name> build` refuses when a
+of that name. The one fetch of an installed copy names a digest, so
+only the image the release locked can come back. `wealthdb-collect <name> build` refuses when a
 `wealthdb/` base image is not local, so no registry is asked for one
 either.
 
@@ -1071,11 +1077,14 @@ of `collectors/`); **the presence of a Dockerfile decides the runtime.**
   `/opt/entrypoint-lib.sh`. `wealthdb/base-python` is for REST and
   no-browser collectors. `wealthdb/base-playwright` adds Chromium and
   Xvfb/x11vnc, so a browser can run headed and be driven over VNC.
-  `wealthdb/base-camoufox` adds a stealth-patched Firefox to that.
+  `wealthdb/base-camoufox` is Ubuntu with the system libraries and
+  fonts Playwright installs for its browsers, Xvfb/x11vnc and a
+  stealth-patched Firefox, without Playwright's own browsers.
   `requirements.txt` is copied and `pip install`ed, and nothing more:
   the wrapper mounts the checkout over `/app`, so a run uses the
   checkout's code. A collectorkit test (`test_collector_images.py`)
-  checks the rule. `entrypoint.sh` maps the subcommand to the right
+  checks the rule. A release's image adds the code (Release images,
+  below). `entrypoint.sh` maps the subcommand to the right
   script. Each verb is one line,
   `run plain|xvfb|vnc:LABEL SCRIPT [FIXED...] -- "$@"`, from
   [`shared/images/entrypoint-lib.sh`](../shared/images/entrypoint-lib.sh).
@@ -1104,7 +1113,11 @@ names it.
   `${XDG_CACHE_HOME:-$HOME/.cache}/wealthdb/camoufox/camoufox-cache-<build>-lin.<arch>.tgz`.
   `<arch>` is `arm64` or `amd64`.
 - Without the archive, the build downloads the browser from the
-  Camoufox releases on GitHub.
+  Camoufox releases on GitHub. It checks the zip against its SHA-256,
+  as GitHub lists it beside the release's assets, before it unpacks
+  it. The Dockerfile pins one per architecture
+  (`CAMOUFOX_ZIP_SUM_<ARCH>`). Any other stops the build, and so does
+  an architecture with none pinned.
 - The build checks the archive against a SHA-256 checksum. The
   Dockerfile pins one per architecture, next to `CAMOUFOX_BUILD`. The
   checksum covers what the archive holds: each entry's path, the mode
@@ -1132,6 +1145,31 @@ names it.
   message.
 - A test build never replaces a base-camoufox that carries the browser:
   it rebuilds that one with the browser.
+
+### Release images
+
+An installed copy (a Homebrew or Debian install) has no checkout to
+mount, so it runs a release's image of each Docker collector, which
+holds the collector's folder at `/app`.
+
+- `make release-images` builds `wealthdb/<name>:<tag>-release` for each
+  Docker collector: its image with its folder copied in
+  ([`shared/release/release.Dockerfile`](../shared/release/release.Dockerfile)).
+  Each one's tests then run inside it, with nothing mounted and no
+  network. A hybrid tests on its host venv, so its release image is
+  built and not tested there.
+- The release check (`.github/workflows/release-check.yml`, run with a
+  version) builds them on x86-64 and arm64 and pushes
+  `ghcr.io/<owner>/wealthdb-<name>:<version>`, one index of both.
+- [`shared/release/lock.py`](../shared/release/lock.py) writes the
+  release's `images.lock`: one line per collector, its image pinned by
+  digest. The Debian package holds it. The Homebrew formula installs it
+  from the release.
+- A lock line names the full reference, registry and owner included. A
+  collector kept outside this repository can therefore name an image of
+  its own.
+- A release's image holds the collector's folder and nothing else of
+  the tree, as a run in a checkout mounts nothing else either.
 
 ### Unit tests
 

@@ -2,7 +2,7 @@
 # Behaviour test of the Makefile's install, uninstall and update in a
 # tree that config.mk gives a prefix:
 #   - in a git checkout, install copies the files git tracks, config.mk,
-#     .image-tag and a native tree's engine: no test, no Metabase (the
+#     .image-tag, a release's images.lock and a native tree's engine: no test, no Metabase (the
 #     dashboards download theirs), and nothing git does not track;
 #   - in a tree with no .git, every file but the tests, a core file, a
 #     log and web/lib;
@@ -90,6 +90,12 @@ for f in LICENSE README.md bin/wealthdb-collect bin/wealthdb-refresh wealthdb/we
 done
 holds "and the configure record" config.mk
 holds "and the image tag" .image-tag
+omits "and no images.lock, as the tree has none" images.lock
+echo "testcol registry.example/o/wealthdb-testcol@sha256:$(printf 'e%.0s' $(seq 64))" > "$TREE/images.lock"
+mk install || bad "make install with a lock failed: $(cat "$TMP/err")"
+holds "a release's images.lock at the root is copied too, untracked as it is" images.lock
+rm -f "$TREE/images.lock"
+mk install || bad "make install failed: $(cat "$TMP/err")"
 # The dashboards download their Metabase on first start, so the copy
 # holds none, even where the tree has one.
 omits "and no Metabase" web/lib/metabase.jar

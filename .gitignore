@@ -50,3 +50,7 @@ collectors/**/core
 # The project page's screenshots: a GitHub release holds them, not git
 # (site/images.py, `make site-shots`).
 /site/public/shots/
+
+# A release's images.lock (shared/release/lock.py): a package build puts
+# it at the root, and `make install` copies it. No checkout keeps one.
+/images.lock

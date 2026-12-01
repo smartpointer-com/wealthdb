@@ -3,10 +3,13 @@
 # git tree with a tag, a stand-in build.sh and a loopback stand-in for
 # GitHub's API:
 #   - the release check's sums come from the newest passed deb job that
-#     shows both notices of the version; a failed job, and notices of
-#     another version, do not count;
-#   - a package equal to the release check's prints the line for the
-#     release notes; the build is of the tag;
+#     shows the three notices of the version; a failed job, and notices
+#     of another version, do not count;
+#   - the release's images.lock is written into OUT (a stand-in
+#     lock.py); one that is not the release check's is refused before
+#     anything is built;
+#   - a package equal to the release check's prints the lines for the
+#     release notes; the build is of the tag, with the lock;
 #   - a package that differs is refused, saying whether the engine
 #     differs too;
 #   - with no passed job of the version, nothing is built;
@@ -24,7 +27,14 @@ TMP="$(mktemp -d)"
 srv=
 trap '[ -n "$srv" ] && kill "$srv" 2>/dev/null; rm -rf "$TMP"' EXIT
 T="$TMP/tree" API="$TMP/api"
-mkdir -p "$T/shared/deb" "$T/shared/images" "$T/shared/wrappers" "$T/wealthdb" "$API"
+mkdir -p "$T/shared/deb" "$T/shared/images" "$T/shared/release" "$T/shared/wrappers" "$T/wealthdb" "$API"
+# The stand-in lock.py prints STUB_LOCK_TEXT, or fails with STUB_LOCK_RC.
+cat > "$T/shared/release/lock.py" <<'STUB'
+import os, sys
+if os.environ.get("STUB_LOCK_RC"):
+    sys.exit(int(os.environ["STUB_LOCK_RC"]))
+sys.stdout.write(os.environ["STUB_LOCK_TEXT"])
+STUB
 cp "$ROOT/shared/deb/release-deb.sh" "$ROOT/shared/deb/ci-sums.py" "$T/shared/deb/"
 cp "$ROOT/shared/images/deb-build.Dockerfile" "$T/shared/images/"
 cp "$ROOT/shared/wrappers/image-tag.sh" "$T/shared/wrappers/"
@@ -47,16 +57,21 @@ C="$(git -C "$T" rev-parse HEAD)"
 
 hex() { printf "$1%.0s" $(seq 64); }
 P="$(hex a)" E="$(hex b)" X="$(hex c)" Y="$(hex d)"
-notes() {  # notes ID VERSION PACKAGE ENGINE: the annotations of one job
+export STUB_LOCK_TEXT="# wealthdb v1.2.3: the image of each collector that runs in a container
+alpha registry.example/o/wealthdb-alpha@sha256:$(hex e)
+"
+L="$(printf '%s' "$STUB_LOCK_TEXT" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
+notes() {  # notes ID VERSION PACKAGE ENGINE LOCK: the annotations of one job
     printf '[{"title": "deb v%s package", "message": "%s"}, {"title": "deb v%s engine", "message": "%s"},
-      {"title": "", "message": "a runner notice"}]\n' "$2" "$3" "$2" "$4" > "$API/ann-$1.json"
+      {"title": "deb v%s lock", "message": "%s"}, {"title": "", "message": "a runner notice"}]\n' \
+        "$2" "$3" "$2" "$4" "$2" "$5" > "$API/ann-$1.json"
 }
 # Job 3 is newest but shows another version, job 1 failed; job 2 counts.
 printf '{"check_runs": [{"id": 1, "conclusion": "failure"}, {"id": 3, "conclusion": "success"},
   {"id": 2, "conclusion": "success"}]}\n' > "$API/runs.json"
-notes 1 1.2.3 "$X" "$Y"
-notes 2 1.2.3 "$P" "$E"
-notes 3 1.2.2 "$X" "$Y"
+notes 1 1.2.3 "$X" "$Y" "$X"
+notes 2 1.2.3 "$P" "$E" "$L"
+notes 3 1.2.2 "$X" "$Y" "$X"
 
 # The API: a commit's check runs from runs.json, a job's annotations
 # from ann-ID.json, whatever the query.
@@ -94,13 +109,18 @@ echo "the release check's sums:"
 out="$(python3 -I "$T/shared/deb/ci-sums.py" "$C" 1.2.3 2>&1)"
 has "the newest passed job of the version counts" "package $P" "$out"
 has "...with its engine" "engine $E" "$out"
+has "...and its lock" "lock $L" "$out"
 
 echo "the same package:"
 out="$(STUB_PACKAGE="$P" STUB_ENGINE="$E" release 1.2.3 "$TMP/out")"
 rc=$?
 [ "$rc" = 0 ] && ok "it passes" || bad "exit $rc: $out"
-has "...and prints the line for the release notes" "    wealthdb_1.2.3_amd64.deb  sha256 $P" "$out"
+has "...and prints the lines for the release notes" "    wealthdb_1.2.3_amd64.deb  sha256 $P" "$out"
+has "...the lock's among them" "    images.lock  sha256 $L" "$out"
 has_item "the build is of the tag" "v1.2.3" "$(cat "$STUB_ARGS" 2>/dev/null)"
+has_item "...with the lock it wrote into OUT" "$TMP/out/images.lock" "$(cat "$STUB_ARGS" 2>/dev/null)"
+[ "$(cat "$TMP/out/images.lock")" = "${STUB_LOCK_TEXT%$'\n'}" ] && ok "...which is what GHCR holds" ||
+    bad "the lock in OUT: $(cat "$TMP/out/images.lock")"
 
 echo "another package:"
 out="$(STUB_PACKAGE="$X" STUB_ENGINE="$E" release 1.2.3 "$TMP/out")"
@@ -112,6 +132,15 @@ out="$(STUB_PACKAGE="$X" STUB_ENGINE="$Y" release 1.2.3 "$TMP/out")"
 has "an engine that differs is named" "the engine differs too (here $Y, there $E)" "$out"
 
 echo "refusals:"
+rm -f "$STUB_ARGS"
+out="$(STUB_LOCK_TEXT="another lock
+" STUB_PACKAGE="$P" STUB_ENGINE="$E" release 1.2.3 "$TMP/out")"; rc=$?
+[ "$rc" = 1 ] && ok "a lock that is not the release check's is refused" || bad "exit $rc: $out"
+has "...saying so" "are not the ones the release check's package locks" "$out"
+[ ! -e "$STUB_ARGS" ] && ok "...and nothing is built" || bad "it built: $(cat "$STUB_ARGS")"
+out="$(STUB_LOCK_RC=1 STUB_PACKAGE="$P" STUB_ENGINE="$E" release 1.2.3 "$TMP/out")"
+has "no lock from GHCR" "no images.lock of v1.2.3" "$out"
+[ ! -e "$STUB_ARGS" ] && ok "...and nothing is built" || bad "it built: $(cat "$STUB_ARGS")"
 out="$(STUB_PACKAGE="$P" STUB_ENGINE="$E" release 1.2.2 "$TMP/out")"
 has "no tag of the version" "this checkout has no tag v1.2.2" "$out"
 git -C "$T" tag -a -m v1.2.4 v1.2.4

@@ -1,0 +1,7 @@
+# What a checkout's collector folder holds that a release image does not:
+# caches and a host venv.
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.venv

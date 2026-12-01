@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Behaviour test of shared/release/lock.py, against a fake registry on
+# this computer: it serves an index per repository and tag, asks for a
+# token the way GHCR does, and answers 404 for anything else.
+#   - the lock pins each collector's image by the digest of its index's
+#     own bytes, one line per collector, sorted, under one header line;
+#   - a request without a token is answered 401, and the lock fetches one
+#     from the realm the answer names, with GHCR_TOKEN when it is set;
+#   - two runs over the same images write the same bytes;
+#   - a tag the registry lacks, an index without both platforms and a
+#     single image instead of an index each stop the lock with status 1
+#     and print no lock;
+#   - a bad version or owner is a usage error, status 2.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib.sh
+source "$HERE/lib.sh"
+LOCK="$HERE/../../release/lock.py"
+PY="${PYTHON:-python3}"
+
+TMP="$(mktemp -d)"
+SERVER=
+trap '[[ -n "$SERVER" ]] && kill "$SERVER" 2>/dev/null; rm -rf "$TMP"' EXIT
+
+cat > "$TMP/registry.py" <<'PY'
+import base64, json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+INDEX = "application/vnd.oci.image.index.v1+json"
+def index(*platforms):
+    return json.dumps({"schemaVersion": 2, "mediaType": INDEX, "manifests": [
+        {"mediaType": "application/vnd.oci.image.manifest.v1+json",
+         "digest": "sha256:" + str(i) * 64, "size": 1,
+         "platform": {"os": "linux", "architecture": a}} for i, a in enumerate(platforms)]}).encode()
+BODIES = {
+    "/v2/owner/wealthdb-alpha/manifests/1.2.3": index("amd64", "arm64"),
+    "/v2/owner/wealthdb-beta/manifests/1.2.3": index("arm64", "amd64", "unknown"),
+    "/v2/owner/wealthdb-onearch/manifests/1.2.3": index("arm64"),
+    "/v2/owner/wealthdb-single/manifests/1.2.3": json.dumps(
+        {"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json"}).encode(),
+}
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def do_GET(self):
+        port = self.server.server_address[1]
+        if self.path.startswith("/token?"):
+            auth = self.headers.get("Authorization", "")
+            with open(sys.argv[2], "a") as f:
+                f.write((base64.b64decode(auth[6:]).decode() if auth.startswith("Basic ") else "anonymous") + "\n")
+            body = json.dumps({"token": "t0ken"}).encode()
+        elif self.headers.get("Authorization") != "Bearer t0ken":
+            self.send_response(401)
+            self.send_header("WWW-Authenticate",
+                f'Bearer realm="http://127.0.0.1:{port}/token",service="fake",scope="repository:x:pull"')
+            self.end_headers()
+            return
+        elif self.path in BODIES:
+            body = BODIES[self.path]
+        else:
+            self.send_response(404); self.end_headers(); return
+        self.send_response(200)
+        self.send_header("Content-Type", INDEX)
+        self.end_headers()
+        self.wfile.write(body)
+
+srv = HTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1], "w").write(str(srv.server_address[1]))
+srv.serve_forever()
+PY
+"$PY" -I "$TMP/registry.py" "$TMP/port" "$TMP/tokens" & SERVER=$!
+disown "$SERVER"
+for _ in $(seq 50); do [[ -s "$TMP/port" ]] && break; sleep 0.1; done
+PORT="$(cat "$TMP/port")"
+export WEALTHDB_REGISTRY="http://127.0.0.1:$PORT"
+
+digest() {
+    "$PY" -I - "$PORT" "$1" <<'PY'
+import hashlib, sys, urllib.request
+req = urllib.request.Request(f"http://127.0.0.1:{sys.argv[1]}/v2/owner/wealthdb-{sys.argv[2]}/manifests/1.2.3",
+                             headers={"Authorization": "Bearer t0ken"})
+print("sha256:" + hashlib.sha256(urllib.request.urlopen(req).read()).hexdigest())
+PY
+}
+
+echo "release lock:"
+out="$(unset GHCR_TOKEN; "$PY" -I "$LOCK" 1.2.3 owner beta alpha)"; rc=$?
+want="# wealthdb v1.2.3: the image of each collector that runs in a container
+alpha 127.0.0.1:$PORT/owner/wealthdb-alpha@$(digest alpha)
+beta 127.0.0.1:$PORT/owner/wealthdb-beta@$(digest beta)"
+[[ "$rc" == 0 && "$out" == "$want" ]] && ok "each image pinned by its index's digest, sorted by name" ||
+    bad "rc=$rc: $out"
+grep -qx anonymous "$TMP/tokens" && ok "...with a token fetched from the realm the 401 names" ||
+    bad "no token was fetched: $(cat "$TMP/tokens")"
+again="$(unset GHCR_TOKEN; "$PY" -I "$LOCK" 1.2.3 owner alpha beta)"
+[[ "$again" == "$out" ]] && ok "two runs write the same bytes" || bad "a second run wrote: $again"
+: > "$TMP/tokens"
+GHCR_TOKEN=s3cret "$PY" -I "$LOCK" 1.2.3 owner alpha >/dev/null
+grep -qx "token:s3cret" "$TMP/tokens" && ok "GHCR_TOKEN signs the token request" ||
+    bad "the token request: $(cat "$TMP/tokens")"
+
+refused() {
+    local desc="$1" want="$2" out rc
+    shift 2
+    out="$("$PY" -I "$LOCK" "$@" 2>&1)"; rc=$?
+    [[ "$rc" == 1 ]] && ok "$desc: exit 1" || bad "$desc: exit $rc"
+    has "$desc: says why" "$want" "$out"
+    lacks "$desc: prints no lock" "@sha256:" "$out"
+}
+refused "a tag the registry lacks" "owner/wealthdb-alpha:9.9.9: the registry answered HTTP 404" 9.9.9 owner alpha
+refused "an index for one platform" "owner/wealthdb-onearch:1.2.3 holds no image for linux/amd64" 1.2.3 owner alpha onearch
+refused "a single image" "owner/wealthdb-single:1.2.3 is no index of images for several platforms" 1.2.3 owner single
+
+"$PY" -I "$LOCK" v1.2.3 owner alpha >/dev/null 2>&1; rc=$?
+[[ "$rc" == 2 ]] && ok "a version with its v is a usage error" || bad "v1.2.3 exits $rc"
+"$PY" -I "$LOCK" 1.2.3 Owner alpha >/dev/null 2>&1; rc=$?
+[[ "$rc" == 2 ]] && ok "an owner in capitals is a usage error" || bad "Owner exits $rc"
+
+echo
+summary "release lock tests"

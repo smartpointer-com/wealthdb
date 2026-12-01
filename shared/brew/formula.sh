@@ -1,12 +1,16 @@
 #!/bin/sh
-# formula.sh [VERSION SHA256] — print the Homebrew formula of this tree,
-# for the tap smartpointer-com/homebrew-tap (Formula/wealthdb.rb).
+# formula.sh [VERSION SHA256 [LOCK_SHA256]] — print the Homebrew formula
+# of this tree, for the tap smartpointer-com/homebrew-tap
+# (Formula/wealthdb.rb).
 #
 # VERSION is a release tag without its v, and SHA256 the checksum of that
 # release's source archive on GitHub, 64 hex digits. Both come together;
 # release-formula.sh beside this file finds the checksum, after it has
 # held the archive to the tag. Without them the formula installs from
-# the main branch alone (brew install --HEAD).
+# the main branch alone (brew install --HEAD). LOCK_SHA256 is the
+# checksum of the release's images.lock (shared/release/lock.py), a file
+# on the release, which the formula installs at the copy's root: its
+# collectors that run in a container then run the release's images.
 #
 # The formula builds the native engine (wealthdb/docs/NATIVE.md) with
 # ./configure, make and make install. It holds no Metabase: the
@@ -14,27 +18,33 @@
 # and checksums web/Dockerfile pins (web/web).
 #
 # Everything a release's formula installs is held to a checksum: the
-# source archive by the formula, the Go modules by go.sum, which the
+# source archive and the lock by the formula, the Go modules by go.sum,
+# which the
 # build may not add to. So a release's formula has no `head`: nothing
 # installs it from a branch. The build uses the Go that Homebrew
 # installed and downloads no other.
 set -eu
 
-usage() { echo "usage: formula.sh [VERSION SHA256]" >&2; exit 2; }
+usage() { echo "usage: formula.sh [VERSION SHA256 [LOCK_SHA256]]" >&2; exit 2; }
 
-VERSION="${1:-}" SHA256="${2:-}"
+VERSION="${1:-}" SHA256="${2:-}" LOCK_SHA256="${3:-}"
+hex64() {
+    case "$1" in *[!0-9a-f]* | '') return 1 ;; esac
+    [ "${#1}" -eq 64 ]
+}
 case "$#" in
     0) ;;
-    2)
+    2 | 3)
         case "$VERSION" in
             v*) echo "formula.sh: the version is the tag without its v" >&2; exit 2 ;;
             *[!0-9A-Za-z.-]* | [!0-9]* | '') echo "formula.sh: '$VERSION' is no version" >&2; usage ;;
         esac
-        case "$SHA256" in
-            *[!0-9a-f]* | '') SHA256= ;;
-        esac
-        if [ "${#SHA256}" -ne 64 ]; then
+        if ! hex64 "$SHA256"; then
             echo "formula.sh: the checksum is not 64 hex digits" >&2
+            usage
+        fi
+        if [ "$#" -eq 3 ] && ! hex64 "$LOCK_SHA256"; then
+            echo "formula.sh: the lock's checksum is not 64 hex digits" >&2
             usage
         fi
         ;;
@@ -60,6 +70,15 @@ else
   head "https://github.com/smartpointer-com/wealthdb.git", branch: "main"
 RUBY
 fi
+if [ -n "$LOCK_SHA256" ]; then
+    cat <<RUBY
+
+  resource "images" do
+    url "https://github.com/smartpointer-com/wealthdb/releases/download/v$VERSION/images.lock"
+    sha256 "$LOCK_SHA256"
+  end
+RUBY
+fi
 cat <<RUBY
 
   depends_on "go" => :build
@@ -82,6 +101,14 @@ cat <<RUBY
            "PYTHON=#{formula_opt_bin("python@3.13")}/python3.13",
            "JAVA=#{formula_opt_bin("openjdk@21")}/java"
     system "make", "build-wealthdb"
+RUBY
+if [ -n "$LOCK_SHA256" ]; then
+    cat <<'RUBY'
+    # The release's images.lock, at the root: make install copies it.
+    resource("images").stage { buildpath.install "images.lock" }
+RUBY
+fi
+cat <<RUBY
     system "make", "install"
   end
 

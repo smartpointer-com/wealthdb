@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""ci-sums.py COMMIT VERSION — the sha256 of the Debian package and of its
-engine that the release check built of COMMIT as vVERSION.
+"""ci-sums.py COMMIT VERSION — the sha256 of the Debian package, of its
+engine and of the images.lock it holds, that the release check built of
+COMMIT as vVERSION.
 
-The deb job of release-check.yml, run with a version, shows both as
-notices ("deb vVERSION package", "deb vVERSION engine"). They are read
-here from GitHub's API, which needs no sign-in for a public repository.
-Of several runs on the commit, the newest deb job that passed and shows
-both counts. Prints:
+The deb job of release-check.yml, run with a version, shows the three as
+notices ("deb vVERSION package", "deb vVERSION engine", "deb vVERSION
+lock"). They are read here from GitHub's API, which needs no sign-in for
+a public repository. Of several runs on the commit, the newest deb job
+that passed and shows all three counts. Prints:
 
     package HEX
     engine HEX
+    lock HEX
 
 WEALTHDB_GITHUB_API moves the API (tests). Standard library only.
 """
@@ -23,6 +25,7 @@ import urllib.request
 REPO = "smartpointer-com/wealthdb"
 TIMEOUT = 60
 HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+KINDS = ("package", "engine", "lock")
 
 
 class Failure(Exception):
@@ -39,7 +42,8 @@ def get(url):
 
 
 def sums(api, commit, version):
-    """{"package": HEX, "engine": HEX} of the newest passed deb job."""
+    """{"package": HEX, "engine": HEX, "lock": HEX} of the newest passed
+    deb job."""
     runs = get(f"{api}/repos/{REPO}/commits/{commit}/check-runs"
                "?check_name=deb&filter=all&per_page=100")
     try:
@@ -47,7 +51,7 @@ def sums(api, commit, version):
                         key=lambda r: r["id"], reverse=True)
     except (KeyError, TypeError) as e:
         raise Failure(f"the check runs of {commit} read as no list ({e})") from e
-    want = {f"deb v{version} {kind}": kind for kind in ("package", "engine")}
+    want = {f"deb v{version} {kind}": kind for kind in KINDS}
     for run in passed:
         found = {}
         for note in get(f"{api}/repos/{REPO}/check-runs/{run['id']}/annotations?per_page=100"):
@@ -72,8 +76,8 @@ def main(argv):
     except Failure as e:
         print(f"ci-sums.py: {e}", file=sys.stderr)
         return 1
-    print(f"package {found['package']}")
-    print(f"engine {found['engine']}")
+    for kind in KINDS:
+        print(f"{kind} {found[kind]}")
     return 0
 
 

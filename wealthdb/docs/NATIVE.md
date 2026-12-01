@@ -269,9 +269,13 @@ archive.
 
 The copy runs the engine, both servers and the collectors in plain
 Python that need no package. It builds nothing. A collector that runs
-in a container uses the image built in the checkout, under the same
-tag. A collector that needs Python packages runs from the checkout
-only. A second install replaces the copy as a whole.
+in a container runs the release's image of it, which holds its code,
+when the copy has a release's `images.lock` (the Debian package and
+the Homebrew formula install one). The first run fetches that image
+once, by the digest the lock names. Without a lock it uses the image
+built in the checkout, under the same tag. A collector that needs
+Python packages runs from the checkout only. A second install replaces
+the copy as a whole.
 
 `make uninstall` removes the copy and the two links. In a tree of the
 native engine it first stops both servers, when the command in the bin
