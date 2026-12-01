@@ -1882,7 +1882,7 @@ These adapters state coverage:
 
 | kind | a snapshot covers |
 |---|---|
-| firstcitizens, raiffeisen_at | at each run with a listing, every roster account seen by then. A listed account with no roster balance is not covered |
+| erstebank_at, firstcitizens, raiffeisen_at | at each run with a listing, every roster account seen by then. A listed account with no roster balance is not covered |
 | plaid | at each run that carries snapshots, each account it states in full: by holdings, or by a stated or carried figure |
 | fidelity | at each dump whose positions entered silver, each account its master rows name |
 
@@ -1947,15 +1947,20 @@ A few rules apply to every adapter regardless of bank:
   to gold `kind = 'other'`** with the raw source value preserved
   in `payload`, rather than failing the load. `wealthdb status -v`
   reports the count of `other` rows per silver source so taxonomy
-  drift is visible. Two adapters depart. **amex** kinds a row with no
+  drift is visible. Three adapters depart. **amex** kinds a row with no
   usable direction by the sign of its amount (`purchase` /
   `card_payment`) and keeps the raw value in `payload.source_kind`: on
   a card ledger `other` reaches neither the spending base nor the
   internal-transfer matcher, so the row would vanish from both rather
   than surface as backlog ([adapters/amex.md](adapters/amex.md) §5).
-  **plaid** kinds an investment row of an unknown subtype by Plaid's
-  type where the type alone fixes it (`buy`, `sell`, `fee`), and keeps
-  the raw pair in `payload.source_kind`
+  **erstebank_at** kinds a row of an unknown type by the sign of its
+  amount on both ledgers: `withdrawal` / `deposit` on checking,
+  `purchase` / `card_payment` on a card. It keeps the raw type in
+  `payload.source_kind`, so the row stays in cash flow and spending
+  ([erstebank_at/DESIGN.md](../../collectors/erstebank_at/DESIGN.md)
+  §6). **plaid** kinds an investment row of an unknown subtype by
+  Plaid's type where the type alone fixes it (`buy`, `sell`, `fee`),
+  and keeps the raw pair in `payload.source_kind`
   ([adapters/plaid.md](adapters/plaid.md) §7).
 - **Unrecognised `asset_class` source codes fall through to the
   `(other, other)` pair** with the raw code preserved in `payload`.
@@ -4199,12 +4204,12 @@ wealthdb/
 │   ├── silver/                     — adapter interface + registry, one package per source kind
 │   │   │                             (series holds curves and fred):
 │   │   │                             amex angellist carta chase cointracking equityzen
-│   │   │                             fidelity firstcitizens manual plaid raiffeisen_at
-│   │   │                             refdata relevate schwab series swissquote synthetic
-│   │   │                             ubs viac
+│   │   │                             erstebank_at fidelity firstcitizens manual plaid
+│   │   │                             raiffeisen_at refdata relevate schwab series
+│   │   │                             swissquote synthetic ubs viac
 │   │   ├── all/                    — imports every backend once
 │   │   ├── curves/ · fred/         — the series fixtures (testdata only)
-│   │   ├── bank/                   — the deposit and card adapter that amex, chase, firstcitizens and raiffeisen_at declare
+│   │   ├── bank/                   — the deposit and card adapter that amex, chase, erstebank_at, firstcitizens and raiffeisen_at declare
 │   │   └── <source>/               — impl (snapshots/transactions/classmap); adapter.go registers its silver.Source, with policy.go and lotpolicy.go where a policy needs code
 │   ├── gold/                       — DuckDB schema, writer, queries, report macros
 │   │   ├── migrations/             — 0001…NNNN SQL: tables and data moves, //go:embed-ed by schema.go
