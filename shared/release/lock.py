@@ -88,7 +88,12 @@ def index(base: str, repo: str, tag: str) -> bytes:
     except urllib.error.HTTPError as e:
         if e.code != 401:
             raise LockError(f"{repo}:{tag}: the registry answered HTTP {e.code}") from None
-        headers["Authorization"] = f"Bearer {_token(_challenge(e.headers.get('WWW-Authenticate', '')))}"
+        try:
+            token = _token(_challenge(e.headers.get("WWW-Authenticate", "")))
+        except urllib.error.HTTPError as e2:
+            raise LockError(f"{repo}: the registry gives no token to read it (HTTP {e2.code}); "
+                            "a package that is not public needs GHCR_TOKEN") from None
+        headers["Authorization"] = f"Bearer {token}"
         try:
             body, _ = _get(url, headers)
         except urllib.error.HTTPError as e2:

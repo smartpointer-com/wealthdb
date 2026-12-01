@@ -19,7 +19,8 @@
 #   8. the Homebrew formula (shared/brew/release-formula.sh), committed
 #      signed in the tap and pushed.
 #
-# --wait waits for a release check that is running, instead of stopping.
+# --wait waits for a release check that is running, instead of stopping,
+# and for GitHub's API when it cannot be read.
 #
 # The folders come from ${XDG_CONFIG_HOME:-~/.config}/wealthdb-release.cfg
 # (WEALTHDB_RELEASE_CFG names another), bash with one assignment each:
@@ -35,7 +36,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO=smartpointer-com/wealthdb
 OWNER=smartpointer-com
-POLL_S="${WEALTHDB_RELEASE_POLL_S:-60}"
+# --wait asks every 5 minutes: two requests each time, well within the
+# 60 an hour GitHub's API grants an address without a sign-in.
+POLL_S="${WEALTHDB_RELEASE_POLL_S:-300}"
 # shellcheck source=../wrappers/envfile-lib.sh
 . "$ROOT/shared/wrappers/envfile-lib.sh"
 
@@ -107,7 +110,12 @@ done_ "$TAG is $(g rev-parse --short "$commit"); notes $NOTES"
 
 step "2. the release check"
 while :; do
-    report="$(py "$ROOT/shared/release/github.py" check "$commit")" || fail "GitHub's API could not be read"
+    if ! report="$(py "$ROOT/shared/release/github.py" check "$commit")"; then
+        [[ -n "$WAIT" ]] || fail "GitHub's API could not be read"
+        echo "    GitHub's API could not be read; asking again in ${POLL_S} s"
+        sleep "$POLL_S"
+        continue
+    fi
     url="$(sed -n 's/^run //p' <<<"$report")"
     if [[ "$report" == none ]]; then
         stop "Start it: https://github.com/$REPO/actions/workflows/release-check.yml" \

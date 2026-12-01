@@ -7,9 +7,9 @@
 #   - a request without a token is answered 401, and the lock fetches one
 #     from the realm the answer names, with GHCR_TOKEN when it is set;
 #   - two runs over the same images write the same bytes;
-#   - a tag the registry lacks, an index without both platforms and a
-#     single image instead of an index each stop the lock with status 1
-#     and print no lock;
+#   - a tag the registry lacks, an index without both platforms, a
+#     single image instead of an index, and a package not public with no
+#     token each stop the lock with status 1 and print no lock;
 #   - a bad version or owner is a usage error, status 2.
 set -uo pipefail
 
@@ -24,8 +24,8 @@ SERVER=
 trap '[[ -n "$SERVER" ]] && kill "$SERVER" 2>/dev/null; rm -rf "$TMP"' EXIT
 
 cat > "$TMP/registry.py" <<'PY'
-import base64, json, sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import base64, json, socketserver, sys
+from http.server import BaseHTTPRequestHandler
 
 INDEX = "application/vnd.oci.image.index.v1+json"
 def index(*platforms):
@@ -48,13 +48,16 @@ class H(BaseHTTPRequestHandler):
         port = self.server.server_address[1]
         if self.path.startswith("/token?"):
             auth = self.headers.get("Authorization", "")
+            if "private" in self.path and not auth:
+                self.send_response(401); self.end_headers(); return
             with open(sys.argv[2], "a") as f:
                 f.write((base64.b64decode(auth[6:]).decode() if auth.startswith("Basic ") else "anonymous") + "\n")
             body = json.dumps({"token": "t0ken"}).encode()
         elif self.headers.get("Authorization") != "Bearer t0ken":
             self.send_response(401)
             self.send_header("WWW-Authenticate",
-                f'Bearer realm="http://127.0.0.1:{port}/token",service="fake",scope="repository:x:pull"')
+                f'Bearer realm="http://127.0.0.1:{port}/token",service="fake",'
+                f'scope="repository:{self.path.split("/manifests/")[0][4:]}:pull"')
             self.end_headers()
             return
         elif self.path in BODIES:
@@ -66,13 +69,16 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-srv = HTTPServer(("127.0.0.1", 0), H)
+# socketserver's server: http.server's looks up the host's name first,
+# which takes seconds on some Macs.
+srv = socketserver.TCPServer(("127.0.0.1", 0), H)
 open(sys.argv[1], "w").write(str(srv.server_address[1]))
 srv.serve_forever()
 PY
 "$PY" -I "$TMP/registry.py" "$TMP/port" "$TMP/tokens" & SERVER=$!
 disown "$SERVER"
-for _ in $(seq 50); do [[ -s "$TMP/port" ]] && break; sleep 0.1; done
+for _ in $(seq 300); do [[ -s "$TMP/port" ]] && break; sleep 0.1; done
+[[ -s "$TMP/port" ]] || { echo "the fake registry did not start" >&2; exit 1; }
 PORT="$(cat "$TMP/port")"
 export WEALTHDB_REGISTRY="http://127.0.0.1:$PORT"
 
@@ -112,6 +118,9 @@ refused() {
 refused "a tag the registry lacks" "owner/wealthdb-alpha:9.9.9: the registry answered HTTP 404" 9.9.9 owner alpha
 refused "an index for one platform" "owner/wealthdb-onearch:1.2.3 holds no image for linux/amd64" 1.2.3 owner alpha onearch
 refused "a single image" "owner/wealthdb-single:1.2.3 is no index of images for several platforms" 1.2.3 owner single
+out="$(unset GHCR_TOKEN; "$PY" -I "$LOCK" 1.2.3 owner private 2>&1)"; rc=$?
+[[ "$rc" == 1 ]] && ok "a package not public, without GHCR_TOKEN: exit 1" || bad "exit $rc: $out"
+has "...saying so" "owner/wealthdb-private: the registry gives no token to read it (HTTP 401); a package that is not public needs GHCR_TOKEN" "$out"
 
 "$PY" -I "$LOCK" v1.2.3 owner alpha >/dev/null 2>&1; rc=$?
 [[ "$rc" == 2 ]] && ok "a version with its v is a usage error" || bad "v1.2.3 exits $rc"

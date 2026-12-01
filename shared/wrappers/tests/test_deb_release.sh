@@ -76,7 +76,7 @@ notes 3 1.2.2 "$X" "$Y" "$X"
 # The API: a commit's check runs from runs.json, a job's annotations
 # from ann-ID.json, whatever the query.
 python3 -I - "$API" "$C" > "$TMP/port" <<'PY' &
-import http.server, os, re, sys
+import http.server, os, re, socketserver, sys
 api, commit = sys.argv[1], sys.argv[2]
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
@@ -95,13 +95,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+# socketserver's server: http.server's looks up the host's name first,
+# which takes seconds on some Macs.
+srv = socketserver.TCPServer(("127.0.0.1", 0), Handler)
 print(srv.server_address[1], flush=True)
 srv.serve_forever()
 PY
 srv=$!
 disown "$srv"  # its end at exit is no news
-for _ in $(seq 50); do [ -s "$TMP/port" ] && break; sleep 0.1; done
+for _ in $(seq 300); do [ -s "$TMP/port" ] && break; sleep 0.1; done
+[ -s "$TMP/port" ] || { echo "the fake API did not start" >&2; exit 1; }
 export WEALTHDB_GITHUB_API="http://127.0.0.1:$(cat "$TMP/port")" STUB_ARGS="$TMP/args"
 release() { (cd "$TMP" && rm -f "$STUB_ARGS" && "$T/shared/deb/release-deb.sh" "$@" 2>&1); }
 

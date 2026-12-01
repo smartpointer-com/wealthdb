@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Behaviour test of shared/release/release.sh and github.py, in a tree of
-# its own with a bare origin, a tap with a bare origin, a key of its own
-# that signs, a loopback stand-in for GitHub's API and stand-ins for the
-# scripts that build (release-deb.sh, release-formula.sh, lock.py,
-# ci-sums.py):
+# its own with a bare origin, a tap with a bare origin, a stand-in for
+# ssh-keygen's signer, a loopback stand-in for GitHub's API and stand-ins
+# for the scripts that build (release-deb.sh, release-formula.sh,
+# lock.py, ci-sums.py):
 #   - each run goes on from the first step not done, and stops at a step
 #     that needs a person with what to do: start the release check, run
 #     it again with the version, make an image public, publish the
@@ -26,7 +26,17 @@ TMP="$(mktemp -d)"
 srv=
 trap '[ -n "$srv" ] && kill "$srv" 2>/dev/null; rm -rf "$TMP"' EXIT
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
-ssh-keygen -q -t ed25519 -N '' -C test -f "$TMP/key" || { bad "a signing key"; summary "release walk tests"; exit 1; }
+# git signs with ssh-keygen -Y sign -f KEY FILE, which writes FILE.sig;
+# the stand-in writes a signature block there, so a signed tag or commit
+# is seen as signed without a key (ssh-keygen also needs the user in
+# /etc/passwd, which a container's user may not be).
+cat > "$TMP/sign" <<'STUB'
+#!/bin/sh
+for f in "$@"; do :; done
+printf -- '-----BEGIN SSH SIGNATURE-----\nc3RhbmQtaW4=\n-----END SSH SIGNATURE-----\n' > "$f.sig"
+STUB
+chmod +x "$TMP/sign"
+: > "$TMP/key"
 cat > "$TMP/gitconfig" <<EOF
 [user]
     name = test
@@ -34,6 +44,8 @@ cat > "$TMP/gitconfig" <<EOF
     signingkey = $TMP/key
 [gpg]
     format = ssh
+[gpg "ssh"]
+    program = $TMP/sign
 [init]
     defaultBranch = main
 EOF
@@ -97,7 +109,7 @@ export WEALTHDB_RELEASE_CFG="$TMP/release.cfg" WEALTHDB_RELEASE_POLL_S=0
 # The API: release-check's runs from runs.json, a run's jobs from
 # jobs-ID.json, a release from release-TAG.json, else 404.
 python3 -I - "$TMP/api" > "$TMP/port" <<'PY' &
-import http.server, os, re, sys
+import http.server, os, re, socketserver, sys
 api = sys.argv[1]
 R = "/repos/smartpointer-com/wealthdb"
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -121,13 +133,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+# socketserver's server: http.server's looks up the host's name first,
+# which takes seconds on some Macs.
+srv = socketserver.TCPServer(("127.0.0.1", 0), Handler)
 print(srv.server_address[1], flush=True)
 srv.serve_forever()
 PY
 srv=$!
 disown "$srv"
-for _ in $(seq 50); do [ -s "$TMP/port" ] && break; sleep 0.1; done
+for _ in $(seq 300); do [ -s "$TMP/port" ] && break; sleep 0.1; done
+[ -s "$TMP/port" ] || { echo "the fake API did not start" >&2; exit 1; }
 export WEALTHDB_GITHUB_API="http://127.0.0.1:$(cat "$TMP/port")"
 
 runs() {  # runs JOB=STATE...: one run of the release check with these jobs
@@ -174,6 +189,16 @@ out="$(WEALTHDB_RELEASE_POLL_S=0.2 STUB_PRIVATE=alpha walk 1.2.3 --wait </dev/nu
 wait
 has "--wait asks again while the run goes on" "running; asking again in 0.2 s" "$out"
 has "...and goes on once it passed" "done: passed: https://example.invalid/run/7" "$out"
+# An API that cannot be read fails a walk, but a --wait asks again.
+mv "$TMP/api/runs.json" "$TMP/api/runs.later"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "an API that cannot be read fails the walk" "GitHub's API could not be read" "$out" ||
+    bad "an unread API exits $rc: $out"
+(sleep 1; mv "$TMP/api/runs.later" "$TMP/api/runs.json") &
+out="$(WEALTHDB_RELEASE_POLL_S=0.2 STUB_PRIVATE=alpha walk 1.2.3 --wait </dev/null)"
+wait
+has "...and a --wait asks again" "GitHub's API could not be read; asking again in 0.2 s" "$out"
+has "...going on once it answers" "done: passed: https://example.invalid/run/7" "$out"
 runs native=success "images (amd64, ubuntu-24.04)=skipped" deb=success
 out="$(walk 1.2.3 </dev/null)"
 has "a run without the version is started again" "It ran without the version 1.2.3" "$out"
