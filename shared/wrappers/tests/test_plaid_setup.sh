@@ -9,7 +9,8 @@
 #   - the sandbox flags go to link and download, the folders to every
 #     step, and no step names the commands that follow it;
 #   - no --item, or an argument it does not know, is refused; missing
-#     app keys stop it before any step, as they stop link.
+#     app keys stop it before any step, as they stop link;
+#   - --help prints its flags and runs nothing.
 # The stand-in python records each script and its arguments, and a link
 # writes the Item's token file as a real one does. Nothing leaves the
 # host.
@@ -101,6 +102,15 @@ out="$(setup --item bank3)"
 has "missing app keys stop it, as they stop link" "rc=78" "$out"
 check "...before any step" "$(scripts)" ""
 mv "$TMP/plaid.env.away" "$SECRETS/plaid.env"
+
+echo "help:"
+for flag in --help -h; do
+    out="$(setup --item b "$flag")"
+    has "$flag: exit 0" "rc=0" "$out"
+    has "...with the flags of setup" "usage: wealthdb-collect plaid setup --item NAME" "$out"
+    has "...and where link's flags are listed" "go to link: wealthdb-collect plaid link --help" "$out"
+    check "...and nothing ran" "$(scripts)" ""
+done
 
 echo
 summary "plaid setup tests"

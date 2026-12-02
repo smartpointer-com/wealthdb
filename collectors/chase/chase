@@ -70,9 +70,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  CHASE_SECRETS_DIR=/path/to/secrets
-  CHASE_DATA_DIR=/path/to/data
-  CHASE_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Credentials:
   CHASE_USERNAME / CHASE_PASSWORD are read from /secrets/chase.env inside

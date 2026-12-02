@@ -5,9 +5,9 @@
 # juggler patches target one Playwright minor — a mismatched Playwright
 # crashes the camoufox-launched Firefox.
 #
-# collectorkit (the shared cli/envfile/bronze/silver helpers) is also
-# installed in the base image as an editable package; explore.py /
-# login.py / download.py / load.py import it directly.
+# collectorkit (the shared cli/envfile/bronze/silver helpers) is
+# installed in the base image; explore.py / login.py / download.py /
+# load.py import it directly.
 
 # pytest is bundled in the image: `make test-equityzen` runs the suite there, on
 # a copy of the checkout, so no host-side Python toolchain is needed.

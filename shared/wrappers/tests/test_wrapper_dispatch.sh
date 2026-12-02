@@ -2,9 +2,11 @@
 # Behaviour test: the dispatch of wrapper_main and wrapper_wants_help.
 # wrapper_main sends build to wrapper_build and prune to
 # wrapper_host_prune, and every other verb to the docker-run path, which
-# checks the image (wrapper_require_image) and then resolves the
-# directory flags (wrapper_resolve_dir_args). They are stubbed to print
-# their name, and the last three to exit, so nothing real runs.
+# resolves the directory flags (wrapper_resolve_dir_args), then checks
+# the image (wrapper_require_image), then runs the setup check with the
+# args left (setup_check). They are stubbed to print their name, and all
+# but the first two of the docker-run path to exit, so nothing real
+# runs.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -16,13 +18,14 @@ check() { if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1 (got '$2', want '$3'
 # args that path gets.
 dispatch() {
     (
-        NAME=testcol; ENV_PREFIX=TESTCOL; ENV_VARS=()
+        NAME=testcol; ENV_PREFIX=TESTCOL; ENV_VARS=(); HOST_SECRETS=/nowhere
         # shellcheck disable=SC1091
         source "$HERE/../wrapper-lib.sh"
         wrapper_build()            { echo "build: $*"; exit 0; }
         wrapper_host_prune()       { echo "prune: $*"; exit 0; }
+        wrapper_resolve_dir_args() { FORWARD_ARGS=("$@"); printf 'dirs, '; }
         wrapper_require_image()    { printf 'image, '; }
-        wrapper_resolve_dir_args() { echo "run: $*"; exit 0; }
+        setup_check()              { shift 2; echo "run: $*"; exit 0; }
         wrapper_main "$@"
     )
 }
@@ -39,11 +42,11 @@ wants_help() {
 echo "wrapper_main:"
 check "build goes to wrapper_build with every arg" "$(dispatch build --no-cache)" "build: build --no-cache"
 check "prune goes to wrapper_host_prune with every arg" "$(dispatch prune --dry-run)" "prune: prune --dry-run"
-check "download takes the docker-run path, the image checked first" "$(dispatch download --since 2024-01-01)" "image, run: download --since 2024-01-01"
-check "login takes the docker-run path" "$(dispatch login --check)" "image, run: login --check"
-check "build as a later arg is not the build verb" "$(dispatch --data-dir /x build)" "image, run: --data-dir /x build"
-check "prune as a later arg is not the prune verb" "$(dispatch load prune)" "image, run: load prune"
-check "no args take the docker-run path" "$(dispatch)" "image, run: "
+check "download takes the docker-run path, the flags read before the image is checked" "$(dispatch download --since 2024-01-01)" "dirs, image, run: download --since 2024-01-01"
+check "login takes the docker-run path" "$(dispatch login --check)" "dirs, image, run: login --check"
+check "build as a later arg is not the build verb" "$(dispatch --data-dir /x build)" "dirs, image, run: --data-dir /x build"
+check "prune as a later arg is not the prune verb" "$(dispatch load prune)" "dirs, image, run: load prune"
+check "no args take the docker-run path" "$(dispatch)" "dirs, image, run: "
 
 echo "wrapper_wants_help:"
 check "no args" "$(wants_help)" yes

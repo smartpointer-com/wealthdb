@@ -43,8 +43,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  VIAC_SECRETS_DIR=/path/to/secrets
-  VIAC_DATA_DIR=/path/to/data
+$(wrapper_overrides_help)
 
 Credentials:
   VIAC_LOGIN (E.164 mobile number, e.g. +CC<digits>) and

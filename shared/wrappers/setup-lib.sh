@@ -3,12 +3,13 @@
 # collector's setup declaration (collectors/<name>/setup.txt) and tests
 # that every credential it needs is in place. At a terminal it asks for
 # a missing one and saves it in the env file (_setup_ask), when that
-# file is one the setup wrote or none yet. Otherwise a missing one
-# prints step-by-step instructions and stops the verb with SETUP_EXIT.
-# A complete setup prints nothing. Sourced by wrapper-lib.sh and
-# host-lib.sh, after image-tag.sh (wealthdb_abs_path, wealthdb_shell_word,
-# wealthdb_engine_paths) and paths-lib.sh (collector_env_prefix). The
-# declaration format is in collectors/README.md, "The setup declaration".
+# file is in the secrets folder and is one the setup wrote or none yet.
+# Otherwise a missing one prints step-by-step instructions and stops the
+# verb with SETUP_EXIT. A complete setup prints nothing. Sourced by
+# wrapper-lib.sh and host-lib.sh, after image-tag.sh (wealthdb_abs_path,
+# wealthdb_clean_path, wealthdb_shell_word, wealthdb_engine_paths) and
+# paths-lib.sh (collector_env_prefix). The declaration format is in
+# collectors/README.md, "The setup declaration".
 #
 # Caller must SET (before calling):
 #   NAME         short collector name, e.g. "viac".
@@ -297,7 +298,7 @@ setup_check() {
     done
     [[ "$mode" == docker && ! -d "$secrets" ]] && block=1
 
-    if [[ $block == 1 ]] && _setup_can_ask; then
+    if [[ $block == 1 ]] && _setup_can_ask "$secrets"; then
         _setup_ask "$secrets" "$verb" && return 0
     fi
     if [[ $block == 1 ]]; then
@@ -310,23 +311,31 @@ setup_check() {
     return 0
 }
 
-# _setup_can_ask — can the check ask for what is missing, rather than
-# print what to write where? Only a person at a terminal can answer
-# (stdin and stderr are terminals; WEALTHDB_SETUP_ASK=1 asks without
-# one, 0 never). Only typed values can be asked: no key file may be
-# missing, and no placeholder stand in a file. Only one env file is
-# written: a declaration of one file, which is the setup's own or not
-# there yet (_SETUP_OWN_FILE).
-_setup_can_ask() {
+# setup_can_prompt — can a person answer a question? Only at a
+# terminal: stdin and stderr are terminals. WEALTHDB_SETUP_ASK=1 asks
+# without one, 0 never.
+setup_can_prompt() {
     case "${WEALTHDB_SETUP_ASK:-}" in
         0) return 1 ;;
-        1) ;;
-        *) [[ -t 0 && -t 2 ]] || return 1 ;;
+        1) return 0 ;;
+        *) [[ -t 0 && -t 2 ]] ;;
     esac
+}
+
+# _setup_can_ask SECRETS — can the check ask for what is missing,
+# rather than print what to write where? Only a person can answer
+# (setup_can_prompt). Only typed values can be asked: no key file may be
+# missing, and no placeholder stand in a file. Only one env file is
+# written: a declaration of one file, which is in the secrets folder
+# SECRETS and is the setup's own (_SETUP_OWN_FILE), or is not there yet
+# and has no fallback that is.
+_setup_can_ask() {
+    setup_can_prompt || return 1
     [[ ${#_S_MISSING_KEYS[@]} -eq 0 && ${#_S_PLACEHOLDERS[@]} -eq 0 ]] || return 1
     [[ ${#_S_TARGET[@]} -eq 1 && ${#_S_MISSING[@]} -gt 0 ]] || return 1
     local f="${_S_TARGET[0]}"
-    [[ ! -e "$f" ]] && return 0
+    [[ "$(wealthdb_clean_path "$(dirname "$f")")" == "$(wealthdb_clean_path "$1")" ]] || return 1
+    [[ ! -e "$f" && -z "${_S_PATH[0]}" ]] && return 0
     [[ -f "$f" && "${_S_PATH[0]}" == "$f" ]] || return 1
     [[ "$(head -n 1 "$f" 2>/dev/null)" == "$_SETUP_OWN_FILE" ]]
 }
@@ -369,7 +378,8 @@ _setup_ask() {
             # The prompt is printed, not left to `read -p`, which shows it
             # only when stdin is a terminal.
             printf '   %s: ' "${_S_LABEL[$i]}" >&2
-            if [[ "${_S_KIND[$i]}" == secret ]]; then
+            # Any kind but plain is a secret, so a misspelled one is too.
+            if [[ "${_S_KIND[$i]}" != plain ]]; then
                 IFS= read -r -s value || return 1
                 echo >&2
             else
@@ -388,7 +398,7 @@ _setup_ask() {
     done
     (
         umask 077
-        mkdir -p "$secrets" "$(dirname "$f")" && chmod 700 "$secrets" || exit 1
+        mkdir -p "$secrets" && chmod 700 "$secrets" || exit 1
         if [[ ! -e "$f" ]]; then
             printf '%s\n%s\n' "$_SETUP_OWN_FILE" \
                 "# It adds a line for each value it asks for. Edit a line to change a value." > "$f" || exit 1

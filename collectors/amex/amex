@@ -77,9 +77,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  AMEX_SECRETS_DIR=/path/to/secrets
-  AMEX_DATA_DIR=/path/to/data
-  AMEX_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Credentials:
   AMEX_USERNAME / AMEX_PASSWORD are read from /secrets/amex.env inside the

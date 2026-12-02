@@ -150,8 +150,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                    help="Substring match on cookie host. Default: %(default)s.")
     p.add_argument("--require-valid", action="store_true",
                    help=f"Only lift cookies if a non-expired session cookie "
-                        f"({SESSION_COOKIE}) is present; exit 3 without writing "
-                        f"otherwise. Lets `login` reuse a still-valid session.")
+                        f"({SESSION_COOKIE}) is present; exit "
+                        f"{cli.EXIT_NEEDS_PERSON} without writing otherwise, and "
+                        f"{cli.EXIT_NO_VERDICT} when the cookie DB cannot be read. "
+                        f"Lets `login` reuse a still-valid session.")
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)
 
@@ -160,19 +162,24 @@ def main(argv: list[str]) -> int:
     args = parse_args(argv)
     cli.configure_logging(args.verbose)
     # --require-valid: the `login` fast path — succeed only if the saved
-    # profile is still logged in, otherwise signal "needs a fresh login" (3)
-    # without touching the output file.
+    # profile is still logged in, otherwise signal "a person has to sign
+    # in" (cli.EXIT_NEEDS_PERSON) without touching the output file. A DB
+    # that cannot be read says nothing about the session: no verdict.
     if args.require_valid and not args.db.exists():
         log.info("no saved Firefox profile yet (%s) — a fresh login is needed.",
                  args.db)
-        return 3
+        return cli.EXIT_NEEDS_PERSON
 
-    cookies = extract(args.db, args.host_filter)
+    try:
+        cookies = extract(args.db, args.host_filter)
+    except (OSError, sqlite3.Error) as e:
+        log.error("could not read the Firefox cookie DB %s: %s", args.db, e)
+        return cli.EXIT_NO_VERDICT if args.require_valid else cli.EXIT_FAILED
 
     if args.require_valid and not has_valid_session(cookies):
         log.info("saved %s session cookie missing or expired — a fresh login "
                  "is needed.", SESSION_COOKIE)
-        return 3
+        return cli.EXIT_NEEDS_PERSON
 
     if not cookies:
         log.error("No cookies matching host ~ %r found in %s. Did the "

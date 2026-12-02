@@ -96,9 +96,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  FIDELITY_WEB_SECRETS_DIR=/path/to/secrets
-  FIDELITY_WEB_DATA_DIR=/path/to/data
-  FIDELITY_WEB_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Credentials:
   Read from \$FIDELITY_WEB_USERNAME / \$FIDELITY_WEB_PASSWORD inside

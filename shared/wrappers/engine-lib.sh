@@ -19,8 +19,9 @@
 #     command that installs them, asks, and runs it. Without a terminal
 #     it names the command and stops.
 #
-# A checkout, and an installed copy on Linux, use the Docker that
-# answers, and so does a copy whose wealthdb.cfg says so:
+# A checkout, an installed copy on Linux, and an image no images.lock
+# pins (wrapper-lib.sh, _wrapper_engine) use the Docker that answers,
+# and so does a copy whose wealthdb.cfg says so:
 #
 #   "containers": {"engine": "existing", "idle_minutes": 10}
 #
@@ -32,6 +33,9 @@
 # WEALTHDB_ENGINE_AWAKE_S the seconds between two marks of a fetch (60).
 #
 # Caller must SET: NAME (the collector), _WRAPPER_ROOT (the tree).
+# engine_ensure also needs setup-lib.sh sourced first (setup_can_prompt,
+# _setup_colors, _setup_paint); engine_resolve and engine_status need
+# nothing more.
 # bash 3.2 compatibility: no namerefs or associative arrays.
 
 ENGINE_PROFILE="${WEALTHDB_ENGINE_PROFILE:-wealthdb}"
@@ -43,24 +47,30 @@ ENGINE_DISK_GIB=60
 ENGINE_MARK=wealthdb-active
 
 # engine_resolve — set ENGINE_KIND to `own` for an installed copy on a
-# Mac whose setting is not `existing`, else to `existing`, and
-# ENGINE_IDLE_MIN to the minutes an own engine stays up idle. A setting
-# that is neither word, or minutes that are no whole number, stop the
-# wrapper with status 2.
+# Mac with an images.lock whose setting is not `existing`, else to
+# `existing`, and ENGINE_IDLE_MIN to the minutes an own engine stays up
+# idle. A setting that is neither word, or minutes that are no whole
+# number, stop the wrapper with status 2.
 engine_resolve() {
     ENGINE_KIND=existing ENGINE_IDLE_MIN=10
-    [[ ! -f "$_WRAPPER_ROOT/Makefile" && "$(uname -s)" == Darwin ]] || return 0
-    local kind="${WEALTHDB_CONTAINER_ENGINE:-}" idle="${WEALTHDB_ENGINE_IDLE_MINUTES:-}" line
+    [[ ! -f "$_WRAPPER_ROOT/Makefile" && -f "$_WRAPPER_ROOT/images.lock" &&
+        "$(uname -s)" == Darwin ]] || return 0
+    local kind="${WEALTHDB_CONTAINER_ENGINE:-}" idle="${WEALTHDB_ENGINE_IDLE_MINUTES:-}" out line rc=0
     if [[ -z "$kind" || ( "$kind" == own && -z "$idle" ) ]]; then
         # The engine is the one reader of wealthdb.cfg. A config that is
-        # not written yet, or does not parse, sets nothing here.
+        # not written or not finished yet (status 2) sets nothing here.
+        # Nor does one the engine refuses (status 1), which is named.
+        out="$("$_WRAPPER_ROOT/wealthdb/wealthdb" ${WEALTHDB_CONFIG:+-c "$WEALTHDB_CONFIG"} \
+            config-env containers 2>/dev/null)" || rc=$?
+        if [[ "$rc" == 1 ]]; then
+            echo "$NAME: wealthdb.cfg is not valid, so its \"containers\" block is not read. Check it with: ${WEALTHDB_PROGRAM:-wealthdb} config validate" >&2
+        fi
         while IFS= read -r line; do
             case "$line" in
                 WEALTHDB_CONTAINERS_ENGINE=*) : "${kind:=${line#*=}}" ;;
                 WEALTHDB_CONTAINERS_IDLE_MINUTES=*) : "${idle:=${line#*=}}" ;;
             esac
-        done < <("$_WRAPPER_ROOT/wealthdb/wealthdb" ${WEALTHDB_CONFIG:+-c "$WEALTHDB_CONFIG"} \
-            config-env containers 2>/dev/null)
+        done <<< "$out"
     fi
     case "${kind:=own}" in
         own | existing) ;;
@@ -72,7 +82,8 @@ engine_resolve() {
             echo "$NAME: the engine's idle minutes are a whole number, not \"$idle\"." >&2
             exit 2 ;;
     esac
-    ENGINE_KIND="$kind" ENGINE_IDLE_MIN="$idle"
+    # In base 10: bash reads a leading zero as octal.
+    ENGINE_KIND="$kind" ENGINE_IDLE_MIN="$((10#$idle))"
 }
 
 # _engine_socket — print the Docker socket of the profile, as Colima
@@ -100,15 +111,7 @@ _engine_tools() {
         echo "$NAME runs in a container. That needs Colima and Docker, which Homebrew installs with:"
         echo "    $(_setup_paint 36 "$cmd")"
     } >&2
-    # A person at a terminal can answer (WEALTHDB_SETUP_ASK=1 asks
-    # without one, 0 never, as the setup check's questions do).
-    local ask=0
-    case "${WEALTHDB_SETUP_ASK:-}" in
-        0) ;;
-        1) ask=1 ;;
-        *) if [[ -t 0 && -t 2 ]]; then ask=1; fi ;;
-    esac
-    if [[ "$ask" == 1 ]] && command -v brew >/dev/null 2>&1; then
+    if setup_can_prompt && command -v brew >/dev/null 2>&1; then
         printf 'Run it now? [y/N] ' >&2
         read -r answer || true
         if [[ "$answer" == y || "$answer" == yes ]]; then
@@ -169,6 +172,11 @@ systemctl enable --now wealthdb-idle.timer
 EOF
 }
 
+# _engine_made — is the profile made, whether it runs or not?
+_engine_made() {
+    colima list 2>/dev/null | awk -v p="$ENGINE_PROFILE" '$1 == p { found = 1 } END { exit !found }'
+}
+
 # _engine_start — start the profile, which makes it the first time, and
 # put the idle timer in. Colima's own lines print only when it fails,
 # and the start then returns 1.
@@ -177,7 +185,7 @@ _engine_start() {
     local -a size=()
     # The size is given once, when the profile is made: a person who
     # gave it another keeps theirs.
-    if ! colima list 2>/dev/null | awk -v p="$ENGINE_PROFILE" '$1 == p { found = 1 } END { exit !found }'; then
+    if ! _engine_made; then
         size=(--cpu "$ENGINE_CPUS" --memory "$ENGINE_MEMORY_GIB" --disk "$ENGINE_DISK_GIB")
     fi
     echo "$NAME: starting the container engine that runs this collector. The first start takes about a minute, a later one seconds." >&2
@@ -222,32 +230,49 @@ engine_awake_stop() {
     ENGINE_AWAKE=
 }
 
-# engine_ensure — before a verb that needs a container: with an engine
-# of its own, see that Colima and Docker are installed, start the
-# profile unless it runs, point this wrapper's Docker calls at it, and
-# leave the mark. With `existing` it does nothing: the wrapper then
-# says what is wrong when no Docker answers. Two wrappers that find the
-# engine down at once start it once: the second waits for the first.
+# engine_ensure — before a verb that needs a container, once
+# engine_resolve has run: with an engine of its own, see that Colima and
+# Docker are installed, start the profile unless it runs, point this
+# wrapper's Docker calls at it, and leave the mark. With `existing` it
+# does nothing: the wrapper then says what is wrong when no Docker
+# answers. Two wrappers that find the engine down at once start it once:
+# the second waits for the first, and says so.
 engine_ensure() {
     [[ "${ENGINE_KIND:-}" == own ]] || return 0
     _engine_tools
-    local sock lock waited=0
+    local sock lock pid waited=0 told=
     if ! sock="$(_engine_socket)"; then
         lock="${XDG_CACHE_HOME:-$HOME/.cache}/wealthdb/engine-start.lock"
         mkdir -p "$(dirname "$lock")"
-        # Five minutes cover a first start on a slow line; a lock older
-        # than that is one its maker left behind.
+        # The lock is a folder that holds its maker's process id. Its
+        # maker gone, or five minutes past, which cover a first start on
+        # a slow line, the lock is one left behind and is broken.
         until mkdir "$lock" 2>/dev/null; do
             if sock="$(_engine_socket)"; then break; fi
-            if [[ "$waited" -ge 300 ]]; then rmdir "$lock" 2>/dev/null || true; waited=0; continue; fi
+            pid="$(cat "$lock/pid" 2>/dev/null)" || pid=
+            if [[ "$waited" -ge 300 ]] || { [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; }; then
+                rm -rf "$lock"
+                waited=0
+                continue
+            fi
+            if [[ -z "$told" ]]; then
+                echo "$NAME: waiting for another run to start the container engine." >&2
+                told=1
+            fi
             sleep 2
             waited=$((waited + 2))
         done
         if [[ -z "$sock" ]]; then
-            # This wrapper holds the lock. Another may have started the
-            # engine just before it was free.
-            _engine_socket >/dev/null || _engine_start || { rmdir "$lock" 2>/dev/null; exit 2; }
-            rmdir "$lock" 2>/dev/null || true
+            # This wrapper holds the lock, and lets it go when it is
+            # stopped too. Another may have started the engine just
+            # before the lock was free.
+            _ENGINE_LOCK="$lock"
+            trap '_engine_unlock; exit 130' INT
+            trap '_engine_unlock; exit 143' TERM
+            trap '_engine_unlock; exit 129' HUP
+            echo "$$" > "$lock/pid"
+            _engine_socket >/dev/null || _engine_start || { _engine_unlock; exit 2; }
+            _engine_unlock
             sock="$(_engine_socket)" || {
                 echo "$NAME: the container engine started, but Colima names no Docker socket for it." >&2
                 exit 2
@@ -256,6 +281,13 @@ engine_ensure() {
     fi
     export DOCKER_HOST="$sock"
     engine_mark
+}
+
+# _engine_unlock — let go of the start's lock, and of the traps that
+# let it go when the wrapper is stopped.
+_engine_unlock() {
+    rm -rf "$_ENGINE_LOCK"
+    trap - INT TERM HUP
 }
 
 # engine_status — print, for `wealthdb-collect status`, the container
@@ -272,7 +304,7 @@ engine_status() {
         fi
         if sock="$(_engine_socket)"; then
             state=running
-        elif colima list 2>/dev/null | awk -v p="$ENGINE_PROFILE" '$1 == p { found = 1 } END { exit !found }'; then
+        elif _engine_made; then
             state=stopped
         else
             state="not made yet"

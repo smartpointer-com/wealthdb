@@ -26,10 +26,10 @@ download and login, the verbs that ask FINRA, source both from
                       only, never scheduled. --dry-run previews.
 
 Uniform directory overrides (CLI flag > ${PREFIX}_* env > WEALTHDB_* env
-> default), accepted on any subcommand:
-  --secrets-dir DIR   env file dir            (default ~/.secrets)
-  --data-dir    DIR   bronze dumps and inbox  (default $XDG_DATA_HOME/wealthdb/refdata)
-  --silver-db   PATH  silver DB path          (default <data-dir>/refdata.db)
+> default):
+  --secrets-dir DIR   env file dir               (default ~/.secrets)
+  --data-dir    DIR   bronze dumps and inbox     (default $XDG_DATA_HOME/wealthdb/refdata)
+  --silver-db   PATH  silver DB path, load only  (default <data-dir>/refdata.db)
 Settings live in $XDG_CONFIG_HOME/refdata.cfg (README.md). The engine
 that prints the wanted list: README.md, Settings (`engine`).
 --- stderr
@@ -61,10 +61,10 @@ download and login, the verbs that ask FINRA, source both from
                       only, never scheduled. --dry-run previews.
 
 Uniform directory overrides (CLI flag > ${PREFIX}_* env > WEALTHDB_* env
-> default), accepted on any subcommand:
-  --secrets-dir DIR   env file dir            (default ~/.secrets)
-  --data-dir    DIR   bronze dumps and inbox  (default $XDG_DATA_HOME/wealthdb/refdata)
-  --silver-db   PATH  silver DB path          (default <data-dir>/refdata.db)
+> default):
+  --secrets-dir DIR   env file dir               (default ~/.secrets)
+  --data-dir    DIR   bronze dumps and inbox     (default $XDG_DATA_HOME/wealthdb/refdata)
+  --silver-db   PATH  silver DB path, load only  (default <data-dir>/refdata.db)
 Settings live in $XDG_CONFIG_HOME/refdata.cfg (README.md). The engine
 that prints the wanted list: README.md, Settings (`engine`).
 --- stderr

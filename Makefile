@@ -191,7 +191,8 @@ list-collectors:
 #     and gives every file but a browser's core file, a log and web/lib,
 #     where an older tree kept Metabase;
 #   - INSTALL_BUILT: config.mk, .image-tag when there is one, a
-#     release's images.lock when a package build put one at the root,
+#     release's images.lock when a package build or the Homebrew
+#     formula put one at the root,
 #     and the engine of a native tree. No Metabase: the dashboards
 #     download theirs on first start;
 #   - no test, venv or source of the engine (INSTALL_SKIP).
@@ -371,8 +372,9 @@ CAMOUFOX_KEEP = wealthdb/base-camoufox:keep-$(CAMOUFOX_BUILD)
 # digest moves invalidates `FROM wealthdb/base-*` in every Docker
 # collector, so each one would re-run its whole Dockerfile (pip install
 # and all) on every build.
-# These images are local-only and never pushed; nothing consumes the
-# attestation.
+# Nothing consumes the attestation: these images are not pushed as they
+# are, and a release image built FROM them (make release-images) is built
+# without one too.
 define BUILD_BASES
 $(if $(1),log=$$(mktemp) || exit 1; trap 'rm -f "$$log"' EXIT;) \
 helpers=; \
@@ -1187,8 +1189,8 @@ help:
 	@echo "                          .image-tag's first line, else latest)"
 	@echo ""
 	@echo "  make update             refresh all tooling: pip in every host venv,"
-	@echo "                          go modules in wealthdb/, the Playwright pins,"
-	@echo "                          shared Docker bases"
+	@echo "                          the engine's Go image digest and its go modules,"
+	@echo "                          the Playwright pins, shared Docker bases"
 	@echo "  make update-venvs / update-wealthdb / update-playwright / update-bases"
 	@echo "                          (one layer at a time; update-bases pulls and"
 	@echo "                          rebuilds, and does not skip)"

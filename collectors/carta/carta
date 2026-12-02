@@ -79,9 +79,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  CARTA_SECRETS_DIR=/path/to/secrets
-  CARTA_DATA_DIR=/path/to/data
-  CARTA_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Credentials:
   CARTA_USERNAME (or its alias CARTA_EMAIL) / CARTA_PASSWORD are read

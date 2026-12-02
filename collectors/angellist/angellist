@@ -84,9 +84,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  ANGELLIST_SECRETS_DIR=/path/to/secrets
-  ANGELLIST_DATA_DIR=/path/to/data
-  ANGELLIST_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Credentials:
   \`login\` opens a real Firefox you drive by hand — enter your username /

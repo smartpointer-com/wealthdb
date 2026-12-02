@@ -9,9 +9,12 @@ FAIL=0
 # engine names a record of its own.
 export WEALTHDB_BUILD_CONFIG=/dev/null
 # No ambient config reaches a wrapper, nor the words a setup of its own
-# prints its commands with: every case runs the default config unless it
-# names another.
-unset WEALTHDB_CONFIG WEALTHDB_COLLECT WEALTHDB_PROGRAM
+# prints its commands with, nor a real data or secrets root: every case
+# runs the default config and its own folders unless it names others.
+unset WEALTHDB_CONFIG WEALTHDB_COLLECT WEALTHDB_PROGRAM WEALTHDB_DATA_ROOT WEALTHDB_SECRETS_DIR
+# No real token reaches a stand-in of GitHub or of a registry: a release
+# test names the token it tests.
+unset GHCR_TOKEN RELEASE_TOKEN WEALTHDB_GITHUB_TOKEN_FILE
 # No test starts a container engine. An installed copy on a Mac would
 # start one of its own (engine-lib.sh): every case uses the Docker of
 # its stand-in instead, but the engine's own test, which names the

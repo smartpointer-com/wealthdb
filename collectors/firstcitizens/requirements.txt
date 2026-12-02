@@ -5,8 +5,8 @@
 # juggler patches target one Playwright minor — a mismatched Playwright
 # crashes the camoufox-launched Firefox.
 #
-# collectorkit (the shared cli/envfile/launch/silver helpers) is also
-# installed in the base image as an editable package.
+# collectorkit (the shared cli/envfile/launch/silver helpers) is
+# installed in the base image.
 
 # pytest is bundled in the image: `make test-firstcitizens` runs the suite there, on
 # a copy of the checkout, so no host-side Python toolchain is needed.

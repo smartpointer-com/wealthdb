@@ -62,9 +62,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env (or in $RELEVATE_CFG):
-  RELEVATE_SECRETS_DIR=/path/to/secrets
-  RELEVATE_DATA_DIR=/path/to/data
-  RELEVATE_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Credentials:
   The Login is read from \$RELEVATE_LOGIN inside the container; the

@@ -117,9 +117,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  COINTRACKING_SECRETS_DIR=/path/to/secrets
-  COINTRACKING_DATA_DIR=/path/to/data
-  COINTRACKING_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Settings:
   $COINTRACKING_CFG is sourced as bash when it exists

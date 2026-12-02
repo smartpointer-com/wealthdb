@@ -641,6 +641,50 @@ has "a file a person wrote: never changed, the instructions instead" "rc=78" "$o
 lacks "...and nothing is asked" "Your password: " "$out"
 is "...the file as it was" "$before" "$(cat "$ENVF")"
 
+chmod 644 "$ENVF"
+printf '%s\n%s\n' "$OWN_LINE" "TESTCOL_USERNAME='synthetic-user'" > "$ENVF"
+out="$(ask "$SECRET_MARK"$'\n' host "$DECL" login)"
+is "the setup's own file, made readable by others: its owner's alone again" "600" "$(mode "$ENVF")"
+
+fresh_secrets
+mkdir -p "$SECRETS"
+printf '%s\n' "TESTCOL_USERNAME='synthetic-user'" > "$SECRETS/fallback.env"
+cp "$DECL" "$TMP/decl-fallback"
+echo "envfile testcol.env fallback.env" >> "$TMP/decl-fallback"
+out="$(ask "$SECRET_MARK"$'\n' host "$TMP/decl-fallback" login)"
+has "a fallback file the collector reads: the instructions instead" "rc=78" "$out"
+lacks "...and nothing is asked" "Your password: " "$out"
+[[ ! -e "$ENVF" ]] && ok "...and no first file is made to hide it" || bad "a first file was made: $(cat "$ENVF")"
+
+fresh_secrets
+out="$(TESTCOL_ENV_FILE="$TMP/alt/named.env" ask $'synthetic-user\n'"$SECRET_MARK"$'\n' host "$DECL" login)"
+has "TESTCOL_ENV_FILE outside the secrets folder: the instructions" "rc=78" "$out"
+lacks "...and nothing is asked" "The email you sign in with: " "$out"
+[[ ! -e "$TMP/alt/named.env" ]] && ok "...and no secret is saved there" || bad "a file was saved outside the secrets folder"
+fresh_secrets
+out="$(TESTCOL_ENV_FILE="$SECRETS/named.env" ask $'synthetic-user\n'"$SECRET_MARK"$'\n' host "$DECL" login)"
+has "TESTCOL_ENV_FILE in the secrets folder: asked" "host verb ran" "$out"
+is "...and saved there" "$SECRET_MARK" "$(valueof "$SECRETS/named.env" TESTCOL_PASSWORD)"
+
+fresh_secrets
+out="$(ask $'synthetic-user\n' host "$DECL" login)"
+has "input that ends before the last answer: the instructions" "rc=78" "$out"
+[[ ! -e "$ENVF" ]] && ok "...and nothing is saved" || bad "a file was saved: $(cat "$ENVF")"
+
+# A secret's prompt is followed by the line break its hidden input
+# lacks, a plain one's is not: the line after the one the prompt ends
+# tells them apart.
+after_prompt() {
+    awk -v p="$1: " 'substr($0, length($0) - length(p) + 1) == p { getline; print "[" $0 "]"; exit }' <<<"$2"
+}
+fresh_secrets
+out="$(ask $'synthetic-user\n'"$SECRET_MARK"$'\n' host "$DECL" login)"
+is "a secret is read hidden" "[]" "$(after_prompt "Your password" "$out")"
+sed 's/ secret / secrte /' "$DECL" > "$TMP/decl-kind"
+fresh_secrets
+out="$(ask $'synthetic-user\n'"$SECRET_MARK"$'\n' host "$TMP/decl-kind" login)"
+is "...and so is a value of a kind misspelled" "[]" "$(after_prompt "Your password" "$out")"
+
 fresh_secrets
 out="$(ask $'\n\n\n' host "$DECL" login)"
 has "a required value left empty is asked again" "A value is needed here." "$out"

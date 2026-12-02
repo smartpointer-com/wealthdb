@@ -70,9 +70,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  SCHWAB_WEB_SECRETS_DIR=/path/to/secrets
-  SCHWAB_WEB_DATA_DIR=/path/to/data
-  SCHWAB_WEB_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Credentials:
   The Login ID is read from \$SCHWAB_LOGIN_ID inside the container;

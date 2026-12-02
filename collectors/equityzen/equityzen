@@ -79,9 +79,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  EQUITYZEN_SECRETS_DIR=/path/to/secrets
-  EQUITYZEN_DATA_DIR=/path/to/data
-  EQUITYZEN_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Credentials:
   EQUITYZEN_USERNAME / EQUITYZEN_PASSWORD are read from

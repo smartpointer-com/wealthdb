@@ -17,7 +17,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 source "$HERE/lib.sh"
 
-# The accepted path mkdir -p's the silver parent; keep that in a temp dir.
+# The accepted paths name a silver DB in a temp dir.
 SILVERTMP="$(mktemp -d)"
 trap 'rm -rf "$SILVERTMP"' EXIT
 
@@ -55,10 +55,12 @@ case "$r" in *"does not apply to 'login'"*) ok "reject message names the verb" ;
 r="$(_wl "" download --silver-db=/tmp/x.db)"; rc=$?
 check "--silver-db=VALUE on download is rejected" "$rc" "2"
 
-r="$(_wl "" load --silver-db "$SILVERTMP/x.db")"; rc=$?
+r="$(_wl "" load --silver-db "$SILVERTMP/new/x.db")"; rc=$?
 check "--silver-db on load is accepted" "$rc" "0"
 case "$r" in *"--silver-db /silver/x.db"*) ok "load rewrites to the /silver mount path" ;;
              *) bad "load rewrites to the /silver mount path (got: $r)" ;; esac
+[[ ! -e "$SILVERTMP/new" ]] && ok "...and makes no folder yet (wrapper_check_mounts does)" ||
+    bad "the silver folder was made before the mounts are checked"
 
 # An exported ${PREFIX}_SILVER_DB must not append --silver-db to every
 # verb: a shell that exports it would break every login with an argparse

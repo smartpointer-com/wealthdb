@@ -37,10 +37,10 @@ Hybrid collector. The OAuth `login` runs in a Camoufox/VNC container
                      prints the plan first, verify with `load --force`.
 
 Uniform directory overrides (CLI flag > ${PREFIX}_* env > WEALTHDB_* env
-> default), accepted on any subcommand:
+> default):
   --secrets-dir DIR  credentials + OAuth token  (default ~/.secrets)
   --data-dir    DIR  bronze dumps root          (default $XDG_DATA_HOME/wealthdb/schwab-api)
-  --silver-db   PATH silver DB path             (default <data-dir>/schwab-api.db)
+  --silver-db   PATH silver DB path, load only  (default <data-dir>/schwab-api.db)
 The debug/trace cache `login` writes and `prune` reclaims is
 ~/.cache/wealthdb/debug/schwab-api, or $SCHWAB_API_DEBUG_DIR when set.
 
@@ -87,10 +87,10 @@ Hybrid collector. The OAuth `login` runs in a Camoufox/VNC container
                      prints the plan first, verify with `load --force`.
 
 Uniform directory overrides (CLI flag > ${PREFIX}_* env > WEALTHDB_* env
-> default), accepted on any subcommand:
+> default):
   --secrets-dir DIR  credentials + OAuth token  (default ~/.secrets)
   --data-dir    DIR  bronze dumps root          (default $XDG_DATA_HOME/wealthdb/schwab-api)
-  --silver-db   PATH silver DB path             (default <data-dir>/schwab-api.db)
+  --silver-db   PATH silver DB path, load only  (default <data-dir>/schwab-api.db)
 The debug/trace cache `login` writes and `prune` reclaims is
 ~/.cache/wealthdb/debug/schwab-api, or $SCHWAB_API_DEBUG_DIR when set.
 

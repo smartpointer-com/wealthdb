@@ -18,7 +18,9 @@
 # The checkout's git-ignored .image-tag is not in the index, so the hook
 # resolves the tag in the checkout and exports it. The lint then runs on
 # this checkout's engine image, and builds one under this tag if none
-# exists, never another checkout's.
+# exists, never another checkout's. Nor is its git-ignored config.mk,
+# which the hook copies into the scratch tree, so the lint runs on the
+# kind of engine this checkout runs (./configure).
 #
 # Installed by `make hooks` (core.hooksPath); `git commit --no-verify`
 # skips it.
@@ -42,6 +44,9 @@ trap 'rm -rf "$tree"' EXIT
 trap 'exit 1' INT TERM
 
 git checkout-index --all --prefix="$tree/"
+if [ -f "$repo/config.mk" ]; then
+	cp "$repo/config.mk" "$tree/"
+fi
 
 # Checksums of every staged file, read in the scratch tree. The list
 # comes from the index being committed; git runs a hook at the top of

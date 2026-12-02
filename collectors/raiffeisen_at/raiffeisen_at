@@ -69,9 +69,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  RAIFFEISEN_AT_SECRETS_DIR=/path/to/secrets
-  RAIFFEISEN_AT_DATA_DIR=/path/to/data
-  RAIFFEISEN_AT_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Credentials (read from /secrets/raiffeisen_at.env inside the container
 = \$HOME/.secrets/raiffeisen_at.env on the host; chmod 0600):

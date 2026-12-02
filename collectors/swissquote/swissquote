@@ -38,9 +38,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  SWISSQUOTE_SECRETS_DIR=/path/to/secrets
-  SWISSQUOTE_DATA_DIR=/path/to/data
-  SWISSQUOTE_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Pass-through env (set on host, available inside container):
   SWISSQUOTE_USERNAME

@@ -14,8 +14,10 @@ WORKDIR /app
 COPY requirements.txt /app/
 RUN pip install -r requirements.txt
 
-# No source: every run and every test mounts the checkout over /app,
-# entrypoint.sh included, so the image holds only what the code runs on.
+# No source: a checkout's run mounts it over /app, and its test copies
+# it there, entrypoint.sh included. A release image adds it
+# (shared/release/release.Dockerfile). So this image holds only what the
+# code runs on.
 
 # Image default user is root. The wrapper runs the container with
 # `--user $(id -u):$(id -g)` so files written to mounted volumes

@@ -23,7 +23,8 @@
 #   - an installed copy runs the image its images.lock pins by digest,
 #     fetches it once by that digest when Docker lacks it, and mounts no
 #     code over /app, as that image holds it; any other image gets the
-#     code mounted; a checkout ignores a lock.
+#     code mounted; a checkout ignores a lock. The help lists the /app
+#     mount only where there is one.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -106,6 +107,19 @@ docker_argv() {
         fi
         wrapper_init
         wrapper_main "${@:-login}"
+    )
+}
+
+# mounts_help: the mount lines of the help, in docker_argv's sandbox.
+mounts_help() {
+    (
+        export XDG_CACHE_HOME="$TMP/xdgcache" XDG_DATA_HOME="$TMP/xdgdata" \
+            WEALTHDB_SECRETS_DIR="$TMP/secrets"
+        NAME=testcol; ENV_PREFIX=TESTCOL; ENV_VARS=()
+        # shellcheck disable=SC1091
+        source "${TEST_LIB:-$HERE/..}/wrapper-lib.sh"
+        wrapper_init
+        wrapper_mounts_help
     )
 }
 
@@ -275,6 +289,8 @@ out="$(STUB_CALLS="$TMP/calls" TEST_LIB="$INST/shared/wrappers" docker_argv logi
 [[ "$(tail -n 2 <<<"$out" | head -n 1)" == "$REF" ]] && ok "...runs the image by its digest" ||
     bad "the image run: $(tail -n 2 <<<"$out" | head -n 1)"
 lacks "...and mounts no code over /app" ":/app" "$out"
+lacks "...nor lists one in the help" "->  /app" "$(TEST_LIB="$INST/shared/wrappers" mounts_help)"
+has "a checkout's help lists it" "$HERE  ->  /app" "$(mounts_help)"
 rm -f "$TMP/pulled"; : > "$TMP/calls"
 out="$(STUB_CALLS="$TMP/calls" STUB_NO_IMAGE=1 STUB_PULLED="$TMP/pulled" TEST_LIB="$INST/shared/wrappers" docker_argv login 2>"$TMP/err")"; rc=$?
 [[ "$rc" == 0 ]] && ok "an image Docker lacks: fetched, then the verb goes on" || bad "exit $rc: $(cat "$TMP/err")"

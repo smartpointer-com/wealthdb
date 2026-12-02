@@ -48,6 +48,9 @@ check "a ~ path is read from the home folder" \
 check "a relative path is read from the current folder" \
     "$(cd "$DEBUG" && map 1 --screenshot-dir kept/x)" \
     "$(line --screenshot-dir /debug/kept/x rc=0)"
+check "...and one that starts with ./ and does not exist yet" \
+    "$(cd "$DEBUG" && map 1 --screenshot-dir ./new)" \
+    "$(line --screenshot-dir /debug/new rc=0)"
 check "a path under /debug stays" "$(map 1 --screenshot-dir /debug/a)" \
     "$(line --screenshot-dir /debug/a rc=0)"
 

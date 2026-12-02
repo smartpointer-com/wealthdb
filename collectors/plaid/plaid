@@ -83,6 +83,28 @@ source "$HERE/../../shared/wrappers/host-lib.sh"
 host_begin link setup banks login download load prune -- "$@"
 host_source_env_file
 
+# plaid_setup_usage — the flags of the verb setup, for its --help.
+plaid_setup_usage() {
+    local collect="${WEALTHDB_COLLECT:-wealthdb-collect}"
+    cat <<USAGE
+usage: $collect plaid setup --item NAME [--sandbox] [--lookback WINDOW]
+           [--sandbox-institution ID] [--require PRODUCT] [--new-link]
+
+Collect one bank for the first time: link it unless its Item exists, then
+download its whole history and load it. A re-run goes on where a stop
+left off.
+
+options:
+  --item NAME             the bank's name here, such as chase
+  --sandbox               a test link and its download (Plaid's Sandbox)
+  --lookback WINDOW       how far back the download reads (default all)
+  --sandbox-institution ID, --require PRODUCT, --new-link
+                          go to link: $collect plaid link --help
+  --secrets-dir DIR, --data-dir DIR
+                          the folders of every step
+USAGE
+}
+
 # plaid_setup ARGS... — the verb setup (see above). Each step is this
 # wrapper's own verb, run as a child, so it gets the same check, env
 # file and folders. The steps name no next command: setup is the run
@@ -99,6 +121,7 @@ plaid_setup() {
             --sandbox-institution=*|--require=*|--new-link) link+=("$1") ;;
             --lookback) lookback="${2:-}"; shift ;;
             --lookback=*) lookback="${1#*=}" ;;
+            -h|--help) plaid_setup_usage; exit 0 ;;
             *) echo "plaid setup: unknown argument $1 (see: ${WEALTHDB_COLLECT:-wealthdb-collect} plaid --help)" >&2
                exit 2 ;;
         esac

@@ -20,8 +20,8 @@
 # one the list lacks. It cannot see this file: the jobs it assumes are
 # the ones below.
 # Every job runs on ubuntu-24.04: the free-disk paths and the job
-# timeouts assume that image. What takes up to an hour runs before a
-# release, by hand (release-check.yml): the native engine built and
+# timeouts assume that image. What takes too long for every push runs
+# before a release (release-check.yml): the native engine built and
 # walked end to end on Linux and on a Mac, and the Debian package built
 # and installed on each Ubuntu release it supports.
 # The Go caches are restored in every run and saved only by pushes to

@@ -6,7 +6,8 @@
 #   - commit-msg runs it on the message file with HEAD's rules;
 #   - a failed check refuses the commit and says which, and a refused
 #     pre-commit check runs no lint;
-#   - a lint that fails or rewrites a staged file refuses the commit.
+#   - a lint that fails or rewrites a staged file refuses the commit;
+#   - the lint reads the checkout's config.mk, which is not in the index.
 set -uo pipefail
 unset MAKEFLAGS MFLAGS MAKELEVEL
 
@@ -30,11 +31,13 @@ cat > "$REPO/shared/pii/check_at.sh" <<STUB
 echo "check \$*" >> "$LOG"
 [ "\$2" != "\${STUB_PII_FAIL:-}" ]
 STUB
-# make logs its arguments; STUB_LINT=fail fails it, and STUB_LINT=rewrite
-# edits a staged file in the tree it is given.
+# make logs its arguments, and the config.mk of the tree it is given;
+# STUB_LINT=fail fails it, and STUB_LINT=rewrite edits a staged file in
+# that tree.
 cat > "$TMP/bin/make" <<STUB
 #!/bin/sh
 echo "make \$*" >> "$LOG"
+if [ -f "\$3/config.mk" ]; then echo "config.mk \$(cat "\$3/config.mk")" >> "$LOG"; fi
 case "\${STUB_LINT:-}" in
     fail) exit 1 ;;
     rewrite) echo rewritten >> "\$3/a.txt" ;;
@@ -82,6 +85,13 @@ has "the lint runs on a scratch tree of the index" "make -s -C $TMP/cache/wealth
 has "...with this checkout's ruff venv" "LINT_VENV=$REPO/shared/lint/.venv" "$out"
 [ -z "$(ls -A "$TMP/cache/wealthdb")" ] && ok "the scratch tree is removed" \
     || bad "left: $(ls "$TMP/cache/wealthdb")"
+lacks "...which holds no config.mk when the checkout has none" "config.mk" "$out"
+
+printf 'ENGINE=native\n' > "$REPO/config.mk"
+out="$(commit "a native checkout")"; rc=$?
+[ "$rc" = 0 ] && ok "a checkout configured for the native engine commits" || bad "exit $rc: $out"
+has "...its lint reading the checkout's config.mk" "config.mk ENGINE=native" "$out"
+rm "$REPO/config.mk"
 
 out="$(commit "staged leak" STUB_PII_FAIL=staged)"; rc=$?
 [ "$rc" != 0 ] && ok "a failed check of the staged change refuses the commit" || bad "exit 0: $out"
@@ -100,7 +110,7 @@ out="$(commit "lint rewrites" STUB_LINT=rewrite)"; rc=$?
 [ "$rc" != 0 ] && ok "a lint that rewrites a staged file refuses the commit" || bad "exit 0: $out"
 has "...and names the file" "a.txt: FAILED" "$out"
 
-[ "$(git rev-list --count HEAD)" = 2 ] && ok "only the clean change was committed" \
+[ "$(git rev-list --count HEAD)" = 3 ] && ok "only the clean changes were committed" \
     || bad "commits: $(git rev-list --count HEAD)"
 
 summary "hook tests"

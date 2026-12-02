@@ -66,9 +66,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  FIRSTCITIZENS_SECRETS_DIR=/path/to/secrets
-  FIRSTCITIZENS_DATA_DIR=/path/to/data
-  FIRSTCITIZENS_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Credentials:
   FIRSTCITIZENS_USERNAME / FIRSTCITIZENS_PASSWORD are read from

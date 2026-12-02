@@ -31,7 +31,7 @@ angellist_login() {
     # otherwise make `download` fail after login wrongly reported success.
     # Flags:
     #   --check  probe only; report whether the session is valid, never
-    #            open Firefox (exit 1 if not).
+    #            open Firefox (exit 1 if not, 3 if the probe cannot tell).
     #   --fresh  skip the check and always re-login (the `load --force`
     #            spelling is reserved for the loader's rebuild).
     # Otherwise launch a genuine, un-instrumented stock Firefox under
@@ -76,9 +76,16 @@ angellist_login() {
     python3 /app/fxprofile.py --profile-dir "$FXPROFILE"
     if [[ "$login_mode" != "fresh" ]]; then
         # 1. Cheap client-side filter: lift the cookie only if a non-expired
-        #    session cookie is present in the saved profile.
-        if python3 /app/extract_cookies.py \
-                --db "$FXPROFILE/cookies.sqlite" --out "$COOKIES" --require-valid; then
+        #    session cookie is present in the saved profile. A profile it
+        #    cannot read (exit 3) gives a check no verdict.
+        extract_rc=0
+        python3 /app/extract_cookies.py \
+            --db "$FXPROFILE/cookies.sqlite" --out "$COOKIES" --require-valid || extract_rc=$?
+        if [[ "$extract_rc" -eq 3 && "$login_mode" == "check" ]]; then
+            echo "login --check: the saved profile could not be read (exit 3) — no verdict." >&2
+            exit 3
+        fi
+        if [[ "$extract_rc" -eq 0 ]]; then
             # 2. Authoritative server probe: a cookie can be unexpired yet
             #    rejected by AngelList (stale/revoked session). Confirm it
             #    actually establishes identity (headless, no VNC) before

@@ -10,10 +10,12 @@
 #   4. calls `wrapper_main "$@"`, which dispatches build and prune and
 #      runs every other verb on the common docker-run path.
 #
-# Every verb mounts $HERE over /app, so a run uses the checkout's source
-# and a code edit needs no rebuild. The image holds no source: its
-# Dockerfile copies requirements.txt alone, and a direct `docker run`
-# mounts the checkout too.
+# A checkout mounts $HERE over /app on every verb, so a run uses its
+# source and a code edit needs no rebuild. The image it builds holds no
+# source: its Dockerfile copies requirements.txt alone. An installed
+# copy runs the release's image its images.lock pins, which holds the
+# code, and mounts none (_wrapper_lock_image). It runs that image in a
+# container engine of its own on a Mac (engine-lib.sh, _wrapper_engine).
 #
 # Caller must SET (before sourcing):
 #   HERE         absolute path to the wrapper's own directory. Convention:
@@ -60,7 +62,9 @@
 #
 # wrapper_init POPULATES (for the caller and the helpers below):
 #   HOST_SECRETS, HOST_DATA, HOST_DEBUG (when HAS_DEBUG=1),
-#   HOST_STARTUPCACHE, HOST_CACHE, CONTAINER_NAME, IMAGE.
+#   HOST_STARTUPCACHE, HOST_CACHE, CONTAINER_NAME, IMAGE, RELEASE_IMAGE.
+# wrapper_main adds ENGINE_KIND (_wrapper_engine), and HOST_SILVER and
+# SILVER_MOUNT (wrapper_resolve_dir_args, wrapper_check_mounts).
 #
 # bash 3.2 compatibility: this lib avoids namerefs and associative
 # arrays so it runs on Apple's /bin/bash. Indirect expansion (${!var})
@@ -132,9 +136,6 @@ wrapper_init() {
     if _wrapper_installed_copy && [[ "$IMAGE" == "wealthdb/${NAME}:${WEALTHDB_IMAGE_TAG}" ]]; then
         _wrapper_lock_image
     fi
-    # An installed copy on a Mac runs its containers in an engine of its
-    # own, unless its config names the Docker that is there (ENGINE_KIND).
-    engine_resolve
     CONTAINER_NAME="$(_collector_envvar CONTAINER "$NAME")"
 
     HOST_SECRETS="$SECRETS_DIR"
@@ -166,27 +167,25 @@ wrapper_init() {
 #   --data-dir    DIR   overrides HOST_DATA    (the /data mount source —
 #                       holds both the bronze dumps and the silver DB)
 #   --silver-db   PATH  puts the silver DB at an explicit HOST path outside
-#                       the data dir: bind-mounts its parent to /silver and
-#                       rewrites the flag to the in-container path (the inner
-#                       load.py accepts --silver-db, default /data/<name>.db)
-# Everything else is left in FORWARD_ARGS for the container. SILVER_MOUNT
-# holds the extra `-v` args (empty unless a silver path is in play), and
-# only a verb that reads the silver DB gets one.
+#                       the data dir: its parent, HOST_SILVER, is mounted at
+#                       /silver, and the flag is rewritten to the
+#                       in-container path (the inner load.py accepts
+#                       --silver-db, default /data/<name>.db)
+# Everything else is left in FORWARD_ARGS for the container. Only a verb
+# that reads the silver DB gets a /silver mount; HOST_SILVER is empty
+# otherwise. Nothing is made here: wrapper_check_mounts makes the
+# folders.
 wrapper_resolve_dir_args() {
     SECRETS_DIR="$HOST_SECRETS"
     DATA_DIR="$HOST_DATA"
     collector_parse_dir_flags "$@"
     HOST_SECRETS="$SECRETS_DIR"
     HOST_DATA="$DATA_DIR"
-    SILVER_MOUNT=()
+    HOST_SILVER=
     collector_verb_takes_silver "${FORWARD_ARGS[0]:-}" || return 0
     if [[ -n "$SILVER_DB" ]]; then
-        local d b
-        mkdir -p "$(dirname "$SILVER_DB")"
-        d="$(_abs_dir "$(dirname "$SILVER_DB")")"
-        b="$(basename "$SILVER_DB")"
-        SILVER_MOUNT=(-v "$d:/silver")
-        FORWARD_ARGS+=(--silver-db "/silver/$b")
+        HOST_SILVER="$(dirname "$SILVER_DB")"
+        FORWARD_ARGS+=(--silver-db "/silver/$(basename "$SILVER_DB")")
     fi
 }
 
@@ -218,7 +217,19 @@ wrapper_mounts_help() {
     if [[ "${HAS_DEBUG:-0}" == "1" ]]; then
         echo "  $HOST_DEBUG    ->  /debug"
     fi
-    echo "  $HERE  ->  /app"
+    # A release's image holds the code (wrapper_main).
+    if [[ -z "${RELEASE_IMAGE:-}" ]]; then echo "  $HERE  ->  /app"; fi
+}
+
+# The lines for the "Override mounts via env:" block in usage(): the
+# variables that move the mounted folders. Callers paste with
+# $(wrapper_overrides_help).
+wrapper_overrides_help() {
+    echo "  ${ENV_PREFIX}_SECRETS_DIR=/path/to/secrets"
+    echo "  ${ENV_PREFIX}_DATA_DIR=/path/to/data"
+    if [[ "${HAS_DEBUG:-0}" == "1" ]]; then
+        echo "  ${ENV_PREFIX}_DEBUG_DIR=/path/to/debug"
+    fi
 }
 
 # ----------------------------------------------------------------------
@@ -302,14 +313,18 @@ _wrapper_stop_installed() {
 # of apt, of systemd and of the docker group, on a Mac Colima's.
 # Docker's own first line follows, so the cause is not lost. Any other
 # answer goes on. (An installed copy on a Mac starts an engine of its
-# own before it gets here, engine_ensure.)
+# own before it gets here, engine_ensure. When that engine does not
+# answer, the message names the remedy _engine_start names.)
 _wrapper_require_docker() {
-    local linux=
-    [[ "$(uname -s)" == Linux ]] && linux=1
+    # Where the remedy lies: on Linux, on a Mac, or in the engine of
+    # this copy (engine_ensure).
+    local system=mac
+    [[ "$(uname -s)" == Linux ]] && system=linux
+    [[ "${ENGINE_KIND:-}" == own ]] && system=own
     case "$IMAGE_STATE" in
         noclient)
             echo "$NAME: this collector runs in a container, and Docker is not installed." >&2
-            if [[ -n "$linux" ]]; then
+            if [[ "$system" == linux ]]; then
                 echo "Install it, and let this user run it:" >&2
                 echo '    sudo apt install docker.io' >&2
                 echo '    sudo usermod -aG docker "$USER"' >&2
@@ -317,12 +332,14 @@ _wrapper_require_docker() {
             fi
             ;;
         down)
-            case "$linux:$DOCKER_ERROR" in
-                1:*"permission denied"*)
+            case "$system:$DOCKER_ERROR" in
+                own:*)
+                    echo "$NAME: the container engine does not answer. Run this again. If it fails again, remove the engine, and the next run makes it anew: colima delete --profile $ENGINE_PROFILE" >&2 ;;
+                linux:*"permission denied"*)
                     echo "$NAME: this user may not use Docker. Add it to the docker group:" >&2
                     echo '    sudo usermod -aG docker "$USER"' >&2
                     echo "Then log out and in again, and run this again." >&2 ;;
-                1:*)
+                linux:*)
                     echo "$NAME: Docker does not answer. Start it, then run this again: sudo systemctl start docker" >&2 ;;
                 *)  echo "$NAME: Docker does not answer. Start it, then run this again. With Colima: colima start" >&2 ;;
             esac
@@ -330,6 +347,39 @@ _wrapper_require_docker() {
             ;;
         *) return 0 ;;
     esac
+    exit 2
+}
+
+# _wrapper_engine — set ENGINE_KIND, the container engine of the verb
+# (engine-lib.sh). Only a release's image, which an installed copy's
+# images.lock pins, runs in an engine of its own: any other image is one
+# this computer built or holds, in the Docker that is there. That engine
+# sees only the home folder, so a mount source outside it stops the verb
+# with status 2, naming each such folder, before anything starts.
+_wrapper_engine() {
+    if [[ -z "${RELEASE_IMAGE:-}" ]]; then
+        ENGINE_KIND=existing
+        return 0
+    fi
+    engine_resolve
+    [[ "$ENGINE_KIND" == own ]] || return 0
+    local home m p
+    local -a mounts=("secrets folder|$HOST_SECRETS" "data folder|$HOST_DATA"
+        "browser cache|$HOST_STARTUPCACHE" "cache folder|$HOST_CACHE") outside=()
+    if [[ "${HAS_DEBUG:-0}" == "1" ]]; then mounts+=("debug folder|$HOST_DEBUG"); fi
+    if [[ -n "${HOST_SILVER:-}" ]]; then mounts+=("database folder|$HOST_SILVER"); fi
+    home="$(wealthdb_clean_path "$HOME")"
+    for m in "${mounts[@]}"; do
+        p="$(wealthdb_clean_path "${m#*|}")"
+        [[ "$p" == "$home" || "$p" == "$home"/* ]] && continue
+        outside+=("$(printf '    %-16s %s' "${m%%|*}" "$p")")
+    done
+    [[ ${#outside[@]} -gt 0 ]] || return 0
+    {
+        echo "$NAME: the container engine of this copy sees only the home folder, $home. These folders are outside it:"
+        printf '%s\n' "${outside[@]}"
+        echo "Move them under the home folder. Or run the collectors in the Docker of this computer: set \"containers\": {\"engine\": \"existing\"} in wealthdb.cfg."
+    } >&2
     exit 2
 }
 
@@ -368,9 +418,11 @@ wrapper_require_image() {
 # --provenance=false: buildx's default provenance attestation embeds build
 # metadata, so the image digest changes on every build even when every layer
 # is CACHED — which defeats the cache for anything built FROM this image.
-# These images are local-only and never pushed. WEALTHDB_IMAGE_TAG names
-# the shared base the Dockerfile builds FROM, so a checkout with its own
-# tag builds on its own bases.
+# Nothing consumes the attestation: these images are not pushed as they
+# are, and a release image built FROM them (make release-images) is built
+# without one too. WEALTHDB_IMAGE_TAG names the shared base the
+# Dockerfile builds FROM, so a checkout with its own tag builds on its
+# own bases.
 wrapper_build() {
     shift  # drop "build"
     if _wrapper_installed_copy; then _wrapper_stop_installed; fi
@@ -446,9 +498,10 @@ wrapper_host_prune() {
 
 # Make sure the mount-point dirs exist on the host (docker would
 # otherwise silently create them as root-owned), then make each mount
-# source absolute (see _abs_dir). Errors if the secrets dir is missing —
-# that's a configuration issue, not something the wrapper should paper
-# over.
+# source absolute (see _abs_dir) and set SILVER_MOUNT, the `-v` args of
+# a /silver mount (wrapper_resolve_dir_args). Errors if the secrets dir
+# is missing — that's a configuration issue, not something the wrapper
+# should paper over.
 wrapper_check_mounts() {
     mkdir -p "$HOST_DATA"
     # Per-collector, not the shared root: the tree below holds the
@@ -469,6 +522,12 @@ wrapper_check_mounts() {
     if [[ "${HAS_DEBUG:-0}" == "1" ]]; then
         mkdir -p "$HOST_DEBUG"
         HOST_DEBUG="$(_abs_dir "$HOST_DEBUG")"
+    fi
+    SILVER_MOUNT=()
+    if [[ -n "${HOST_SILVER:-}" ]]; then
+        mkdir -p "$HOST_SILVER"
+        HOST_SILVER="$(_abs_dir "$HOST_SILVER")"
+        SILVER_MOUNT=(-v "$HOST_SILVER:/silver")
     fi
     if [[ ! -d "$HOST_SECRETS" ]]; then
         echo "${NAME}: secrets dir does not exist: $HOST_SECRETS" >&2
@@ -514,7 +573,8 @@ wrapper_map_debug_paths() {
 # _wrapper_debug_path DIR sets _DEBUG_PATH to DIR as the container sees
 # it, or says why it cannot and returns 1 (see wrapper_map_debug_paths).
 # A folder that does not exist yet is read as written, so one with a
-# `..` in it is refused rather than guessed.
+# `..` in it is refused rather than guessed. A leading `./` is dropped:
+# `./shots` and `shots` name one folder.
 _wrapper_debug_path() {
     local p="$1"
     case "$p" in
@@ -522,7 +582,7 @@ _wrapper_debug_path() {
         "~") p="$HOME" ;;
         "~/"*) p="$HOME/${p#"~/"}" ;;
     esac
-    [[ "$p" == /* ]] || p="$PWD/$p"
+    [[ "$p" == /* ]] || p="$PWD/${p#./}"
     if [[ -d "$p" ]]; then
         p="$(_abs_dir "$p")"
     fi
@@ -662,14 +722,16 @@ wrapper_main() {
         build) wrapper_build "$@" ;;
         prune) wrapper_host_prune "$@" ;;
     esac
-    # First of all: no container runs without the image, and a verb
-    # that cannot run makes no folder and asks for no credential.
-    wrapper_require_image
     # Pull the --secrets-dir/--data-dir/--silver-db flags out of the args
-    # (they may override HOST_SECRETS/HOST_DATA + add the /silver mount),
+    # (they may override HOST_SECRETS/HOST_DATA and name HOST_SILVER),
     # then continue with the remaining args as the positional parameters.
     wrapper_resolve_dir_args "$@"
     set -- ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"}
+    # Then the engine, which must see every folder the verb mounts. No
+    # container runs without the image, and a verb that cannot run makes
+    # no folder and asks for no credential.
+    _wrapper_engine
+    wrapper_require_image
     # Before a verb that signs in: stop with instructions when a
     # credential the collector's setup.txt declares is missing.
     setup_check docker "$HOST_SECRETS" "$@"
@@ -757,10 +819,9 @@ wrapper_silver_lock() {
     local mode
     mode="$(wealthdb_engine_mode "$_WRAPPER_ROOT")" || exit 2
     [[ "$mode" == native ]] || return 0
-    local engine dir="$HOST_DATA"
+    local engine
     engine="$(wealthdb_native_engine "$_WRAPPER_ROOT")"
     # No engine built yet: no load can read the database either.
     [[ -x "$engine" ]] || return 0
-    if [[ -n "${SILVER_DB:-}" ]]; then dir="$(_abs_dir "$(dirname "$SILVER_DB")")"; fi
-    SILVER_LOCK=("$engine" hold-lock "$dir/.wealthdb-silver.lock" --)
+    SILVER_LOCK=("$engine" hold-lock "${HOST_SILVER:-$HOST_DATA}/.wealthdb-silver.lock" --)
 }

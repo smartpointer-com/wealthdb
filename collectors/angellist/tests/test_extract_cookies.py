@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import extract_cookies as ec  # noqa: E402
+from collectorkit import cli  # noqa: E402
 
 
 def build_cookiedb(path):
@@ -111,20 +112,36 @@ def test_require_valid_live_session(tmp_path):
 def test_require_valid_expired(tmp_path):
     db, out = tmp_path / "cookies.sqlite", tmp_path / "out.json"
     _db_with(db, "_angellist_v2", (int(time.time()) - 86400) * 1000)
-    assert ec.main(["--db", str(db), "--out", str(out), "--require-valid"]) == 3
+    assert ec.main(["--db", str(db), "--out", str(out), "--require-valid"]) == cli.EXIT_NEEDS_PERSON
     assert not out.exists()          # output left untouched on a stale session
 
 
 def test_require_valid_missing_session_cookie(tmp_path):
     db, out = tmp_path / "cookies.sqlite", tmp_path / "out.json"
     _db_with(db, "other", (int(time.time()) + 86400) * 1000)
-    assert ec.main(["--db", str(db), "--out", str(out), "--require-valid"]) == 3
+    assert ec.main(["--db", str(db), "--out", str(out), "--require-valid"]) == cli.EXIT_NEEDS_PERSON
     assert not out.exists()
 
 
 def test_require_valid_no_profile(tmp_path):
     db, out = tmp_path / "absent.sqlite", tmp_path / "out.json"
-    assert ec.main(["--db", str(db), "--out", str(out), "--require-valid"]) == 3
+    assert ec.main(["--db", str(db), "--out", str(out), "--require-valid"]) == cli.EXIT_NEEDS_PERSON
+
+
+def test_require_valid_unreadable_db_is_no_verdict(tmp_path):
+    # A DB that is there but cannot be read says nothing about the
+    # session: no verdict, and the jar is left as it is.
+    db, out = tmp_path / "cookies.sqlite", tmp_path / "out.json"
+    db.write_bytes(b"not a database, " * 64)
+    assert ec.main(["--db", str(db), "--out", str(out), "--require-valid"]) == cli.EXIT_NO_VERDICT
+    assert not out.exists()
+
+
+def test_an_unreadable_db_after_a_login_fails(tmp_path):
+    db, out = tmp_path / "cookies.sqlite", tmp_path / "out.json"
+    db.write_bytes(b"not a database, " * 64)
+    assert ec.main(["--db", str(db), "--out", str(out)]) == cli.EXIT_FAILED
+    assert not out.exists()
 
 
 def test_the_jar_is_written_owner_only_in_place_of_the_old_one(tmp_path):
