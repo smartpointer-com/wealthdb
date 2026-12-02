@@ -471,14 +471,14 @@ SELECT snapshot_at, safekeeping_external_id, isin, payload, ` + costCols + `
 		// amount with the domicile currency would make gold convert
 		// it at the wrong FX rate. So mvCcy wins; the instrument's
 		// risk currency is only a fallback for the no-HOLD case
-		// (where market_value is nil anyway), and "XXX" is the last
-		// resort.
+		// (where market_value is nil anyway), and ISO 4217's "no
+		// currency" (canonical.NoCurrency) is the last resort.
 		positionCcy := mvCcy
 		if positionCcy == "" {
 			positionCcy = meta.Currency
 		}
 		if positionCcy == "" {
-			positionCcy = "XXX"
+			positionCcy = canonical.NoCurrency
 		}
 
 		isinCopy := isin
@@ -790,7 +790,7 @@ SELECT snapshot_at, contract_external_id, payload
 		}
 		ccy := p.MrktValueCcyIsoCd
 		if ccy == "" {
-			ccy = "XXX"
+			ccy = canonical.NoCurrency
 		}
 		overlayID := overlayAccountID(p.PrtflId)
 		key := snapshotKey{snap, p.PrtflId}

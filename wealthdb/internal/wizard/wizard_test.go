@@ -36,8 +36,10 @@ type harness struct {
 	section             string
 	wizard, rootFromEnv bool
 	inContainer         bool
-	// afterLoad, when set, runs after the Load action.
+	// afterLoad, when set, runs after the Load action, and loadErr is
+	// the failure the Load action returns.
 	afterLoad func()
+	loadErr   error
 	// program is Options.Program and collectCmd Options.Collect: empty
 	// for the default config.
 	program, collectCmd string
@@ -160,7 +162,7 @@ func (h *harness) run(lines ...string) (string, error) {
 				if h.afterLoad != nil {
 					h.afterLoad()
 				}
-				return nil
+				return h.loadErr
 			},
 			Reset:  func(id string) error { h.resets = append(h.resets, id); return nil },
 			Loaded: func(string) ([]string, error) { return h.loaded, nil },
@@ -372,7 +374,7 @@ func TestWizardFromNothing(t *testing.T) {
 	block := "\n" + rule + "\nWhat to do now\n\nRun these commands in the terminal, in this order:\n" +
 		"\n  1.  wealthdb-collect viac login\n\n" +
 		"      Starts collecting the data of VIAC.\n" +
-		"      It lists the sign-in details to save first, and the commands\n" +
+		"      It says what it needs first, if anything, and the commands\n" +
 		"      that follow it.\n" +
 		"\n  2.  wealthdb load -a\n\n" +
 		"      Brings the database of every source into the one database that\n" +
@@ -897,9 +899,10 @@ func TestFXAddedAfterAdd(t *testing.T) {
 // A collector that collects a login in one command (silver.Collector.Setup)
 // is offered to collect at once, where the setup can run collect
 // commands: yes runs it, then makes the database where there is none,
-// loads the source and shows the first report. No, a run that stops, and
-// a setup that cannot run commands (the container engine) name the
-// command instead, which goes on where a stop left off.
+// loads the source and shows the first report, unless the load fails.
+// No, a run that stops, and a setup that cannot run commands (the
+// container engine) name the command instead, which goes on where a stop
+// left off.
 func TestGuidedCollect(t *testing.T) {
 	cmd := "\n      wealthdb-collect plaid setup --item first\n"
 	offer := "Collect first now? [Y/n]: "
@@ -950,6 +953,20 @@ func TestGuidedCollect(t *testing.T) {
 	if !strings.Contains(out, "Collecting first stopped (exit status 1). To go on from where it stopped, run:\n"+cmd) ||
 		len(h.loads) != 0 || h.reports != 0 {
 		t.Errorf("a stopped collection: loads %v, reports %d:\n%s", h.loads, h.reports, out)
+	}
+
+	// A load that fails: the failure is printed, and no report follows.
+	h = newHarness(t)
+	h.canCollect = true
+	h.loadErr = errors.New("the silver cannot be read")
+	h.write(fxConfig(h, "fred"), 0o600)
+	h.section = "banks"
+	if out, err = h.run(num(t, "plaid"), "first", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.collects) != 1 || !slices.Equal(h.loads, []string{"first"}) || h.reports != 0 ||
+		!strings.Contains(out, "The load of first failed: the silver cannot be read") {
+		t.Errorf("a failed load: collects %v, loads %v, reports %d:\n%s", h.collects, h.loads, h.reports, out)
 	}
 
 	// No Collect action (the container engine): no offer, the command.
@@ -1402,10 +1419,10 @@ func TestNextSteps(t *testing.T) {
 	want := "\n" + rule + "\nWhat to do now\n\nRun these commands in the terminal, in this order:\n" +
 		"\n  1.  wealthdb-collect ubs-web login\n\n" +
 		"      Starts collecting the data of UBS e-banking.\n" +
-		"      It lists the sign-in details to save first, and the commands\n      that follow it.\n" +
+		"      It says what it needs first, if anything, and the commands\n      that follow it.\n" +
 		"\n  2.  wealthdb-collect ubs-psn login\n\n" +
 		"      Starts collecting the data of UBS PSN (SFTP files).\n" +
-		"      It lists the sign-in details to save first, and the commands\n      that follow it.\n" +
+		"      It says what it needs first, if anything, and the commands\n      that follow it.\n" +
 		"\n  3.  wealthdb load -a\n\n" +
 		"      Brings the database of every source into the one database that\n      the reports read. Run it when the steps above are done.\n" + rule + "\n"
 	if got != want {
@@ -1417,14 +1434,23 @@ func TestNextSteps(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", got, one)
 	}
 	// For a config that is not the default one, each collect command
-	// starts as the caller states it, a per-item one too.
+	// starts as the caller states it, a per-item one too. A collector
+	// with a Setup command says what that one command does; one that
+	// signs in nowhere reads as one that does.
 	const prog = `wealthdb -c "/x/my setup/wealthdb.cfg"`
 	got = NextSteps(Palette{}, prog+" collect", prog+" load -a", [][]config.Feed{
 		{{Path: filepath.Join(dir, "a.db"), Collector: "ubs-web"}},
 		{{Path: filepath.Join(dir, "first", "first.db"), Collector: "plaid", Item: "first"}},
+		{{Path: filepath.Join(dir, "ecb.db"), Collector: "ecb"}},
 	})
-	for _, w := range []string{"\n  1.  " + prog + " collect ubs-web login\n", "\n  2.  " + prog + " collect plaid setup --item first\n",
-		"\n  3.  " + prog + " load -a\n"} {
+	for _, w := range []string{"\n  1.  " + prog + " collect ubs-web login\n",
+		"\n  2.  " + prog + " collect plaid setup --item first\n\n" +
+			"      Collects the data of first: it asks for what it needs,\n      opens the sign-in, then downloads and loads. A run that stops\n" +
+			"      goes on from there when you run it again.\n",
+		"\n  3.  " + prog + " collect ecb login\n\n" +
+			"      Starts collecting the data of ECB exchange rates.\n" +
+			"      It says what it needs first, if anything, and the commands\n      that follow it.\n",
+		"\n  4.  " + prog + " load -a\n"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("the block lacks %q:\n%s", w, got)
 		}

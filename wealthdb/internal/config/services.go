@@ -230,11 +230,16 @@ func (c *Config) validateSymbolResolution(seenIDs map[string]bool) error {
 	return nil
 }
 
+// ValidPort says n is a TCP port: 1 to 65535.
+func ValidPort(n int) bool {
+	return n >= 1 && n <= 65535
+}
+
 // validateWeb checks web: optional dockerized BI server. Only the port needs
 // a shape check; an absent block or zero port means "use the default"
 // (DefaultWebPort), resolved at read time.
 func (c *Config) validateWeb() error {
-	if c.Web != nil && c.Web.Port != 0 && (c.Web.Port < 1 || c.Web.Port > 65535) {
+	if c.Web != nil && c.Web.Port != 0 && !ValidPort(c.Web.Port) {
 		return fmt.Errorf("config: web.port %d is out of range (1-65535)", c.Web.Port)
 	}
 	return nil
@@ -249,7 +254,7 @@ func (c *Config) validateMCP() error {
 	if m == nil {
 		return nil
 	}
-	if m.Port != 0 && (m.Port < 1 || m.Port > 65535) {
+	if m.Port != 0 && !ValidPort(m.Port) {
 		return fmt.Errorf("config: mcp.port %d is out of range (1-65535)", m.Port)
 	}
 	if c.Web != nil {

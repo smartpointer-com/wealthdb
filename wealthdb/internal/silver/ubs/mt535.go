@@ -116,7 +116,7 @@ func parse93B(raw []string) []mt535Qty {
 // Exposing the currency lets the UBS adapter sync the position's
 // currency to whatever the chosen HOLD entry reports — important
 // for positions whose instrument metadata lacks a currency
-// (otherwise routed to the "XXX" sentinel).
+// (otherwise routed to canonical.NoCurrency).
 func findHoldEntry(amounts []mt535Money, preferredCurrency string) (canonical.Decimal, string, bool) {
 	var (
 		fallbackAmt canonical.Decimal

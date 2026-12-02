@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -133,7 +134,7 @@ WEALTHDB_DATA_ROOT, else $XDG_DATA_HOME/wealthdb, else
 			TestModel: func(m config.ModelConfig) (string, error) { return testModel(ctx, m) },
 			Collect:   hostCollect(kind, g.ConfigPath, stdin, stdout, stderr),
 			Report: func() error {
-				return subcommands["holdings"](ctx, g, []string{"global"}, stdin, stdout, stdout)
+				return routeReport(holdingsFamily)(ctx, g, []string{"global"}, stdin, stdout, stdout)
 			},
 		},
 	})
@@ -143,14 +144,16 @@ WEALTHDB_DATA_ROOT, else $XDG_DATA_HOME/wealthdb, else
 // collect command run on the computer with the terminal, as collectFor
 // writes it for the config at path. Only the native engine runs on the
 // computer. The container engine holds no collector, so it has none,
-// and the setup names the command to run instead.
+// and the setup names the command to run instead. While the command
+// runs, an interrupt is its own (collecting): the command stops as it
+// does, and the setup names the command that goes on from there.
 func hostCollect(kind, path string, stdin io.Reader, stdout, stderr io.Writer) func([]string) error {
 	if kind != engineNative {
 		return nil
 	}
 	return func(args []string) error {
 		argv := []string{"wealthdb-collect"}
-		if path != "" && !config.IsDefault(path) {
+		if ownConfig(path) {
 			argv = []string{"wealthdb", "-c", path, "collect"}
 		}
 		bin, err := exec.LookPath(argv[0])
@@ -159,8 +162,21 @@ func hostCollect(kind, path string, stdin io.Reader, stdout, stderr io.Writer) f
 		}
 		c := exec.Command(bin, append(argv[1:], args...)...)
 		c.Stdin, c.Stdout, c.Stderr = stdin, stdout, stderr
+		collecting.Store(true)
+		defer collecting.Store(false)
 		return c.Run()
 	}
+}
+
+// collecting is set while hostCollect runs a collect command. The
+// terminal sends an interrupt to the command too, so the setup leaves it
+// to the command (stops).
+var collecting atomic.Bool
+
+// stops says the signal s stops the setup: a hangup or a termination
+// always, an interrupt unless a collect command runs (collecting).
+func stops(s os.Signal) bool {
+	return s != os.Interrupt || !collecting.Load()
 }
 
 // validateConfig is `wealthdb config validate`: the verdict on the
@@ -240,10 +256,10 @@ func (t rawTerminal) Rows() int {
 }
 
 // stopOnSignal makes an interrupt, a hangup or a termination stop the
-// setup at once: a write under way finishes, the terminal is put back
-// as it was, and the process exits 130. Every answer confirmed before
-// is on disk. The returned function puts the terminal back and ends the
-// watch, for every other way out, a panic included.
+// setup at once (stops): a write under way finishes, the terminal is put
+// back as it was, and the process exits 130. Every answer confirmed
+// before is on disk. The returned function puts the terminal back and
+// ends the watch, for every other way out, a panic included.
 func stopOnSignal(fd int, out io.Writer, p wizard.Palette, command string) func() {
 	orig, err := term.GetState(fd)
 	restore := func() {
@@ -254,13 +270,15 @@ func stopOnSignal(fd int, out io.Writer, p wizard.Palette, command string) func(
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
-		if _, ok := <-sig; !ok {
-			return
+		for s := range sig {
+			if !stops(s) {
+				continue
+			}
+			wizard.WaitForSave()
+			restore()
+			fmt.Fprint(out, "\n"+wizard.Stopped(p, command))
+			os.Exit(130)
 		}
-		wizard.WaitForSave()
-		restore()
-		fmt.Fprint(out, "\n"+wizard.Stopped(p, command))
-		os.Exit(130)
 	}()
 	return func() {
 		signal.Stop(sig)

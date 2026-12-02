@@ -190,7 +190,7 @@ func bookingCents(amt *canonical.Decimal) (string, bool) {
 func bookingCurrency(ccy string) string {
 	c := strings.ToUpper(strings.TrimSpace(ccy))
 	if c == "" {
-		return "XXX"
+		return canonical.NoCurrency
 	}
 	return c
 }

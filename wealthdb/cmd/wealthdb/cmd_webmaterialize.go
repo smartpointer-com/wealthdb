@@ -84,7 +84,7 @@ func cmdWebMaterialize(ctx context.Context, g globalFlags, _ []string, _ io.Read
 	key := gold.MaterializeKey{ConfigHash: gold.HashConfig(raw), EngineVersion: engineVersion(),
 		AsOf: anchorToDay(g.clock().UTC(), true).Unix()}
 	warn := func(db *sql.DB) {
-		warnUnconvertible(ctx, db, g.ConfigPath, cfg.DefaultCurrency, "wealthdb", stderr)
+		warnUnconvertible(ctx, db, cfg, g.ConfigPath, cfg.DefaultCurrency, "wealthdb", stderr)
 	}
 	same, err := materializeInputsSame(ctx, cfg, key, warn)
 	if err != nil {

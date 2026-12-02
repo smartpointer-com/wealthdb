@@ -393,10 +393,10 @@ func (row *feedRow) transaction(ibans map[string]string) (canonical.TransactionC
 	}
 
 	// Currency is required by the gold schema. If a kind didn't
-	// populate it, fall back to "XXX" (ISO 4217 "no currency
-	// involved") so the row still loads.
+	// populate it, fall back to ISO 4217's "no currency"
+	// (canonical.NoCurrency) so the row still loads.
 	if tx.Currency == "" {
-		tx.Currency = "XXX"
+		tx.Currency = canonical.NoCurrency
 	}
 
 	return tx, nil

@@ -487,8 +487,10 @@ func (w *setup) pairComplete(kind string) bool {
 }
 
 // afterAdd names the next step for the silver file at abs, which an
-// entry lists: its collector's first sign-in, or, when the file is there
-// already, a load of that entry.
+// entry lists: its collector's first collect command, run at once where
+// the collector has a Setup command and the setup can run it
+// (offerCollect), or, when the file is there already, a load of that
+// entry.
 func (w *setup) afterAdd(abs string) error {
 	es, err := w.entries()
 	if err != nil {
@@ -526,9 +528,9 @@ func (w *setup) printNext(f config.Feed) {
 // (silver.Collector.Setup), and the setup can run it (Actions.Collect).
 // Yes runs it with the terminal. It asks for what it needs, opens the
 // sign-in, downloads and loads. Then the source goes into the database,
-// made first where there is none, and the first report shows. A stop
-// leaves what is done in place, and the setup names the command, which
-// goes on from there. No names it to run later.
+// made first where there is none, and the first report shows once the
+// load succeeds. A stop leaves what is done in place, and the setup names
+// the command, which goes on from there. No names it to run later.
 func (w *setup) offerCollect(e entry, f config.Feed, c silver.Collector) error {
 	bank := cmp.Or(f.Item, c.Display)
 	w.out.help("This collects %s now: it asks for what it needs, opens the sign-in, then downloads and loads.", bank)
@@ -554,11 +556,8 @@ func (w *setup) offerCollect(e entry, f config.Feed, c silver.Collector) error {
 			return w.explain(err)
 		}
 	}
-	if w.opts.Actions.Load == nil {
+	if w.opts.Actions.Load == nil || !w.load(e.src.ID) || w.opts.Actions.Report == nil {
 		return nil
-	}
-	if err := w.load(e.src.ID); err != nil || w.opts.Actions.Report == nil {
-		return err
 	}
 	w.out.gap()
 	err = w.opts.Actions.Report()
@@ -580,12 +579,14 @@ func (w *setup) offerLoad(e entry) error {
 	if err != nil || !ok {
 		return err
 	}
-	return w.load(e.src.ID)
+	w.load(e.src.ID)
+	return nil
 }
 
-// load runs the load of one source, as `wealthdb load <id>` does. Its
+// load runs the load of one source, as `wealthdb load <id>` does, and
+// says whether it succeeded: a failure is printed, not returned. Its
 // callers offer it only with a Load action.
-func (w *setup) load(id string) error {
+func (w *setup) load(id string) bool {
 	// The load prints as the command does, past the screen.
 	w.out.gap()
 	err := w.opts.Actions.Load(id)
@@ -593,7 +594,7 @@ func (w *setup) load(id string) error {
 	if err != nil {
 		w.out.fail("The load of %s failed: %s", id, err.Error())
 	}
-	return nil
+	return err == nil
 }
 
 // remove asks, then removes e's data from the database, as `wealthdb
@@ -692,10 +693,10 @@ func (w *setup) loaded() map[string]bool {
 	return out
 }
 
-// fxSource is the collector the setup adds for exchange rates, as the
+// FXSource is the collector the setup adds for exchange rates, as the
 // catalogue states it; false when no adapter registers it. It needs no
 // key, so the setup adds it with no question (addFX).
-func fxSource() (silver.Collector, bool) {
+func FXSource() (silver.Collector, bool) {
 	return silver.CollectorNamed("ecb")
 }
 
@@ -731,7 +732,7 @@ func (w *setup) unconvertible(currency string) []string {
 // Empty when it is not needed.
 func (w *setup) fxHint(es []entry) string {
 	need, them := w.fxNeed(es)
-	fx, ok := fxSource()
+	fx, ok := FXSource()
 	if need == "" || !ok {
 		return ""
 	}
@@ -756,7 +757,7 @@ func (w *setup) fxHint(es []entry) string {
 // Empty when none holds.
 func (w *setup) fxNeed(es []entry) (need string, them bool) {
 	currency := w.currency()
-	if _, ok := fxSource(); currency == "" || !ok || statesFX(es) {
+	if _, ok := FXSource(); currency == "" || !ok || statesFX(es) {
 		return "", false
 	}
 	if missing := w.unconvertible(currency); len(missing) > 0 {

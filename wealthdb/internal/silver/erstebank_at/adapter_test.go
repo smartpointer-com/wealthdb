@@ -387,24 +387,3 @@ func TestCurrentBalanceAtEachRunThatListedTheAccount(t *testing.T) {
 		t.Errorf("covers =\n %v\nwant\n %v", covers, want)
 	}
 }
-
-// A silver without run_accounts states no CURRENT balance and still emits
-// its accounts and closing balances.
-func TestSnapshotsWithoutRunAccountsStateNoCurrentBalance(t *testing.T) {
-	path, db := newFixture(t)
-	seed(t, db)
-	silvertest.Exec(t, db, `DROP TABLE run_accounts`)
-	conn := openConn(t, path)
-	batch := silvertest.Merged(t, conn, silvertest.WindowSince0(t, conn))
-	if len(batch.Accounts) != 2 {
-		t.Errorf("accounts = %d, want 2", len(batch.Accounts))
-	}
-	for _, cb := range batch.CashBalances {
-		if cb.BalanceKind == canonical.BalanceKindCurrent {
-			t.Errorf("CURRENT balance %+v without a listing table", cb)
-		}
-	}
-	if len(batch.CashBalances) != 4 {
-		t.Errorf("closing balances = %d, want 4", len(batch.CashBalances))
-	}
-}

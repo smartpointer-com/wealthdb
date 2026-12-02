@@ -65,7 +65,7 @@ func loadConfigAt(path string) (*config.Config, error) {
 // command starts. An empty path is the default config.
 func commandFor(path, rest string) string {
 	cmd := "wealthdb"
-	if path != "" && !config.IsDefault(path) {
+	if ownConfig(path) {
 		cmd += " -c " + shellWord(path)
 	}
 	if rest != "" {
@@ -83,13 +83,20 @@ func commandFor(path, rest string) string {
 // starts.
 func collectFor(path, rest string) string {
 	cmd := "wealthdb-collect"
-	if path != "" && !config.IsDefault(path) {
+	if ownConfig(path) {
 		cmd = commandFor(path, "collect")
 	}
 	if rest != "" {
 		cmd += " " + rest
 	}
 	return cmd
+}
+
+// ownConfig says path names a config other than the default one
+// (config.IsDefault): a setup of its own, which a command names with -c.
+// An empty path is the default config.
+func ownConfig(path string) bool {
+	return path != "" && !config.IsDefault(path)
 }
 
 // shellWord is s as one word of a shell command: as it is when it holds

@@ -245,16 +245,7 @@ func cashflowPlan(ctx context.Context, db *sql.DB, req request) ([]gold.PlanRow,
 func buildCashflowPlanColumns(outCcy, period string) []columnSpec[gold.PlanRow] {
 	type row = gold.PlanRow
 	cols := []columnSpec[row]{
-		asDate(strCol("period", func(r row) string {
-			switch {
-			case r.Total:
-				return "total"
-			case r.Average:
-				return "monthly_average"
-			}
-			at := r.Period.Unix()
-			return periodLabel(&at, period)
-		})),
+		projectionPeriodCol(period, func(r row) (time.Time, bool, bool) { return r.Period, r.Total, r.Average }),
 		floatValCol("investment_income", outCcy, func(r row) float64 { return r.InvestmentIncome }),
 		floatValCol("principal_returned", outCcy, func(r row) float64 { return r.PrincipalReturned }),
 		floatValCol("vehicles_income", outCcy, func(r row) float64 { return r.VehiclesIncome }),

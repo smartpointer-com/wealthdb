@@ -31,6 +31,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv(holdLockEnv) != "" {
 		os.Exit(runAsEngine())
 	}
+	if os.Getenv(collectSignalEnv) != "" {
+		os.Exit(interruptDuringCollect())
+	}
 	os.Exit(m.Run())
 }
 

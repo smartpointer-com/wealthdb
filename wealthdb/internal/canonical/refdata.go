@@ -395,7 +395,8 @@ func dividendKindWords() []string {
 }
 
 // NoCurrency is ISO 4217's code for "no currency": the currency of a
-// fund's credit-spread risk rows, which belong to no one curve.
+// fund's credit-spread risk rows, which belong to no one curve, and of a
+// line a source states no currency for.
 const NoCurrency = "XXX"
 
 // The tenors a filing states a fund's rate sensitivity at.

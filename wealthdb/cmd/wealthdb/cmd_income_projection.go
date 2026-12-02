@@ -237,16 +237,7 @@ func positionField(p *yield.Position, get func(*yield.Position) string) string {
 func buildProjectionColumns(outCcy, period string) []columnSpec[yield.ProjectionRow] {
 	type row = yield.ProjectionRow
 	cols := []columnSpec[row]{
-		asDate(strCol("period", func(r row) string {
-			switch {
-			case r.Total:
-				return "total"
-			case r.Average:
-				return "monthly_average"
-			}
-			at := r.Period.Unix()
-			return periodLabel(&at, period)
-		})),
+		projectionPeriodCol(period, func(r row) (time.Time, bool, bool) { return r.Period, r.Total, r.Average }),
 		floatValCol("received", outCcy, func(r row) float64 { return r.Received }),
 		floatValCol("expected", outCcy, func(r row) float64 { return r.Expected }),
 		floatValCol("total", outCcy, func(r row) float64 { return r.Received + r.Expected }),

@@ -28,14 +28,16 @@ const (
 	ecbRun2 = int64(1_767_786_400)
 )
 
-// Two days of invented rates against the euro, loaded by one fetch run.
-// The second day has no dollar rate, so it gets no crosses.
+// newECB opens the seeded ecb silver (seedECB).
 func newECB(t *testing.T) silver.Connection {
 	t.Helper()
 	path, _ := seedECB(t)
 	return silvertest.Open(t, &Adapter{kind: "ecb"}, path)
 }
 
+// seedECB is an ecb silver of two days of invented rates against the
+// euro, loaded by one fetch run. The second day has no dollar rate, so
+// it gets no crosses.
 func seedECB(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	path, db := silvertest.NewDB(t, ecbSchemaSQL)
@@ -78,12 +80,41 @@ func TestECBWindowSpansTheDaysOfNewRuns(t *testing.T) {
 	}
 }
 
+// A run that revised only the dollar's rate of a day re-emits the whole
+// day: each of its rates, and each cross at the new dollar rate.
+func TestECBWindowReemitsTheCrossesOfARevisedDollar(t *testing.T) {
+	path, db := seedECB(t)
+	silvertest.Exec(t, db, `INSERT INTO dump_runs(snapshot_at, silver_schema_version, run_dir) VALUES (?, 1, '/x/2')`, ecbRun2)
+	silvertest.Exec(t, db, `UPDATE fx_rates SET mid = '1.05', loaded_at = ? WHERE snapshot_at = ? AND base_currency_iso = 'USD'`,
+		ecbRun2, ecbDay1)
+	conn := silvertest.Open(t, &Adapter{kind: "ecb"}, path)
+	w, err := conn.ChangeWindow(context.Background(), ecbRun1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !w.HasChanges || w.Start != ecbDay1 || w.End != ecbDay1 {
+		t.Fatalf("window = %+v, want the first day alone", w)
+	}
+	checkRates(t, ecbRatesIn(t, conn, w), map[string]string{
+		"CHF/EUR@1": "0.9312", "JPY/EUR@1": "162.41", "USD/EUR@1": "1.05",
+		// 0.9312 / 1.05 and 162.41 / 1.05, to ten places.
+		"CHF/USD@1": "0.8868571429", "JPY/USD@1": "154.6761904762",
+	})
+}
+
+// ecbRates are the rates a first load of conn emits, by base/quote@day.
 func ecbRates(t *testing.T, conn silver.Connection) map[string]canonical.FxRateChange {
 	t.Helper()
 	w, err := conn.ChangeWindow(context.Background(), -1)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return ecbRatesIn(t, conn, w)
+}
+
+// ecbRatesIn are the rates conn emits over w, by base/quote@day.
+func ecbRatesIn(t *testing.T, conn silver.Connection, w canonical.Window) map[string]canonical.FxRateChange {
+	t.Helper()
 	out := map[string]canonical.FxRateChange{}
 	for _, r := range silvertest.Merged(t, conn, w).FxRates {
 		k := r.BaseCurrency + "/" + r.QuoteCurrency + "@" + map[int64]string{ecbDay1: "1", ecbDay2: "2"}[r.SnapshotAt]
@@ -102,15 +133,17 @@ func TestECBRegistersAsAnExchangeRateSource(t *testing.T) {
 	}
 }
 
-// Each stored rate passes as it is, and each currency of a day with a
-// dollar rate gains its rate against the dollar.
-func TestECBEmitsItsRatesAndTheirDollarCrosses(t *testing.T) {
-	got := ecbRates(t, newECB(t))
-	want := map[string]string{
-		"CHF/EUR@1": "0.9312", "JPY/EUR@1": "162.41", "USD/EUR@1": "1.0425", "CHF/EUR@2": "0.932",
-		// 0.9312 / 1.0425 and 162.41 / 1.0425, to ten places.
-		"CHF/USD@1": "0.8932374101", "JPY/USD@1": "155.7889688249",
-	}
+// ecbFirstLoad are the rates a first load of the seeded silver emits
+// (seedECB): each stored rate, and the dollar crosses of the first day.
+var ecbFirstLoad = map[string]string{
+	"CHF/EUR@1": "0.9312", "JPY/EUR@1": "162.41", "USD/EUR@1": "1.0425", "CHF/EUR@2": "0.932",
+	// 0.9312 / 1.0425 and 162.41 / 1.0425, to ten places.
+	"CHF/USD@1": "0.8932374101", "JPY/USD@1": "155.7889688249",
+}
+
+// checkRates holds the mid rates of got to want, by base/quote@day.
+func checkRates(t *testing.T, got map[string]canonical.FxRateChange, want map[string]string) {
+	t.Helper()
 	if len(got) != len(want) {
 		t.Errorf("rates = %v, want %d", keys(got), len(want))
 	}
@@ -124,6 +157,22 @@ func TestECBEmitsItsRatesAndTheirDollarCrosses(t *testing.T) {
 			t.Errorf("%s = %s, want %s", k, r.MidRate, mid)
 		}
 	}
+}
+
+// Each stored rate passes as it is, and each currency of a day with a
+// dollar rate gains its rate against the dollar.
+func TestECBEmitsItsRatesAndTheirDollarCrosses(t *testing.T) {
+	checkRates(t, ecbRates(t, newECB(t)), ecbFirstLoad)
+}
+
+// A cross does not depend on the page its dollar rate comes in: the
+// dollar's rates of the whole window are read before the first page, so
+// a page of one rate each gives the same crosses.
+func TestECBCrossesSpanPages(t *testing.T) {
+	lowered := silver.FxBatchSize
+	silver.FxBatchSize = 1
+	t.Cleanup(func() { silver.FxBatchSize = lowered })
+	checkRates(t, ecbRates(t, newECB(t)), ecbFirstLoad)
 }
 
 // The euro cross survives the trip through the dollar: CHF per JPY by

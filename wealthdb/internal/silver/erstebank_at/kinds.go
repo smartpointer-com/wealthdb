@@ -17,17 +17,26 @@ var checkingTypes = map[string]bool{
 	"POSPAYMENT": true, "STANDINGORDER": true,
 }
 
+// closingType is the George transaction type of an account closing
+// (checkingTxKind).
+const closingType = "BANKFEE"
+
 // txKind kinds a ledger row. Money out is negative on both ledgers, as in
 // gold, so every amount keeps George's sign: resign is false. A card row's
 // kind follows that sign, so forcing the kind's canonical sign would change
 // nothing. A type the rules do not know falls back by the sign of the
 // amount, so the row still counts in cash flow and spending, and the raw
-// type stays in the payload.
+// type stays in the payload. Only an account closing's kind reads its
+// text, so no other row decodes its payload for it.
 func txKind(r bank.Row, card bool) (kind canonical.TxKind, known, resign bool) {
 	if card {
 		kind, known = cardTxKind(r.Kind, merchant(r.Payload), r.Amount)
 	} else {
-		kind, known = checkingTxKind(r.Kind, r.Description+" "+memo(r.Payload), r.Amount)
+		text := ""
+		if r.Kind == closingType {
+			text = r.Description + " " + memo(r.Payload)
+		}
+		kind, known = checkingTxKind(r.Kind, text, r.Amount)
 	}
 	return kind, known, false
 }
@@ -45,7 +54,7 @@ func txKind(r bank.Row, card bool) (kind canonical.TxKind, known, resign bool) {
 // it credits the account (interest net of the tax), a fee when it charges
 // it.
 func checkingTxKind(txType, text string, amt canonical.Decimal) (canonical.TxKind, bool) {
-	if txType == "BANKFEE" {
+	if txType == closingType {
 		tax, interest, fee := closingParts(text)
 		switch n := btoi(tax) + btoi(interest) + btoi(fee); {
 		case n > 1 && amt.IsNegative():

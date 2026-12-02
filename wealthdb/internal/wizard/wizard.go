@@ -72,8 +72,8 @@ type Terminal interface {
 	Rows() int
 }
 
-// Actions are what the setup runs in the engine: each prints as its
-// command does. A nil Init, Load, Reset or TestModel is not offered.
+// Actions are what the setup runs: each prints as its command does. A
+// nil Init, Load, Reset, TestModel, Collect or Report is not offered.
 type Actions struct {
 	// Init creates the database, as `wealthdb init` does.
 	Init func() error
@@ -256,11 +256,12 @@ func ToDo(p Palette, steps []Step) string {
 }
 
 // todo are the commands this setup leaves to run: the database's
-// creation, the first sign-in of each collector without data, the load
-// while a source is not loaded, the setup's own banks section while an
-// exchange-rate source is needed (fxHint), and what this run's changes
-// call for (setup.then). While a wizard step has no answer, the setup itself comes
-// first, in place of the database and the data.
+// creation, the first collect command of each collector without data
+// (config.CollectArgs), the load while a source is not loaded, the
+// setup's own banks section while an exchange-rate source is needed
+// (fxHint), and what this run's changes call for (setup.then). While a
+// wizard step has no answer, the setup itself comes first, in place of
+// the database and the data.
 func (w *setup) todo() []Step {
 	var steps []Step
 	if !w.answered() {
@@ -277,7 +278,7 @@ func (w *setup) todo() []Step {
 			unloaded = unloaded || !loaded[e.src.ID]
 		}
 		steps = append(steps, collectSteps(feedsOf(es), unloaded, w.opts.Collect, w.cmd("load -a"))...)
-		if fx, ok := fxSource(); ok && w.fxHint(es) != "" {
+		if fx, ok := FXSource(); ok && w.fxHint(es) != "" {
 			steps = append(steps, Step{w.cmd("config banks"), strings.Join(wrap(
 				"Adds "+fx.Display+", so that the reports can convert amounts in another currency.", todoWidth), "\n")})
 		}
@@ -369,18 +370,19 @@ func feedsOf(es []entry) [][]config.Feed {
 }
 
 // NextSteps is the to-do block that follows a new database: the first
-// sign-in of each collector whose data is not there yet, then the load.
-// sources are the feeds of each configured source, collect how a
-// collect command starts (Options.Collect), and loadAll the command
-// that loads them all.
+// collect command of each collector whose data is not there yet, then
+// the load. sources are the feeds of each configured source, collect
+// how a collect command starts (Options.Collect), and loadAll the
+// command that loads them all.
 func NextSteps(p Palette, collect, loadAll string, sources [][]config.Feed) string {
 	return ToDo(p, collectSteps(sources, true, collect, loadAll))
 }
 
-// collectSteps are the first sign-in of each collector whose data is
-// not there yet, in config order, each as collect starts it
-// (collectCommand), then loadAll, the command that loads every source,
-// when load says a source is not loaded or a collector waits.
+// collectSteps are the first collect command of each collector whose
+// data is not there yet (config.CollectArgs), in config order, each as
+// collect starts it (collectCommand), then loadAll, the command that
+// loads every source, when load says a source is not loaded or a
+// collector waits.
 func collectSteps(sources [][]config.Feed, load bool, collect, loadAll string) []Step {
 	var steps []Step
 	var waiting []string
@@ -393,7 +395,7 @@ func collectSteps(sources [][]config.Feed, load bool, collect, loadAll string) [
 			waiting = append(waiting, command)
 			c, _ := silver.CollectorNamed(f.Collector)
 			what := "Starts collecting the data of " + cmp.Or(c.Display, f.Collector) + ".\n" +
-				"It lists the sign-in details to save first, and the commands\n" +
+				"It says what it needs first, if anything, and the commands\n" +
 				"that follow it."
 			if c.Setup != "" {
 				what = "Collects the data of " + cmp.Or(f.Item, c.Display) + ": it asks for what it needs,\n" +

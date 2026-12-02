@@ -1,5 +1,7 @@
--- Minimal erstebank_at silver schema for adapter tests: the tables and
--- columns of collectors/erstebank_at/migrations/0001_initial.sql.
+-- The erstebank_at silver schema for adapter tests: the tables and
+-- columns of collectors/erstebank_at/migrations/ (0001_initial.sql and
+-- 0002_purpose.sql). shared/collectorkit/tests/test_go_schema_copies.py
+-- holds it to them.
 
 CREATE TABLE schema_meta (
     silver_schema_version INTEGER NOT NULL PRIMARY KEY,

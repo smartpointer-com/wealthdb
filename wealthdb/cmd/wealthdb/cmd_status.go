@@ -154,7 +154,7 @@ func runStatusOverview(ctx context.Context, db *sql.DB, cfg *config.Config, conf
 	for i := range cfg.SilverSources {
 		printOneLineStatus(ctx, results[i], &cfg.SilverSources[i], configPath, verbose, stdout)
 	}
-	warnUnconvertible(ctx, db, configPath, cfg.DefaultCurrency, "status", stdout)
+	warnUnconvertible(ctx, db, cfg, configPath, cfg.DefaultCurrency, "status", stdout)
 }
 
 // sourceIDs are the configured sources' ids, in config order.

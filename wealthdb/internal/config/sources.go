@@ -163,10 +163,9 @@ func (s *SilverSource) Feeds() []Feed {
 
 // CollectArgs is what follows the collect command in the command that
 // collects the data of a feed that has none yet: its collector, then
-// the command that collects a login from its sign-in to its silver
-// (silver.Collector.Setup), else the first sign-in, which lists what to
-// save first, or the start the catalogue states for it, with the
-// login's name. The collect command itself depends on the config the
+// the collector's Setup (silver.Collector.Setup), else its Start
+// (StartArgs: `login` where it states none), with the login's name in
+// place of {item}. The collect command itself depends on the config the
 // run reads, so the caller states it.
 func CollectArgs(f Feed) string {
 	c, _ := silver.CollectorNamed(f.Collector)

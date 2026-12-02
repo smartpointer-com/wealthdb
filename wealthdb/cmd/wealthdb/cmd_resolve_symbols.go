@@ -984,6 +984,19 @@ func symbolProblem(symbol string) string {
 // reconciling cfg ↔ DB.
 const manualOverrideModelName = "manual-override"
 
+// upsertResolutionSQL writes one symbol_resolutions row, replacing the
+// row of the same key: a source, a lookup kind and a lookup value. Its
+// arguments are those three, then the symbol, the resolution time and
+// the model name.
+const upsertResolutionSQL = `
+INSERT INTO symbol_resolutions
+    (silver_source_id, lookup_kind, lookup_value, symbol, resolved_at, model_name)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (silver_source_id, lookup_kind, lookup_value) DO UPDATE SET
+    symbol      = EXCLUDED.symbol,
+    resolved_at = EXCLUDED.resolved_at,
+    model_name  = EXCLUDED.model_name`
+
 // syncSymbolOverrides reconciles cfg.symbol_resolution.overrides into the
 // symbol_resolutions table. Three phases, all in one transaction:
 //
@@ -1028,14 +1041,7 @@ func syncSymbolOverrides(ctx context.Context, db *sql.DB, overrides []config.Sym
 	}
 
 	if len(overrides) > 0 {
-		upsertStmt, err := tx.PrepareContext(ctx, `
-INSERT INTO symbol_resolutions
-    (silver_source_id, lookup_kind, lookup_value, symbol, resolved_at, model_name)
-VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT (silver_source_id, lookup_kind, lookup_value) DO UPDATE SET
-    symbol      = EXCLUDED.symbol,
-    resolved_at = EXCLUDED.resolved_at,
-    model_name  = EXCLUDED.model_name`)
+		upsertStmt, err := tx.PrepareContext(ctx, upsertResolutionSQL)
 		if err != nil {
 			return 0, 0, 0, fmt.Errorf("prepare override upsert: %w", err)
 		}
@@ -1102,14 +1108,7 @@ func persistResolutions(ctx context.Context, db *sql.DB, rows []resolution, reso
 	if err != nil {
 		return nil, 0, fmt.Errorf("begin tx: %w", err)
 	}
-	stmt, err := tx.PrepareContext(ctx, `
-INSERT INTO symbol_resolutions
-    (silver_source_id, lookup_kind, lookup_value, symbol, resolved_at, model_name)
-VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT (silver_source_id, lookup_kind, lookup_value) DO UPDATE SET
-    symbol      = EXCLUDED.symbol,
-    resolved_at = EXCLUDED.resolved_at,
-    model_name  = EXCLUDED.model_name`)
+	stmt, err := tx.PrepareContext(ctx, upsertResolutionSQL)
 	if err != nil {
 		_ = tx.Rollback()
 		return nil, 0, fmt.Errorf("prepare upsert: %w", err)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/output"
@@ -394,6 +395,25 @@ func dateCol[T any](name string, get func(T) int64) columnSpec[T] {
 			return formatDate(epoch)
 		}
 		return ""
+	}))
+}
+
+// projectionPeriodCol is the period column of a projection view:
+// "total" on its total row, "monthly_average" on its average row, else
+// the label of the row's period in steps of period (periodLabel). get
+// returns the start of the row's period and whether the row is the
+// total or the average.
+func projectionPeriodCol[T any](period string, get func(T) (start time.Time, total, average bool)) columnSpec[T] {
+	return asDate(strCol("period", func(r T) string {
+		start, total, average := get(r)
+		switch {
+		case total:
+			return "total"
+		case average:
+			return "monthly_average"
+		}
+		at := start.Unix()
+		return periodLabel(&at, period)
 	}))
 }
 

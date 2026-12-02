@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/smartpointer-com/wealthdb/wealthdb/internal/config"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/gold"
 )
 
@@ -266,9 +267,12 @@ func TestNoticeLeavesTheReportAlone(t *testing.T) {
 
 // TestNoticeNamesTheSetup: the sentence names the setup command of the
 // config, with -c for a setup of its own, quoted for a shell, and plain
-// for the default config.
+// for the default config. A config that has the setup's exchange-rate
+// source already is told only to report in another currency: the ECB
+// states no rate of some currencies.
 func TestNoticeNamesTheSetup(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "/x")
+	none := &config.Config{SilverSources: []config.SilverSource{{ID: "schwab", Kind: "schwab", Path: "/x/schwab.db"}}}
 	const rest = " (ECB exchange rates), or report in USD with -x USD."
 	for path, command := range map[string]string{
 		"/x/wealthdb.cfg":     "'wealthdb config banks'",
@@ -277,17 +281,29 @@ func TestNoticeNamesTheSetup(t *testing.T) {
 		"/x/my setup/wealthdb.cfg": `'wealthdb -c "/x/my setup/wealthdb.cfg" config banks'`,
 	} {
 		want := "no exchange rate from USD to CHF: amounts in USD are missing from every figure in CHF. Add exchange rates with " + command + rest
-		if got := fxNotice(path, []string{"USD"}, "CHF"); got != want {
+		if got := fxNotice(none, path, []string{"USD"}, "CHF"); got != want {
 			t.Errorf("fxNotice(%q) = %q, want %q", path, got, want)
 		}
 	}
-	if got := fxNotice("/x/wealthdb.cfg", nil, "CHF"); got != "" {
+	if got := fxNotice(none, "/x/wealthdb.cfg", nil, "CHF"); got != "" {
 		t.Errorf("nothing missing: %q", got)
 	}
 	want := "no exchange rate from EUR, GBP and USD to CHF: amounts in EUR, GBP and USD are missing from every figure in CHF. " +
 		"Add exchange rates with 'wealthdb config banks' (ECB exchange rates), or report in one of them, such as EUR with -x EUR."
-	if got := fxNotice("/x/wealthdb.cfg", []string{"EUR", "GBP", "USD"}, "CHF"); got != want {
+	if got := fxNotice(none, "/x/wealthdb.cfg", []string{"EUR", "GBP", "USD"}, "CHF"); got != want {
 		t.Errorf("three currencies: %q, want %q", got, want)
+	}
+
+	withECB := &config.Config{SilverSources: append(slices.Clone(none.SilverSources),
+		config.SilverSource{ID: "ecb", Kind: "ecb", Path: "/x/ecb/ecb.db"})}
+	want = "no exchange rate from TWD to CHF: amounts in TWD are missing from every figure in CHF. Report in TWD with -x TWD."
+	if got := fxNotice(withECB, "/x/wealthdb.cfg", []string{"TWD"}, "CHF"); got != want {
+		t.Errorf("with the ECB: %q, want %q", got, want)
+	}
+	want = "no exchange rate from ARS and TWD to CHF: amounts in ARS and TWD are missing from every figure in CHF. " +
+		"Report in one of them, such as ARS with -x ARS."
+	if got := fxNotice(withECB, "/x/wealthdb.cfg", []string{"ARS", "TWD"}, "CHF"); got != want {
+		t.Errorf("two currencies with the ECB: %q, want %q", got, want)
 	}
 }
 

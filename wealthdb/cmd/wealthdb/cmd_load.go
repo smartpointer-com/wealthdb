@@ -392,7 +392,7 @@ func (r loadRun) finish(ctx context.Context, db *sql.DB, carry func() error) err
 	}
 	err := errors.Join(stampErr, runGoldPasses(ctx, db, r.cfg, r.in.enrichment, r.priorTransactions, r.verb, r.stdout, r.stderr))
 	if !r.oneSource {
-		warnUnconvertible(ctx, db, r.configPath, r.cfg.DefaultCurrency, r.verb, r.stdout)
+		warnUnconvertible(ctx, db, r.cfg, r.configPath, r.cfg.DefaultCurrency, r.verb, r.stdout)
 	}
 	return err
 }

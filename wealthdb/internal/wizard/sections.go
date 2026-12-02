@@ -107,7 +107,7 @@ func (w *setup) editCurrency() error {
 // setup adds their source then (addFX). It says nothing when a
 // configured source states exchange rates.
 func (w *setup) noteExchangeRates(cur string) {
-	fx, ok := fxSource()
+	fx, ok := FXSource()
 	if es, err := w.entries(); !ok || err == nil && statesFX(es) {
 		return
 	}
@@ -284,7 +284,7 @@ func (w *setup) fxNeeded() bool {
 // configured sources, and no step adds it again until another makes the
 // line apply.
 func (w *setup) addFX() error {
-	fx, ok := fxSource()
+	fx, ok := FXSource()
 	es, err := w.entries()
 	if !ok || err != nil {
 		return nil
@@ -446,7 +446,7 @@ func (w *setup) editEntry(e entry, loaded map[string]bool) error {
 	switch strings.ToLower(ans) {
 	case "l", "load":
 		if canLoad {
-			return w.load(e.src.ID)
+			w.load(e.src.ID)
 		}
 	case "r", "remove":
 		if !e.hand {
@@ -510,7 +510,7 @@ func (w *setup) editService(key, title, start string, defaultPort int, withPort 
 	if on && withPort {
 		v, err := w.p.askValid("Port", strconv.Itoa(cmp.Or(saved.Port, defaultPort)), func(s string) (string, error) {
 			n, err := strconv.Atoi(s)
-			if err != nil || n < 1 || n > 65535 {
+			if err != nil || !config.ValidPort(n) {
 				return "", fmt.Errorf("A port is a number from 1 to 65535.")
 			}
 			return s, nil

@@ -33,8 +33,7 @@ func (c *Connection) clock() silver.Clock {
 	}
 	var mode silver.Mode = silver.FullSpan{}
 	if c.kind == "ecb" {
-		mode = silver.Incremental{New: []string{`SELECT MIN(snapshot_at), MAX(snapshot_at) FROM ` +
-			silver.FxRatesTable + ` WHERE loaded_at > ?`}}
+		mode = silver.Incremental{New: []string{silver.RangeStampedPast(silver.FxRatesTable, "snapshot_at", "loaded_at")}}
 	}
 	return silver.Clock{Kind: c.kind, Runs: silver.LatestDump, Snapshot: ranges, Mode: mode}
 }

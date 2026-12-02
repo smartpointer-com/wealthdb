@@ -9,15 +9,20 @@ import (
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/config"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/gold"
-	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
+	"github.com/smartpointer-com/wealthdb/wealthdb/internal/wizard"
 )
 
-// fxSourceName is the display name of the collector the setup adds for
-// exchange rates (internal/wizard's fxSource), as the catalogue states
-// it; empty when no adapter registers it.
-func fxSourceName() string {
-	c, _ := silver.CollectorNamed("ecb")
-	return c.Display
+// collectsWith says a source of cfg has a feed that the collector named
+// collector writes.
+func collectsWith(cfg *config.Config, collector string) bool {
+	for i := range cfg.SilverSources {
+		for _, f := range cfg.SilverSources[i].Feeds() {
+			if f.Collector == collector {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // unconvertibleMoney are the currencies of money gold holds amounts in
@@ -45,38 +50,44 @@ func unconvertibleMoney(ctx context.Context, db *sql.DB, target string) ([]strin
 
 // fxNotice says that gold holds amounts in the currencies missing with
 // no exchange rate to target (unconvertibleMoney), so every figure in
-// target leaves them out, and names the two ways out: the setup command
-// of the config at configPath (setupCommand), which adds a source of
-// exchange rates, and a report in a currency of the amounts. Empty for
-// no missing currency. Every command that says this builds the sentence
+// target leaves them out, and names the ways out: a report in a currency
+// of the amounts and, while cfg names no feed of the collector the setup
+// adds for exchange rates (wizard.FXSource), the setup command of the
+// config at configPath (setupCommand), which adds it. Empty for no
+// missing currency. Every command that says this builds the sentence
 // here, and puts its own prefix before it.
-func fxNotice(configPath string, missing []string, target string) string {
+func fxNotice(cfg *config.Config, configPath string, missing []string, target string) string {
 	if len(missing) == 0 {
 		return ""
 	}
 	from := joinAnd(missing)
-	add := "Add exchange rates with '" + setupCommand(configPath) + " banks'"
-	if name := fxSourceName(); name != "" {
-		add += " (" + name + ")"
-	}
-	other := fmt.Sprintf("or report in %s with -x %s", missing[0], missing[0])
+	report := "in " + missing[0]
 	if len(missing) > 1 {
-		other = fmt.Sprintf("or report in one of them, such as %s with -x %s", missing[0], missing[0])
+		report = "in one of them, such as " + missing[0]
 	}
-	return fmt.Sprintf("no exchange rate from %s to %s: amounts in %s are missing from every figure in %s. %s, %s.",
-		from, target, from, target, add, other)
+	report += " with -x " + missing[0]
+	next := "Report " + report
+	if fx, ok := wizard.FXSource(); !ok || !collectsWith(cfg, fx.Name) {
+		add := "Add exchange rates with '" + setupCommand(configPath) + " banks'"
+		if ok {
+			add += " (" + fx.Display + ")"
+		}
+		next = add + ", or report " + report
+	}
+	return fmt.Sprintf("no exchange rate from %s to %s: amounts in %s are missing from every figure in %s. %s.",
+		from, target, from, target, next)
 }
 
-// warnUnconvertible writes fxNotice for gold and target to w as a line
-// that starts with prefix, when gold holds a currency of money that
-// does not convert. A check that fails says nothing: the command it rides on
-// reports what is wrong with the database.
-func warnUnconvertible(ctx context.Context, db *sql.DB, configPath, target, prefix string, w io.Writer) {
+// warnUnconvertible writes fxNotice for gold, cfg and target to w as a
+// line that starts with prefix, when gold holds a currency of money that
+// does not convert. A check that fails says nothing: the command it
+// rides on reports what is wrong with the database.
+func warnUnconvertible(ctx context.Context, db *sql.DB, cfg *config.Config, configPath, target, prefix string, w io.Writer) {
 	missing, err := unconvertibleMoney(ctx, db, target)
 	if err != nil {
 		return
 	}
-	if notice := fxNotice(configPath, missing, target); notice != "" {
+	if notice := fxNotice(cfg, configPath, missing, target); notice != "" {
 		fmt.Fprintf(w, "%s: %s\n", prefix, notice)
 	}
 }
@@ -88,7 +99,7 @@ func warnUnconvertible(ctx context.Context, db *sql.DB, configPath, target, pref
 func openGoldForReport(ctx context.Context, g globalFlags, cfg *config.Config, currency string, stderr io.Writer) (*sql.DB, error) {
 	db, err := openGoldForRead(g, cfg)
 	if err == nil {
-		warnUnconvertible(ctx, db, g.ConfigPath, currency, "wealthdb", stderr)
+		warnUnconvertible(ctx, db, cfg, g.ConfigPath, currency, "wealthdb", stderr)
 	}
 	return db, err
 }

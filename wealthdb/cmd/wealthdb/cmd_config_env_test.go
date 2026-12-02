@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -38,6 +39,19 @@ func TestConfigEnvRefusesABadBlock(t *testing.T) {
 		argv := append([]string{"-c", "/nonexistent/wealthdb.cfg", "config-env"}, args...)
 		if code := Run(argv, nil, &out, &errb); code != 2 || !strings.Contains(errb.String(), "mcp | refresh | sources | web") {
 			t.Errorf("%v: exit %d, stderr=%s", args, code, errb.String())
+		}
+	}
+}
+
+// The usage describes every block config-env prints, each on a line
+// that starts with its name.
+func TestConfigEnvUsageListsEveryBlock(t *testing.T) {
+	t.Parallel()
+	var out, errb bytes.Buffer
+	Run([]string{"config-env", "-h"}, nil, &out, &errb)
+	for name := range configEnvBlocks {
+		if !regexp.MustCompile(`(?m)^  ` + name + `( |$)`).MatchString(errb.String()) {
+			t.Errorf("the usage lists no block %s:\n%s", name, errb.String())
 		}
 	}
 }
