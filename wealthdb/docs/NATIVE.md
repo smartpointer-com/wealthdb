@@ -274,8 +274,10 @@ when the copy has a release's `images.lock` (the Debian package and
 the Homebrew formula install one). The first run fetches that image
 once, by the digest the lock names. Without a lock it uses the image
 built in the checkout, under the same tag. A collector that needs
-Python packages runs from the checkout only. A second install replaces
-the copy as a whole.
+Python packages runs from a checkout only: refdata, svb, ubs-psn, and
+the host-side verbs of schwab-api (`download`, `load`, `prune`,
+`recompress`) and fidelity-web (`load`, `prune`, `recompress`). A
+second install replaces the copy as a whole.
 
 On a Mac the copy runs those containers in an engine of its own, which
 it starts when a collector needs it and which stops when idle
@@ -311,19 +313,25 @@ has, so the package runs on each.
 The package's Maintainer is SmartPointer AG, at the address its site
 publishes. Its description sends a problem to the repository's issues.
 
-`shared/deb/build.sh VERSION FOLDER [REF]` does all of that for a
-release:
+`shared/deb/build.sh VERSION FOLDER [REF [LOCK]]` does all of that for
+a release:
 
 - It builds from git's archive of REF (default `HEAD`), in an x86-64
   Ubuntu 22.04 container.
 - It writes `wealthdb_VERSION_amd64.deb` into FOLDER. FOLDER lies
   under the home folder, which Docker's virtual machine shares.
+- LOCK is a release's `images.lock`. The package installs it at the
+  copy's root.
 - On a Mac with Apple silicon, the container runs under emulation, all
-  but its Go: the Mac's own Go builds the x86-64 engine. Docker must
-  run x86-64 programs, as Colima does by default with QEMU.
+  but its Go. The arm64 build of the pinned Go image runs natively and
+  builds the x86-64 engine. Docker must run x86-64 programs, as Colima
+  does by default with QEMU.
 - Two builds of one commit write the same package, byte for byte. Go
-  is pinned by digest, the C compiler and libraries are Ubuntu's own,
-  and the package's dates are the commit's.
+  is pinned by digest, and the package's dates are the commit's. The C
+  compiler and libraries are Ubuntu's own, from Ubuntu's archive of the
+  day: the build image is made again each day (UTC).
+  `make cleanall-native` removes the build image, and the next build
+  makes it again.
 
 `shared/deb/test-install.sh DEB` installs a package with apt on Ubuntu
 22.04, 24.04 and 26.04, and checks that it runs. It needs an x86-64
@@ -335,8 +343,10 @@ A release's package is built twice:
 - The release check builds it again on GitHub's x86-64 runner, when it
   runs with the version the commit is to be tagged with.
 
-The script reads the second build's sha256 from GitHub and refuses a
-package that differs. Then it prints the line for the release notes.
+The script writes the release's `images.lock` from GHCR. It reads three
+sha256 sums of the second build from GitHub: of the package, of its
+engine and of its lock. It refuses a lock or a package that differs.
+Then it prints the lines for the release notes.
 
 ## Testing it
 

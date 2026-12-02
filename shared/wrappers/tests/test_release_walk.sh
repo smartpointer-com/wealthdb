@@ -7,13 +7,25 @@
 #   - each run goes on from the first step not done, and stops at a step
 #     that needs a person with what to do: start the release check, run
 #     it again with the version, make an image public, publish the
-#     release; with --wait it waits for a release check that runs;
+#     release; with --wait it waits for a release check that runs, and
+#     for an API that cannot be read;
+#   - a run that is not completed is running, whatever its jobs say so
+#     far: one GitHub lists before its jobs, and one with a job failed
+#     beside a job that runs;
 #   - with a token it starts the check and runs failed jobs again, each
 #     after a yes, and saves a failed job's log; the token reaches the
-#     API alone, and no output;
-#   - a failed job, a release that differs from the files, a checkout
-#     with changes or off main, a version not past the last tag, no
-#     notes and no config each fail the run;
+#     API alone, and no output; a token the environment names, not the
+#     config, is not used;
+#   - GitHub's own words on a refusal print, and only a refusal of
+#     access reads as the token's;
+#   - an image that cannot be read without a sign-in is named with the
+#     reason lock.py gives, read without the GHCR_TOKEN of the
+#     environment;
+#   - a failed job, a release that differs from the files or the notes,
+#     an answer of GitHub's that is not as expected, a tag on GitHub
+#     that is not this one, a tap without the formula, with changes or
+#     behind its main, a checkout with changes or off main, a version
+#     not past the last tag, no notes and no config each fail the run;
 #   - the tag and the tap's commit are signed, and each push waits for
 #     a yes;
 #   - a run over a release that is out changes nothing.
@@ -62,14 +74,21 @@ cp "$ROOT/shared/release/release.sh" "$ROOT/shared/release/github.py" "$T/shared
 cp "$ROOT/shared/wrappers/envfile-lib.sh" "$T/shared/wrappers/"
 : > "$T/collectors/alpha/Dockerfile"
 : > "$T/collectors/beta/Dockerfile"
+# The stand-in lock.py fails for each image STUB_PRIVATE names, and
+# notes a GHCR_TOKEN it is given.
 cat > "$T/shared/release/lock.py" <<'STUB'
 import os, sys
-sys.exit(1 if sys.argv[3] in os.environ.get("STUB_PRIVATE", "").split() else 0)
+if os.environ.get("GHCR_TOKEN"):
+    open(os.environ["STUB_CALLS"], "a").write("lock.py with GHCR_TOKEN\n")
+if sys.argv[3] in os.environ.get("STUB_PRIVATE", "").split():
+    sys.exit(f"lock.py: o/wealthdb-{sys.argv[3]}: the reason of the test")
 STUB
+# The stand-in ci-sums.py fails with STUB_CI_RC when it is set.
 cat > "$T/shared/deb/ci-sums.py" <<'STUB'
 import os, sys
-if os.environ.get("STUB_CI_FAIL"):
-    sys.exit(1)
+if os.environ.get("STUB_CI_RC"):
+    print("ci-sums.py: the reason of the test", file=sys.stderr)
+    sys.exit(int(os.environ["STUB_CI_RC"]))
 print("package " + os.environ["STUB_PACKAGE"])
 print("engine " + "b" * 64)
 print("lock " + os.environ["STUB_LOCK"])
@@ -111,12 +130,14 @@ export WEALTHDB_RELEASE_CFG="$TMP/release.cfg" WEALTHDB_RELEASE_POLL_S=0
 
 # The API: release-check's runs from runs.json, a run's jobs from
 # jobs-ID.json, a release from release-TAG.json, main from main.json, a
-# job's log by a redirect to /blob/ID, which is log-ID.txt; else 404. A
-# request to start the check or to run failed jobs again does what the
-# test wrote as FILE.next: each becomes FILE. With a file "refuse" it is
-# refused. Every request is noted in "requests", with its token.
+# job's log by a redirect to /blob/ID, which is log-ID.txt, an asset's
+# download /download/NAME from download-NAME; else 404. A request to
+# start the check or to run failed jobs again does what the test wrote
+# as FILE.next: each becomes FILE. With a file "refuse" it is refused
+# with HTTP 403 and that file's words as GitHub's message. Every request
+# is noted in "requests", with its token.
 python3 -I - "$TMP/api" > "$TMP/port" <<'PY' &
-import http.server, os, re, socketserver, sys
+import http.server, json, os, re, socketserver, sys
 api = sys.argv[1]
 R = "/repos/smartpointer-com/wealthdb"
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -144,6 +165,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         elif m := re.fullmatch(r"/blob/(\d+)", path):
             name = f"log-{m.group(1)}.txt"
+        elif m := re.fullmatch(r"/download/([A-Za-z0-9._-]+)", path):
+            name = f"download-{m.group(1)}"
         f = os.path.join(api, name)
         if not name or not os.path.exists(f):
             self.send_error(404)
@@ -158,7 +181,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not re.fullmatch(R + r"/actions/(workflows/release-check.yml/dispatches|runs/\d+/rerun-failed-jobs)", self.path):
             self.send_error(404)
         elif os.path.exists(os.path.join(api, "refuse")):
-            self.send_error(403)
+            body = json.dumps({"message": open(os.path.join(api, "refuse")).read().strip()}).encode()
+            self.send_response(403)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         else:
             for name in os.listdir(api):
                 if name.endswith(".next"):
@@ -178,11 +205,14 @@ for _ in $(seq 300); do [ -s "$TMP/port" ] && break; sleep 0.1; done
 export WEALTHDB_GITHUB_API="http://127.0.0.1:$(cat "$TMP/port")"
 
 # The API lists every run of the check, newest first, whatever the
-# query: run 7 on this commit, and a newer run 9 on another commit.
+# query: run 7 on this commit, and a newer run 9 on another commit. Run
+# 7 is completed unless a job runs.
 runs() {  # runs JOB=STATE...: one run of the release check with these jobs
-    printf '{"workflow_runs": [{"id": 9, "head_sha": "%s", "html_url": "https://example.invalid/run/9"},
-        {"id": 7, "head_sha": "%s", "html_url": "https://example.invalid/run/7"}]}\n' \
-        "$(printf '9%.0s' $(seq 40))" "$C" > "$TMP/api/runs.json"
+    local status=completed
+    case " $* " in *=running\ *) status=in_progress ;; esac
+    printf '{"workflow_runs": [{"id": 9, "status": "completed", "head_sha": "%s", "html_url": "https://example.invalid/run/9"},
+        {"id": 7, "status": "%s", "head_sha": "%s", "html_url": "https://example.invalid/run/7"}]}\n' \
+        "$(printf '9%.0s' $(seq 40))" "$status" "$C" > "$TMP/api/runs.json"
     python3 -I - "$TMP/api/jobs-7.json" "$@" <<'PY'
 import json, sys
 jobs = []
@@ -195,12 +225,12 @@ PY
 }
 passed() { runs version=success native=success native-macos=success "images (amd64, ubuntu-24.04)=success" \
     "images (arm64, ubuntu-24.04-arm)=success" images-index=success deb=success; }
-published() {  # published DEB_SUM: the release, its .deb of that sum
-    python3 -I - "$TMP/api/release-v1.2.3.json" "$1" "$STUB_LOCK" <<'PY'
+published() {  # published DEB_SUM [NOTES [DEB_ASSET_JSON]]: the release, its .deb of that sum
+    python3 -I - "$TMP/api/release-v1.2.3.json" "$1" "$STUB_LOCK" "${2:-The notes of v1.2.3.}" "${3:-}" <<'PY'
 import json, sys
-json.dump({"draft": False, "body": "The notes of v1.2.3.\r\n", "assets": [
-    {"name": "wealthdb_1.2.3_amd64.deb", "digest": "sha256:" + sys.argv[2]},
-    {"name": "images.lock", "digest": "sha256:" + sys.argv[3]}]}, open(sys.argv[1], "w"))
+deb = json.loads(sys.argv[5]) if sys.argv[5] else {"name": "wealthdb_1.2.3_amd64.deb", "digest": "sha256:" + sys.argv[2]}
+json.dump({"draft": False, "body": sys.argv[4] + "\r\n", "assets": [
+    deb, {"name": "images.lock", "digest": "sha256:" + sys.argv[3]}]}, open(sys.argv[1], "w"))
 PY
 }
 walk() { (cd "$TMP" && "$T/shared/release/release.sh" "$@" 2>&1); }
@@ -220,7 +250,21 @@ lacks "...which is the newest run of this commit, not of another" "run/9" "$out"
 runs native=success "images (amd64, ubuntu-24.04)=running"
 out="$(walk 1.2.3 </dev/null)"
 has "a run that goes on stops the walk without --wait" "It is running: https://example.invalid/run/7" "$out"
+# A run GitHub lists before its jobs is running, not one without the
+# version.
+printf '{"workflow_runs": [{"id": 7, "status": "queued", "head_sha": "%s", "html_url": "https://example.invalid/run/7"}]}\n' \
+    "$C" > "$TMP/api/runs.json"
+printf '{"jobs": []}\n' > "$TMP/api/jobs-7.json"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 0 ] && has "a run queued, no job listed yet: it is running" "It is running: https://example.invalid/run/7" "$out" ||
+    bad "exit $rc: $out"
+lacks "...not one without the version" "without the version" "$out"
+runs native=failure "images (amd64, ubuntu-24.04)=running"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 0 ] && has "a job failed beside one that runs: the run is running" \
+    "It is running (failed so far: native): https://example.invalid/run/7" "$out" || bad "exit $rc: $out"
 # With --wait the walk asks again until the run ends; it then goes on.
+runs native=success "images (amd64, ubuntu-24.04)=running"
 (sleep 1; passed) &
 out="$(WEALTHDB_RELEASE_POLL_S=0.2 STUB_PRIVATE=alpha walk 1.2.3 --wait </dev/null)"
 wait
@@ -240,17 +284,27 @@ runs native=success "images (amd64, ubuntu-24.04)=skipped" deb=success
 out="$(walk 1.2.3 </dev/null)"
 has "a run without the version is started again" "It ran without the version 1.2.3" "$out"
 passed
-out="$(STUB_CI_FAIL=1 walk 1.2.3 </dev/null)"
+out="$(STUB_CI_RC=1 walk 1.2.3 </dev/null)"
 has "...and so is one whose package is of another version" "It ran without the version 1.2.3" "$out"
+has "...saying what ci-sums.py found" "ci-sums.py: the reason of the test" "$out"
+out="$(STUB_CI_RC=4 walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "sums that cannot be read fail the walk" "GitHub's API could not be read" "$out" ||
+    bad "exit $rc: $out"
+lacks "...and start no check" "without the version" "$out"
+# A token the environment names, and the config does not, is not used.
+printf 't0ken-of-the-test\n' > "$TMP/token" && chmod 600 "$TMP/token"
+: > "$TMP/api/requests"
+out="$(STUB_PRIVATE=alpha WEALTHDB_GITHUB_TOKEN_FILE="$TMP/token" walk 1.2.3 </dev/null)"
+[ -s "$TMP/api/requests" ] && [ -z "$(grep -v 'auth=- ' "$TMP/api/requests")" ] &&
+    ok "a token file of the environment is not sent" || bad "the requests: $(cat "$TMP/api/requests")"
 
 echo "with a token:"
-printf 't0ken-of-the-test\n' > "$TMP/token" && chmod 600 "$TMP/token"
 { cat "$TMP/release.cfg"; printf 'RELEASE_TOKEN=%s\n' "$TMP/token"; } > "$TMP/token.cfg"
 twalk() { WEALTHDB_RELEASE_CFG="$TMP/token.cfg" WEALTHDB_GITHUB_LISTED_S=0 walk "$@"; }
 requests() { grep -E "^$1 " "$TMP/api/requests" 2>/dev/null; }
-next_run8() {  # what a start brings: run 8, its one job running
-    printf '{"workflow_runs": [{"id": 8, "head_sha": "%s", "html_url": "https://example.invalid/run/8"}]}\n' "$C" > "$TMP/api/runs.json.next"
-    printf '{"jobs": [{"id": 1, "name": "deb", "status": "in_progress", "conclusion": null}]}\n' > "$TMP/api/jobs-8.json"
+next_run8() {  # what a start brings: run 8, queued, its jobs not listed yet
+    printf '{"workflow_runs": [{"id": 8, "status": "queued", "head_sha": "%s", "html_url": "https://example.invalid/run/8"}]}\n' "$C" > "$TMP/api/runs.json.next"
+    printf '{"jobs": []}\n' > "$TMP/api/jobs-8.json"
 }
 printf '{"workflow_runs": []}\n' > "$TMP/api/runs.json"
 printf '{"commit": {"sha": "%s"}}\n' "$C" > "$TMP/api/main.json"
@@ -279,12 +333,32 @@ out="$(twalk 1.2.3 <<<"y")"; rc=$?
 [ "$rc" = 1 ] && has "a main that moved on starts none" "main on GitHub is 00000000" "$out" || bad "exit $rc: $out"
 [ -z "$(requests POST)" ] && ok "...and nothing is asked of GitHub" || bad "started: $(requests POST)"
 printf '{"commit": {"sha": "%s"}}\n' "$C" > "$TMP/api/main.json"
-touch "$TMP/api/refuse"
+echo "Resource not accessible by personal access token" > "$TMP/api/refuse"
 out="$(twalk 1.2.3 <<<"y")"; rc=$?
-[ "$rc" = 1 ] && has "a token GitHub refuses fails the walk" "GitHub refuses the token (HTTP 403)" "$out" ||
+[ "$rc" = 1 ] && has "a token GitHub refuses fails the walk" \
+    "GitHub refuses the token (HTTP 403: Resource not accessible by personal access token)" "$out" ||
     bad "exit $rc: $out"
 has "...saying what it needs" '"Actions: read and write"' "$out"
+echo "API rate limit exceeded for the test." > "$TMP/api/refuse"
+out="$(twalk 1.2.3 <<<"y")"; rc=$?
+[ "$rc" = 1 ] && has "another 403 fails the walk with GitHub's words" \
+    "HTTP Error 403: Forbidden: API rate limit exceeded for the test." "$out" || bad "exit $rc: $out"
+lacks "...not as the token's" "refuses the token" "$out"
 rm "$TMP/api/refuse"
+# The token goes to GitHub's API, or a loopback one, alone.
+: > "$TMP/api/requests"
+out="$(WEALTHDB_GITHUB_TOKEN_FILE="$TMP/token" WEALTHDB_GITHUB_API=https://api.example.invalid \
+    python3 -I "$T/shared/release/github.py" check "$C" 2>&1)"; rc=$?
+[ "$rc" = 5 ] && has "github.py sends the token to no other API" "the token goes to https://api.github.com alone" "$out" ||
+    bad "exit $rc: $out"
+# A job that failed while others run: no log, and no offer to run it
+# again, which GitHub refuses before the run is completed.
+runs native=failure "images (amd64, ubuntu-24.04)=running"
+out="$(twalk 1.2.3 <<<"y")"; rc=$?
+[ "$rc" = 0 ] && has "a job failed beside one that runs: the walk stops" \
+    "It is running (failed so far: native): https://example.invalid/run/7" "$out" || bad "exit $rc: $out"
+lacks "...offering no run again" "Run the failed jobs again?" "$out"
+[ -z "$(requests POST)" ] && ok "...and asking none of GitHub" || bad "it asked: $(requests POST)"
 # A failed job: its log is saved, and what it says went wrong prints:
 # each line with FAIL, and the lines that end at its first error. The
 # log lies in storage, where the token does not go.
@@ -314,7 +388,7 @@ has "the API is asked for the log with the token" \
 has "...and the storage it redirects to without" "GET /blob/2 auth=- " "$(requests GET)"
 has "the walk offers to run the failed jobs again" "Run the failed jobs again? [y/N]" "$out"
 [ -z "$(requests POST)" ] && ok "...and a no runs none" || bad "a no ran: $(requests POST)"
-printf '{"workflow_runs": [{"id": 7, "run_attempt": 2, "head_sha": "%s", "html_url": "https://example.invalid/run/7"}]}\n' "$C" > "$TMP/api/runs.json.next"
+printf '{"workflow_runs": [{"id": 7, "run_attempt": 2, "status": "queued", "head_sha": "%s", "html_url": "https://example.invalid/run/7"}]}\n' "$C" > "$TMP/api/runs.json.next"
 printf '{"jobs": [{"id": 5, "name": "deb", "status": "in_progress", "conclusion": null}]}\n' > "$TMP/api/jobs-7.json.next"
 out="$(twalk 1.2.3 <<<"y")"; rc=$?
 [ "$rc" = 0 ] && ok "a yes runs them again" || bad "exit $rc: $out"
@@ -339,12 +413,15 @@ rm -f "$TMP/api/jobs-8.json"
 passed
 
 echo "the images:"
-out="$(STUB_PRIVATE=beta walk 1.2.3 </dev/null)"; rc=$?
+: > "$STUB_CALLS"
+out="$(GHCR_TOKEN=s3cret-of-the-test STUB_PRIVATE=beta walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 0 ] && ok "an image not public stops the walk" || bad "exit $rc: $out"
 has "...with the settings of each such image" \
     "https://github.com/orgs/smartpointer-com/packages/container/wealthdb-beta/settings" "$out"
+has "...and the reason lock.py gives" "lock.py: o/wealthdb-beta: the reason of the test" "$out"
 lacks "...and of no other" "wealthdb-alpha/settings" "$out"
 lacks "...before any tag" "Signing v1.2.3" "$out"
+lacks "each image is read without the GHCR_TOKEN of the environment" "GHCR_TOKEN" "$(cat "$STUB_CALLS")"
 
 echo "the tag, the package and the push:"
 out="$(walk 1.2.3 <<<"n")"; rc=$?
@@ -367,6 +444,25 @@ published "$(sum_of 'another package')"
 out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 1 ] && ok "a release with another file fails the walk" || bad "exit $rc: $out"
 has "...naming the file" "wealthdb_1.2.3_amd64.deb on the release is not the file" "$out"
+published "$STUB_PACKAGE" "Other notes."
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a release with other notes fails the walk" "the notes are not those of $TMP/notes/v1.2.3.md" "$out" ||
+    bad "exit $rc: $out"
+# A release older than GitHub's digests: each file is downloaded, without
+# the token, and its own sum compared.
+printf 'another package' > "$TMP/api/download-wealthdb_1.2.3_amd64.deb"
+published "$STUB_PACKAGE" "" \
+    "{\"name\": \"wealthdb_1.2.3_amd64.deb\", \"browser_download_url\": \"$WEALTHDB_GITHUB_API/download/wealthdb_1.2.3_amd64.deb\"}"
+: > "$TMP/api/requests"
+out="$(twalk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "an asset with no digest is downloaded and held to the file" \
+    "wealthdb_1.2.3_amd64.deb on the release is not the file" "$out" || bad "exit $rc: $out"
+has "...the download without the token" "GET /download/wealthdb_1.2.3_amd64.deb auth=- " "$(requests GET)"
+published "$STUB_PACKAGE" "" '{"browser_download_url": "https://example.invalid/no-name"}'
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "an asset with no name fails the walk" "GitHub's API could not be read" "$out" ||
+    bad "exit $rc: $out"
+lacks "...not as a release to publish" "Publish it" "$out"
 published "$STUB_PACKAGE"
 out="$(walk 1.2.3 <<<"y")"; rc=$?
 [ "$rc" = 0 ] && ok "a release with the notes and both files: the walk goes on" || bad "exit $rc: $out"
@@ -381,6 +477,30 @@ has "...and the release is out" "v1.2.3 is out." "$out"
 out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 0 ] && ok "a walk over a release that is out passes" || bad "exit $rc: $out"
 lacks "...asking nothing" "[y/N]" "$out"
+
+echo "the tap:"
+mkdir -p "$TMP/notap"
+sed "s|^RELEASE_TAP=.*|RELEASE_TAP=$TMP/notap|" "$TMP/release.cfg" > "$TMP/notap.cfg"
+out="$(WEALTHDB_RELEASE_CFG="$TMP/notap.cfg" walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a tap without the formula fails the walk" "holds no Formula/wealthdb.rb" "$out" ||
+    bad "exit $rc: $out"
+echo "an edit" >> "$TAP/Formula/wealthdb.rb"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a tap with changes fails the walk" "the tap has changes" "$out" || bad "exit $rc: $out"
+git -C "$TAP" checkout -q -- Formula/wealthdb.rb
+git -C "$TAP" reset -q --hard HEAD~1
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a tap behind its main fails the walk" "the tap is not at main as GitHub has it" "$out" ||
+    bad "exit $rc: $out"
+git -C "$TAP" reset -q --hard origin/main
+
+echo "the tag on GitHub:"
+pushed="$(git -C "$T" rev-parse refs/tags/v1.2.3)"
+git -C "$T" tag -d v1.2.3 >/dev/null && git -C "$T" tag -a -m "another v1.2.3" v1.2.3 "$C"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a tag on GitHub that is not this one fails the walk" \
+    "GitHub's v1.2.3 is another tag object than this checkout's" "$out" || bad "exit $rc: $out"
+git -C "$T" update-ref refs/tags/v1.2.3 "$pushed"
 
 echo "refusals:"
 refused() {  # refused DESC NEEDLE STATUS ARGS...

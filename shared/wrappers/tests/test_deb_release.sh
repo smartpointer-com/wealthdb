@@ -4,14 +4,17 @@
 # GitHub's API:
 #   - the release check's sums come from the newest passed deb job that
 #     shows the three notices of the version; a failed job, and notices
-#     of another version, do not count;
+#     of another version, do not count; they are read with the token
+#     when one is named; no passed job is status 1, an API that cannot
+#     be read status 4;
 #   - the release's images.lock is written into OUT (a stand-in
-#     lock.py); one that is not the release check's is refused before
-#     anything is built;
+#     lock.py), read without the GHCR_TOKEN of the environment; one
+#     that is not the release check's is refused before anything is
+#     built;
 #   - a package equal to the release check's prints the lines for the
 #     release notes; the build is of the tag, with the lock;
 #   - a package that differs is refused, saying whether the engine
-#     differs too;
+#     differs too, and how to drop a stale build image;
 #   - with no passed job of the version, nothing is built;
 #   - no tag, scripts that differ from the tag, a version of another
 #     shape and a failed build are refused.
@@ -29,13 +32,17 @@ trap '[ -n "$srv" ] && kill "$srv" 2>/dev/null; rm -rf "$TMP"' EXIT
 T="$TMP/tree" API="$TMP/api"
 mkdir -p "$T/shared/deb" "$T/shared/images" "$T/shared/release" "$T/shared/wrappers" "$T/wealthdb" "$API"
 # The stand-in lock.py prints STUB_LOCK_TEXT, or fails with STUB_LOCK_RC.
+# A GHCR_TOKEN it is given is noted in STUB_TOKEN_SEEN.
 cat > "$T/shared/release/lock.py" <<'STUB'
 import os, sys
+if os.environ.get("GHCR_TOKEN"):
+    open(os.environ["STUB_TOKEN_SEEN"], "w").write("seen\n")
 if os.environ.get("STUB_LOCK_RC"):
     sys.exit(int(os.environ["STUB_LOCK_RC"]))
 sys.stdout.write(os.environ["STUB_LOCK_TEXT"])
 STUB
 cp "$ROOT/shared/deb/release-deb.sh" "$ROOT/shared/deb/ci-sums.py" "$T/shared/deb/"
+cp "$ROOT/shared/release/github.py" "$T/shared/release/"
 cp "$ROOT/shared/images/deb-build.Dockerfile" "$T/shared/images/"
 cp "$ROOT/shared/wrappers/image-tag.sh" "$T/shared/wrappers/"
 printf 'FROM golang:9.9-example\n' > "$T/wealthdb/Dockerfile"
@@ -74,7 +81,8 @@ notes 2 1.2.3 "$P" "$E" "$L"
 notes 3 1.2.2 "$X" "$Y" "$X"
 
 # The API: a commit's check runs from runs.json, a job's annotations
-# from ann-ID.json, whatever the query.
+# from ann-ID.json, whatever the query. Each request's token is noted
+# in "requests".
 python3 -I - "$API" "$C" > "$TMP/port" <<'PY' &
 import http.server, os, re, socketserver, sys
 api, commit = sys.argv[1], sys.argv[2]
@@ -83,6 +91,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
     def do_GET(self):
         path = self.path.split("?")[0]
+        with open(os.path.join(api, "requests"), "a") as f:
+            f.write(f"GET {path} auth={self.headers.get('Authorization', '-')}\n")
         m = re.fullmatch(r"/repos/smartpointer-com/wealthdb/check-runs/(\d+)/annotations", path)
         name = (f"ann-{m.group(1)}.json" if m else "runs.json"
                 if path == f"/repos/smartpointer-com/wealthdb/commits/{commit}/check-runs" else "")
@@ -105,7 +115,8 @@ srv=$!
 disown "$srv"  # its end at exit is no news
 for _ in $(seq 300); do [ -s "$TMP/port" ] && break; sleep 0.1; done
 [ -s "$TMP/port" ] || { echo "the fake API did not start" >&2; exit 1; }
-export WEALTHDB_GITHUB_API="http://127.0.0.1:$(cat "$TMP/port")" STUB_ARGS="$TMP/args"
+export WEALTHDB_GITHUB_API="http://127.0.0.1:$(cat "$TMP/port")" STUB_ARGS="$TMP/args" \
+    STUB_TOKEN_SEEN="$TMP/token-seen"
 release() { (cd "$TMP" && rm -f "$STUB_ARGS" && "$T/shared/deb/release-deb.sh" "$@" 2>&1); }
 
 echo "the release check's sums:"
@@ -113,11 +124,25 @@ out="$(python3 -I "$T/shared/deb/ci-sums.py" "$C" 1.2.3 2>&1)"
 has "the newest passed job of the version counts" "package $P" "$out"
 has "...with its engine" "engine $E" "$out"
 has "...and its lock" "lock $L" "$out"
+lacks "...read without a token when none is named" "Bearer" "$(cat "$API/requests")"
+printf 't0ken-of-the-test\n' > "$TMP/token" && chmod 600 "$TMP/token"
+: > "$API/requests"
+out="$(WEALTHDB_GITHUB_TOKEN_FILE="$TMP/token" python3 -I "$T/shared/deb/ci-sums.py" "$C" 1.2.3 2>&1)"; rc=$?
+[ "$rc" = 0 ] && ok "a token named: the sums are read" || bad "exit $rc: $out"
+[ -z "$(grep -v 'auth=Bearer t0ken-of-the-test' "$API/requests")" ] && [ -s "$API/requests" ] &&
+    ok "...with the token, on every request" || bad "the requests: $(cat "$API/requests")"
+out="$(python3 -I "$T/shared/deb/ci-sums.py" "$C" 1.2.4 2>&1)"; rc=$?
+[ "$rc" = 1 ] && has "no passed job of the version: status 1" "with the version 1.2.4" "$out" || bad "exit $rc: $out"
+out="$(WEALTHDB_GITHUB_API="http://127.0.0.1:1" python3 -I "$T/shared/deb/ci-sums.py" "$C" 1.2.3 2>&1)"; rc=$?
+[ "$rc" = 4 ] && has "an API that cannot be read: status 4" "GitHub's API could not be read" "$out" ||
+    bad "exit $rc: $out"
 
 echo "the same package:"
-out="$(STUB_PACKAGE="$P" STUB_ENGINE="$E" release 1.2.3 "$TMP/out")"
+out="$(GHCR_TOKEN=s3cret-of-the-test STUB_PACKAGE="$P" STUB_ENGINE="$E" release 1.2.3 "$TMP/out")"
 rc=$?
 [ "$rc" = 0 ] && ok "it passes" || bad "exit $rc: $out"
+[ ! -e "$STUB_TOKEN_SEEN" ] && ok "...the lock read without the GHCR_TOKEN of the environment" ||
+    bad "lock.py was given GHCR_TOKEN"
 has "...and prints the lines for the release notes" "    wealthdb_1.2.3_amd64.deb  sha256 $P" "$out"
 has "...the lock's among them" "    images.lock  sha256 $L" "$out"
 has_item "the build is of the tag" "v1.2.3" "$(cat "$STUB_ARGS" 2>/dev/null)"
@@ -133,6 +158,7 @@ has "...saying the engine is the same" "though the engine is" "$out"
 lacks "...and printing no line for the notes" "sha256 $X" "$(printf '%s\n' "$out" | grep '^    ')"
 out="$(STUB_PACKAGE="$X" STUB_ENGINE="$Y" release 1.2.3 "$TMP/out")"
 has "an engine that differs is named" "the engine differs too (here $Y, there $E)" "$out"
+has "...with how to drop a stale build image" "make cleanall-native drops the build image here" "$out"
 
 echo "refusals:"
 rm -f "$STUB_ARGS"

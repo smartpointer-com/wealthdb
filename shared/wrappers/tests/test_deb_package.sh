@@ -2,7 +2,8 @@
 # Behaviour test of shared/deb/package.sh over a small staged install:
 #   - the control file names the package, its version, its architecture,
 #     its maintainer (SmartPointer AG, whoever builds) and what it
-#     depends on, with no Metabase;
+#     depends on, with no Metabase; its Installed-Size counts the files'
+#     own sizes, whatever the file system;
 #   - it refuses a version with its v or of another shape, a stage with
 #     no copy, and a stage that holds a jar;
 #   - where dpkg-deb is (Linux), the package holds the copy and its
@@ -24,6 +25,7 @@ printf '#!/bin/sh\necho dispatcher\n' > "$S/usr/lib/wealthdb/bin/wealthdb-collec
 chmod +x "$S/usr/lib/wealthdb/wealthdb/wealthdb" "$S/usr/lib/wealthdb/bin/wealthdb-collect"
 ln -s /usr/lib/wealthdb/wealthdb/wealthdb "$S/usr/bin/wealthdb"
 ln -s /usr/lib/wealthdb/bin/wealthdb-collect "$S/usr/bin/wealthdb-collect"
+head -c 3000 /dev/zero > "$S/usr/lib/wealthdb/data"
 export WEALTHDB_DEB_ARCH=amd64
 
 echo "the control file:"
@@ -39,6 +41,9 @@ has_item "what it depends on, at Ubuntu 22.04's versions at least" \
     "Depends: libc6 (>= 2.35), libstdc++6 (>= 12), python3 (>= 3.10), openjdk-21-jre-headless, curl" "$out"
 has_item "Docker is recommended, Ubuntu's or Docker's own, not required" \
     "Recommends: docker.io | docker-ce-cli" "$out"
+# The files' 3050 bytes, and 1 KiB for each of the 6 folders and 2
+# links: 11242 bytes, rounded up to 11 KiB.
+has_item "the installed size, from the files' own sizes" "Installed-Size: 11" "$out"
 lacks "no Metabase among them" "metabase" "$out"
 [ ! -e "$TMP/x.deb" ] && ok "--control builds nothing" || bad "--control wrote a package"
 

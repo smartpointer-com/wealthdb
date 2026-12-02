@@ -21,7 +21,7 @@
 #
 # ARCHIVE and LOCK are files to check in place of the downloads. The
 # formula comes from shared/brew/, so that folder must be as the tag has
-# it, and so must ci-sums.py.
+# it, and so must ci-sums.py and the github.py it reads GitHub with.
 #
 # Run it on a checkout whose tags are trusted: the tag is the reference.
 set -eu
@@ -43,8 +43,8 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is needed to compare the arc
 
 commit="$(git -C "$ROOT" rev-parse -q --verify "$REF^{commit}")" ||
     fail "this checkout has no tag $TAG"
-git -C "$ROOT" diff --quiet "$REF" -- shared/brew shared/deb/ci-sums.py ||
-    fail "shared/brew or shared/deb/ci-sums.py differs from $TAG here; check the tag out first"
+git -C "$ROOT" diff --quiet "$REF" -- shared/brew shared/deb/ci-sums.py shared/release/github.py ||
+    fail "shared/brew, shared/deb/ci-sums.py or shared/release/github.py differs from $TAG here; check the tag out first"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

@@ -94,7 +94,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 R="$TMP/repo"
-mkdir -p "$R/shared/brew" "$R/shared/deb" "$R/wealthdb"
+mkdir -p "$R/shared/brew" "$R/shared/deb" "$R/shared/release" "$R/wealthdb"
 cp "$ROOT/shared/brew/formula.sh" "$ROOT/shared/brew/release-formula.sh" \
     "$ROOT/shared/brew/same_tree.py" "$R/shared/brew/"
 # The release check's sums, as ci-sums.py would read them from GitHub:
@@ -105,6 +105,7 @@ print("package " + "a" * 64)
 print("engine " + "b" * 64)
 print("lock " + os.environ["STUB_LOCK_SUM"])
 PY
+echo '"""The API helper ci-sums.py reads GitHub with."""' > "$R/shared/release/github.py"
 printf '# wealthdb v1.2.3: the image of each collector that runs in a container\nalpha registry.example/o/wealthdb-alpha@sha256:%s\n' \
     "$(printf 'c%.0s' $(seq 64))" > "$TMP/images.lock"
 printf 'another\n' > "$TMP/other.lock"
@@ -246,5 +247,8 @@ git -C "$R" checkout -q -- shared/brew/formula.sh
 echo "# edited" >> "$R/shared/deb/ci-sums.py"
 held_back "a ci-sums.py that differs from the tag's" "differs from v1.2.3" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock"
 git -C "$R" checkout -q -- shared/deb/ci-sums.py
+echo "# edited" >> "$R/shared/release/github.py"
+held_back "a github.py that differs from the tag's" "differs from v1.2.3" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock"
+git -C "$R" checkout -q -- shared/release/github.py
 
 summary "brew formula tests"

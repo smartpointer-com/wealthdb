@@ -4,6 +4,8 @@
 #   - with no WEALTHDB_IMAGE_TAG, the build image is tagged latest and
 #     built FROM the Go image wealthdb/Dockerfile names (as on a CI
 #     runner, where nothing sets the tag);
+#   - the build image is made with the newest base, and anew each day
+#     (UTC), so two builds of one day take Ubuntu's archive of that day;
 #   - a WEALTHDB_IMAGE_TAG names the build image's tag;
 #   - the image and the build are x86-64 whatever Docker runs, and say
 #     so where that is emulated; a build image that fails there names
@@ -62,11 +64,18 @@ build() { env PATH="$TMP/bin:$PATH" HOME="$TMP" WEALTHDB_BUILD_CONFIG=/dev/null 
     "$T/shared/deb/build.sh" "$@"; }
 
 echo "no image tag set:"
+day="$(date -u +%F)"
 out="$(unset WEALTHDB_IMAGE_TAG; build 0.0.0 "$TMP/out" 2>&1)"
 rc=$?
 [ "$rc" = 0 ] && ok "build.sh runs" || bad "build.sh: exit $rc: $out"
 has_item "the build image is tagged latest" "wealthdb/deb-build:latest" "$(cat "$STUB_BUILD" 2>/dev/null)"
 has_item "...built from the engine's Go image" "GO_IMAGE=golang:9.9-example" "$(cat "$STUB_BUILD" 2>/dev/null)"
+has_item "...with the newest base" "--pull" "$(cat "$STUB_BUILD" 2>/dev/null)"
+# The day may turn while the build runs.
+grep -qxE "APT_DAY=($day|$(date -u +%F))" "$STUB_BUILD" 2>/dev/null &&
+    ok "...and the day, for its apt layer" || bad "no APT_DAY of today: $(cat "$STUB_BUILD" 2>/dev/null)"
+grep -q '^RUN .*APT_DAY' "$T/shared/images/deb-build.Dockerfile" &&
+    ok "...which the apt layer's RUN names" || bad "deb-build.Dockerfile's apt RUN does not name APT_DAY"
 [ -f "$TMP/out/wealthdb_0.0.0_amd64.deb" ] && ok "the package lands in the folder named" || bad "no package: $out"
 has "...and its checksum prints" "build.sh: sha256 " "$out"
 
@@ -100,10 +109,11 @@ lacks "a build without one mounts none" ":/images.lock:ro" "$(cat "$STUB_RUN" 2>
 out="$(build 0.0.0 "$TMP/out" HEAD "$TMP/none.lock" 2>&1)"; rc=$?
 [ "$rc" = 1 ] && ok "a lock that is no file stops it" || bad "exit $rc: $out"
 has "...saying so" "is no file" "$out"
-outside="$(mktemp "${TMPDIR:-/tmp}/lock.XXXXXX")"
+# HOME is a folder of TMP here, so TMP itself is outside it.
+outside="$TMP/outside.lock"
+: > "$outside"
 out="$(env PATH="$TMP/bin:$PATH" HOME="$TMP/home" WEALTHDB_BUILD_CONFIG=/dev/null \
     "$T/shared/deb/build.sh" 0.0.0 "$TMP/home/out" HEAD "$outside" 2>&1)"; rc=$?
-rm -f "$outside"
 [ "$rc" = 1 ] && ok "a lock outside the home folder stops it" || bad "exit $rc: $out"
 has "...as Docker's VM shares only that" "LOCK must be under" "$out"
 

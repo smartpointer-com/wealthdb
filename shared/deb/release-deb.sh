@@ -44,7 +44,9 @@ ci_engine="$(printf '%s\n' "$ci" | sed -n 's/^engine //p')"
 ci_lock="$(printf '%s\n' "$ci" | sed -n 's/^lock //p')"
 
 mkdir -p "$OUT"
-python3 -I "$ROOT/shared/release/lock.py" "$VERSION" smartpointer-com > "$OUT/images.lock" ||
+# Read as Homebrew and apt read it, without a sign-in: lock.py would send
+# a GHCR_TOKEN of the environment.
+env -u GHCR_TOKEN python3 -I "$ROOT/shared/release/lock.py" "$VERSION" smartpointer-com > "$OUT/images.lock" ||
     fail "no images.lock of $TAG: GHCR must hold its images, public"
 lock="$(shasum -a 256 "$OUT/images.lock" 2>/dev/null || sha256sum "$OUT/images.lock")"
 lock="$(printf '%s' "$lock" | cut -d' ' -f1)"
@@ -62,11 +64,15 @@ package="$(sed -n "s/^build.sh: sha256 \([0-9a-f]*\)  $deb\$/\1/p" "$tmp/log")"
 engine="$(sed -n 's/^build.sh: engine sha256 \([0-9a-f]*\)$/\1/p' "$tmp/log")"
 [ -n "$package" ] && [ -n "$engine" ] || fail "build.sh printed no sha256"
 
+# Each build takes Ubuntu's archive of the day (UTC) its build image was
+# made (build.sh). A build image made here before an update of that day
+# is stale.
+stale="Compare the toolchains the two builds print; make cleanall-native drops the build image here, and the next build makes it anew."
 if [ "$package" != "$ci_package" ]; then
     if [ "$engine" != "$ci_engine" ]; then
-        fail "$deb is not the release check's: the engine differs too (here $engine, there $ci_engine). Compare the toolchains the two builds print."
+        fail "$deb is not the release check's: the engine differs too (here $engine, there $ci_engine). $stale"
     fi
-    fail "$deb is not the release check's, though the engine is (package here $package, there $ci_package)"
+    fail "$deb is not the release check's, though the engine is (package here $package, there $ci_package). $stale"
 fi
 echo
 echo "release-deb.sh: $OUT/$deb is the release check's own build of $TAG."

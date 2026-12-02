@@ -55,7 +55,16 @@ if [ -z "$arch" ]; then
     command -v dpkg >/dev/null 2>&1 || fail "no dpkg here to name the architecture; set WEALTHDB_DEB_ARCH"
     arch="$(dpkg --print-architecture)"
 fi
-size="$(du -sk "$STAGE/usr" | cut -f1)"
+# Installed-Size in KiB: the bytes of each file, and 1 KiB for each
+# folder, link or other entry, rounded up once, much as dpkg-gencontrol
+# counts. The sizes are the ones the files state, not the blocks a file
+# system gives them, so the build's file system does not change the
+# field. A batch of wc -c ends with a line of its total, which is
+# skipped.
+bytes="$(find "$STAGE/usr" -type f -exec wc -c {} + |
+    awk '$0 !~ /^ *[0-9]+ total$/ { n += $1 } END { printf "%.0f\n", n }')"
+others="$(find "$STAGE/usr" ! -type f | wc -l | tr -d ' ')"
+size=$(( (bytes + 1024 * others + 1023) / 1024 ))
 maintainer="SmartPointer AG <hello@smartpointer.com>"
 
 control() {

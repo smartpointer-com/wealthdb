@@ -1,15 +1,16 @@
-# The tests a release needs beyond ci.yml, run by hand before a tag:
-# Actions, "release-check", Run workflow, on the commit to be tagged.
-# They take up to an hour, too long for every push. Each tests the
-# native engine (wealthdb/docs/NATIVE.md):
+# The tests a release needs beyond ci.yml, which take too long for every
+# push. A run starts before a tag, on main at the commit to be tagged:
+# by hand (Actions, "release-check", Run workflow), or from
+# shared/release/release.sh. The jobs:
 #   - version: whether the run may use its version
 #     (shared/release/check-version.sh). One of another shape than
 #     1.2.3, or one that is tagged already, stops the image jobs and the
 #     deb job before they build: a release's images do not change;
-#   - native: in the container `make test-native` builds, on Linux: the
-#     suites that need no Docker, then an install to a prefix, a Debian
-#     package of it with its files checked, and a walk end to end with
-#     both servers;
+#   - native: the native engine (wealthdb/docs/NATIVE.md) in the
+#     container `make test-native` builds, on Linux: the suites that
+#     need no Docker, then an install to a prefix, a Debian package of
+#     it with its files checked, and a walk end to end with both
+#     servers;
 #   - native-macos: built on a Mac, its Go tests in a time zone far from
 #     UTC, the suites of the launcher and the server scripts (a Mac has
 #     its own sed and tar, and launchd), and an install with a walk end

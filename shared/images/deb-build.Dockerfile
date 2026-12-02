@@ -13,12 +13,18 @@
 # Docker runs arm64 and the rest of the image under emulation; Go's own
 # runtime faults under QEMU's. It builds for x86-64 either way, and Go's
 # output does not depend on the machine it runs on.
+#
+# APT_DAY is the day (UTC) of the build, which build.sh passes: a new
+# day makes the apt layer anew, so every build of one day installs from
+# Ubuntu's archive of that day.
 ARG GO_IMAGE
 ARG UBUNTU=ubuntu:22.04
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS go
 
 FROM ${UBUNTU}
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+ARG APT_DAY
+RUN echo "Ubuntu's archive of ${APT_DAY:?}" && \
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates curl dpkg-dev g++ gcc git libc6-dev make openjdk-21-jre-headless python3 && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=go /usr/local/go /usr/local/go

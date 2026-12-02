@@ -19,9 +19,8 @@
 #
 # Everything a release's formula installs is held to a checksum: the
 # source archive and the lock by the formula, the Go modules by go.sum,
-# which the
-# build may not add to. So a release's formula has no `head`: nothing
-# installs it from a branch. The build uses the Go that Homebrew
+# which the build may not add to. So a release's formula has no `head`:
+# nothing installs it from a branch. The build uses the Go that Homebrew
 # installed and downloads no other.
 set -eu
 
@@ -116,7 +115,7 @@ cat <<RUBY
         wealthdb config
       It asks a few questions, and names the next command at each step.
 
-      A collector that signs in with a browser runs in a container. The
+      Most collectors that sign in to a bank run in a container. The
       first one asks before it installs what that needs:
         brew install colima docker
     EOS

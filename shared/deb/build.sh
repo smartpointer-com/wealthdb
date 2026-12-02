@@ -1,7 +1,7 @@
 #!/bin/sh
 # build.sh VERSION OUT [REF [LOCK]] — build the Debian package
 # wealthdb_VERSION_amd64.deb into the folder OUT, from the tree at REF
-# (default HEAD; a release passes its tag, v VERSION). LOCK is the
+# (default HEAD; a release passes its tag, vVERSION). LOCK is the
 # release's images.lock (shared/release/lock.py), which the package
 # installs at the copy's root, so its collectors that run in a container
 # run the release's images. A package built without one installs none,
@@ -18,18 +18,22 @@
 # second build vouches for a release's package (release-check.yml). The
 # same:
 #   - Go: wealthdb/Dockerfile pins its image by digest;
-#   - C compiler and libraries: Ubuntu's own x86-64 ones. Ubuntu's cross
-#     compilers link an older C library, so a cross build differs;
+#   - C compiler and libraries: Ubuntu's own x86-64 ones, from Ubuntu's
+#     archive of the day (UTC). The build image is made with the newest
+#     ubuntu:22.04 and made again each day, so two builds of one day
+#     take the same. Ubuntu's cross compilers link an older C library,
+#     so a cross build differs;
 #   - dates: SOURCE_DATE_EPOCH, the commit's time, for dpkg-deb.
 # Where Docker runs arm64 (a Mac with Apple silicon), the image runs
 # under emulation (QEMU, which Colima's VM registers by default), all
-# but its Go: the machine's own, which runs natively and builds for
-# x86-64. There the C compiler
-# crashes in about one compile of six, so a failed engine build is tried
-# again, up to ten times; Go keeps what built and compiles the rest.
+# but its Go: the arm64 build of the pinned Go image, which runs
+# natively and builds for x86-64. There the C compiler crashes in about
+# one compile of six, so a failed engine build is tried again, up to ten
+# times; Go keeps what built and compiles the rest.
 #
-# It prints the Go and the C toolchain, the sha256 of the engine the
-# package holds, of the lock when there is one, and of the package.
+# It prints the Go and the C toolchain, the sha256 of the engine and of
+# the lock the package holds, and of the package. A package that should
+# hold a lock and does not fails the build.
 #
 # WEALTHDB_DEB_DOCKER_CONTEXT is the Docker context, the current one by
 # default. OUT and LOCK are under the home folder, which Docker's VM
@@ -70,8 +74,8 @@ go_image="$(wealthdb_from_ref "$ROOT/wealthdb/Dockerfile")"
 epoch="$(git -C "$ROOT" log -1 --format=%ct "$commit")"
 
 echo "build.sh: $image (Ubuntu 22.04, x86-64$emulated)"
-dock build --quiet --provenance=false --platform linux/amd64 \
-    --build-arg GO_IMAGE="$go_image" \
+dock build --quiet --pull --provenance=false --platform linux/amd64 \
+    --build-arg GO_IMAGE="$go_image" --build-arg APT_DAY="$(date -u +%F)" \
     -t "$image" - < "$ROOT/shared/images/deb-build.Dockerfile" >/dev/null ||
     fail "no build image${emulated:+; Docker must run x86-64 programs here (Colima: binfmt: true)}"
 
@@ -97,16 +101,21 @@ git -C "$ROOT" archive --format=tar --prefix=wealthdb/ "$commit" |
                 n=$((n + 1))
                 echo "build.sh: the engine did not build; try $n of 10" >&2
             done
-            if [ -f /images.lock ]; then
-                cp /images.lock images.lock
-                echo "build.sh: lock sha256 $(sha256sum images.lock | cut -d" " -f1)"
-            fi
+            if [ -f /images.lock ]; then cp /images.lock images.lock; fi
             make --no-print-directory install DESTDIR=/work/stage
             WEALTHDB_DEB_ARCH=amd64 shared/deb/package.sh "$VERSION" /work/stage "/out/$DEB"
-            # The engine as the package holds it, read with dpkg-deb.
+            # The engine and the lock as the package holds them, read
+            # with dpkg-deb.
             dpkg-deb --fsys-tarfile "/out/$DEB" > /work/data.tar
             tar -xOf /work/data.tar ./usr/lib/wealthdb/wealthdb/wealthdb-engine > /work/engine
             echo "build.sh: engine sha256 $(sha256sum /work/engine | cut -d" " -f1)"
+            if [ -f /images.lock ]; then
+                tar -xOf /work/data.tar ./usr/lib/wealthdb/images.lock > /work/lock || {
+                    echo "build.sh: the package holds no images.lock" >&2
+                    exit 1
+                }
+                echo "build.sh: lock sha256 $(sha256sum /work/lock | cut -d" " -f1)"
+            fi
         '
 sum="$(shasum -a 256 "$OUT/$deb" 2>/dev/null || sha256sum "$OUT/$deb")"
 echo "build.sh: sha256 $(printf '%s' "$sum" | cut -d' ' -f1)  $deb"

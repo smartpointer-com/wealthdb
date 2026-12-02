@@ -11,7 +11,10 @@ write" and no right to its contents, so it cannot push.
   github.py check COMMIT
       The newest run of the release check (release-check.yml) on COMMIT,
       one line per job: "JOB STATE", STATE being passed, failed, skipped
-      or running, then "run URL". No run prints "none". Status 0.
+      or running; then "run-state STATUS", the run's own status as GitHub
+      states it (queued, in_progress, completed, ...); then "run URL".
+      GitHub lists a run before its jobs, so a run that is not completed
+      may show none yet. No run prints "none". Status 0.
   github.py start COMMIT VERSION
       Start the release check on main with VERSION, and print "run URL"
       once GitHub lists the run. Status 5 when main is not COMMIT there.
@@ -31,7 +34,11 @@ write" and no right to its contents, so it cannot push.
 
 Status 2 is a usage error, 4 an API that could not be read, and 5 a
 call that cannot be done (no token, a token that may not, no run), with
-a line on stderr. For tests, WEALTHDB_GITHUB_API moves the API, and
+a line on stderr that holds GitHub's own words when it gave any.
+
+shared/deb/ci-sums.py reads the API with get() here, and so with the
+token when one is named. For tests, WEALTHDB_GITHUB_API moves the API
+(the token goes to GitHub's own API and to a loopback one alone), and
 WEALTHDB_GITHUB_LISTED_S sets the pause between two looks for a run just
 asked for. Standard library only.
 """
@@ -62,8 +69,15 @@ class Failure(Exception):
     pass
 
 
+class NotPublished(Exception):
+    """The tag has no published release."""
+
+
+GITHUB_API = "https://api.github.com"
+
+
 def api() -> str:
-    return os.environ.get("WEALTHDB_GITHUB_API", "https://api.github.com").rstrip("/")
+    return os.environ.get("WEALTHDB_GITHUB_API", GITHUB_API).rstrip("/")
 
 
 def token() -> str:
@@ -91,13 +105,26 @@ class _TokenStaysBehind(urllib.request.HTTPRedirectHandler):
         return new
 
 
+def error_message(e: urllib.error.HTTPError) -> str:
+    """GitHub's own words on an error: the message of its answer."""
+    try:
+        message = json.loads(e.read()).get("message")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return message if isinstance(message, str) else ""
+
+
 def call(path: str, body: dict | None = None) -> bytes:
-    """The answer to a GET of path, or to a POST of body."""
+    """The answer to a GET of path, or to a POST of body. An error
+    raises its HTTPError, with GitHub's message after the status. A
+    refusal is the token's on a 401, and on a 403 only when GitHub's
+    words say the token may not: GitHub also answers 403 to a rate
+    limit, and to a request the run's state does not allow."""
     headers = {"Accept": "application/vnd.github+json"}
     secret = token()
     if secret:
-        if not api().startswith(("https://", "http://127.0.0.1:")):
-            raise Failure(f"the token is not sent to {api()}")
+        if api() != GITHUB_API and not api().startswith("http://127.0.0.1:"):
+            raise Failure(f"the token goes to {GITHUB_API} alone, not to {api()}")
         headers["Authorization"] = f"Bearer {secret}"
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(api() + path, data=data, headers=headers)
@@ -105,9 +132,12 @@ def call(path: str, body: dict | None = None) -> bytes:
         with urllib.request.build_opener(_TokenStaysBehind).open(req, timeout=TIMEOUT) as r:
             return r.read()
     except urllib.error.HTTPError as e:
-        if secret and e.code in (401, 403):
-            raise Failure(f"GitHub refuses the token (HTTP {e.code}): it needs "
-                          '"Actions: read and write" on the repository') from None
+        message = error_message(e)
+        if message:
+            e.msg = f"{e.msg}: {message}"
+        if secret and (e.code == 401 or (e.code == 403 and "Resource not accessible" in message)):
+            raise Failure(f"GitHub refuses the token (HTTP {e.code}{': ' + message if message else ''}): "
+                          'it needs "Actions: read and write" on the repository') from None
         raise
 
 
@@ -148,6 +178,7 @@ def check(commit: str) -> list[str]:
     if newest is None:
         return ["none"]
     return [*(f"{job['name']} {state}" for job, state in jobs_of(newest)),
+            f"run-state {newest.get('status') or 'unknown'}",
             f"run {newest.get('html_url', '')}"]
 
 
@@ -239,10 +270,10 @@ def release(tag: str, notes: str, files: list[str]) -> list[str]:
         rel = get(f"/repos/{REPO}/releases/tags/{tag}")
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            raise LookupError(tag) from None
+            raise NotPublished(tag) from None
         raise
     if rel.get("draft"):
-        raise LookupError(tag)
+        raise NotPublished(tag)
     diffs = []
     with open(notes, encoding="utf-8") as f:
         want = f.read().strip()
@@ -275,7 +306,7 @@ def main(argv: list[str]) -> int:
         if len(argv) >= 3 and argv[0] == "release":
             try:
                 diffs = release(argv[1], argv[2], argv[3:])
-            except LookupError:
+            except NotPublished:
                 return 3
             for d in diffs:
                 print(d)

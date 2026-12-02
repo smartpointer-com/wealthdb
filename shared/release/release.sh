@@ -93,6 +93,9 @@ wealthdb_source_bash "$cfg" || fail "$cfg is no bash that parses"
 for k in RELEASE_NOTES RELEASE_OUT RELEASE_TAP; do
     [[ -n "${!k:-}" ]] || fail "$cfg sets no $k"
 done
+# github.py and ci-sums.py send the token of this file: RELEASE_TOKEN's
+# alone, never one the environment brings.
+unset WEALTHDB_GITHUB_TOKEN_FILE
 if [[ -n "${RELEASE_TOKEN:-}" ]]; then
     export WEALTHDB_GITHUB_TOKEN_FILE="$RELEASE_TOKEN"
     : "${POLL_S:=60}"
@@ -114,8 +117,7 @@ else
     [[ "$(g rev-parse HEAD)" == "$commit" ]] ||
         fail "this checkout is not at main as GitHub has it ($(g rev-parse --short origin/main)); pull, or push first"
     last="$(g tag -l 'v[0-9]*' --sort=-v:refname | head -n 1)"
-    if [[ -n "$last" && "$(printf '%s\n%s\n' "$last" "$TAG" | sort -V | tail -n 1)" != "$TAG" ]] ||
-        [[ "$last" == "$TAG" ]]; then
+    if [[ -n "$last" && "$(printf '%s\n%s\n' "$last" "$TAG" | sort -V | tail -n 1)" != "$TAG" ]]; then
         fail "$TAG is not past the last tag, $last"
     fi
 fi
@@ -124,6 +126,13 @@ done_ "$TAG is $(g rev-parse --short "$commit"); notes $NOTES"
 
 step "2. the release check"
 github() { py "$ROOT/shared/release/github.py" "$@"; }
+# api_down: GitHub's API could not be read. With --wait the walk asks
+# again after a pause; else it fails.
+api_down() {
+    [[ -n "$WAIT" ]] || fail "GitHub's API could not be read"
+    echo "    GitHub's API could not be read; asking again in ${POLL_S} s"
+    sleep "$POLL_S"
+}
 # start_check LINE...: the check is to be started. With a token the walk
 # offers to, and returns once the run is there; else it stops with LINEs
 # and where a person starts it.
@@ -141,9 +150,7 @@ while :; do
     rc=0
     report="$(github check "$commit")" || rc=$?
     if [[ "$rc" == 4 ]]; then
-        [[ -n "$WAIT" ]] || fail "GitHub's API could not be read"
-        echo "    GitHub's API could not be read; asking again in ${POLL_S} s"
-        sleep "$POLL_S"
+        api_down
         continue
     fi
     [[ "$rc" == 0 ]] || fail "the release check could not be looked up"
@@ -155,6 +162,17 @@ while :; do
     # A job's name may hold spaces ("images (amd64, ...)"): its state is
     # the line's last word.
     failed="$(sed -n 's/ failed$//p' <<<"$report" | paste -sd ';' -)"
+    # A run that is not completed is running, whatever its jobs say so
+    # far: GitHub lists a run before its jobs, and a job that failed
+    # leaves the others running. GitHub runs failed jobs again only once
+    # the run is completed.
+    if [[ "$(sed -n 's/^run-state //p' <<<"$report")" != completed ]] || grep -q ' running$' <<<"$report"; then
+        so_far="${failed:+ (failed so far: $failed)}"
+        [[ -n "$WAIT" ]] || stop "It is running$so_far: $url" "Or run this with --wait."
+        echo "    running$so_far; asking again in ${POLL_S} s"
+        sleep "$POLL_S"
+        continue
+    fi
     if [[ -n "$failed" ]]; then
         [[ -n "${RELEASE_TOKEN:-}" ]] || fail "the release check failed ($failed): $url"
         echo "    failed ($failed): $url"
@@ -163,33 +181,37 @@ while :; do
         github rerun "$commit" || fail "the failed jobs could not be run again"
         continue
     fi
-    if grep -q ' running$' <<<"$report"; then
-        [[ -n "$WAIT" ]] || stop "It is running: $url" "Or run this with --wait."
-        echo "    running; asking again in ${POLL_S} s"
-        sleep "$POLL_S"
-        continue
-    fi
-    if grep -q ' skipped$' <<<"$report" || ! ci="$(py "$ROOT/shared/deb/ci-sums.py" "$commit" "$VERSION" 2>/dev/null)"; then
+    if grep -q ' skipped$' <<<"$report"; then
         start_check "It ran without the version $VERSION: $url"
         continue
     fi
-    break
+    # The run passed. ci-sums.py says why on stderr when it finds no sums.
+    rc=0
+    ci="$(py "$ROOT/shared/deb/ci-sums.py" "$commit" "$VERSION")" || rc=$?
+    case "$rc" in
+        0) break ;;
+        1) start_check "It ran without the version $VERSION: $url" ;;
+        4) api_down ;;
+        *) fail "the release check's sums could not be read" ;;
+    esac
 done
 done_ "passed: $url"
 
 step "3. the images on GHCR"
-private=()
+# Each image is read as Homebrew and apt read it, without a sign-in:
+# lock.py would send a GHCR_TOKEN of the environment.
+unread=()
 for f in "$ROOT"/collectors/*/Dockerfile; do
     name="$(basename "$(dirname "$f")")"
-    py "$ROOT/shared/release/lock.py" "$VERSION" "$OWNER" "$name" >/dev/null 2>&1 || private+=("$name")
+    if ! why="$(env -u GHCR_TOKEN python3 -I "$ROOT/shared/release/lock.py" "$VERSION" "$OWNER" "$name" 2>&1 >/dev/null)"; then
+        unread+=("  https://github.com/orgs/$OWNER/packages/container/wealthdb-$name/settings"
+            "    $(tail -n 1 <<<"$why")")
+    fi
 done
-if [[ ${#private[@]} -gt 0 ]]; then
-    lines=("These images cannot be read without a sign-in. Make each public, once:")
-    for name in "${private[@]}"; do
-        lines+=("  https://github.com/orgs/$OWNER/packages/container/wealthdb-$name/settings")
-    done
-    lines+=("(Danger Zone, Change visibility, Public.)")
-    stop "${lines[@]}"
+if [[ ${#unread[@]} -gt 0 ]]; then
+    stop "These images of $TAG cannot be read without a sign-in, each for the reason under it:" \
+        "${unread[@]}" \
+        "One that is not public is made public at its link, once: Danger Zone, Change visibility, Public."
 fi
 done_ "every image of $TAG is public"
 

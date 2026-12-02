@@ -1,7 +1,5 @@
-# What a checkout's collector folder holds that a release image does not:
-# caches and a host venv.
-**/__pycache__
-**/*.pyc
-.pytest_cache
-.ruff_cache
-.venv
+# The release image's context is the files git tracks in the
+# collector's folder (images.sh), and the image holds each of them.
+# This file, which leaves nothing out, stands in for the collector's
+# own .dockerignore: that one trims the context of the collector's
+# image, which copies requirements.txt alone.
