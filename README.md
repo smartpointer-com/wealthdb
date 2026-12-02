@@ -17,7 +17,7 @@ one CLI and an optional set of dashboards answer:
 
 The collectors download, the engine consolidates, the reports read.
 All data stays on the local machine, and no service sits in between,
-with three exceptions:
+with four exceptions:
 
 - A login linked through [Plaid](collectors/plaid/). Plaid reads that
   institution and keeps a copy of its data. Its sign-in page asks to
@@ -32,6 +32,10 @@ with three exceptions:
   see which securities are asked about. Each source also sees who asks,
   FINRA by the API client its requests carry. No amount, account or
   bank is sent.
+- The images of an installed copy. A Homebrew or Debian install
+  fetches the image of each collector that runs in a container from
+  GitHub's registry, ghcr.io, the first time it runs. GitHub sees
+  which collectors are fetched. No account data is sent.
 
 None of these sends anything to SmartPointer AG, which publishes
 wealthdb. wealthdb has no cloud service.
@@ -189,10 +193,11 @@ for irreversible damage. wealthdb keeps the two apart:
    changes a setting, and no CLI flag can enable one.
 3. **The data lands locally.** Everything is parsed into local
    databases and consolidated into one queryable gold store.
-   Nothing is sent to any third-party service, with the three
+   Nothing is sent to any third-party service, with the four
    exceptions named at the top: Plaid, a remote model that
-   `categorize` and `resolve-symbols` ask, and the public sources
-   `refdata` asks about each holding.
+   `categorize` and `resolve-symbols` ask, the public sources
+   `refdata` asks about each holding, and the registry an installed
+   copy fetches its images from.
 4. **Agent access is read-only by construction.** The MCP server
    (`wealthdb mcp`, [mcp/README.md](mcp/README.md)) serves the
    reports as tools. It has no tool that writes, and it opens the
@@ -314,11 +319,17 @@ sudo apt install ./wealthdb_<version>_amd64.deb
 ```
 
 Both run the engine, the dashboards and the MCP server as programs on
-the computer, with no Docker. A collector that signs in with a browser
-runs in a container. On a Mac, wealthdb starts a small container engine
-of its own for them, and asks once to install Colima and Docker when
-they are missing. On Ubuntu, such a collector needs Docker
-(`sudo apt install docker.io`, and the user in the `docker` group).
+the computer, with no Docker. Most collectors that sign in to a bank
+run in a container. On a Mac, wealthdb starts a small container engine
+of its own for them. When Colima or Docker is missing, it asks before
+it installs them. On Ubuntu, such a collector needs Docker
+(`sudo apt install docker.io`, and this account in the `docker`
+group).
+
+An installed copy does not run the collectors that need Python
+packages: refdata, svb and ubs-psn. Nor does it run the verbs of
+schwab-api and fidelity-web that run outside a container, such as
+their `load`. These run from a checkout.
 
 **From a checkout**, to develop or to run the newest code. Needs
 `git`, `make`, Docker and Python 3.10 or newer, on macOS or Linux. No
@@ -349,9 +360,9 @@ wealthdb mcp start                # the reports for AI agents (optional; see mcp
 `wealthdb config` asks a few questions and names the next command at
 each step. Ctrl+C stops it, and the next run starts from the saved
 answers. A bank in another currency than the reports' needs exchange
-rates, and the setup adds the ECB's, which need no key. Once every step holds an
-answer, it is a menu that changes one part of the setup at a time, the
-AI model included. After an edit of the file by hand,
+rates, and the setup adds the ECB's, which need no key. Once every
+step holds an answer, it is a menu that changes one part of the setup
+at a time, the AI model included. After an edit of the file by hand,
 `wealthdb config validate` checks it.
 
 Later, `wealthdb refresh` fetches new data from every bank of the
@@ -390,7 +401,8 @@ wealthdb yield coverage           # what the figures rest on, and what is missin
 A demo household shows every report and dashboard before a single
 source is set up. It is invented from end to end. A generator writes a
 family's banking, investing and spending, from mid-2023 to today, into
-synthetic sources, and the ordinary `load` builds gold from them.
+synthetic sources, and the ordinary `load` builds gold from them. The
+demo is built from a checkout:
 
 ```sh
 make demo                         # build the demo into ~/wealthdb-demo

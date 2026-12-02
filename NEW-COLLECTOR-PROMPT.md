@@ -192,7 +192,8 @@ and move on.
    names. A setup.txt beside the wrapper declares those variables, the
    provider steps, how the sign-in runs and the commands after login
    (format: collectors/README.md, "The setup declaration"). Then a
-   bare `login` with a credential missing prints what to set up.
+   bare `login` with a credential missing asks for it at a terminal,
+   or prints what to set up.
    test_setup_check.sh in make test-wrappers fails a collector without
    one, and holds it to ENV_VARS and to the credential names in the
    code. Verify make build-<name> and make test-<name> resolve via
@@ -263,18 +264,21 @@ and move on.
    through the kit's load frame (collectorkit.loader; collectors/README.md,
    "load.py — silver"): re-load is a clean no-op, and --force rebuilds
    from all bronze beside the old silver. Add the standing test
-   collectorkit.incremental.check. Unit tests on synthetic fixtures only (synthesize values from
-   scratch — never transform real ones; placeholder patterns per root
-   AGENTS.md §4). The ledger source is whatever the capture proves
-   richest — the SPA's own JSON usually supersedes CSV/HTML exports;
-   check before writing a parser. Key rows on the source's most
-   stable identifier (immutable id, legal name — display labels
-   churn); synthesize deterministic ids where the source offers none;
-   snapshot timestamps carry the source's as-of time, never fetch
-   time; amounts are signed per the fleet convention from day one.
-   Every cost-basis figure the source prints gets a column, and lots
-   go into the shared lot tables (collectors/README.md, "load.py —
-   silver").
+   collectorkit.incremental.check. Unit tests on synthetic fixtures
+   only (synthesize values from scratch — never transform real ones;
+   placeholder patterns per root AGENTS.md §4). A Docker collector's
+   tests also run inside its release image, with nothing mounted and
+   no network (collectors/README.md, "Release images"), so they read
+   only the files git tracks in the collector's folder. The ledger
+   source is whatever the capture proves richest — the SPA's own JSON
+   usually supersedes CSV/HTML exports; check before writing a parser.
+   Key rows on the source's most stable identifier (immutable id, legal
+   name — display labels churn); synthesize deterministic ids where the
+   source offers none; snapshot timestamps carry the source's as-of
+   time, never fetch time; amounts are signed per the fleet convention
+   from day one. Every cost-basis figure the source prints gets a
+   column, and lots go into the shared lot tables
+   (collectors/README.md, "load.py — silver").
 5. **Statement backfill** (conditional — build only if the measured
    history floors say the transaction export is date-capped while
    statements reach further back). If built: parse the text

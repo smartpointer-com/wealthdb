@@ -243,7 +243,7 @@ untracked account of the holder's own. A config rule (§3) or a pin
 
 ### Extensions
 
-An EXTENSION is the third class: a value of ours in the vendored
+An EXTENSION is the third class: a value wealthdb adds in the vendored
 SHAPE, a `PRIMARY_DETAIL` pair filed under an existing primary. It
 fills a gap where the vendored vocabulary has no word for something a
 household pays for often. The spending side has three.
@@ -329,7 +329,7 @@ the model's restriction has no reason to reach them.
 
 The vendored values shout in full caps and repeat their primary in the
 detail; the deltas are lower-case, because one vocabulary is
-Plaid's and the other is ours. Each row therefore carries what it
+Plaid's and the other is wealthdb's. Each row therefore carries what it
 should READ as beside what it IS: `spend_categories.label` and
 `.primary_label`. The derived set stamps both from
 `canonical.SpendLabel` and `canonical.SpendPrimaryLabel`.
@@ -1293,7 +1293,7 @@ provider vocabulary translates that string to (migration 0057), and
 `spend_txn_categories()` publishes it beside the engine's own verdict together
 with the primary it rolls up to.
 
-It is a record, never a verdict of ours. It is written for every row
+It is a record, never the engine's verdict. It is written for every row
 the vocabulary translates — whether or not the tier went on to claim
 the row, and whether or not a tier above overruled it — so the
 disagreement between the issuer and the engine is a reportable number instead

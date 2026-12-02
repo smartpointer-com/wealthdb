@@ -154,17 +154,19 @@ the engine binary.
 Four hidden commands serve the host scripts and the collectors.
 `help` does not list them.
 
-- `config-env web|mcp|sources|refresh|collectors` prints one block.
-  `web`, `mcp`, `sources` and `refresh` each print a block of the
-  resolved config as shell `KEY=VALUE` lines. The `web` and `mcp`
-  wrappers read their settings through it. `sources` prints one line
-  per silver path, for host scripts. `refresh` prints one line per
-  collector whose silver the config reads, in config order. A line
-  names the collector, the verb that starts it and, for a collector
-  with one silver per login, its logins. In the verb, `{item}` stands
-  for a login's name. `wealthdb refresh` reads it. `collectors` reads
-  no config: it prints the name of each collector the setup offers,
-  one per line.
+- `config-env web|mcp|containers|sources|refresh|collectors` prints
+  one block. `web`, `mcp`, `containers`, `sources` and `refresh` each
+  print a block of the resolved config as shell `KEY=VALUE` lines. The
+  `web` and `mcp` wrappers read their settings through it, and a
+  collector's wrapper reads `containers`
+  ([collectors/README.md](../../collectors/README.md#the-container-engine-of-an-installed-copy)).
+  `sources` prints one line per silver path, for host scripts.
+  `refresh` prints one line per collector whose silver the config
+  reads, in config order. A line names the collector, the verb that
+  starts it and, for a collector with one silver per login, its
+  logins. In the verb, `{item}` stands for a login's name.
+  `wealthdb refresh` reads it. `collectors` reads no config: it prints
+  the name of each collector the setup offers, one per line.
 - `web-materialize` rewrites the report and serving tables
   ([web/DESIGN.md §8](../../web/DESIGN.md#8-materialized-returns-gains-exposure-yield-and-serving-tables)).
 - `refdata-wanted` prints the wanted list
@@ -725,10 +727,10 @@ Each silver adapter states its collectors (`silver.Collector`): the
 collector's name, display name, group, a line on what it covers, the
 subsource kind or the silver file names, whether its silver holds
 exchange rates, and the command that collects a login for the first
-time, where it has one. A pick writes the entry at once, at the collector's
-default silver path, `${WEALTHDB_DATA_ROOT}/<collector>/<file>` (an
-absolute path for the default config when the variable is unset). The
-entry id is the file's
+time, where it has one. A pick writes the entry at once, at the
+collector's default silver path,
+`${WEALTHDB_DATA_ROOT}/<collector>/<file>` (an absolute path for the
+default config when the variable is unset). The entry id is the file's
 name without its extension; on a clash the next free `<id>-2`. A plaid
 pick first offers the banks whose data is collected already, all at
 once, and offers to drop an entry of the collector that never got
@@ -752,21 +754,24 @@ a load when the silver exists already. A collector that collects a
 login in one command, from its sign-in to its silver (Plaid's `setup
 --item <name>`), has that command named instead. Where the engine runs
 on the computer (the native engine), the section offers to run it at
-once, with the terminal: it asks for the keys a missing env file
-lacks (the setup check, [collectors/README.md](../../collectors/README.md#the-setup-declaration--setuptxt)),
-opens the sign-in, downloads and loads. The source then goes into the
-database, made first where there is none, and `holdings global` shows
-the first report. A run that stops names the command, which goes on
-from there. The catalogue is listed on the
-way in and when `?` asks for it, and not again after a pick, so the
+once, with the terminal. The command asks for the keys a missing env
+file lacks (the setup check,
+[collectors/README.md](../../collectors/README.md#the-setup-declaration--setuptxt)),
+opens the sign-in, downloads and loads. The setup then loads the
+source into the database, made first where there is none. Once that
+load succeeds, `holdings global` shows the first report. Ctrl+C while
+the command runs stops the command, not the setup. A command that
+stops or fails leaves what it did in place, and the setup names it:
+run again, it goes on from there. The catalogue is listed on the way
+in and when `?` asks for it, and not again after a pick, so the
 command stays on the screen above the prompt. An entry in another
 shape (the path form of a subsource kind, or a file no collector
 writes) shows as "edited by hand" and is left alone.
 
 While no configured source states exchange rates, the section says in
 one line, under the configured sources, that the ECB's exchange rates
-are needed to convert (§10.6). The line applies in three cases, and the first that holds
-words it:
+are needed to convert (§10.6). The line applies in three cases, and
+the first that holds words it:
 
 1. The database holds amounts in a currency of money with no exchange
    rate to `default_currency`. The line names those currencies.
@@ -1348,6 +1353,9 @@ Example config file:
 | `mcp.port` | integer | Host loopback port the server is published on (127.0.0.1 + [::1], same port in the container). Default 3300; must differ from the web port. |
 | `mcp.auth` | string | `token` (default): every HTTP request carries the bearer token. `none`: no token, honoured only beside `mcp.insecure`. |
 | `mcp.insecure` | bool | Acknowledges `mcp.auth: none`. Validation refuses `none` without it. |
+| `containers` | object | Optional. The container engine an installed copy on a Mac runs its collectors in, when its `images.lock` names their images. A checkout, Linux and a copy with no lock use the Docker that answers. See [collectors/README.md](../../collectors/README.md#the-container-engine-of-an-installed-copy). |
+| `containers.engine` | string | `own` (default): a Colima profile that the wrappers start and that stops itself when idle. `existing`: the Docker that answers, never started or stopped. Validation refuses any other word. |
+| `containers.idle_minutes` | integer | Minutes the own engine stays up with nothing to run. Default 10; `0` never stops it. Validation refuses a negative number. |
 | `silver_sources[]` | array | Registered silver databases. |
 | `silver_sources[].id` | string | User-defined unique identifier. Used in CLI args. Must match `^[A-Za-z0-9_-]+$`. |
 | `silver_sources[].kind` | string | Picks the adapter (e.g. `schwab`, `ubs`, `swissquote`, `fred`, …). It must name a registered kind (§5.2): one of the adapters under `internal/silver/`. A load refuses any other kind. |
@@ -3217,7 +3225,7 @@ SELECT p.*
    AND p.vehicle IN ('bond', 'fund');
 ```
 
-### 10.4 Holding-period filter (future, sketch)
+### 10.4 Holding-period filter
 
 ```sql
 SELECT * FROM positions
@@ -4228,6 +4236,7 @@ wealthdb/
 │   │   │                             raiffeisen_at refdata relevate schwab series
 │   │   │                             swissquote synthetic ubs viac
 │   │   ├── all/                    — imports every backend once
+│   │   ├── silvertest/             — fixture helpers the adapter tests share
 │   │   ├── curves/ · ecb/ · fred/  — the series fixtures (testdata only)
 │   │   ├── bank/                   — the deposit and card adapter that amex, chase, erstebank_at, firstcitizens and raiffeisen_at declare
 │   │   └── <source>/               — impl (snapshots/transactions/classmap); adapter.go registers its silver.Source, with policy.go and lotpolicy.go where a policy needs code
@@ -4237,8 +4246,11 @@ wealthdb/
 │   ├── returns/                    — source-agnostic TWR/MWR math + pluggable per-source policy
 │   ├── lots/                       — the lot engine, pure (docs/LOTS.md) + pluggable per-source policy
 │   ├── fixedincome/                — bond and rate arithmetic, pure (a currency's zero curve and forward rates)
+│   ├── yield/                      — what the holdings earn and their rate risk, and the income projection (docs/YIELD.md)
 │   ├── spending/                   — the deterministic spend-enrichment pass (§10.10, docs/SPENDING.md)
 │   ├── loader/                     — the §8 silver→gold load orchestration (the only silver↔gold bridge)
+│   ├── duckconn/                   — opens every DuckDB database the engine reads or writes, in UTC
+│   ├── enrichtest/                 — test seeding of the enrichment tables, for the macro tests
 │   └── config/ · jsonedit/ · ledgercsv/ · pathmode/ · wizard/ · output/ · errs/ · version/
 └── (Dockerfile, wrappers per above)
 ```
@@ -4251,11 +4263,13 @@ canonical                    (zero deps)
    ↑
 lots, returns, fixedincome   import canonical
    ↑
+yield                        imports canonical + fixedincome + lots + returns
+   ↑
 silver (interface, registry) imports canonical + returns + lots (it forwards the policies)
    ↑
 silver/<source> adapters     import silver + canonical + returns + lots (policies)
    ↑
-gold                         imports canonical + returns + lots — NOT silver
+gold                         imports canonical + returns + lots + fixedincome + yield — NOT silver
    ↑
 loader                       imports gold + silver (the bridge)
    ↑
@@ -4304,9 +4318,11 @@ untouched.
 
 ### 12.1 Image
 
-Base: the official `golang` bookworm image whose tag
-`wealthdb/Dockerfile` pins (glibc, full Go toolchain, gcc/g++ for
-CGO). The Dockerfile:
+Base: the official `golang` bookworm image (glibc, full Go toolchain,
+gcc/g++ for CGO). `wealthdb/Dockerfile` pins it by tag and digest. The
+tag names a Go release line, and `make update` moves the digest to the
+image the tag names that day (`shared/update/pin-go.py`). The
+Dockerfile:
 
 1. Copies `go.mod` / `go.sum` and runs `go mod download` in its own
    layer for cache friendliness.
@@ -4625,9 +4641,9 @@ through this wrapper write `go.mod` and `go.sum` from inside the
 container — which is how `make update` refreshes them. The image ships
 `GOTOOLCHAIN=local`, so a dependency requiring a newer Go fails with
 `go.mod requires go >= X` instead of raising the `go` directive past the
-version `wealthdb/Dockerfile` pins; the base-image tag stays the single
-declaration of the toolchain version, and a host Go (any version, or
-none) cannot influence the result.
+version `wealthdb/Dockerfile` pins; the base image's tag stays the
+single declaration of the toolchain version, and a host Go (any
+version, or none) cannot influence the result.
 
 #### One image, not two
 
@@ -4689,9 +4705,8 @@ stamped gold column that the `fx_daily` view reads.
   then wins over a reciprocal, and the lower source id over a higher
   one. These last two keys only break ties (§10.6).
 
-Out of scope: non-snapshotted FX sources (e.g. ECB reference rates,
-or a manually maintained `fx_overrides` table for currencies no silver
-covers; `fred` covers the major ones).
+Out of scope: a manually maintained `fx_overrides` table for
+currencies no silver covers. `ecb` and `fred` cover the major ones.
 
 ### 13.3 acquisition_date backfill
 

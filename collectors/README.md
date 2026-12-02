@@ -27,7 +27,7 @@ Every collector exposes the same four steps:
 
 | Step | Produces | What it does |
 | --- | --- | --- |
-| `login` | a session/token in `~/.secrets/` | Authenticate; usually prompts for MFA. Where `download` mints its own session, `login` is a no-op that says so. When a credential is missing, `login` says what to set up instead (see [The setup declaration](#the-setup-declaration--setuptxt)). |
+| `login` | a session/token in `~/.secrets/` | Authenticate; usually prompts for MFA. Where `download` mints its own session, `login` is a no-op that says so. When a credential is missing, `login` asks for it at a terminal, or says what to set up (see [The setup declaration](#the-setup-declaration--setuptxt)). |
 | `download` | **bronze** under `$XDG_DATA_HOME/wealthdb/<source>/<UTC-ts>/` | Fetch raw artefacts (JSON / CSV / XLS / PDF / zip), exactly as the source returns them. |
 | `load` | **silver** `$XDG_DATA_HOME/wealthdb/<source>/<source>.db` | Parse bronze into a source-shaped SQLite. Idempotent — already-loaded dumps are skipped. |
 | `prune` | reclaimed disk | Delete debug artefacts from complete dumps + whole non-complete dumps, plus aged-out entries of the host-side debug cache. Never touches a `load` input. See [Debug artefacts, run status, and pruning bronze](#debug-artefacts-run-status-and-pruning-bronze). |
@@ -89,8 +89,8 @@ A last list names each collector whose sign-in needs a person again,
 with the command to run at a terminal:
 
 - a session whose check said it lapsed, with no one there;
-- a download that exits `6`, such as a trusted device whose trust has
-  lapsed;
+- a download that exits `6`: it found no session or a dead one, or a
+  trusted device whose trust has lapsed;
 - a Plaid login that needs renewing.
 
 So `wealthdb refresh --unattended` never waits for a person and fires
@@ -126,6 +126,15 @@ Makefile to build both halves and to test on the host venv.
 way for a different reason: its session lives only as long as the
 browser, so the container is where a run happens and `vnc-login` seeds
 the profile dir, while the file-only verbs run on the host.
+
+An installed copy (a Homebrew or Debian install) has no `.venv`. A
+host-venv collector that needs only the standard library runs on the
+computer's Python. One whose `requirements.txt` names a package stops
+and says to run it from a checkout:
+
+- refdata, svb and ubs-psn;
+- the host-side verbs of schwab-api (`download`, `load`, `prune` and
+  `recompress`) and of fidelity-web (`load`, `prune` and `recompress`).
 
 ## Conventions shared across collectors
 
@@ -283,14 +292,16 @@ suite.
 The wrapper therefore:
 
 - accepts the verbs **`login`**, **`download`**, **`load`**, **`prune`**
-  (plus `build` and `help`; the Docker wrappers other than schwab-api
-  also `sh`). `login` may be a no-op ([`ubs-psn`](ubs-psn/), key-based)
-  or fold into `download` (one-shot scrapers), but the verb is still
-  accepted so an orchestrator's `login → download → load` never trips.
+  (plus `help`; a Docker wrapper and schwab-api also take `build`, and
+  the Docker wrappers other than schwab-api `sh`). `login` may be a
+  no-op ([`ubs-psn`](ubs-psn/), key-based) or fold into `download`
+  (one-shot scrapers), but the verb is still accepted so an
+  orchestrator's `login → download → load` never trips.
   `prune` runs host-side (a file walk needs no container), so it can
   reclaim disk while a `download` is mid-flight.
-- honours the **uniform directory-override flags** on every verb, with
-  this precedence (highest first):
+- honours the **uniform directory-override flags**: `--secrets-dir`
+  and `--data-dir` on every verb, and `--silver-db` on a verb that
+  reads silver. Their precedence (highest first):
 
   | | flag | per-collector env | fleet env | default |
   | --- | --- | --- | --- | --- |
@@ -355,10 +366,11 @@ first, before any folder is made or a credential is asked for:
 - A Docker that does not answer stops the run with `Docker does not
   answer. Start it, then run this again. With Colima: colima start`
   and Docker's own first line. On Linux the message names
-  `sudo systemctl start docker`, or the command that adds the user to
-  the `docker` group. No such command is run.
+  `sudo systemctl start docker`, or the command that adds this account
+  to the `docker` group. No such command is run.
 - An installed copy on a Mac starts a container engine of its own
-  first (The container engine of an installed copy, below).
+  first, for an image its `images.lock` pins (The container engine of
+  an installed copy, below).
 - An installed copy builds no image. It runs the image its
   `images.lock` names for the collector, pinned by digest. A missing
   one is fetched once, by that digest, after a line that says so; Docker
@@ -368,9 +380,9 @@ first, before any folder is made or a credential is asked for:
 
 Every run passes `--pull=never`, so no registry is asked for an image
 of that name. The one fetch of an installed copy names a digest, so
-only the image the release locked can come back. `wealthdb-collect <name> build` refuses when a
-`wealthdb/` base image is not local, so no registry is asked for one
-either.
+only the image the release locked can come back.
+`wealthdb-collect <name> build` refuses when a `wealthdb/` base image
+is not local, so no registry is asked for one either.
 
 In a tree of the native engine, a verb that writes silver runs its
 container with a lock on the database held
@@ -457,18 +469,20 @@ runs before each verb of `checks`, in both wrapper families:
   secrets folder only its owner can open. A secret does not show as it
   is typed, and Enter skips an optional variable. Then the verb goes
   on. It asks only where every gap is a value to type (no key file
-  missing, no placeholder), for a collector of one env file, and only
-  when that file is not there yet or the setup wrote it: its first
-  line is `# Written by the wealthdb setup.` A file a person wrote is
-  never changed. `WEALTHDB_SETUP_ASK=1` asks without a terminal, `0`
-  never.
+  missing, no placeholder), for a collector of one env file. That file
+  must be in the secrets folder. It must also be either not there yet,
+  with no fallback file there either, or one the setup wrote: its
+  first line is `# Written by the wealthdb setup.` A file a person
+  wrote is never changed, and a `${FILE}_ENV_FILE` that names a file
+  elsewhere gets the instructions instead. `WEALTHDB_SETUP_ASK=1` asks
+  without a terminal, `0` never.
 - Otherwise a required variable or a key file that is missing, or a
   missing secrets folder of a Docker collector, prints the
-  instructions and stops the verb with exit status **78**. No collector uses 78 for
-  anything else. The instructions give the provider steps, the
-  commands that make the folder (`chmod 700`) and the file
-  (`chmod 600`), a template of the lines to add, how the sign-in runs,
-  and `Then run: wealthdb-collect <name> <verb>`.
+  instructions and stops the verb with exit status **78**. No
+  collector uses 78 for anything else. The instructions give the
+  provider steps, the commands that make the folder (`chmod 700`) and
+  the file (`chmod 600`), a template of the lines to add, how the
+  sign-in runs, and `Then run: wealthdb-collect <name> <verb>`.
 - An env file that `bash -n` rejects is reported as not valid, with
   the fix and without its lines, and the verb stops with 78.
 - An env file that is missing while every variable is optional prints
@@ -518,8 +532,8 @@ are the escape, not opt-ins. The canonical spelling per concept:
 | bronze root (every verb that touches it) | `--bronze-dir` | resolved data dir |
 | documents / heavy detail | fetched by default; opt out with `--no-documents` (and the same `--no-<detail>` pattern for other heavy passes) | **on** |
 | force reload (on `load`) | `--force` — rebuild silver from all bronze; on the load frame the old silver stays in place until the new one is complete; on the load frame and the loaders that call `rebuild.runs_without_bronze`, a warning first names each loaded run whose bronze is gone | off |
-| session probe | `login --check`: exit `0` = the credential or session is alive, or there is nothing to sign in to; `1` = dead; `3` = no verdict; `6` = a person has to sign in. See [login.py — the session](#loginpy--the-session) for what it reads and for the five collectors that differ. | — |
-| exit status (`download`, `login --check`) | `collectorkit.cli`: `0` done, `1` failed, `2` usage error, `3` no verdict (a probe that could not run), `4` a download that came back short, `6` a person has to sign in first. A full `login` may give its own codes. `78`: the setup check stopped the verb (see [The setup declaration](#the-setup-declaration--setuptxt)). | — |
+| session probe | `login --check`: exit `0` = the credential or session is alive, or there is nothing to sign in to; `1` = dead; `3` = no verdict; `6` = a person has to sign in. See [login.py — the session](#loginpy--the-session) for what it reads and for the collectors that differ. | — |
+| exit status (`download`, `login --check`) | `collectorkit.cli`: `0` done, `1` failed, `2` usage error, `3` no verdict (a probe that could not tell), `4` a download that came back short, `6` a person has to sign in first. fred, curves and ecb give `5` to a download that fetched nothing usable. A full `login` may give its own codes. `78`: the setup check stopped the verb (see [The setup declaration](#the-setup-declaration--setuptxt)). | — |
 | human-MFA wait | `--mfa-timeout SECONDS` | per source; see the list below |
 | MFA-page-appear wait | `--mfa-page-timeout SECONDS` | per source |
 | login-diagnostics dir | `--screenshot-dir` (login); `--debug-dir` on an `explore` harness, and on `prune`, which reclaims that dir | None |
@@ -625,13 +639,16 @@ structurally cannot narrow a fetch, the collector says so at runtime
   is one database per Item too, `<data-dir>/<item>/<item>.db`, so
   `load --silver-db` needs the one `--item` it is for. A sign-in has a
   verb of its own, `link --item NAME`: it makes a new Item, billed by
-  Plaid, or renews one, so no orchestrator runs it. Its `login` opens no
+  Plaid, or renews one, so no orchestrator runs it. `setup --item NAME`
+  collects a new bank in one run: the link, when the Item is new, then
+  the whole history and its load. A run that stops goes on from there,
+  and `wealthdb config` names it for a new bank. Its `login` opens no
   page. It settles the sign-ins a stopped `link` left open, and with
-  none it does nothing, so `login → download → load` runs it safely. Its
-  `link`, `login` and `download` also take `--sandbox`, which switches a
-  run to Plaid's test institutions and the Items made there. Its
-  `download --refresh` asks Plaid to fetch investments from the
-  institution first. Plaid bills that per call on a paid plan, so a
+  none it does nothing, so `login → download → load` runs it safely.
+  Its `link`, `setup`, `login` and `download` also take `--sandbox`,
+  which switches a run to Plaid's test institutions and the Items made
+  there. Its `download --refresh` asks Plaid to fetch investments from
+  the institution first. Plaid bills that per call on a paid plan, so a
   Production run makes it only with the opt-in in the collector's own
   `$XDG_CONFIG_HOME/plaid.cfg`.
 - **amex** spends its whole verb surface out of one small sign-in budget.
@@ -675,7 +692,7 @@ Where a static credential is the session (fred's API key, ubs-psn's RSA
 key), that call is the cheapest authenticated read. schwab-api reports
 its token file's age. It then refreshes the access token from that file
 the way `download` does and calls `/accounts/accountNumbers`. It opens
-no browser and fires no MFA. Six collectors differ:
+no browser and fires no MFA. These collectors differ:
 
 - **fidelity-web** has no session to probe. Its session lasts as long as
   the browser, so its `login` is a no-op that keeps an orchestrator's
@@ -695,11 +712,13 @@ no browser and fires no MFA. Six collectors differ:
   registered*, not *the credential is alive*. It cannot see a rotated
   password or a trust revocation made server-side; only a `download`
   sign-in can.
-- **curves** holds no credential. **refdata** holds one: FINRA's API
-  client, for its `finra` provider. Its wrapper sources it from
-  `<secrets>/finra.env`. Their `--check` asks each source for its
+- **curves** and **ecb** hold no credential. **refdata** holds one:
+  FINRA's API client, for its `finra` provider. Its wrapper sources it
+  from `<secrets>/finra.env`. Their `--check` asks each source for its
   cheapest answer and maps it onto the exit code. For `finra` that
   answer is a token, and no data is asked.
+- **relevate** prints ALIVE, DEAD or MISSING. DEAD and MISSING exit
+  `6`: a person has to sign in.
 
 A [declaration](#the-declaration--collectorpy) says `unattended=True`
 only when a download signs in nowhere and fires no challenge. For such
@@ -983,18 +1002,19 @@ uniform convention:
 - **`run.json` `status` lifecycle.** A `download` writes
   `{"status": "in-progress"}` when it creates the run dir, then
   atomically overwrites `run.json` with the terminal manifest carrying
-  `"status": "complete"` (or `"dry-run"`) at the end.
+  `"status": "complete"` (or `"dry-run"`) at the end. A run of fred,
+  curves or ecb whose fetch read nothing ends `"failed"`.
   `collectorkit.bronze.open_run` writes both manifests, and a new
-  download uses it. So a run dir is a
-  **complete** dump (`status == "complete"`) or a **non-complete** one (an
-  `in-progress` marker from a crashed walk, a `dry-run` shell, or no
-  `run.json` at all). A manifest with no `status` field is classified by
-  each collector from its own terminal signal: the manifest itself, or a
-  terminal artefact where the collector writes no `run.json`. `load`
+  download uses it. So a run dir is a **complete** dump
+  (`status == "complete"`) or a **non-complete** one (an `in-progress`
+  marker from a crashed walk, a `dry-run` shell, a `failed` run, or no
+  `run.json` at all). A manifest with no `status` field is classified
+  by each collector from its own terminal signal: the manifest itself,
+  or a terminal artefact where the collector writes no `run.json`. `load`
   takes a run whose status is `complete` or absent and skips every other
   status (`collectorkit.bronze.classify_run`; `prune` applies the same
-  function). `prune` reclaims the runs `load` skips. Two collectors depart from this rule on
-  purpose:
+  function). `prune` reclaims the runs `load` skips. Two collectors
+  depart from this rule on purpose:
   - **ubs-psn** loads every zip in a run dir, whatever the run's
     status, and its `prune` never deletes a run dir that holds a zip.
     UBS deletes a queue file the moment it is fetched, so the zips of a
@@ -1085,8 +1105,8 @@ of `collectors/`); **the presence of a Dockerfile decides the runtime.**
   fonts Playwright installs for its browsers, Xvfb/x11vnc and a
   stealth-patched Firefox, without Playwright's own browsers.
   `requirements.txt` is copied and `pip install`ed, and nothing more:
-  the wrapper mounts the checkout over `/app`, so a run uses the
-  checkout's code. A collectorkit test (`test_collector_images.py`)
+  the wrapper mounts the collector's folder over `/app`, so a run uses
+  the checkout's code. A collectorkit test (`test_collector_images.py`)
   checks the rule. A release's image adds the code (Release images,
   below). `entrypoint.sh` maps the subcommand to the right
   script. Each verb is one line,
@@ -1116,12 +1136,6 @@ names it.
 - The build takes the browser from a local archive when there is one:
   `${XDG_CACHE_HOME:-$HOME/.cache}/wealthdb/camoufox/camoufox-cache-<build>-lin.<arch>.tgz`.
   `<arch>` is `arm64` or `amd64`.
-- Without the archive, the build downloads the browser from the
-  Camoufox releases on GitHub. It checks the zip against its SHA-256,
-  as GitHub lists it beside the release's assets, before it unpacks
-  it. The Dockerfile pins one per architecture
-  (`CAMOUFOX_ZIP_SUM_<ARCH>`). Any other stops the build, and so does
-  an architecture with none pinned.
 - The build checks the archive against a SHA-256 checksum. The
   Dockerfile pins one per architecture, next to `CAMOUFOX_BUILD`. The
   checksum covers what the archive holds: each entry's path, the mode
@@ -1130,6 +1144,12 @@ names it.
 - An architecture with no pinned checksum takes no archive. An archive
   of it stops the build. `make camoufox-archive` prints the checksum to
   pin.
+- Without the archive, the build downloads the browser from the
+  Camoufox releases on GitHub. It checks the zip against its SHA-256,
+  as GitHub lists it beside the release's assets, before it unpacks
+  it. The Dockerfile pins one per architecture
+  (`CAMOUFOX_ZIP_SUM_<ARCH>`). Any other stops the build, and so does
+  an architecture with none pinned.
 - `make camoufox-archive` writes the archive again. It reads the browser
   from the image `wealthdb/base-camoufox:keep-<build>`. That is a
   base-camoufox built with the browser (by `make all`), kept under a
@@ -1157,7 +1177,8 @@ mount, so it runs a release's image of each Docker collector, which
 holds the collector's folder at `/app`.
 
 - `make release-images` builds `wealthdb/<name>:<tag>-release` for each
-  Docker collector: its image with its folder copied in
+  Docker collector: its image with the files git tracks in its folder
+  copied in, as the working tree has them
   ([`shared/release/release.Dockerfile`](../shared/release/release.Dockerfile)).
   Each one's tests then run inside it, with nothing mounted and no
   network. A hybrid tests on its host venv, so its release image is
@@ -1174,8 +1195,10 @@ holds the collector's folder at `/app`.
 - A lock line names the full reference, registry and owner included. A
   collector kept outside this repository can therefore name an image of
   its own.
-- A release's image holds the collector's folder and nothing else of
-  the tree, as a run in a checkout mounts nothing else either.
+- A release's image holds the files git tracks in the collector's
+  folder, and nothing else of the tree, as a run in a checkout mounts
+  nothing else either. A session, an env file or a download in that
+  folder stays out.
 
 ### The container engine of an installed copy
 
@@ -1185,7 +1208,9 @@ own: a Colima profile named `wealthdb`, a small virtual machine with
 2 CPUs, 4 GB of memory and a disk of up to 60 GB. It holds the
 collectors' images and nothing else.
 [`shared/wrappers/engine-lib.sh`](../shared/wrappers/engine-lib.sh)
-does this.
+does this. It runs the images the copy's `images.lock` pins. A copy
+with no lock runs the images of its checkout, in the Docker that
+answers.
 
 - **It starts by itself.** Before a verb that needs a container, the
   wrapper starts the engine when it does not run, and says so in one
@@ -1197,10 +1222,16 @@ does this.
   shows its containers.
 - **It stops by itself.** A timer inside the machine powers it off
   when no container has run, and no verb has begun, for 10 minutes.
+- **It sees only the home folder.** A verb that mounts a folder
+  outside it stops with status 2 before anything starts. The message
+  names each such folder: the secrets, the data, the caches, the debug
+  folder or the folder of a `--silver-db`. Move them under the home
+  folder, or set the engine to `existing` (below).
 - **It installs what it needs after asking.** When Colima or Docker is
   missing, the wrapper shows the command (`brew install colima
   docker`), asks, and runs it. Without a terminal it names the command
-  and stops.
+  and stops. `WEALTHDB_SETUP_ASK` decides as for the setup check: `1`
+  asks without a terminal, `0` never.
 - **It can be removed.** `colima delete --profile wealthdb` removes
   the engine and the images it fetched. No data lives in it, and the
   next run makes it anew.
@@ -1216,6 +1247,12 @@ The `containers` block of `wealthdb.cfg` changes this:
 - `idle_minutes` is the time the own engine stays up with nothing to
   run. `0` never stops it. A change takes effect at the engine's next
   start.
+- `WEALTHDB_CONTAINER_ENGINE` and `WEALTHDB_ENGINE_IDLE_MINUTES` set
+  either for one run, ahead of the config. `WEALTHDB_ENGINE_PROFILE`
+  names another Colima profile than `wealthdb`.
+- A config that is not written or not finished yet leaves the
+  defaults. So does a config the engine refuses: the wrapper then says
+  so in one line, names `wealthdb config validate`, and goes on.
 
 A checkout uses the Docker that answers, since `make` builds its
 images there. So does an installed copy on Linux, where Docker needs
@@ -1229,6 +1266,11 @@ Docker collectors, in the `.venv` for host ones. At minimum they cover
 **bronze → silver**: a *synthetic* bronze dump (no real IDs/balances —
 see root [AGENTS.md](../AGENTS.md) §4) and assertions that `load.py`
 projects the expected silver rows; pure-stdlib `unittest` works too.
+The tests of a Docker collector, a hybrid aside, also run inside its
+release image, with nothing mounted and no network
+([Release images](#release-images)). That image holds only the files
+git tracks in the collector's folder. So a test reads only those files
+and reaches no network.
 A test that needs a PDF draws its own with
 [`collectorkit.testpdf`](../shared/collectorkit/collectorkit/testpdf.py),
 which only tests import.

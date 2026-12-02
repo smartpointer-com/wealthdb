@@ -84,9 +84,10 @@ The commands fall into four groups, the same as in `wealthdb help`:
   merchants and payers no rule could place, and `resolve-symbols`
   fills in missing tickers. `categorizations` and `resolutions` list
   the stored answers.
-- **Other**: `web` and `mcp` run the dashboards and the MCP server,
-  `mcp-serve` is the MCP server itself, and `version` prints the
-  version.
+- **Other**: `web` and `mcp` run the dashboards and the MCP server.
+  `collect` runs one collector, and `refresh` runs every collector,
+  the loads and the dashboards' refresh. `mcp-serve` is the MCP server
+  itself, and `version` prints the version.
 
 Every report prints a table, CSV or JSON. Money is shown in the
 configured currency or another one, at historic FX rates, and a report
