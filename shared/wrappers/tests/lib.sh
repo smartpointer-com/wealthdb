@@ -12,6 +12,11 @@ export WEALTHDB_BUILD_CONFIG=/dev/null
 # prints its commands with: every case runs the default config unless it
 # names another.
 unset WEALTHDB_CONFIG WEALTHDB_COLLECT WEALTHDB_PROGRAM
+# No test starts a container engine. An installed copy on a Mac would
+# start one of its own (engine-lib.sh): every case uses the Docker of
+# its stand-in instead, but the engine's own test, which names the
+# setting and brings stand-ins for Colima and Homebrew too.
+export WEALTHDB_CONTAINER_ENGINE=existing
 
 ok()  { PASS=$((PASS+1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "  FAIL $1"; }
@@ -76,6 +81,22 @@ fi
 exit 0
 STUB
     chmod +x "$1/docker"
+}
+
+# stub_uname DIR: writes a fake `uname` into DIR, so a message that
+# depends on the system reads the same wherever the test runs: it names
+# a Mac (Darwin), or the system in STUB_OS. Any other question goes to
+# the real one.
+stub_uname() {
+    mkdir -p "$1"
+    cat > "$1/uname" <<'STUB'
+#!/bin/sh
+case "$*" in
+    "" | -s) echo "${STUB_OS:-Darwin}" ;;
+    *) exec /usr/bin/uname "$@" ;;
+esac
+STUB
+    chmod +x "$1/uname"
 }
 
 # sandbox_env DIR: keeps a wrapper away from the live tree. It unsets the

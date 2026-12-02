@@ -464,6 +464,8 @@ var fileSettings = []fileSetting{
 		"Features", []string{"lots"}, "docs/LOTS.md §7", false},
 	{"Declared accounts", "Accounts at a bank no collector reads, so the reports know them.",
 		"Features", []string{"declared_accounts"}, "docs/DESIGN.md §5.1", true},
+	{"Container engine", "On a Mac: wealthdb's own engine for the collectors in a container, or the Docker that is there.",
+		"Features", []string{"containers"}, "collectors/README.md, The container engine of an installed copy", false},
 	{"Accounts and portfolios", "Names, kinds and tax wrappers of accounts, and accounts left out.",
 		"Overrides", []string{"account_overrides", "portfolio_overrides", "supersession"}, "docs/DESIGN.md §13.8", false},
 	{"Instruments", "Asset classes, tickers and other names of securities.",

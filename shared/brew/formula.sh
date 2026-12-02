@@ -83,8 +83,6 @@ cat <<RUBY
 
   depends_on "go" => :build
   depends_on arch: :arm64
-  depends_on "colima"
-  depends_on "docker"
   depends_on :macos
   depends_on "openjdk@21"
   depends_on "python@3.13"
@@ -117,6 +115,10 @@ cat <<RUBY
       To set up wealthdb, run:
         wealthdb config
       It asks a few questions, and names the next command at each step.
+
+      A collector that signs in with a browser runs in a container. The
+      first one asks before it installs what that needs:
+        brew install colima docker
     EOS
   end
 

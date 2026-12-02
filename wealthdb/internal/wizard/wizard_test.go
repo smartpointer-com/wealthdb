@@ -1191,7 +1191,7 @@ func TestMenuSummaries(t *testing.T) {
 		"AI model                     example-model at 127.0.0.1:1",
 		"Report options               7 of 8 set",
 		"Ledger files                 1 of 4 set",
-		"Settings edited in the file  9 of 11 set",
+		"Settings edited in the file  10 of 12 set",
 		// The groups, each a heading above its items; the walk closes the
 		// basic one, and the check of the file the last.
 		"\n Basic\n     1  Primary currency ",

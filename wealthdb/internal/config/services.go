@@ -78,6 +78,50 @@ func (m *MCPConfig) EffectiveAuth() string {
 	return m.Auth
 }
 
+// The container engines of a `containers` block.
+const (
+	ContainerEngineOwn      = "own"
+	ContainerEngineExisting = "existing"
+)
+
+// DefaultEngineIdleMinutes is how long an engine of wealthdb's own stays
+// up with nothing to run.
+const DefaultEngineIdleMinutes = 10
+
+// ContainersConfig is the optional `containers` block of wealthdb.cfg:
+// the container engine an installed copy on a Mac runs its collectors
+// in. A collector's wrapper reads these settings back as shell lines
+// through `wealthdb config-env containers`. Keep the lines in sync with
+// shared/wrappers/engine-lib.sh. A checkout, and Linux, use the Docker
+// that answers whatever the block says.
+type ContainersConfig struct {
+	// Engine is ContainerEngineOwn (the default when empty), a Colima
+	// profile that wealthdb starts and that stops itself when idle, or
+	// ContainerEngineExisting, the Docker that answers, which wealthdb
+	// neither starts nor stops.
+	Engine string `json:"engine,omitempty"`
+	// IdleMinutes is how long the own engine stays up with nothing to
+	// run. Omitted means DefaultEngineIdleMinutes; 0 never stops it.
+	IdleMinutes *int `json:"idle_minutes,omitempty"`
+}
+
+// EffectiveEngine is the configured engine, or ContainerEngineOwn.
+func (c *ContainersConfig) EffectiveEngine() string {
+	if c == nil || c.Engine == "" {
+		return ContainerEngineOwn
+	}
+	return c.Engine
+}
+
+// EffectiveIdleMinutes is the configured idle time, or
+// DefaultEngineIdleMinutes.
+func (c *ContainersConfig) EffectiveIdleMinutes() int {
+	if c == nil || c.IdleMinutes == nil {
+		return DefaultEngineIdleMinutes
+	}
+	return *c.IdleMinutes
+}
+
 // SymbolResolutionConfig is the `symbol_resolution` block of
 // wealthdb.cfg. Groups everything specific to the resolve-symbols
 // subcommand so the top-level config file doesn't sprout one
@@ -222,6 +266,24 @@ func (c *Config) validateMCP() error {
 		}
 	default:
 		return fmt.Errorf("config: mcp.auth %q is not a mode (want token | none)", m.Auth)
+	}
+	return nil
+}
+
+// validateContainers checks the containers block: the engine is one of
+// the two, and the idle minutes are no negative number.
+func (c *Config) validateContainers() error {
+	k := c.Containers
+	if k == nil {
+		return nil
+	}
+	switch k.Engine {
+	case "", ContainerEngineOwn, ContainerEngineExisting:
+	default:
+		return fmt.Errorf("config: containers.engine %q is not an engine (want own | existing)", k.Engine)
+	}
+	if k.IdleMinutes != nil && *k.IdleMinutes < 0 {
+		return fmt.Errorf("config: containers.idle_minutes %d is negative; 0 never stops the engine", *k.IdleMinutes)
 	}
 	return nil
 }

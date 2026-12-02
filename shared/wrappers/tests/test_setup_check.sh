@@ -811,6 +811,7 @@ fleet_run() {
     env -i PATH="$TMP/bin:/usr/bin:/bin" HOME="$root/home" LC_ALL=C TMPDIR="$TMP" \
         XDG_DATA_HOME="$root/xd" XDG_CACHE_HOME="$root/xc" XDG_CONFIG_HOME="$root/xcfg" \
         STUB_LOG="$root/stub.log" WEALTHDB_SETUP_NEXT="${FLEET_NEXT:-}" \
+        WEALTHDB_CONTAINER_ENGINE=existing \
         ${FLEET_ENV[@]+"${FLEET_ENV[@]}"} \
         "$root/tree/collectors/$name/$name" "$@" < /dev/null 2>&1
     echo "rc=$?"

@@ -277,6 +277,12 @@ built in the checkout, under the same tag. A collector that needs
 Python packages runs from the checkout only. A second install replaces
 the copy as a whole.
 
+On a Mac the copy runs those containers in an engine of its own, which
+it starts when a collector needs it and which stops when idle
+([collectors/README.md](../../collectors/README.md#the-container-engine-of-an-installed-copy)).
+On Linux it uses the system's Docker. The Debian package recommends
+one and does not require it.
+
 `make uninstall` removes the copy and the two links. In a tree of the
 native engine it first stops both servers, when the command in the bin
 directory is this tree's.

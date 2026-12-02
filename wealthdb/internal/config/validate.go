@@ -66,6 +66,9 @@ func (c *Config) Validate() error {
 	if err := c.validateWeb(); err != nil {
 		return err
 	}
+	if err := c.validateContainers(); err != nil {
+		return err
+	}
 	return c.validateMCP()
 }
 

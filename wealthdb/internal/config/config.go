@@ -235,6 +235,12 @@ type Config struct {
 	// to this block. It reads live gold read-only, one short handle
 	// per call. See mcp/DESIGN.md.
 	MCP *MCPConfig `json:"mcp,omitempty"`
+	// Containers names the container engine an installed copy on a Mac
+	// runs its collectors in: one of wealthdb's own, which is the
+	// default, or the Docker that is there. Absent block: its own
+	// engine, stopped after DefaultEngineIdleMinutes with nothing to
+	// run. See ContainersConfig.
+	Containers *ContainersConfig `json:"containers,omitempty"`
 	// Exposure configures the exposure report: proxies for funds no
 	// source describes, reference funds, size funds, the declarations
 	// ledger for private holdings, custody, and how far a composition may

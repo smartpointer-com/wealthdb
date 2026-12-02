@@ -23,10 +23,11 @@ func init() {
 // KEY=VALUE lines. `collectors` is the exception: one name per line, no
 // config read.
 var configEnvBlocks = map[string]func(cfg *config.Config, stdout io.Writer){
-	"web":     webEnv,
-	"mcp":     mcpEnv,
-	"sources": sourcesEnv,
-	"refresh": refreshEnv,
+	"web":        webEnv,
+	"mcp":        mcpEnv,
+	"containers": containersEnv,
+	"sources":    sourcesEnv,
+	"refresh":    refreshEnv,
 	// collectors reads no config: it is the catalogue.
 	"collectors": nil,
 }
@@ -51,6 +52,9 @@ a host script to eval. The blocks:
   web      the web server, the gold path, the default currency and the
            default reading of a missing cost basis
   mcp      the MCP server and the gold path
+  containers
+           the container engine of an installed copy on a Mac, and the
+           minutes it stays up idle
   sources  one line per silver file: the source's id and kind, the
            subsource's kind (empty for a source of one file) and the path
   refresh  one line per collector whose silver the config reads, in
@@ -128,6 +132,13 @@ func mcpEnv(cfg *config.Config, stdout io.Writer) {
 	fmt.Fprintf(stdout, "WEALTHDB_MCP_CONFIG_AUTH=%s\n", cfg.MCP.EffectiveAuth())
 	fmt.Fprintf(stdout, "WEALTHDB_MCP_CONFIG_INSECURE=%s\n", insecure)
 	fmt.Fprintf(stdout, "WEALTHDB_GOLD_DB=%s\n", shellSingleQuote(cfg.GoldDB))
+}
+
+// containersEnv is the `containers` block, for a collector's wrapper
+// (shared/wrappers/engine-lib.sh).
+func containersEnv(cfg *config.Config, stdout io.Writer) {
+	fmt.Fprintf(stdout, "WEALTHDB_CONTAINERS_ENGINE=%s\n", cfg.Containers.EffectiveEngine())
+	fmt.Fprintf(stdout, "WEALTHDB_CONTAINERS_IDLE_MINUTES=%d\n", cfg.Containers.EffectiveIdleMinutes())
 }
 
 // sourcesEnv is the silver files, one line per file in config order,

@@ -354,7 +354,11 @@ first, before any folder is made or a credential is asked for:
   `make build-<name>`, which builds the base images first.
 - A Docker that does not answer stops the run with `Docker does not
   answer. Start it, then run this again. With Colima: colima start`
-  and Docker's own first line.
+  and Docker's own first line. On Linux the message names
+  `sudo systemctl start docker`, or the command that adds the user to
+  the `docker` group. No such command is run.
+- An installed copy on a Mac starts a container engine of its own
+  first (The container engine of an installed copy, below).
 - An installed copy builds no image. It runs the image its
   `images.lock` names for the collector, pinned by digest. A missing
   one is fetched once, by that digest, after a line that says so; Docker
@@ -1172,6 +1176,49 @@ holds the collector's folder at `/app`.
   its own.
 - A release's image holds the collector's folder and nothing else of
   the tree, as a run in a checkout mounts nothing else either.
+
+### The container engine of an installed copy
+
+A person who installed wealthdb with Homebrew may have no Docker. So
+an installed copy on a Mac runs its containers in an engine of its
+own: a Colima profile named `wealthdb`, a small virtual machine with
+2 CPUs, 4 GB of memory and a disk of up to 60 GB. It holds the
+collectors' images and nothing else.
+[`shared/wrappers/engine-lib.sh`](../shared/wrappers/engine-lib.sh)
+does this.
+
+- **It starts by itself.** Before a verb that needs a container, the
+  wrapper starts the engine when it does not run, and says so in one
+  line. The first start takes about a minute, a later one seconds.
+- **It leaves other Docker work alone.** The wrapper's Docker calls go
+  to the engine's own socket. The active Docker context and the ssh
+  config stay as they are. To look into it:
+  `docker --context colima-wealthdb ps`.
+- **It stops by itself.** A timer inside the machine powers it off
+  when no container has run, and no verb has begun, for 10 minutes.
+- **It installs what it needs after asking.** When Colima or Docker is
+  missing, the wrapper shows the command (`brew install colima
+  docker`), asks, and runs it. Without a terminal it names the command
+  and stops.
+- **It can be removed.** `colima delete --profile wealthdb` removes
+  the engine and the images it fetched. No data lives in it, and the
+  next run makes it anew.
+
+The `containers` block of `wealthdb.cfg` changes this:
+
+```json
+"containers": { "engine": "existing", "idle_minutes": 30 }
+```
+
+- `engine` is `own`, the default, or `existing`. With `existing` the
+  wrapper uses the Docker that answers, and starts and stops nothing.
+- `idle_minutes` is the time the own engine stays up with nothing to
+  run. `0` never stops it. A change takes effect at the engine's next
+  start.
+
+A checkout uses the Docker that answers, since `make` builds its
+images there. So does an installed copy on Linux, where Docker needs
+no virtual machine.
 
 ### Unit tests
 

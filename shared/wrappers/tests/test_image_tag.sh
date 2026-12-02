@@ -28,6 +28,8 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$TMP/bin" "$TMP/cfg" "$TMP/data" "$TMP/cache"
+# The system is a Mac wherever the test runs.
+stub_uname "$TMP/bin"
 # The wrappers under test, in the tree's layout.
 TREE="$TMP/tree"
 mkdir -p "$TREE/wealthdb" "$TREE/shared/wrappers"
@@ -36,7 +38,7 @@ cp "$ROOT/shared/wrappers/wrapper-lib.sh" "$ROOT/shared/wrappers/image-tag.sh" \
     "$ROOT/shared/wrappers/engine-mode.sh" \
     "$ROOT/shared/wrappers/envfile-lib.sh" "$ROOT/shared/wrappers/demo-root.sh" \
     "$ROOT/shared/wrappers/paths-lib.sh" "$ROOT/shared/wrappers/service-lib.sh" \
-    "$ROOT/shared/wrappers/setup-lib.sh" "$TREE/shared/wrappers/"
+    "$ROOT/shared/wrappers/setup-lib.sh" "$ROOT/shared/wrappers/engine-lib.sh" "$TREE/shared/wrappers/"
 mkdir -p "$TREE/mcp" "$TREE/web"
 cp "$ROOT/Makefile" "$TREE/"
 cp "$ROOT/mcp/mcp" "$TREE/mcp/"

@@ -83,6 +83,8 @@ _WRAPPER_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$(dirname "${BASH_SOURCE[0]}")/paths-lib.sh"
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/setup-lib.sh"
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/engine-lib.sh"
 
 # _abs_dir DIR — echo the existing directory DIR as an absolute path.
 # `docker run -v` reads a bare relative source such as `mydata` as a
@@ -130,6 +132,9 @@ wrapper_init() {
     if _wrapper_installed_copy && [[ "$IMAGE" == "wealthdb/${NAME}:${WEALTHDB_IMAGE_TAG}" ]]; then
         _wrapper_lock_image
     fi
+    # An installed copy on a Mac runs its containers in an engine of its
+    # own, unless its config names the Docker that is there (ENGINE_KIND).
+    engine_resolve
     CONTAINER_NAME="$(_collector_envvar CONTAINER "$NAME")"
 
     HOST_SECRETS="$SECRETS_DIR"
@@ -266,10 +271,15 @@ _wrapper_fetch_image() {
     _wrapper_require_docker
     [[ "$IMAGE" == *@sha256:* ]] || _wrapper_stop_installed
     echo "$NAME: fetching this collector's image once (${IMAGE%@*}). The first one can take a few minutes." >&2
+    # A fetch runs no container: an engine of its own is kept from
+    # taking it for idle time.
+    engine_awake_start
     if ! docker pull "$IMAGE" >&2; then
+        engine_awake_stop
         echo "$NAME: the image could not be fetched. Check the network, then run this again." >&2
         exit 2
     fi
+    engine_awake_stop
     wealthdb_image_state "$IMAGE"
     if [[ "$IMAGE_STATE" != present ]]; then
         echo "$NAME: Docker fetched $IMAGE but does not list it." >&2
@@ -287,16 +297,35 @@ _wrapper_stop_installed() {
 
 # _wrapper_require_docker — stop, with status 2, when the answer of
 # wealthdb_image_state says there is no Docker to run or build with: no
-# docker program, or one that does not answer. Docker's own first line
-# follows the message, so the cause is not lost. Any other answer goes
-# on.
+# docker program, or one that does not answer. The message names the
+# command that mends it on this system, and runs none: on Linux those
+# of apt, of systemd and of the docker group, on a Mac Colima's.
+# Docker's own first line follows, so the cause is not lost. Any other
+# answer goes on. (An installed copy on a Mac starts an engine of its
+# own before it gets here, engine_ensure.)
 _wrapper_require_docker() {
+    local linux=
+    [[ "$(uname -s)" == Linux ]] && linux=1
     case "$IMAGE_STATE" in
         noclient)
             echo "$NAME: this collector runs in a container, and Docker is not installed." >&2
+            if [[ -n "$linux" ]]; then
+                echo "Install it, and let this user run it:" >&2
+                echo '    sudo apt install docker.io' >&2
+                echo '    sudo usermod -aG docker "$USER"' >&2
+                echo "Then log out and in again, and run this again." >&2
+            fi
             ;;
         down)
-            echo "$NAME: Docker does not answer. Start it, then run this again. With Colima: colima start" >&2
+            case "$linux:$DOCKER_ERROR" in
+                1:*"permission denied"*)
+                    echo "$NAME: this user may not use Docker. Add it to the docker group:" >&2
+                    echo '    sudo usermod -aG docker "$USER"' >&2
+                    echo "Then log out and in again, and run this again." >&2 ;;
+                1:*)
+                    echo "$NAME: Docker does not answer. Start it, then run this again: sudo systemctl start docker" >&2 ;;
+                *)  echo "$NAME: Docker does not answer. Start it, then run this again. With Colima: colima start" >&2 ;;
+            esac
             if [[ -n "$DOCKER_ERROR" ]]; then echo "    $DOCKER_ERROR" >&2; fi
             ;;
         *) return 0 ;;
@@ -312,6 +341,7 @@ _wrapper_require_docker() {
 # a registry by its name, which may belong to anyone. An installed copy
 # fetches the image its lock pins by digest (_wrapper_fetch_image).
 wrapper_require_image() {
+    engine_ensure
     wealthdb_image_state "$IMAGE"
     [[ "$IMAGE_STATE" == present ]] && return 0
     if _wrapper_installed_copy; then

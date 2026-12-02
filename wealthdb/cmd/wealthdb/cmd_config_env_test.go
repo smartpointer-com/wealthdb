@@ -123,6 +123,31 @@ func TestConfigEnvWebQuotesGoldPath(t *testing.T) {
 	}
 }
 
+// The lines a collector's wrapper reads (shared/wrappers/engine-lib.sh):
+// an omitted block is an engine of wealthdb's own, ten idle minutes.
+func TestConfigEnvContainersEmitsShellEnv(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		body string
+		want string
+	}{
+		{`{"gold_db": "/tmp/g.db", "default_currency": "USD", "silver_sources": [],
+		   "containers": {"engine": "existing", "idle_minutes": 0}}`,
+			"WEALTHDB_CONTAINERS_ENGINE=existing\nWEALTHDB_CONTAINERS_IDLE_MINUTES=0\n"},
+		{`{"gold_db": "/tmp/g.db", "default_currency": "USD", "silver_sources": []}`,
+			"WEALTHDB_CONTAINERS_ENGINE=own\nWEALTHDB_CONTAINERS_IDLE_MINUTES=10\n"},
+	}
+	for _, c := range cases {
+		var out, errb bytes.Buffer
+		if code := Run([]string{"-c", webTestCfg(t, c.body), "config-env", "containers"}, nil, &out, &errb); code != 0 {
+			t.Fatalf("exit %d, stderr=%s", code, errb.String())
+		}
+		if out.String() != c.want {
+			t.Errorf("config-env containers:\n%s\nwant:\n%s", out.String(), c.want)
+		}
+	}
+}
+
 func TestConfigEnvMCPEmitsShellEnv(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

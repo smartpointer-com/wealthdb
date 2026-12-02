@@ -27,6 +27,12 @@ has "it configures the native engine" '"./configure", "--engine=native", "--pref
 has "it installs from the main branch" 'head "https://github.com/smartpointer-com/wealthdb.git", branch: "main"' "$head"
 lacks "with no release, it names no archive" "archive/refs/tags" "$head"
 has "it names the first command to run" "wealthdb config" "$head"
+# Colima and Docker are no dependency: a setup with no collector that
+# runs in a container never downloads them (engine-lib.sh installs them
+# when the first one does, after asking).
+lacks "it depends on no Colima" 'depends_on "colima"' "$head"
+lacks "...and no Docker" 'depends_on "docker"' "$head"
+has "it says what a collector in a container will ask to install" "brew install colima docker" "$head"
 has "the build may add no module to go.sum" 'ENV["GOFLAGS"] = "-mod=readonly"' "$head"
 has "and downloads no other Go" 'ENV["GOTOOLCHAIN"] = "local"' "$head"
 

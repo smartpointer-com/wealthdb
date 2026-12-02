@@ -40,7 +40,8 @@ unset WEALTHDB_DATA_ROOT TESTCOL_SECRETS_DIR TESTCOL_DATA_DIR TESTCOL_DEBUG_DIR 
 # A fake `docker` that prints its argv (one item per line) and exits, so
 # wrapper_main's `exec docker run ...` is captured rather than really
 # launching a container. With STUB_NO_IMAGE it holds no image, and with
-# STUB_DOWN it is a Docker that does not answer, in two lines. With
+# STUB_DOWN it is a Docker that does not answer, in two lines, the first
+# one STUB_DOWN's own text unless that is 1. With
 # STUB_PULLED naming a file, a `pull` makes that file, and the image is
 # there once it exists; with STUB_PULL_FAILS a pull fails. When
 # STUB_CALLS names a file, the first two words of each call are appended
@@ -50,7 +51,11 @@ cat > "$TMP/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 if [[ -n "${STUB_CALLS:-}" ]]; then echo "${1:-} ${2:-}" >> "$STUB_CALLS"; fi
 if [[ -n "${STUB_DOWN:-}" ]]; then
-    echo "failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running" >&2
+    if [[ "$STUB_DOWN" == 1 ]]; then
+        echo "failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running" >&2
+    else
+        echo "$STUB_DOWN" >&2
+    fi
     echo "a second line of Docker's" >&2
     exit 1
 fi
@@ -72,6 +77,8 @@ cat > "$TMP/bin/lsof" <<'EOF'
 [[ " $* " == *" -iTCP:5900 "* ]]
 EOF
 chmod +x "$TMP/bin/docker" "$TMP/bin/lsof"
+# The system is a Mac wherever the test runs; a case names another.
+stub_uname "$TMP/bin"
 
 # docker_argv [args...]: drive wrapper_main for a representative browser
 # collector with args (default: login), from a working dir under $TMP,
@@ -218,6 +225,20 @@ stopped "Docker down" "nocol: Docker does not answer. Start it, then run this ag
 stopped "no docker program" "nocol: this collector runs in a container, and Docker is not installed." STUB_NO_CLIENT=1
 stopped "no docker program, whatever a Docker would say" \
     "nocol: this collector runs in a container, and Docker is not installed." STUB_NO_CLIENT=1 STUB_DOWN=1
+# On Linux the message names the commands that mend it, and runs none.
+stopped "Linux, Docker down" "nocol: Docker does not answer. Start it, then run this again: sudo systemctl start docker
+    failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running" \
+    STUB_OS=Linux STUB_DOWN=1
+stopped "Linux, a user outside the docker group" 'nocol: this user may not use Docker. Add it to the docker group:
+    sudo usermod -aG docker "$USER"
+Then log out and in again, and run this again.
+    permission denied while trying to connect to the docker API at unix:///var/run/docker.sock' \
+    STUB_OS=Linux STUB_DOWN="permission denied while trying to connect to the docker API at unix:///var/run/docker.sock"
+stopped "Linux, no docker program" 'nocol: this collector runs in a container, and Docker is not installed.
+Install it, and let this user run it:
+    sudo apt install docker.io
+    sudo usermod -aG docker "$USER"
+Then log out and in again, and run this again.' STUB_OS=Linux STUB_NO_CLIENT=1
 
 echo "wrapper-lib, an installed copy:"
 # An installed copy has the wrappers and no Makefile.
