@@ -281,5 +281,58 @@ wait
 [[ "$rc" == 0 ]] && ok "the second waits for the first one's start, then runs" || bad "exit $rc: $out"
 [[ -z "$(calls 'colima start')" ]] && ok "...and starts nothing itself" || bad "it started: $(calls 'colima start')"
 
+echo "wealthdb-collect status:"
+mkdir -p "$INST/bin" "$CHK/bin"
+cp "$HERE/../../../bin/wealthdb-collect" "$INST/bin/"
+cp "$HERE/../../../bin/wealthdb-collect" "$CHK/bin/"
+status() {  # status [ENV...] -- [TREE]: wealthdb-collect status in TREE (the installed copy)
+    local -a env=()
+    while [[ "$1" != -- ]]; do env+=("$1"); shift; done
+    shift
+    (
+        export PATH="$BIN:/usr/bin:/bin" HOME="$TMP/home" XDG_CACHE_HOME="$TMP/xdgcache" \
+            XDG_DATA_HOME="$TMP/xdgdata" XDG_CONFIG_HOME="$TMP/xdgconfig" ${env[@]+"${env[@]}"}
+        "${1:-$INST}/bin/wealthdb-collect" status 2>&1
+    )
+}
+reset tools running made
+out="$(status --)"; rc=$?
+[[ "$rc" == 0 ]] && ok "an engine that runs: status 0" || bad "exit $rc: $out"
+has "...naming the engine and its state" "Container engine: wealthdb's own (Colima profile wealthdb), running." "$out"
+has "...and when it stops" "It starts with the next collector that needs it, and stops after 10 idle minutes." "$out"
+has "...with the image of the lock, fetched" "  testcol        fetched" "$out"
+has "...asked of the engine's own Docker" "docker image inspect registry.example/owner/wealthdb-testcol@sha256" "$(calls docker)"
+[[ -z "$(grep '^docker' "$STUB_LOG" | grep -v "@$SOCK")" ]] && ok "...at its socket" || bad "a call elsewhere: $(calls docker)"
+reset tools running made
+out="$(STUB_NO_IMAGE=1 status --)"
+has "an image not fetched yet says so" "  testcol        not yet" "$out"
+reset tools made
+out="$(status WEALTHDB_ENGINE_IDLE_MINUTES=0 --)"; rc=$?
+[[ "$rc" == 0 ]] && has "an engine that is stopped" "Container engine: wealthdb's own (Colima profile wealthdb), stopped." "$out" || bad "exit $rc: $out"
+has "...that never stops by itself, with 0 minutes" "and never stops by itself." "$out"
+has "...lists no image" "Images: listed when the engine runs." "$out"
+[[ -z "$(calls 'colima start')" && -z "$(calls 'docker')" ]] && ok "...and starts nothing" || bad "status started: $(cat "$STUB_LOG")"
+reset tools
+out="$(status --)"
+has "an engine not made yet" "Container engine: wealthdb's own (Colima profile wealthdb), not made yet." "$out"
+reset
+out="$(status --)"; rc=$?
+[[ "$rc" == 0 ]] && has "Colima and Docker not installed" "Container engine: wealthdb's own, not installed yet." "$out" || bad "exit $rc: $out"
+has "...naming what the first collector asks to install" "brew install colima docker" "$out"
+reset tools running made
+rm "$CHK/images.lock"
+out="$(status -- "$CHK")"
+has "a checkout: the Docker of this computer" "Container engine: the Docker of this computer, answering." "$out"
+lacks "...and without a lock, no images" "Images" "$out"
+[[ -z "$(calls colima)" ]] && ok "...with Colima not asked" || bad "colima: $(calls colima)"
+reset tools running made
+out="$(status STUB_CFG_ENGINE=existing --)"
+has "a copy whose config says existing: the Docker of this computer" "the Docker of this computer, answering." "$out"
+has "...and the lock's images, from that Docker" "  testcol        fetched" "$out"
+[[ -z "$(grep '^docker' "$STUB_LOG" | grep -v "@default")" ]] && ok "...at its usual socket" || bad "a call elsewhere: $(calls docker)"
+reset running made
+out="$(status STUB_CFG_ENGINE=existing --)"
+has "...and no Docker at all" "Container engine: the Docker of this computer, not installed." "$out"
+
 echo
 summary "engine tests"

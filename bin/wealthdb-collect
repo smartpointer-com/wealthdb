@@ -5,6 +5,7 @@
 #   wealthdb-collect <source> <login|download|load|prune> [flags]
 #   wealthdb-collect dedup [--data-dir <root>] [--source <name>]
 #   wealthdb-collect list
+#   wealthdb-collect status
 #   wealthdb-collect describe <source>...
 #
 # subcommands:
@@ -25,6 +26,9 @@
 #              subtree under --data-dir (or one --source). Preview with
 #              --dry-run.
 #   list       list the available sources
+#   status     (top-level) the container engine this copy runs its
+#              collectors in, its state, and which of their images are
+#              fetched. It starts nothing.
 #   describe   (top-level) print each named source's declaration, its
 #              collector.py, as one JSON object per line: what its download
 #              signs in with, whether it runs with no one there
@@ -107,6 +111,16 @@ case "${1:-}" in
         ;;
     list)
         list_collectors
+        exit 0
+        ;;
+    status)
+        # The engine library reads the setting through the engine
+        # launcher, as a wrapper does (engine_resolve).
+        _WRAPPER_ROOT="$REPO" NAME=wealthdb-collect
+        # shellcheck disable=SC1091
+        . "$REPO/shared/wrappers/engine-lib.sh"
+        engine_resolve
+        engine_status
         exit 0
         ;;
     describe)

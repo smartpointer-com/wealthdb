@@ -257,3 +257,51 @@ engine_ensure() {
     export DOCKER_HOST="$sock"
     engine_mark
 }
+
+# engine_status — print, for `wealthdb-collect status`, the container
+# engine this copy runs its collectors in and its state, then each
+# image of the copy's images.lock as fetched or not. It starts nothing:
+# an own engine that does not run lists no images.
+engine_status() {
+    local sock= state lock="$_WRAPPER_ROOT/images.lock" name ref rest
+    if [[ "$ENGINE_KIND" == own ]]; then
+        if ! command -v colima >/dev/null 2>&1 || ! command -v docker >/dev/null 2>&1; then
+            echo "Container engine: wealthdb's own, not installed yet."
+            echo "  The first collector that runs in a container asks to install it: brew install colima docker"
+            return 0
+        fi
+        if sock="$(_engine_socket)"; then
+            state=running
+        elif colima list 2>/dev/null | awk -v p="$ENGINE_PROFILE" '$1 == p { found = 1 } END { exit !found }'; then
+            state=stopped
+        else
+            state="not made yet"
+        fi
+        echo "Container engine: wealthdb's own (Colima profile $ENGINE_PROFILE), $state."
+        if [[ "$ENGINE_IDLE_MIN" -gt 0 ]]; then
+            echo "  It starts with the next collector that needs it, and stops after $ENGINE_IDLE_MIN idle minutes."
+        else
+            echo "  It starts with the next collector that needs it, and never stops by itself."
+        fi
+    elif ! command -v docker >/dev/null 2>&1; then
+        echo "Container engine: the Docker of this computer, not installed."
+    elif docker info >/dev/null 2>&1; then
+        echo "Container engine: the Docker of this computer, answering."
+    else
+        echo "Container engine: the Docker of this computer, not answering."
+    fi
+    [[ -f "$lock" ]] || return 0
+    if [[ "$ENGINE_KIND" == own && "$state" != running ]]; then
+        echo "Images: listed when the engine runs."
+        return 0
+    fi
+    echo "Images, fetched once at a collector's first run:"
+    while read -r name ref rest; do
+        [[ -n "$name" && "$ref" == *@sha256:* ]] || continue
+        if DOCKER_HOST="${sock:-${DOCKER_HOST:-}}" docker image inspect "$ref" >/dev/null 2>&1; then
+            printf '  %-14s fetched\n' "$name"
+        else
+            printf '  %-14s not yet\n' "$name"
+        fi
+    done < <(sed -e 's/#.*//' "$lock")
+}

@@ -1192,8 +1192,9 @@ does this.
   line. The first start takes about a minute, a later one seconds.
 - **It leaves other Docker work alone.** The wrapper's Docker calls go
   to the engine's own socket. The active Docker context and the ssh
-  config stay as they are. To look into it:
-  `docker --context colima-wealthdb ps`.
+  config stay as they are. `wealthdb-collect status` says whether it
+  runs and which images it holds; `docker --context colima-wealthdb ps`
+  shows its containers.
 - **It stops by itself.** A timer inside the machine powers it off
   when no container has run, and no verb has begun, for 10 minutes.
 - **It installs what it needs after asking.** When Colima or Docker is

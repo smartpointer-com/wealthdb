@@ -297,17 +297,44 @@ bronze → silver → gold model.
 
 ## Getting started
 
-Needs `git`, `make`, Docker and Python 3.10 or newer, on macOS or
-Linux. No Go toolchain: the engine builds inside its container. The
-engine, the dashboards and the MCP server can also run as programs on
-the computer, with Docker left to the collectors that run in a
-container: [wealthdb/docs/NATIVE.md](wealthdb/docs/NATIVE.md).
+There are three ways to install wealthdb. Each one gives the two
+commands, `wealthdb` and `wealthdb-collect`.
+
+**On a Mac with Apple silicon**, with [Homebrew](https://brew.sh):
+
+```sh
+brew install smartpointer-com/tap/wealthdb
+```
+
+**On Ubuntu 22.04, 24.04 or 26.04 (x86-64)**, with the package of the
+[latest release](https://github.com/smartpointer-com/wealthdb/releases/latest):
+
+```sh
+sudo apt install ./wealthdb_<version>_amd64.deb
+```
+
+Both run the engine, the dashboards and the MCP server as programs on
+the computer, with no Docker. A collector that signs in with a browser
+runs in a container. On a Mac, wealthdb starts a small container engine
+of its own for them, and asks once to install Colima and Docker when
+they are missing. On Ubuntu, such a collector needs Docker
+(`sudo apt install docker.io`, and the user in the `docker` group).
+
+**From a checkout**, to develop or to run the newest code. Needs
+`git`, `make`, Docker and Python 3.10 or newer, on macOS or Linux. No
+Go toolchain: the engine builds inside its container. The engine, the
+dashboards and the MCP server can run as programs on the computer here
+too: [wealthdb/docs/NATIVE.md](wealthdb/docs/NATIVE.md).
 
 ```sh
 git clone <this repo> && cd wealthdb
 make all                          # build the engine, the dashboards and every collector
 make install                      # put wealthdb and wealthdb-collect on PATH (~/.local/bin)
+```
 
+Then, whichever way it was installed:
+
+```sh
 wealthdb config                   # pick the currency and the banks; each answer is saved at once
 wealthdb init                     # create the gold database
 wealthdb-collect viac login       # the collect commands the setup names, here for VIAC
