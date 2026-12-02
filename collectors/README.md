@@ -1160,7 +1160,9 @@ holds the collector's folder at `/app`.
   built and not tested there.
 - The release check (`.github/workflows/release-check.yml`, run with a
   version) builds them on x86-64 and arm64 and pushes
-  `ghcr.io/<owner>/wealthdb-<name>:<version>`, one index of both.
+  `ghcr.io/<owner>/wealthdb-<name>:<version>`, one index of both. It
+  refuses a version that is tagged already, so the images of a release
+  never change.
 - [`shared/release/lock.py`](../shared/release/lock.py) writes the
   release's `images.lock`: one line per collector, its image pinned by
   digest. The Debian package holds it. The Homebrew formula installs it

@@ -9,7 +9,8 @@
 #   1. the commit: main as GitHub has it, nothing changed here, the notes
 #      written, the version past the last tag;
 #   2. the release check passed on that commit with the version
-#      (.github/workflows/release-check.yml), started by a person;
+#      (.github/workflows/release-check.yml), started by a person, or by
+#      this walk when it has a token;
 #   3. each collector's image of the release is public on GHCR;
 #   4. the signed tag vVERSION;
 #   5. the Debian package and images.lock, both the release check's own
@@ -22,12 +23,19 @@
 # --wait waits for a release check that is running, instead of stopping,
 # and for GitHub's API when it cannot be read.
 #
+# With a token the walk offers to start the release check itself and to
+# run its failed jobs again, and saves the log of each job that failed
+# to RELEASE_OUT/vVERSION/release-check. The token is a fine-grained one
+# of the repository with "Actions: read and write" and no right to its
+# contents: it cannot push, so each push stays with a person.
+#
 # The folders come from ${XDG_CONFIG_HOME:-~/.config}/wealthdb-release.cfg
 # (WEALTHDB_RELEASE_CFG names another), bash with one assignment each:
 #   RELEASE_NOTES=DIR   the notes of each release, DIR/vVERSION.md
 #   RELEASE_OUT=DIR     each release's files, built into DIR/vVERSION,
 #                       under the home folder, which Docker's VM shares
 #   RELEASE_TAP=DIR     a checkout of the tap, smartpointer-com/homebrew-tap
+#   RELEASE_TOKEN=FILE  the token, alone in a file of mode 0600; optional
 #
 # Exit status: 0 when the release is out, or the run stopped at a step
 # that needs a person; 1 when a step failed; 2 a usage error.
@@ -36,9 +44,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO=smartpointer-com/wealthdb
 OWNER=smartpointer-com
-# --wait asks every 5 minutes: two requests each time, well within the
-# 60 an hour GitHub's API grants an address without a sign-in.
-POLL_S="${WEALTHDB_RELEASE_POLL_S:-300}"
+# --wait asks every 5 minutes without a token: two requests each time,
+# well within the 60 an hour GitHub's API grants an address without a
+# sign-in. A token's 5,000 an hour allow every minute.
+POLL_S="${WEALTHDB_RELEASE_POLL_S:-}"
 # shellcheck source=../wrappers/envfile-lib.sh
 . "$ROOT/shared/wrappers/envfile-lib.sh"
 
@@ -84,6 +93,11 @@ wealthdb_source_bash "$cfg" || fail "$cfg is no bash that parses"
 for k in RELEASE_NOTES RELEASE_OUT RELEASE_TAP; do
     [[ -n "${!k:-}" ]] || fail "$cfg sets no $k"
 done
+if [[ -n "${RELEASE_TOKEN:-}" ]]; then
+    export WEALTHDB_GITHUB_TOKEN_FILE="$RELEASE_TOKEN"
+    : "${POLL_S:=60}"
+fi
+: "${POLL_S:=300}"
 NOTES="$RELEASE_NOTES/$TAG.md"
 OUT="$RELEASE_OUT/$TAG"
 DEB="$OUT/wealthdb_${VERSION}_amd64.deb"
@@ -109,35 +123,58 @@ fi
 done_ "$TAG is $(g rev-parse --short "$commit"); notes $NOTES"
 
 step "2. the release check"
+github() { py "$ROOT/shared/release/github.py" "$@"; }
+# start_check LINE...: the check is to be started. With a token the walk
+# offers to, and returns once the run is there; else it stops with LINEs
+# and where a person starts it.
+start_check() {
+    if [[ -z "${RELEASE_TOKEN:-}" ]]; then
+        stop "$@" "Start it: https://github.com/$REPO/actions/workflows/release-check.yml" \
+            "Run workflow, on main, with the version $VERSION."
+    fi
+    [[ $# -eq 0 ]] || printf '    %s\n' "$@"
+    ask "Start the release check of $TAG on GitHub?" || stop "The release check is not started."
+    started="$(github start "$commit" "$VERSION")" || fail "the release check could not be started"
+    echo "    started: ${started#run }"
+}
 while :; do
-    if ! report="$(py "$ROOT/shared/release/github.py" check "$commit")"; then
+    rc=0
+    report="$(github check "$commit")" || rc=$?
+    if [[ "$rc" == 4 ]]; then
         [[ -n "$WAIT" ]] || fail "GitHub's API could not be read"
         echo "    GitHub's API could not be read; asking again in ${POLL_S} s"
         sleep "$POLL_S"
         continue
     fi
+    [[ "$rc" == 0 ]] || fail "the release check could not be looked up"
     url="$(sed -n 's/^run //p' <<<"$report")"
     if [[ "$report" == none ]]; then
-        stop "Start it: https://github.com/$REPO/actions/workflows/release-check.yml" \
-            "Run workflow, on main, with the version $VERSION."
+        start_check
+        continue
     fi
     # A job's name may hold spaces ("images (amd64, ...)"): its state is
     # the line's last word.
     failed="$(sed -n 's/ failed$//p' <<<"$report" | paste -sd ';' -)"
-    [[ -z "$failed" ]] || fail "the release check failed ($failed): $url"
+    if [[ -n "$failed" ]]; then
+        [[ -n "${RELEASE_TOKEN:-}" ]] || fail "the release check failed ($failed): $url"
+        echo "    failed ($failed): $url"
+        github logs "$commit" "$OUT/release-check" | sed 's/^/    /' || true
+        ask "Run the failed jobs again?" || fail "the release check failed ($failed): $url"
+        github rerun "$commit" || fail "the failed jobs could not be run again"
+        continue
+    fi
     if grep -q ' running$' <<<"$report"; then
         [[ -n "$WAIT" ]] || stop "It is running: $url" "Or run this with --wait."
         echo "    running; asking again in ${POLL_S} s"
         sleep "$POLL_S"
         continue
     fi
+    if grep -q ' skipped$' <<<"$report" || ! ci="$(py "$ROOT/shared/deb/ci-sums.py" "$commit" "$VERSION" 2>/dev/null)"; then
+        start_check "It ran without the version $VERSION: $url"
+        continue
+    fi
     break
 done
-if grep -q ' skipped$' <<<"$report" || ! ci="$(py "$ROOT/shared/deb/ci-sums.py" "$commit" "$VERSION" 2>/dev/null)"; then
-    stop "It ran without the version $VERSION: $url" \
-        "Start it again: https://github.com/$REPO/actions/workflows/release-check.yml" \
-        "Run workflow, on main, with the version $VERSION."
-fi
 done_ "passed: $url"
 
 step "3. the images on GHCR"

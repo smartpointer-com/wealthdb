@@ -243,6 +243,8 @@ root, no `cd`-ing into subdirectories:
   beyond CI, which take too long for every push. It runs when started by
   hand (Actions, Run workflow) on the commit to be tagged, and a tag
   waits for it to pass. Its jobs:
+  - `version`: the run's version checked first. A version that is
+    tagged already stops the run, as a release's images do not change;
   - `native`: the native engine built and walked end to end on Linux
     (`make test-native`);
   - `native-macos`: the native engine built and tested on a Mac, then
@@ -261,7 +263,9 @@ root, no `cd`-ing into subdirectories:
   to the Homebrew formula. Each run goes on from the first step not
   done, and stops with what to do at a step a person takes (start the
   check, publish the release). It signs the tag and the tap's commit,
-  and asks before each push (`--help`).
+  and asks before each push (`--help`). With a token that may run the
+  repository's Actions and cannot push, it starts the check itself after
+  asking, and saves the log of a job that failed.
 - `make build-<name>` / `make test-<name>` — one component (the
   gold engine is `wealthdb`; e.g. `make test-wealthdb`).
 - `make update` — bring deps forward (host venvs, Go modules, base

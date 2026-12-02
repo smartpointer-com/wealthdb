@@ -2,6 +2,10 @@
 # Actions, "release-check", Run workflow, on the commit to be tagged.
 # They take up to an hour, too long for every push. Each tests the
 # native engine (wealthdb/docs/NATIVE.md):
+#   - version: whether the run may use its version
+#     (shared/release/check-version.sh). One of another shape than
+#     1.2.3, or one that is tagged already, stops the image jobs and the
+#     deb job before they build: a release's images do not change;
 #   - native: in the container `make test-native` builds, on Linux: the
 #     suites that need no Docker, then an install to a prefix, a Debian
 #     package of it with its files checked, and a walk end to end with
@@ -13,7 +17,8 @@
 #   - images, with a version only: each collector that runs in a
 #     container, built with its code inside (make release-images) and
 #     tested inside, on GitHub's x86-64 and arm64 runners, then pushed to
-#     GHCR as ghcr.io/<owner>/wealthdb-<name>:<version>-<arch>;
+#     GHCR as ghcr.io/<owner>/wealthdb-<name>:<version>-<arch>. A call
+#     to the registry that fails is made again (shared/release/ghcr-lib.sh);
 #   - images-index: the two joined into ghcr.io/<owner>/wealthdb-<name>:
 #     <version>, one index of both architectures;
 #   - deb: the Debian package built on x86-64 (shared/deb/build.sh) and
@@ -43,6 +48,19 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check
+        env:
+          VERSION: ${{ inputs.version }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: shared/release/check-version.sh "$VERSION" "$REPO"
+
   # The Go tests are the go jobs' on this toolchain already, so the
   # suites here are the ones that go through the launcher and the server
   # scripts.
@@ -102,6 +120,7 @@ jobs:
   # The architectures an install runs: Colima's VM on a Mac with Apple
   # silicon is arm64, and the Debian package is for x86-64.
   images:
+    needs: version
     if: inputs.version != ''
     strategy:
       fail-fast: false
@@ -136,12 +155,13 @@ jobs:
           ACTOR: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          . shared/release/ghcr-lib.sh
+          ghcr_login
           for f in collectors/*/Dockerfile; do
               name="$(basename "$(dirname "$f")")"
               ref="ghcr.io/$OWNER/wealthdb-$name:$VERSION-$ARCH"
               docker tag "wealthdb/$name:ci-release" "$ref"
-              docker push --quiet "$ref"
+              ghcr_retry docker push --quiet "$ref"
           done
           docker logout ghcr.io
 
@@ -163,17 +183,18 @@ jobs:
           ACTOR: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          . shared/release/ghcr-lib.sh
+          ghcr_login
           for f in collectors/*/Dockerfile; do
               repo="ghcr.io/$OWNER/wealthdb-$(basename "$(dirname "$f")")"
-              docker buildx imagetools create -t "$repo:$VERSION" "$repo:$VERSION-amd64" "$repo:$VERSION-arm64"
+              ghcr_retry docker buildx imagetools create -t "$repo:$VERSION" "$repo:$VERSION-amd64" "$repo:$VERSION-arm64"
           done
           docker logout ghcr.io
 
   # Without a version no image is built, and the package holds no lock.
   deb:
-    needs: images-index
-    if: ${{ !cancelled() && (needs.images-index.result == 'success' || inputs.version == '') }}
+    needs: [version, images-index]
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.images-index.result == 'success' || inputs.version == '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -190,7 +211,9 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python3 -I shared/release/lock.py "$VERSION" "$OWNER" > "$HOME/images.lock"
+          . shared/release/ghcr-lib.sh
+          lock() { python3 -I shared/release/lock.py "$VERSION" "$OWNER" > "$HOME/images.lock"; }
+          ghcr_retry lock
           cat "$HOME/images.lock"
       # The engine states the release it is built from, by the tag that
       # git's archive describes (wealthdb/.archive-version), and the tag
@@ -201,17 +224,8 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          case "$VERSION" in
-              *[!0-9.]* | .* | *. | *..*) echo "::error::'$VERSION' is no version such as 1.2.3"; exit 1 ;;
-          esac
-          # A run on the tag itself has it already.
-          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
-              [ "$(git rev-parse "v$VERSION^{commit}")" = "$(git rev-parse HEAD)" ] ||
-                  { echo "::error::v$VERSION is another commit"; exit 1; }
-          else
-              git -c user.name="release check" -c user.email=check@example.invalid \
-                  tag -a -m "v$VERSION" "v$VERSION" HEAD
-          fi
+          git -c user.name="release check" -c user.email=check@example.invalid \
+              tag -a -m "v$VERSION" "v$VERSION" HEAD
       - name: Build
         env:
           VERSION: ${{ inputs.version || '0.0.0' }}

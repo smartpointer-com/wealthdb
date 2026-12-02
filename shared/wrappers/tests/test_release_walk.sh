@@ -8,6 +8,9 @@
 #     that needs a person with what to do: start the release check, run
 #     it again with the version, make an image public, publish the
 #     release; with --wait it waits for a release check that runs;
+#   - with a token it starts the check and runs failed jobs again, each
+#     after a yes, and saves a failed job's log; the token reaches the
+#     API alone, and no output;
 #   - a failed job, a release that differs from the files, a checkout
 #     with changes or off main, a version not past the last tag, no
 #     notes and no config each fail the run;
@@ -107,7 +110,11 @@ export WEALTHDB_RELEASE_CFG="$TMP/release.cfg" WEALTHDB_RELEASE_POLL_S=0
 : > "$STUB_CALLS"
 
 # The API: release-check's runs from runs.json, a run's jobs from
-# jobs-ID.json, a release from release-TAG.json, else 404.
+# jobs-ID.json, a release from release-TAG.json, main from main.json, a
+# job's log by a redirect to /blob/ID, which is log-ID.txt; else 404. A
+# request to start the check or to run failed jobs again does what the
+# test wrote as FILE.next: each becomes FILE. With a file "refuse" it is
+# refused. Every request is noted in "requests", with its token.
 python3 -I - "$TMP/api" > "$TMP/port" <<'PY' &
 import http.server, os, re, socketserver, sys
 api = sys.argv[1]
@@ -115,15 +122,28 @@ R = "/repos/smartpointer-com/wealthdb"
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+    def note(self, body=b""):
+        with open(os.path.join(api, "requests"), "a") as f:
+            f.write(f"{self.command} {self.path.split('?')[0]} auth={self.headers.get('Authorization', '-')} {body.decode()}\n")
     def do_GET(self):
         path = self.path.split("?")[0]
+        self.note()
         name = ""
         if path == R + "/actions/workflows/release-check.yml/runs":
             name = "runs.json"
+        elif path == R + "/branches/main":
+            name = "main.json"
         elif m := re.fullmatch(R + r"/actions/runs/(\d+)/jobs", path):
             name = f"jobs-{m.group(1)}.json"
         elif m := re.fullmatch(R + r"/releases/tags/(v[0-9.]+)", path):
             name = f"release-{m.group(1)}.json"
+        elif m := re.fullmatch(R + r"/actions/jobs/(\d+)/logs", path):
+            self.send_response(302)
+            self.send_header("Location", f"/blob/{m.group(1)}")
+            self.end_headers()
+            return
+        elif m := re.fullmatch(r"/blob/(\d+)", path):
+            name = f"log-{m.group(1)}.txt"
         f = os.path.join(api, name)
         if not name or not os.path.exists(f):
             self.send_error(404)
@@ -133,6 +153,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+    def do_POST(self):
+        self.note(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        if not re.fullmatch(R + r"/actions/(workflows/release-check.yml/dispatches|runs/\d+/rerun-failed-jobs)", self.path):
+            self.send_error(404)
+        elif os.path.exists(os.path.join(api, "refuse")):
+            self.send_error(403)
+        else:
+            for name in os.listdir(api):
+                if name.endswith(".next"):
+                    os.replace(os.path.join(api, name), os.path.join(api, name[:-5]))
+            self.send_response(204)
+            self.end_headers()
 # socketserver's server: http.server's looks up the host's name first,
 # which takes seconds on some Macs.
 srv = socketserver.TCPServer(("127.0.0.1", 0), Handler)
@@ -150,14 +182,14 @@ runs() {  # runs JOB=STATE...: one run of the release check with these jobs
     python3 -I - "$TMP/api/jobs-7.json" "$@" <<'PY'
 import json, sys
 jobs = []
-for a in sys.argv[2:]:
+for n, a in enumerate(sys.argv[2:], 1):
     name, state = a.rsplit("=", 1)
-    jobs.append({"name": name, "status": "in_progress" if state == "running" else "completed",
+    jobs.append({"id": n, "name": name, "status": "in_progress" if state == "running" else "completed",
                  "conclusion": {"running": None}.get(state, state)})
 json.dump({"jobs": jobs}, open(sys.argv[1], "w"))
 PY
 }
-passed() { runs native=success native-macos=success "images (amd64, ubuntu-24.04)=success" \
+passed() { runs version=success native=success native-macos=success "images (amd64, ubuntu-24.04)=success" \
     "images (arm64, ubuntu-24.04-arm)=success" images-index=success deb=success; }
 published() {  # published DEB_SUM: the release, its .deb of that sum
     python3 -I - "$TMP/api/release-v1.2.3.json" "$1" "$STUB_LOCK" <<'PY'
@@ -205,6 +237,101 @@ has "a run without the version is started again" "It ran without the version 1.2
 passed
 out="$(STUB_CI_FAIL=1 walk 1.2.3 </dev/null)"
 has "...and so is one whose package is of another version" "It ran without the version 1.2.3" "$out"
+
+echo "with a token:"
+printf 't0ken-of-the-test\n' > "$TMP/token" && chmod 600 "$TMP/token"
+{ cat "$TMP/release.cfg"; printf 'RELEASE_TOKEN=%s\n' "$TMP/token"; } > "$TMP/token.cfg"
+twalk() { WEALTHDB_RELEASE_CFG="$TMP/token.cfg" WEALTHDB_GITHUB_LISTED_S=0 walk "$@"; }
+requests() { grep -E "^$1 " "$TMP/api/requests" 2>/dev/null; }
+next_run8() {  # what a start brings: run 8, its one job running
+    printf '{"workflow_runs": [{"id": 8, "html_url": "https://example.invalid/run/8"}]}\n' > "$TMP/api/runs.json.next"
+    printf '{"jobs": [{"id": 1, "name": "deb", "status": "in_progress", "conclusion": null}]}\n' > "$TMP/api/jobs-8.json"
+}
+printf '{"workflow_runs": []}\n' > "$TMP/api/runs.json"
+printf '{"commit": {"sha": "%s"}}\n' "$C" > "$TMP/api/main.json"
+: > "$TMP/api/requests"
+out="$(twalk 1.2.3 <<<"n")"; rc=$?
+[ "$rc" = 0 ] && ok "no run yet: the walk offers to start it, and a no stops it" || bad "exit $rc: $out"
+has "...asking first" "Start the release check of v1.2.3 on GitHub? [y/N]" "$out"
+has "...and saying so" "The release check is not started." "$out"
+[ -z "$(requests POST)" ] && ok "...with nothing started" || bad "a no started: $(requests POST)"
+next_run8
+out="$(twalk 1.2.3 <<<"y")"; rc=$?
+[ "$rc" = 0 ] && ok "a yes starts it" || bad "exit $rc: $out"
+has "...on main, with the version" \
+    'POST /repos/smartpointer-com/wealthdb/actions/workflows/release-check.yml/dispatches auth=Bearer t0ken-of-the-test {"ref": "main", "inputs": {"version": "1.2.3"}}' \
+    "$(requests POST)"
+has "...naming the run GitHub lists for it" "started: https://example.invalid/run/8" "$out"
+has "...which the walk then finds running" "It is running: https://example.invalid/run/8" "$out"
+lacks "...and the token is in no output" "t0ken" "$out"
+[ -z "$(grep -v 'auth=Bearer t0ken-of-the-test' "$TMP/api/requests")" ] &&
+    ok "every read is sent with the token too" || bad "a request without it: $(cat "$TMP/api/requests")"
+# The check runs on main as GitHub has it: a main that moved on starts none.
+printf '{"workflow_runs": []}\n' > "$TMP/api/runs.json"
+printf '{"commit": {"sha": "%s"}}\n' "$(printf '0%.0s' $(seq 40))" > "$TMP/api/main.json"
+: > "$TMP/api/requests"
+out="$(twalk 1.2.3 <<<"y")"; rc=$?
+[ "$rc" = 1 ] && has "a main that moved on starts none" "main on GitHub is 00000000" "$out" || bad "exit $rc: $out"
+[ -z "$(requests POST)" ] && ok "...and nothing is asked of GitHub" || bad "started: $(requests POST)"
+printf '{"commit": {"sha": "%s"}}\n' "$C" > "$TMP/api/main.json"
+touch "$TMP/api/refuse"
+out="$(twalk 1.2.3 <<<"y")"; rc=$?
+[ "$rc" = 1 ] && has "a token GitHub refuses fails the walk" "GitHub refuses the token (HTTP 403)" "$out" ||
+    bad "exit $rc: $out"
+has "...saying what it needs" '"Actions: read and write"' "$out"
+rm "$TMP/api/refuse"
+# A failed job: its log is saved, and what it says went wrong prints:
+# each line with FAIL, and the lines that end at its first error. The
+# log lies in storage, where the token does not go.
+runs native=success deb=failure images-index=skipped
+{
+    printf '2026-01-02T03:04:05.0000001Z %s\n' '  ok   a case that passed' '  FAIL a case that did not'
+    for n in $(seq 12); do printf '2026-01-02T03:04:06.0000001Z a line of the build, %s\n' "$n"; done
+    printf '2026-01-02T03:04:07.0000001Z %s\n' 'Error response from daemon: EOF' \
+        '##[error]Process completed with exit code 1.' 'Post job cleanup.'
+} > "$TMP/api/log-2.txt"
+: > "$TMP/api/requests"
+out="$(twalk 1.2.3 <<<"n")"; rc=$?
+[ "$rc" = 1 ] && ok "a failed job still fails the walk on a no" || bad "exit $rc: $out"
+has "...naming it and the run" "failed (deb): https://example.invalid/run/7" "$out"
+has "...and where its log is" "deb: $TMP/out/v1.2.3/release-check/deb.log" "$out"
+has "...with the case that failed" "  FAIL a case that did not" "$out"
+lacks "...not one that passed" "a case that passed" "$out"
+has "...the lines before its first error" "Error response from daemon: EOF" "$out"
+has "...ten with it, at most" "a line of the build, 5" "$out"
+lacks "...so none further up" "a line of the build, 4" "$out"
+has "...and the error" "##[error]Process completed with exit code 1." "$out"
+lacks "...and none after it" "Post job cleanup" "$out"
+lacks "...nor a time stamp" "2026-01-02T" "$out"
+cmp -s "$TMP/api/log-2.txt" "$TMP/out/v1.2.3/release-check/deb.log" && ok "the whole log is saved" || bad "the saved log differs"
+has "the API is asked for the log with the token" \
+    "GET /repos/smartpointer-com/wealthdb/actions/jobs/2/logs auth=Bearer t0ken-of-the-test" "$(requests GET)"
+has "...and the storage it redirects to without" "GET /blob/2 auth=- " "$(requests GET)"
+has "the walk offers to run the failed jobs again" "Run the failed jobs again? [y/N]" "$out"
+[ -z "$(requests POST)" ] && ok "...and a no runs none" || bad "a no ran: $(requests POST)"
+printf '{"workflow_runs": [{"id": 7, "run_attempt": 2, "html_url": "https://example.invalid/run/7"}]}\n' > "$TMP/api/runs.json.next"
+printf '{"jobs": [{"id": 5, "name": "deb", "status": "in_progress", "conclusion": null}]}\n' > "$TMP/api/jobs-7.json.next"
+out="$(twalk 1.2.3 <<<"y")"; rc=$?
+[ "$rc" = 0 ] && ok "a yes runs them again" || bad "exit $rc: $out"
+has "...of that run" \
+    "POST /repos/smartpointer-com/wealthdb/actions/runs/7/rerun-failed-jobs auth=Bearer t0ken-of-the-test" "$(requests POST)"
+has "...and the walk finds the new attempt running" "It is running: https://example.invalid/run/7" "$out"
+# A run without the version: the walk offers to start one with it.
+runs native=success "images (amd64, ubuntu-24.04)=skipped" deb=success
+next_run8
+out="$(twalk 1.2.3 <<<"y")"
+has "a run without the version: the walk says so" "It ran without the version 1.2.3: https://example.invalid/run/7" "$out"
+has "...and starts one with it on a yes" "started: https://example.invalid/run/8" "$out"
+# A token file that others can read is not used.
+chmod 644 "$TMP/token"
+out="$(twalk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a token file that others can read is refused" "can be read by others: chmod 600 it" "$out" ||
+    bad "exit $rc: $out"
+chmod 600 "$TMP/token"
+out="$(cd "$TMP" && python3 -I "$T/shared/release/github.py" start "$C" 1.2.3 2>&1)"; rc=$?
+[ "$rc" = 5 ] && has "without a token github.py starts nothing" "this needs a token" "$out" || bad "exit $rc: $out"
+rm -f "$TMP/api/jobs-8.json"
+passed
 
 echo "the images:"
 out="$(STUB_PRIVATE=beta walk 1.2.3 </dev/null)"; rc=$?
