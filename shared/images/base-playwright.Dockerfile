@@ -7,7 +7,7 @@
 # this tag bundles. Build context is shared/:
 #   docker build -f images/base-playwright.Dockerfile -t wealthdb/base-playwright:latest .
 # chrome-major: 159
-FROM mcr.microsoft.com/playwright/python:v1.65.2-noble
+FROM mcr.microsoft.com/playwright/python:v1.65.3-noble
 
 # Fetch Ubuntu's archives over HTTPS instead of the image default of HTTP.
 # Port 80 to the Ubuntu archive hosts is unreachable from some networks —
