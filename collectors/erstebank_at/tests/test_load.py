@@ -1,30 +1,28 @@
 """Unit tests for the erstebank_at silver loader — synthetic bronze only.
 Covers the projections and their signs, the display name, the Vienna
-dates, the daily-close resolver (rows of a day out of order), the per-run
-load end to end through `main`, idempotency and --force, the incremental
-check, and the runs that stop the load (a roster missing, unreadable or of
-the wrong shape) or load without a part (a history, a card balance)."""
+dates, the daily-close resolver (rows of a day out of order) and a ledger
+gap, the per-run load end to end through `main`, idempotency and --force,
+the incremental check, and the runs that stop the load (a roster missing,
+unreadable or of the wrong shape, a history or listing unreadable) or load
+without a part (a history, a card balance)."""
 from __future__ import annotations
 
 import json
 import logging
 import sqlite3
-import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import load
+from synth import ACCOUNT as ACCOUNT_ID
+from synth import CARD as CARD_ID
+from synth import DEBIT_CARD, SHADOW
 
-import load  # noqa: E402
-
-# Synthetic ids: the IBAN uses the placeholder-letter pattern with a numeric
+# Synthetic: the IBAN uses the placeholder-letter pattern with a numeric
 # tail, so the last-4 mask has something to show. Never a real value.
 IBAN = "ATkkBBBBBRRRRRRR1234"
-ACCOUNT_ID = "ACCT0000000000A1"
-CARD_ID = "CARD0000000000C1"
-SHADOW = "SHDW0000000000S1"
 VIENNA_OFFSET = timedelta(hours=1)          # winter: midnight is 23:00 UTC
 
 
@@ -56,9 +54,6 @@ def _tx(txn_id, day, amount, balance, *, tx_type="POSPAYMENT",
 def _write(path: Path, obj) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj))
-
-
-DEBIT_CARD = {"id": "DEBIT00000000001", "type": "BANK_CARD"}
 
 
 def make_run(root: Path, slug: str, *, status="complete", account_rows=None,
@@ -167,6 +162,18 @@ def test_checking_row_is_keyed_by_iban():
     assert load.checking_row({"id": ACCOUNT_ID}) is None
 
 
+def test_the_currency_falls_back_to_the_balance_and_needs_a_money_object():
+    acct = {"id": ACCOUNT_ID, "accountno": {"iban": IBAN}}
+    assert load.checking_row({**acct, "currency": "EUR",
+                              "balance": _m(1)})["currency"] == "EUR"
+    assert load.checking_row({**acct, "balance": _m(1)})["currency"] == "EUR"
+    assert load.checking_row({**acct, "balance": "1.00"})["currency"] is None
+    card = {"id": CARD_ID, "type": "CREDIT",
+            "creditCardShadowAccountId": SHADOW}
+    assert load.card_row({**card, "balance": _m(-1)})["currency"] == "EUR"
+    assert load.card_row({**card, "balance": 5})["currency"] is None
+
+
 def test_a_roster_description_never_names_the_account():
     # The description may be a label the holder chose: it stays in the
     # payload, and the engine falls back to the mask.
@@ -229,6 +236,20 @@ def test_daily_closes_count_a_gap():
     rows = [(1, 100, 100), (5, -10, 500)]       # days 2-4 missing
     closes, breaks = load.daily_closes(rows)
     assert closes == {1: 100, 5: 500} and breaks == 1
+
+
+def test_a_ledger_gap_is_logged_and_never_patched(tmp_path, caplog):
+    # Rows are missing between day 13, which closes at 500.00, and day
+    # 15, which starts from 1000.00.
+    make_run(tmp_path, "20260116T080000Z", account_rows=[
+        _tx("t3", date(2026, 1, 15), -1000, 99000),
+        _tx("t1", date(2026, 1, 13), -2000, 50000)])
+    assert _load(tmp_path) == 0
+    assert "1 day(s) where the closing balances do not chain" in caplog.text
+    closes = _db(tmp_path).execute(
+        "SELECT balance FROM daily_balances WHERE account_external_id=? "
+        "ORDER BY balance_date", (IBAN.upper(),)).fetchall()
+    assert closes == [(500.0,), (990.0,)]
 
 
 # --- end to end -----------------------------------------------------------
@@ -369,6 +390,25 @@ def test_a_failed_force_keeps_the_old_silver(tmp_path):
     assert _load(tmp_path, "--force") == 1
     db = _db(tmp_path)
     assert db.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] > 0
+    assert db.execute("SELECT COUNT(*) FROM dump_runs").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("victim", [
+    f"history/{ACCOUNT_ID}.json",
+    f"statements/{ACCOUNT_ID}/listing.json",
+    f"invoices/{SHADOW}-{CARD_ID}/listing.json",
+], ids=["history", "statements", "invoices"])
+def test_an_unreadable_history_or_listing_stops_the_load(tmp_path, caplog,
+                                                         victim):
+    # Loaded as absent, the run would be marked loaded without it, and only
+    # --force would read it again.
+    make_run(tmp_path, "20260115T080000Z")
+    run = make_run(tmp_path, "20260116T080000Z")
+    (run / victim).write_text('{"transactions": [')
+    assert _load(tmp_path) == 1
+    assert f"run 20260116T080000Z: {victim} is unreadable" in caplog.text
+    assert "Move that run dir out of the bronze dir" in caplog.text
+    db = _db(tmp_path)
     assert db.execute("SELECT COUNT(*) FROM dump_runs").fetchone()[0] == 1
 
 

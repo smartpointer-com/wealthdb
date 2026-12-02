@@ -2,23 +2,11 @@
 builders, the paging rules and the projections. Synthetic values only."""
 from __future__ import annotations
 
-import sys
 from datetime import date, datetime, timezone
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-import george_client as george  # noqa: E402
-
-ACCOUNT = "ACCT0000000000A1"
-CARD = "CARD0000000000C1"
-SHADOW = "SHDW0000000000S1"
-
-
-def _ms(day: date) -> int:
-    return int(datetime(day.year, day.month, day.day, 12,
-                        tzinfo=timezone.utc).timestamp() * 1000)
+import george_client as george
+from synth import ACCOUNT, CARD, DEBIT_CARD, SHADOW, noon_ms
 
 
 # --- the sign-in ----------------------------------------------------------
@@ -59,9 +47,9 @@ def test_comparison_code_shape():
 def test_secondfactor_status():
     assert george.secondfactor_status(
         {"secondFactorStatus": "PENDING", "pollingIntervalMs": 3000}) \
-        == george.SECONDFACTOR_PENDING
+        == "PENDING"
     assert george.secondfactor_status({"secondFactorStatus": "DONE"}) \
-        == george.SECONDFACTOR_DONE
+        == "DONE"
     assert george.secondfactor_status({}) is None
     assert george.secondfactor_status(None) is None
 
@@ -129,7 +117,7 @@ def test_paging_rules():
 
 def test_credit_cards_keep_credit_only_with_both_ids():
     body = {"cards": [
-        {"id": "DEBIT00000000001", "type": "BANK_CARD"},
+        DEBIT_CARD,
         {"id": CARD, "type": "CREDIT", "creditCardShadowAccountId": SHADOW},
         {"id": "CARD0000000000C2", "type": "CREDIT"},
     ]}
@@ -151,11 +139,19 @@ def test_dates_are_read_in_vienna():
 
 
 def test_oldest_booking_reads_epoch_ms():
-    rows = [{"bookingDate": _ms(date(2026, 3, 2))},
-            {"bookingDate": _ms(date(2026, 1, 15))},
+    rows = [{"bookingDate": noon_ms(date(2026, 3, 2))},
+            {"bookingDate": noon_ms(date(2026, 1, 15))},
             {"bookingDate": None}]
     assert george.oldest_booking(rows) == date(2026, 1, 15)
     assert george.oldest_booking([]) is None
+
+
+def test_iso_day_reads_a_string_or_epoch_ms():
+    assert george.iso_day("2026-01-31") == date(2026, 1, 31)
+    assert george.iso_day("2026-02-01T00:00:00Z") == date(2026, 2, 1)
+    assert george.iso_day(noon_ms(date(2026, 3, 20))) == date(2026, 3, 20)
+    for value in ("2026-01", "not-a-date", None, True):
+        assert george.iso_day(value) is None, value
 
 
 def test_statement_window():
@@ -172,8 +168,9 @@ def test_statement_window():
 
 def test_invoice_window_reads_epoch_ms():
     since = date(2026, 1, 1)
-    assert george.invoice_in_window({"to": _ms(date(2026, 1, 20))}, since)
-    assert not george.invoice_in_window({"to": _ms(date(2025, 12, 20))},
+    assert george.invoice_in_window({"to": noon_ms(date(2026, 1, 20))},
+                                    since)
+    assert not george.invoice_in_window({"to": noon_ms(date(2025, 12, 20))},
                                         since)
     assert george.invoice_rows([{"billId": "1"}, "x"]) == [{"billId": "1"}]
     assert george.invoice_rows({}) == []

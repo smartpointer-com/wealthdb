@@ -1,20 +1,19 @@
 """Unit tests for the browserless half of explore.py: argument parsing,
 the sparkasse.at origin gate, the click-recorder-JS ↔ Python contract, and
-how the user name reaches the redactor.
+how the user name reaches the session's redactor.
 
 Synthetic values only (no real credentials or account data).
 """
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
+from collectorkit import explore as kit_explore
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-import explore  # noqa: E402
+import explore
 
 USERNAME = "example-user"
 
@@ -34,6 +33,13 @@ def test_parse_args_defaults():
     assert args.trace is False             # opt-in: a trace holds input values
     assert args.fresh is False
     assert args.verbose is False
+
+
+def test_the_sign_in_is_typed_by_hand():
+    # Nothing is filled, so the shared --no-prefill is not offered.
+    assert explore.SITE.prefill is False and explore.SITE.pass_envs == ()
+    with pytest.raises(SystemExit):
+        explore.parse_args(["--no-prefill"])
 
 
 def test_parse_args_overrides():
@@ -116,31 +122,52 @@ def test_code_field_detector_watches_tan_fields():
 # The user name feeds the redactor, from env or the env file
 # ============================================================
 
-def test_username_comes_from_the_env_file(tmp_path, monkeypatch):
-    monkeypatch.delenv(explore.USER_ENV, raising=False)
+class _Stop(Exception):
+    """Ends a harness run where the session would start."""
+
+
+def _session_redactor(tmp_path, monkeypatch, env_file: Path):
+    """The redactor main() hands the recording session, from a run that
+    stops there: no profile is touched and no browser starts. What the env
+    file sets is undone after."""
+    handed = {}
+
+    def from_args(stack, args, *, redact, **kwargs):
+        handed["redact"] = redact
+        raise _Stop
+
+    monkeypatch.setattr(kit_explore.launch, "prepare_profile_dir",
+                        lambda path: None)
+    monkeypatch.setattr(kit_explore.Session, "from_args", from_args)
+    with mock.patch.dict("os.environ"), pytest.raises(_Stop):
+        explore.main(["--env-file", str(env_file),
+                      "--profile-dir", str(tmp_path / "profile")])
+    return handed["redact"]
+
+
+def _env_file(tmp_path) -> Path:
     env = tmp_path / "erstebank_at.env"
     env.write_text(f"{explore.USER_ENV}='{USERNAME}'\n", encoding="utf-8")
-    assert explore.load_username(env) == USERNAME
+    return env
+
+
+def test_the_env_files_user_name_is_masked(tmp_path, monkeypatch):
+    monkeypatch.delenv(explore.USER_ENV, raising=False)
+    redact = _session_redactor(tmp_path, monkeypatch, _env_file(tmp_path))
+    assert USERNAME not in redact(json.dumps({"user": USERNAME}))
+    assert USERNAME not in redact(f"/identify?user={USERNAME}")
 
 
 def test_the_file_wins_over_an_inherited_username(tmp_path, monkeypatch,
                                                   caplog):
     monkeypatch.setenv(explore.USER_ENV, "inherited-user")
-    env = tmp_path / "erstebank_at.env"
-    env.write_text(f"{explore.USER_ENV}='{USERNAME}'\n", encoding="utf-8")
-    assert explore.load_username(env) == USERNAME
+    redact = _session_redactor(tmp_path, monkeypatch, _env_file(tmp_path))
+    assert USERNAME not in redact(f"user={USERNAME}")
+    assert redact("user=inherited-user") == "user=inherited-user"
     assert "inherited-user" not in caplog.text
 
 
 def test_a_missing_username_is_loud(tmp_path, monkeypatch, caplog):
     monkeypatch.delenv(explore.USER_ENV, raising=False)
-    assert explore.load_username(tmp_path / "absent.env") == ""
-    assert explore.USER_ENV in caplog.text
-
-
-def test_the_username_is_masked_in_captures():
-    from collectorkit import debugcap
-    redact = debugcap.secret_redactor(USERNAME)
-    body = json.dumps({"user": USERNAME})
-    assert USERNAME not in redact(body)
-    assert USERNAME not in redact(f"/identify?user={USERNAME}")
+    _session_redactor(tmp_path, monkeypatch, tmp_path / "absent.env")
+    assert f"{explore.USER_ENV} not set" in caplog.text

@@ -48,24 +48,18 @@ entry URL, a host gate and the detector's field selectors.
   regardless.
 - **No pre-fill.** The shared pre-fill fills a username and a password
   together, in one frame, and the George form has no password field
-  (§A). The user name is typed by hand over VNC. The harness still reads
-  `ERSTEBANK_AT_USERNAME`: it builds the redactor, so no capture holds the
-  user name in clear.
+  (§A). The user name is typed by hand over VNC, and the harness offers
+  no `--no-prefill`. It still reads `ERSTEBANK_AT_USERNAME`: it builds the
+  redactor, so no capture holds the user name in clear.
 - **The token in the redirect.** The implicit grant hands the bearer over
   in a URL fragment (§A). The shared redactor masks secret parameters in
   a fragment and in URL-valued response headers (`Location` and kin), so
   the captures hold `#access_token=<redacted>`.
-- **The HAR** is written only when the run stops by one Ctrl-C or
-  SIGTERM; further Ctrl-C presses are ignored while the browser closes and
-  writes it. Closing the browser window leaves `network.jsonl` as the
-  record, with headers and response bodies.
 - **Captures run the image's collectorkit**, not the checkout's. A fix to
   the shared redactors reaches `explore` only after `make base-images`
   and a rebuild.
 - **Screenshots** of the snapshots render blank on this site. The
   `frame0.html` beside each one is the record.
-- `--trace` stays off by default: a trace stores every input's value
-  and cannot be redacted afterwards.
 
 ## 3. The discovery walk
 
@@ -286,9 +280,6 @@ point here.
   no device trust that skips the push.
 - The bearer lives in the page, handed over in the redirect fragment
   (§A), for one hour. One run fits inside one token.
-- `login` folds into `download` (§4). A sign-in only serves a fetch, and
-  how long its session lasts is open (§H). A run reuses a live session,
-  or signs in with one push when there is none.
 
 ### §G — Credit cards: served by George itself
 
@@ -333,6 +324,9 @@ point here.
 - The push's declined answer (§B). The first run that meets one records
   it; the collector shows the page's own error text.
 - What the cancel link does in the George app (§B).
+- Whether a fallback factor exists. The wait screen offers none (§B).
+- Whether `GET /proxy/g/api/my/accounts`, the dashboard's roster, covers
+  products the netbanking roster omits (§C).
 - The shape of the account-closing entry: a row for each part (fee,
   interest, tax), or one row that lists them. The kind rule (§6) reads
   either.

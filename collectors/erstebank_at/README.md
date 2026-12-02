@@ -76,9 +76,7 @@ conventions.
 - **Gold** (`wealthdb/internal/silver/erstebank_at/`) maps these to cash
   and card accounts with a closing-balance series and both ledgers.
 
-[DESIGN.md](DESIGN.md) maps the source. The
-[`raiffeisen_at`](../raiffeisen_at/) collector is the model for the
-checking half, and [`amex`](../amex/) for the card half.
+[DESIGN.md](DESIGN.md) maps the source.
 
 ## Setup
 

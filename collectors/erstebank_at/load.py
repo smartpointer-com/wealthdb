@@ -9,8 +9,10 @@ the ledger. The frame is the shared one (`collectorkit.loader`): an
 already-loaded run is skipped, every write converges on its key, and
 `--force` builds a fresh silver beside the old one, so a failed rebuild
 loses nothing. A run whose roster is unreadable stops the load, since gold
-reads each run's listing as the whole roster. The stop names the run dir
-and the way on: move that run dir out of the bronze dir, then load again.
+reads each run's listing as the whole roster. So does a history or
+statement listing that is there but unreadable: loaded as absent, the run
+would be marked loaded without it. The stop names the run dir and the way
+on: move that run dir out of the bronze dir, then load again.
 
 The history JSON is the ledger (DESIGN.md §C, §D): every row carries a
 stable `id`, a signed amount, booking and value dates, and the running
@@ -30,10 +32,10 @@ import logging
 import sqlite3
 import sys
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 
-from collectorkit import bronze, loader, rebuild, silver
+from collectorkit import bronze, loader, parse, rebuild, silver
 
 import george_client as george
 
@@ -76,10 +78,7 @@ def money_minor(raw: object) -> int | None:
 
 def day_epoch(day: date | None) -> int | None:
     """A calendar day as Unix seconds at its UTC midnight."""
-    if day is None:
-        return None
-    return int(datetime(day.year, day.month, day.day,
-                        tzinfo=timezone.utc).timestamp())
+    return None if day is None else parse.epoch_day(day)
 
 
 def _negate(value):
@@ -99,6 +98,11 @@ def _iban(acct: dict) -> str | None:
 
 def _payload(row: dict) -> dict:
     return {k: v for k, v in row.items() if k not in _DROPPED_FIELDS}
+
+
+def _currency(raw: object) -> str | None:
+    """The currency of George money `{value, precision, currency}`."""
+    return raw.get("currency") if isinstance(raw, dict) else None
 
 
 # ============================================================
@@ -121,8 +125,7 @@ def checking_row(acct: dict) -> dict | None:
         "product": acct.get("product"),
         "display_name": acct.get("productI18N") or None,
         "mask": _mask(iban),
-        "currency": acct.get("currency")
-        or (acct.get("balance") or {}).get("currency"),
+        "currency": acct.get("currency") or _currency(acct.get("balance")),
         "balance": money(acct.get("balance")),
         "credit_limit": money(overdraft.get("approvedLimit"))
         if isinstance(overdraft, dict) else None,
@@ -150,8 +153,7 @@ def card_row(card: dict) -> dict | None:
         "product": card.get("product"),
         "display_name": card.get("productI18N") or card.get("product"),
         "mask": _mask(card.get("number")),
-        "currency": (balance or {}).get("currency")
-        if isinstance(balance, dict) else None,
+        "currency": _currency(balance),
         "balance": _negate(money(balance)),
         "credit_limit": money(card.get("limit")),
         "payload": _payload(card),
@@ -179,7 +181,7 @@ def transaction_row(account: str, kind: str, row: dict) -> dict | None:
         "posted_at": day_epoch(posted),
         "value_at": day_epoch(george.epoch_ms_date(row.get("valuationDate"))),
         "amount": amount,
-        "currency": (row.get("amount") or {}).get("currency"),
+        "currency": _currency(row.get("amount")),
         "balance": balance,
         "balance_relevant": int("IS_BAL_RELEVANT" in (row.get("flags") or [])),
         "tx_type": row.get("txType"),
@@ -361,7 +363,7 @@ def _insert_documents(conn, snapshot_at: int, account: str, folder: Path,
 # ============================================================
 
 def _broken_run(run_dir: Path, what: str) -> rebuild.LoadStop:
-    """The stop for a run whose roster cannot be read: it names the run
+    """The stop for a run whose bronze cannot be read: it names the run
     dir and the way on, since every later run waits behind it."""
     return rebuild.LoadStop(
         f"run {run_dir.name}: {what}. The load stopped at this run and left "
@@ -381,13 +383,18 @@ def _read_roster(run_dir: Path, rel: str):
                                    f"({type(exc).__name__})") from exc
 
 
-def _read_optional(path: Path):
-    """The parsed JSON at `path`, or None where a product has none: a
-    history or listing that failed is absent from bronze by design."""
+def _read_optional(run_dir: Path, rel: str):
+    """The parsed JSON of `rel` in `run_dir`, or None where a product has
+    none: a history or listing that failed is absent from bronze by
+    design. One that is there but unreadable stops the load, as a broken
+    roster does, so the run is never marked loaded without it."""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return json.loads((run_dir / rel).read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return None
+    except (OSError, ValueError) as exc:
+        raise _broken_run(run_dir, f"{rel} is unreadable "
+                                   f"({type(exc).__name__})") from exc
 
 
 def _list(value) -> list[dict]:
@@ -431,19 +438,20 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> int:
                               [ext for ext, _, _ in products.values()])
 
     for stem, (account, kind, _) in sorted(products.items()):
-        history = _read_optional(run_dir / "history" / f"{stem}.json")
+        history = _read_optional(run_dir, f"history/{stem}.json")
         if isinstance(history, dict):
             rows = [transaction_row(account, kind, r)
                     for r in _list(history.get("transactions"))]
             silver.upsert_rows(conn, "transactions", _TXN_COLUMNS,
                                _with(snapshot_at, [r for r in rows if r]))
         if kind == KIND_CHECKING:
-            folder, project, doc_kind = (
-                run_dir / "statements" / stem, statement_row, "statement")
+            subdir, project, doc_kind = (
+                "statements", statement_row, "statement")
         else:
-            folder, project, doc_kind = (
-                run_dir / "invoices" / stem, invoice_row, "card_statement")
-        listing = _read_optional(folder / "listing.json")
+            subdir, project, doc_kind = (
+                "invoices", invoice_row, "card_statement")
+        folder = run_dir / subdir / stem
+        listing = _read_optional(run_dir, f"{subdir}/{stem}/listing.json")
         rows = [project(account, r) for r in _list(listing)]
         silver.upsert_rows(conn, "statements", _STATEMENT_COLUMNS,
                            _with(snapshot_at, [r for r in rows if r]))

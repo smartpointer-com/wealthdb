@@ -59,7 +59,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from collectorkit import bronze, cli, debugcap, envfile, launch, loginform
-from collectorkit import explore as kit_explore
 from collectorkit.launch import page_url, pump, wait_for
 
 import george_client as george
@@ -89,7 +88,7 @@ def camoufox(profile_dir: Path, fresh: bool = False):
     entrypoint's Xvfb (VNC only for vnc-login). `fresh` wipes the profile,
     session included (§F), as on every verb that offers it. Yields
     (context, page)."""
-    kit_explore.prepare_profile(
+    launch.prepare_profile(
         profile_dir, fresh=fresh, log=log,
         note="the next run signs in with a push")
     with launch.persistent_camoufox(profile_dir) as (context, page):
@@ -97,8 +96,8 @@ def camoufox(profile_dir: Path, fresh: bool = False):
 
 
 class Watch:
-    """Event-side signals of the sign-in. Each has a polled twin in
-    authenticate(), because the pinned Camoufox can drop events across the
+    """Event-side signals of the sign-in. `token` also has a polled twin
+    (`_token_now`), because the pinned Camoufox can drop events across the
     sign-in's navigations.
 
     * `token` — a bearer candidate, from the `Authorization` header of a
@@ -225,6 +224,8 @@ def probe(context, token: str | None) -> bool | None:
 # --- the sign-in page -----------------------------------------------------
 
 def load_username(env_file: Path) -> str:
+    """The George user name: `env_file` sourced when it exists, then
+    `USER_ENV`. Sourced, it is also what `_shown` and `_capture` mask."""
     envfile.load(None, candidates=(env_file,), logger=log)
     return os.environ.get(USER_ENV, "")
 
@@ -320,12 +321,11 @@ def _submit_username(page, username: str, args) -> bool:
     return True
 
 
-def _drive_to_push(context, page, watch: Watch, args) -> bool:
+def _drive_to_push(context, page, watch: Watch, args, username: str) -> bool:
     """Front half of a terminal sign-in: open George, wait for the
-    user-name form, submit the user name, and announce the push with its
+    user-name form, submit `username`, and announce the push with its
     comparison code. Returns True once the push is pending, or once George
     opened with a bearer the API did not refuse."""
-    username = load_username(args.env_file)
     if not username:
         log.error("%s is not set in %s. Set it, or sign in by hand with "
                   "vnc-login.", USER_ENV, args.env_file)
@@ -424,12 +424,17 @@ def authenticate(context, page, watch: Watch, *, args, cli_mfa: bool,
     * `cli_mfa=False` (`vnc-login`): the whole sign-in is done by hand over
       VNC.
 
-    Either way the wait ends on a working bearer (`probe`), on the page's
-    own error text, or on `mfa_timeout`. A terminal sign-in that ends
-    without a bearer, an interrupt included, withdraws the push it sent
-    (`_withdraw_push`)."""
+    Either way the wait ends on a working bearer (`probe`) or on
+    `mfa_timeout`. A terminal sign-in's wait also ends on the page's own
+    error text; by hand, the sign-in can go on past one. A terminal
+    sign-in that ends without a bearer, an interrupt included, withdraws
+    the push it sent (`_withdraw_push`).
+
+    The user name is read on both paths: by hand, nothing is filled with
+    it, but the page text logged and the captures are masked against it."""
+    username = load_username(args.env_file)
     if cli_mfa:
-        if not _drive_to_push(context, page, watch, args):
+        if not _drive_to_push(context, page, watch, args, username):
             return None
     else:
         with contextlib.suppress(Exception):

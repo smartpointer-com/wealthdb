@@ -24,11 +24,12 @@ from datetime import date, datetime
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
+from collectorkit import parse
+
 # --- origins --------------------------------------------------------------
 
 START_URL = "https://george.sparkasse.at/"
 GEORGE_HOST = "george.sparkasse.at"
-LOGIN_HOST = "login.sparkasse.at"
 API_ORIGIN = "https://api.sparkasse.at"
 
 NETBANKING = f"{API_ORIGIN}/rest/netbanking/my"
@@ -45,8 +46,6 @@ SEL_ERRORS = ("#errorContainer", "#error")
 
 # The push poll the wait screen runs on its own (§B).
 SECONDFACTOR_PATH = "/sts/secapp/secondfactor"
-SECONDFACTOR_PENDING = "PENDING"
-SECONDFACTOR_DONE = "DONE"
 
 _CODE_RE = re.compile(r"^[A-Za-z0-9]{4}$")
 
@@ -285,11 +284,8 @@ def statement_rows(body: object) -> list[dict]:
 def iso_day(value: object) -> date | None:
     """A date from an ISO string (`2026-01-31` or with a time part) or an
     epoch-milliseconds number."""
-    if isinstance(value, str) and len(value) >= 10:
-        try:
-            return date.fromisoformat(value[:10])
-        except ValueError:
-            return None
+    if isinstance(value, str):
+        return parse.iso_date(value)
     return epoch_ms_date(value)
 
 

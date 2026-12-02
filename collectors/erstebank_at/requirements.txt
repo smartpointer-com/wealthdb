@@ -6,8 +6,8 @@
 # crashes the camoufox-launched Firefox.
 #
 # collectorkit (the shared cli/envfile/launch helpers) is also installed
-# in the base image as an editable package; the modules import it
-# directly.
+# in the base image (`pip install /opt/collectorkit`); the modules import
+# it directly.
 
 # pytest is bundled in the image: `make test-erstebank_at` runs the suite
 # there, on a copy of the checkout, so no host-side Python toolchain is

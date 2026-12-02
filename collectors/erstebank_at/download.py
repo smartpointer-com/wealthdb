@@ -60,13 +60,15 @@ RENDER_WAIT_MS = 3000
 LATE_RETRY_WAIT_MS = 30_000
 
 
-def build_manifest(*, accounts: list[str], cards: list[str], counts: dict,
-                   since: date | None, until: date | None) -> dict:
-    """The run.json body; `bronze.Run` adds the status. Product ids only —
-    no balances or names."""
+def build_manifest(*, created_at: str, accounts: list[str],
+                   cards: list[str], counts: dict, since: date | None,
+                   until: date | None) -> dict:
+    """The run.json body; `bronze.Run` adds the status. `created_at` is the
+    run's slug, the instant it opened. Product ids only — no balances or
+    names."""
     return {
         "source": "erstebank_at",
-        "created_at": bronze.ts_slug(),
+        "created_at": created_at,
         "since": since.isoformat() if since else None,
         "until": until.isoformat() if until else None,
         "account_ids": accounts,
@@ -141,18 +143,25 @@ def fetch_history(api, product_id: str, since: date | None) -> dict | None:
     """Page a product's history, newest first, until the last page or a
     page that reaches before `since`. `complete` is true only then: a
     failed later page or the page cap leave the oldest part of the window
-    unread, and the loader must not treat it as covered. Returns None if
-    the first page fails."""
+    unread, and the run counts as short. A page without its `collection`
+    list fails as a failed request does; an empty list ends the history.
+    Returns None if the first page fails."""
     rows: list[dict] = []
     complete = False
     total = None
     for page in range(MAX_HISTORY_PAGES):
         status, body = api.get_json(george.transactions_url(product_id, page))
         if status != 200 or not isinstance(body, dict):
+            failure = f"HTTP {status}"
+        elif not isinstance(body.get("collection"), list):
+            failure = "no transaction list"
+        else:
+            failure = None
+        if failure:
             if page == 0:
                 return None
-            log.warning("history %s page %d: HTTP %s (stopping)",
-                        bronze.log_id(product_id), page, status)
+            log.warning("history %s page %d: %s (stopping)",
+                        bronze.log_id(product_id), page, failure)
             break
         if total is None:
             total = body.get("totalElements")
@@ -309,13 +318,16 @@ def walk(api, bronze_dir: Path, *, since: date | None = None,
          until: date | None = None, documents: bool = True,
          dry_run: bool = False, pump=lambda ms: None) -> dict:
     """Fetch the checking accounts and credit cards into a fresh bronze run
-    dir, history narrowed to `[since, until]` (`--lookback`). --dry-run
-    reads the rosters only and stamps the manifest 'dry-run'. `pump` waits
-    `ms` milliseconds while keeping the browser's event loop running."""
-    run = bronze.open_run(bronze_dir, dry_run=dry_run, dry_policy="stamp",
-                          meta=build_manifest(accounts=[], cards=[],
-                                              counts={}, since=since,
-                                              until=until))
+    dir, each history read back to `since` (`--lookback`). `until` is
+    recorded in the manifest. --dry-run reads the rosters only and stamps
+    the manifest 'dry-run'. `pump` waits `ms` milliseconds while keeping
+    the browser's event loop running."""
+    slug = bronze.ts_slug()
+    run = bronze.open_run(bronze_dir, slug, dry_run=dry_run,
+                          dry_policy="stamp",
+                          meta=build_manifest(created_at=slug, accounts=[],
+                                              cards=[], counts={},
+                                              since=since, until=until))
     run_dir = run.dir
 
     accounts = fetch_roster(api, run_dir)
@@ -369,8 +381,9 @@ def walk(api, bronze_dir: Path, *, since: date | None = None,
         if documents:
             download_documents(api, docs, counts, pump)
 
-    run.finish(build_manifest(accounts=account_ids, cards=card_products,
-                              counts=counts, since=since, until=until))
+    run.finish(build_manifest(created_at=slug, accounts=account_ids,
+                              cards=card_products, counts=counts,
+                              since=since, until=until))
     log.info("download %s: %s",
              bronze.DRY_RUN if dry_run else bronze.COMPLETE_STATUS, counts)
     short = bool(counts["incomplete_histories"] or counts["documents_failed"]

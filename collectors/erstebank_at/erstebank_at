@@ -69,9 +69,7 @@ Mounted into the container:
 $(wrapper_mounts_help)
 
 Override mounts via env:
-  ERSTEBANK_AT_SECRETS_DIR=/path/to/secrets
-  ERSTEBANK_AT_DATA_DIR=/path/to/data
-  ERSTEBANK_AT_DEBUG_DIR=/path/to/debug
+$(wrapper_overrides_help)
 
 Credentials (read from /secrets/erstebank_at.env inside the container
 = \$HOME/.secrets/erstebank_at.env on the host; chmod 0600):

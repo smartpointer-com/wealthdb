@@ -1,41 +1,33 @@
-"""Unit tests for download.walk() against a fake data API: the run layout,
-the roster and history paging, the lookback stop, the statement render
-wait, --dry-run, the roster answers that fail a run (no list, a page not
-asked for, the page cap, fewer rows than declared, a card roster of more
-than one page), a bearer refused mid-run, and the listings and PDFs that
-make a run short. Synthetic values only."""
+"""Unit tests for download.walk() against a fake data API: the run layout
+and its manifest, the roster and history paging, the lookback stop, the
+statement render wait, --dry-run, the roster answers that fail a run (no
+list, a page not asked for, the page cap, fewer rows than declared, a card
+roster of more than one page), a bearer refused mid-run, and the
+histories, listings and PDFs that make a run short. Synthetic values
+only."""
 from __future__ import annotations
 
 import json
-import sys
-from datetime import date, datetime, timezone
+import logging
+from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import download
+import george_client as george
+from synth import ACCOUNT, CARD, DEBIT_CARD, SHADOW, noon_ms
 
-import download  # noqa: E402
-import george_client as george  # noqa: E402
-
-ACCOUNT = "ACCT0000000000A1"
-CARD = "CARD0000000000C1"
-SHADOW = "SHDW0000000000S1"
 PRODUCT = f"{SHADOW}-{CARD}"
 PDF = b"%PDF-1.4 synthetic"
-CARD_ROWS = [{"id": "DEBIT00000000001", "type": "BANK_CARD"},
+CARD_ROWS = [DEBIT_CARD,
              {"id": CARD, "type": "CREDIT",
               "creditCardShadowAccountId": SHADOW}]
 
 
-def _ms(day: date) -> int:
-    return int(datetime(day.year, day.month, day.day, 12,
-                        tzinfo=timezone.utc).timestamp() * 1000)
-
-
 def _rows(prefix: str, days: list[date]) -> list[dict]:
-    return [{"id": f"{prefix}{i}", "bookingDate": _ms(d),
+    return [{"id": f"{prefix}{i}", "bookingDate": noon_ms(d),
              "amount": {"value": -1000, "precision": 2, "currency": "EUR"}}
             for i, d in enumerate(days)]
 
@@ -73,8 +65,9 @@ class FakeApi:
                 {"id": "100000000000000000002", "maxBookingDate": "2020-03-31",
                  "statementDate": "2020-04-01T00:00:00Z"}]}
         if path.endswith("/invoices"):
-            return 200, [{"billId": "2000001", "to": _ms(date(2026, 3, 20)),
-                          "billingDate": _ms(date(2026, 3, 21))}]
+            return 200, [{"billId": "2000001",
+                          "to": noon_ms(date(2026, 3, 20)),
+                          "billingDate": noon_ms(date(2026, 3, 21))}]
         raise AssertionError(f"unexpected GET {url}")
 
     def post_token_form(self, url):
@@ -130,8 +123,23 @@ def test_walk_writes_the_run_and_stops_history_at_the_lookback(
     assert summary["transactions"] == 5
     assert summary["statements"] == 1 and summary["card_statements"] == 1
     assert summary["incomplete_histories"] == 0
+    assert summary["short"] is False
     assert json.loads((run / "cards.json").read_text())[0]["card_id"] == CARD
     assert "declares no total" not in caplog.text
+
+
+def test_the_manifest_is_stamped_with_the_runs_own_slug(tmp_path,
+                                                         monkeypatch):
+    # The run opens at the first instant and finishes later: created_at
+    # names the opening, which is also the run dir's name.
+    slugs = iter(["20260401T080000Z", "20260401T080500Z",
+                  "20260401T081000Z"])
+    monkeypatch.setattr(download.bronze, "ts_slug", lambda: next(slugs))
+    download.walk(FakeApi(history=_history()), tmp_path,
+                  since=date(2026, 1, 1), until=date(2026, 4, 30))
+    run = _run_dir(tmp_path)
+    manifest = json.loads((run / "run.json").read_text())
+    assert run.name == manifest["created_at"] == "20260401T080000Z"
 
 
 def test_lookback_all_reads_every_page(tmp_path):
@@ -170,7 +178,7 @@ def test_a_statement_that_never_renders_is_counted_as_failed(tmp_path):
     summary = download.walk(api, tmp_path, since=date(2026, 1, 1),
                             until=date(2026, 4, 30))
     assert summary["statements"] == 0 and summary["documents_failed"] == 1
-    assert summary["card_statements"] == 1
+    assert summary["card_statements"] == 1 and summary["short"] is True
     assert sum("/statements/download" in u for u in api.posts) == \
         2 * download.RENDER_ATTEMPTS
 
@@ -208,20 +216,64 @@ def test_dry_run_reads_the_rosters_only(tmp_path):
     assert not (run / "history").exists()
 
 
-def test_a_failed_later_history_page_marks_it_incomplete(tmp_path):
+# A history page that fails: an error status, or a 200 without its
+# transaction list, which would otherwise read as the end of the history.
+FAILED_PAGES = [(500, None), (200, {"totalPages": 3}),
+                (200, {"collection": None, "totalPages": 3})]
+FAILED_PAGE_IDS = ["http-500", "no-list", "null-list"]
+
+
+def _failing_history_page(failing_page: int, answer):
     class Flaky(FakeApi):
         def get_json(self, url):
-            if "/transactions" in url and "page=1" in url:
-                return 500, None
+            q = parse_qs(urlsplit(url).query)
+            if (urlsplit(url).path.endswith("/transactions")
+                    and q["id"] == [ACCOUNT]
+                    and q["page"] == [str(failing_page)]):
+                self.gets.append(url)
+                return answer
             return super().get_json(url)
 
-    api = Flaky(history=_history())
+    return Flaky(history=_history())
+
+
+@pytest.mark.parametrize("answer", FAILED_PAGES, ids=FAILED_PAGE_IDS)
+def test_a_failed_later_history_page_marks_it_incomplete(tmp_path, answer):
+    api = _failing_history_page(1, answer)
     summary = download.walk(api, tmp_path, since=date(1990, 1, 1),
                             until=date(2026, 4, 30), documents=False)
     hist = json.loads(
         (_run_dir(tmp_path) / "history" / f"{ACCOUNT}.json").read_text())
     assert hist["complete"] is False
-    assert summary["incomplete_histories"] == 1
+    assert [r["id"] for r in hist["transactions"]] == ["a0", "a1"]
+    assert summary["incomplete_histories"] == 1 and summary["short"] is True
+    assert not any("page=2" in u and ACCOUNT in u for u in api.gets)
+
+
+@pytest.mark.parametrize("answer", FAILED_PAGES, ids=FAILED_PAGE_IDS)
+def test_a_failed_first_history_page_writes_no_history(tmp_path, caplog,
+                                                       answer):
+    summary = download.walk(_failing_history_page(0, answer), tmp_path,
+                            since=date(1990, 1, 1), until=date(2026, 4, 30),
+                            documents=False)
+    run = _run_dir(tmp_path)
+    assert not (run / "history" / f"{ACCOUNT}.json").exists()
+    assert (run / "history" / f"{PRODUCT}.json").exists()
+    assert summary["incomplete_histories"] == 1 and summary["short"] is True
+    assert "fetch failed" in caplog.text
+
+
+def test_an_empty_history_page_ends_the_history_complete(tmp_path):
+    history = {**_history(), ACCOUNT: [_rows("a", [date(2026, 4, 2)]), [],
+                                       _rows("c", [date(2024, 1, 1)])]}
+    summary = download.walk(FakeApi(history=history), tmp_path,
+                            since=date(1990, 1, 1), until=date(2026, 4, 30),
+                            documents=False)
+    hist = json.loads(
+        (_run_dir(tmp_path) / "history" / f"{ACCOUNT}.json").read_text())
+    assert hist["complete"] is True
+    assert [r["id"] for r in hist["transactions"]] == ["a0"]
+    assert summary["short"] is False
 
 
 def test_a_roster_that_ignores_the_page_parameter_fails_the_run(tmp_path):
@@ -415,17 +467,63 @@ def test_a_failed_card_listing_is_written_nowhere(tmp_path):
     assert summary["listings_failed"] == 1 and summary["short"] is True
 
 
-def test_a_whole_run_is_not_short(tmp_path):
-    summary = download.walk(FakeApi(history=_history()), tmp_path,
+def _statement_pages(pages_declared: int, *, honour_page: bool):
+    class Paged(FakeApi):
+        def get_json(self, url):
+            if urlsplit(url).path.endswith("/statements"):
+                self.gets.append(url)
+                page = int(parse_qs(urlsplit(url).query)["page"][0])
+                return 200, {
+                    "pageNumber": page if honour_page else 0,
+                    "pageCount": pages_declared,
+                    "statements": [{"id": f"10000000000000000000{page}",
+                                    "maxBookingDate": "2026-03-31"}]}
+            return super().get_json(url)
+
+    return Paged(history=_history())
+
+
+def test_a_statement_listing_that_ignores_the_page_is_written_nowhere(
+        tmp_path, caplog):
+    summary = download.walk(_statement_pages(3, honour_page=False), tmp_path,
                             since=date(2026, 1, 1), until=date(2026, 4, 30))
-    assert summary["short"] is False
+    run = _run_dir(tmp_path)
+    assert not (run / "statements" / ACCOUNT / "listing.json").exists()
+    assert summary["listings_failed"] == 1 and summary["short"] is True
+    assert "ignored the page asked for" in caplog.text
 
 
-def test_a_failed_document_or_history_makes_the_run_short(tmp_path):
-    api = FakeApi(history=_history(), render_pending=100)
+def test_a_statement_listing_past_the_page_cap_is_written_nowhere(
+        tmp_path, caplog, monkeypatch):
+    monkeypatch.setattr(download, "MAX_STATEMENT_PAGES", 3)
+    api = _statement_pages(10 ** 6, honour_page=True)
     summary = download.walk(api, tmp_path, since=date(2026, 1, 1),
                             until=date(2026, 4, 30))
-    assert summary["short"] is True
+    run = _run_dir(tmp_path)
+    assert not (run / "statements" / ACCOUNT / "listing.json").exists()
+    assert sum("/statements?" in u for u in api.gets) == 3
+    assert summary["listings_failed"] == 1 and summary["short"] is True
+    assert "stopped at the 3-page cap" in caplog.text
+
+
+def test_a_document_whose_request_raises_is_counted_as_failed(
+        tmp_path, caplog):
+    class Broken(FakeApi):
+        def post_token_form(self, url):
+            self.posts.append(url)
+            raise RuntimeError("request failed\nCall log:\n  - "
+                               "authorization: Bearer synthetic-bearer")
+
+    caplog.set_level(logging.DEBUG, logger="erstebank_at.download")
+    api = Broken(history=_history())
+    summary = download.walk(api, tmp_path, since=date(2026, 1, 1),
+                            until=date(2026, 4, 30))
+    # Not a rendering answer, so each document is asked for once.
+    assert len(api.posts) == 2
+    assert summary["documents_failed"] == 2 and summary["short"] is True
+    assert list(_run_dir(tmp_path).rglob("*.pdf")) == []
+    assert "document failed" in caplog.text
+    assert "synthetic-bearer" not in caplog.text
 
 
 def test_a_body_that_is_not_a_pdf_is_not_written(tmp_path):
@@ -444,7 +542,7 @@ def test_a_body_that_is_not_a_pdf_is_not_written(tmp_path):
 def test_a_failed_roster_fails_the_run(tmp_path):
     class Down(FakeApi):
         def get_json(self, url):
-            return 401, None
+            return 500, None
 
     with pytest.raises(RuntimeError):
         download.walk(Down(history={}), tmp_path, since=date(2026, 1, 1),

@@ -11,8 +11,9 @@ download.py can be written from real traces.
 The sign-in is typed by hand (DESIGN.md §2). The George login form asks
 for a user name only, with the George app push completing the sign-in
 (DESIGN.md §A-§B), and the shared pre-fill fills only a username +
-password pair in one frame. The user name is still read from the env file:
-it feeds the redactor, so no capture carries it.
+password pair in one frame. So the harness fills nothing and offers no
+`--no-prefill`. The user name is still read from the env file: it feeds
+the redactor, so no capture carries it.
 
 The session should walk the discovery flows DESIGN.md §3 details: the
 sign-in (the push challenge and its completion), the checking
@@ -34,18 +35,14 @@ tree under `/data` stays clean.
 from __future__ import annotations
 
 import argparse
-import contextlib
-import logging
-import os
 import re
 import sys
 from pathlib import Path
 
-from collectorkit import cli, debugcap, envfile, explore
+from collectorkit import explore
 
-log = logging.getLogger("erstebank_at.explore")
+import george_client as george
 
-START_URL = "https://george.sparkasse.at/"
 DEFAULT_PROFILE_DIR = Path("/secrets/erstebank_at-profile")
 DEFAULT_ENV_FILE = Path("/secrets/erstebank_at.env")
 USER_ENV = "ERSTEBANK_AT_USERNAME"
@@ -77,8 +74,6 @@ USER_SELECTOR = (
     "input[type='email'], "
     "input[autocomplete='email']"
 )
-# Kept so a password field, if the form has one after all, is reported.
-PWD_SELECTOR = "input[type='password']"
 
 # A one-time-code field: the usual hooks plus a TAN field's `tan` name. The
 # factor is a George app push (approve in the app, nothing to type), so
@@ -93,39 +88,11 @@ OTP_SELECTOR = (
 # The in-page detector: the click recorder, a login-form signal and the
 # code field's static descriptor. Init scripts run in every frame, so an
 # embedded sign-in iframe is covered too. Host-gated to sparkasse.at
-# frames.
+# frames. The default password selector stays in, so a password field, if
+# the form has one after all, is reported.
 CLICK_RECORDER_JS = explore.click_recorder_js(
     EVENT_PREFIX, host_re=HOST_RE, user_selector=USER_SELECTOR,
-    password_selector=PWD_SELECTOR, otp_selector=OTP_SELECTOR)
-
-
-def parse_args(argv: list[str]) -> argparse.Namespace:
-    p = argparse.ArgumentParser(
-        description=__doc__.strip(),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    explore.add_args(
-        p, url=START_URL, env_file=DEFAULT_ENV_FILE,
-        profile_dir=DEFAULT_PROFILE_DIR, dom_snapshots=True,
-        env_help=("Bash-sourced env file supplying the user name the "
-                  "captures are masked against. Skipped when absent. "
-                  "Default: %(default)s."))
-    return p.parse_args(argv)
-
-
-def load_username(env_file: Path | None) -> str:
-    """The George user name, from the environment or `env_file`.
-
-    It is never typed by the harness; it only builds the redactor. Without
-    it the captures can hold the user name in clear, so its absence is
-    loud.
-    """
-    envfile.load(None, candidates=(env_file,), logger=log)
-    username = os.environ.get(USER_ENV, "")
-    if not username:
-        log.warning("%s not set: the captures cannot mask the user name. "
-                    "Set it in %s.", USER_ENV, env_file)
-    return username
+    otp_selector=OTP_SELECTOR)
 
 
 # The walk an explore session asks for over VNC (DESIGN.md §3).
@@ -138,28 +105,25 @@ WALK = ("walk the discovery flows (DESIGN.md §3): 1) sign in via VNC, "
         "statements.")
 
 
-def main(argv: list[str]) -> int:
-    args = parse_args(argv)
-    cli.configure_logging(args.verbose)
-    if args.no_prefill:
-        log.warning("--no-prefill has no effect: the sign-in is always "
-                    "typed by hand (DESIGN.md §2)")
-    explore.prepare_profile(args.profile_dir, fresh=args.fresh, log=log,
-                            note="a live session goes with it, so the next "
-                                 "sign-in fires a push")
-    username = load_username(args.env_file)
+# A hand-typed sign-in (`prefill=False`): nothing is filled, and the user
+# name is read from the env file only to mask the captures.
+SITE = explore.Site(
+    name="erstebank_at", url=george.START_URL,
+    profile_dir=DEFAULT_PROFILE_DIR, env_file=DEFAULT_ENV_FILE,
+    user_envs=(USER_ENV,), pass_envs=(), host="sparkasse.at",
+    host_re=HOST_RE, user_selector=USER_SELECTOR, event_prefix=EVENT_PREFIX,
+    init_js=CLICK_RECORDER_JS, walk=WALK,
+    fresh_note="a live session goes with it, so the next sign-in fires a "
+               "push",
+    observe_re=HOST_RE, label="george", prefill=False)
 
-    with contextlib.ExitStack() as stack:
-        session = explore.Session.from_args(
-            stack, args, redact=debugcap.secret_redactor(username),
-            log=log, observe=HOST_RE, label="george")
-        context = session.open_camoufox(stack, args.profile_dir)
-        session.attach(context, init_js=CLICK_RECORDER_JS,
-                       event_prefix=EVENT_PREFIX)
-        session.open(args.url)
-        session.record(WALK, max_duration=args.max_duration)
-    session.report()
-    return 0
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    return explore.parser(SITE, __doc__).parse_args(argv)
+
+
+def main(argv: list[str]) -> int:
+    return explore.main(SITE, argv, __doc__)
 
 
 if __name__ == "__main__":

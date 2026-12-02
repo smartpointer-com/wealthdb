@@ -2,22 +2,21 @@
 bearer harvest, the signed-in probe and which answers refuse a bearer, the
 terminal sign-in driven against a stub page that steps through the form,
 the push wait screen and the redirect (one submit gesture, a wait screen
-never filled, a stored session the API refuses), the data API's 401 and
-403, the verbs and their exit codes, and what reaches a log line.
-Synthetic values only."""
+never filled, a stored session the API refuses, a form that never shows
+or a fill that does not stick), the vnc-login wait, the reload of a George
+page without a bearer, the data API's 401 and 403, the verbs and their
+exit codes, and what reaches a log line or a capture. Synthetic values
+only."""
 from __future__ import annotations
 
 import logging
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-import george_client as george  # noqa: E402
-import login  # noqa: E402
+import george_client as george
+import login
 
 TOKEN = "synthetic-bearer"
 USER = "example-user"
@@ -421,6 +420,54 @@ def test_a_missing_user_name_stops_before_the_page_opens(tmp_path):
     assert page.state == "blank"
 
 
+def test_a_sign_in_form_that_never_shows_stops_the_run(tmp_path, caplog,
+                                                      monkeypatch):
+    monkeypatch.setattr(login, "FORM_TIMEOUT_S", 1)
+    page = SignInPage()
+    page.goto = lambda url, **kw: None
+    ctx = Context(page)
+    assert login.authenticate(ctx, page, login.Watch(), args=_args(tmp_path),
+                              cli_mfa=True, mfa_timeout=30) is None
+    assert "the sign-in form did not appear" in caplog.text
+    assert page.typed == "" and page.clicked == [] and page.push_at is None
+    assert ctx.request.gets == []
+
+
+def test_a_refused_stored_session_without_a_form_stops_the_run(
+        tmp_path, caplog, monkeypatch):
+    # George opens with an old bearer the API refuses, and the form never
+    # follows: the run stops there and sends nothing.
+    monkeypatch.setattr(login, "FORM_TIMEOUT_S", 1)
+    page = SignInPage()
+    page.goto = lambda url, **kw: setattr(page, "url", STALE)
+    ctx = Context(page)
+    caplog.set_level(logging.INFO, logger="erstebank_at.login")
+    assert login.authenticate(ctx, page, login.Watch(), args=_args(tmp_path),
+                              cli_mfa=True, mfa_timeout=30) is None
+    assert "the stored session was refused" in caplog.text
+    assert "the sign-in form did not appear" in caplog.text
+    assert ctx.request.bearers == ["STALE"]
+    assert page.typed == "" and page.push_at is None
+
+
+def test_a_user_name_that_does_not_stick_is_never_submitted(tmp_path,
+                                                            caplog):
+    # The field reads back other than what was filled: nothing is
+    # submitted, so no push fires.
+    class Garbled(Locator):
+        def input_value(self, timeout=None):
+            return self.page.typed[:-1]
+
+    page = SignInPage()
+    page.locator = lambda selector: Garbled(page, selector)
+    assert login.authenticate(Context(page), page, login.Watch(),
+                              args=_args(tmp_path), cli_mfa=True,
+                              mfa_timeout=30) is None
+    assert "could not fill the user-name field" in caplog.text
+    assert george.SEL_SUBMIT not in page.clicked and page.pressed == []
+    assert page.push_at is None
+
+
 def test_a_candidate_that_fails_the_probe_is_dropped(tmp_path):
     page = SignInPage()
     page.url = STALE
@@ -653,6 +700,94 @@ def test_a_probe_that_could_not_tell_waits_before_asking_again():
     assert len(calls) == 1
 
 
+# --- the vnc-login wait and the reload ------------------------------------
+
+def _vnc_sign_in(tmp_path, page, *, args=None, mfa_timeout=30):
+    return login.authenticate(Context(page), page, login.Watch(),
+                              args=args or _args(tmp_path), cli_mfa=False,
+                              mfa_timeout=mfa_timeout)
+
+
+def test_vnc_login_fills_nothing_and_returns_the_bearer(tmp_path, caplog):
+    # The sign-in is typed over VNC; the run opens George and waits.
+    page = SignInPage()
+    _opens_on_the_wait_screen(page)
+    caplog.set_level(logging.INFO, logger="erstebank_at.login")
+    assert _vnc_sign_in(tmp_path, page) == TOKEN
+    assert page.typed == "" and page.clicked == [] and page.pressed == []
+    assert "Sign in over VNC" in caplog.text
+    assert "Push sent" not in caplog.text
+
+
+def test_a_page_error_does_not_end_a_vnc_login_wait(tmp_path):
+    # By hand, the sign-in can go on past the page's error text: only a
+    # working bearer or the timeout ends the wait.
+    page = SignInPage(error="Synthetic error text.", approve_after=5)
+    _opens_on_the_wait_screen(page)
+
+    def tick(ms):
+        if page.ticks == 2:
+            page.error = None
+        SignInPage.wait_for_timeout(page, ms)
+
+    page.wait_for_timeout = tick
+    assert _vnc_sign_in(tmp_path, page) == TOKEN
+
+
+def test_a_vnc_login_capture_masks_the_user_name(tmp_path, monkeypatch):
+    # Nothing is filled from the env file, and its user name is still
+    # masked out of a --debug capture.
+    captured = []
+    monkeypatch.setattr(
+        login.debugcap, "capture_page",
+        lambda page, out, name, *, log, redact: captured.append(
+            (name, redact)))
+    args = _args(tmp_path)
+    args.debug = True
+    assert _vnc_sign_in(tmp_path, SignInPage(), args=args,
+                        mfa_timeout=1) is None
+    ((name, redact),) = captured
+    assert name == "not-signed-in"
+    assert USER not in redact(f'<input id="user" value="{USER}">')
+
+
+def _on_george_without_a_bearer(monkeypatch):
+    monkeypatch.setattr(login, "NO_TOKEN_RELOAD_S", 0)
+    page = SignInPage()
+    page.url = "https://george.sparkasse.at/index.html#/overview"
+    page.reloads = 0
+    return page
+
+
+def test_george_without_a_bearer_is_reloaded_once(monkeypatch, caplog):
+    page = _on_george_without_a_bearer(monkeypatch)
+
+    def reload(**kw):
+        page.reloads += 1
+
+    page.reload = reload
+    caplog.set_level(logging.INFO, logger="erstebank_at.login")
+    assert login._wait_for_token(Context(page), page, login.Watch(), 1,
+                                 watch_errors=True) is None
+    assert page.reloads == 1
+    assert "reloading once" in caplog.text
+
+
+def test_the_reload_lets_the_bearer_be_read(monkeypatch):
+    # The SPA's data calls run again on the reload, and the bearer with
+    # them.
+    page = _on_george_without_a_bearer(monkeypatch)
+
+    def reload(**kw):
+        page.reloads += 1
+        page.url = REDIRECT
+
+    page.reload = reload
+    assert login._wait_for_token(Context(page), page, login.Watch(), 30,
+                                 watch_errors=True) == TOKEN
+    assert page.reloads == 1
+
+
 # --- the data API ---------------------------------------------------------
 
 def test_the_document_form_carries_only_the_bearer():
@@ -820,6 +955,15 @@ def _ended(tmp_path, monkeypatch):
     assert _sign_in(tmp_path, page) is None
 
 
+def _vnc_ended(tmp_path, monkeypatch):
+    # vnc-login fills nothing from the env file, and still masks its user
+    # name in the page text it logs.
+    page = SignInPage(error=f"Synthetic end for {USER}.", error_later=True)
+    _opens_on_the_wait_screen(page)
+    assert _vnc_sign_in(tmp_path, page, mfa_timeout=1) is None
+    assert page.typed == ""
+
+
 def _no_wait_screen(tmp_path, monkeypatch):
     monkeypatch.setattr(login, "CHALLENGE_SCREEN_TIMEOUT_S", 1)
     assert _sign_in(tmp_path, SignInPage(silent=True)) is None
@@ -850,12 +994,13 @@ def _check_broken(tmp_path, monkeypatch):
     (_approved, "signed in"),
     (_refused, "George refused the sign-in: Synthetic refusal for"),
     (_ended, "George ended the sign-in: Synthetic end for"),
+    (_vnc_ended, "George ended the sign-in: Synthetic end for"),
     (_no_wait_screen, "Do not approve it"),
     (_timed_out, "no working session"),
     (_check_alive, "session ALIVE"),
     (_check_broken, "no verdict"),
-], ids=["approved", "refused", "ended", "no-wait-screen", "timed-out",
-        "check-alive", "check-broken"])
+], ids=["approved", "refused", "ended", "vnc-ended", "no-wait-screen",
+        "timed-out", "check-alive", "check-broken"])
 def test_neither_the_bearer_nor_the_user_name_reaches_a_log_line(
         tmp_path, monkeypatch, caplog, scenario, shown):
     caplog.set_level(logging.DEBUG)
