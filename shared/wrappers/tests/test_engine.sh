@@ -15,8 +15,9 @@
 #     them each stop the verb with status 2 and what to do;
 #   - an image fetch keeps the mark fresh, and a second wrapper waits for
 #     the first one's start.
-# The PATH holds the stand-ins and the system's own folders alone, so no
-# real Colima, Docker or Homebrew can run.
+# The PATH holds the stand-ins and the system's own tools, less any
+# Docker, Colima or Homebrew there (a CI runner has Docker in /usr/bin),
+# so no real one can run.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -26,8 +27,14 @@ unset WEALTHDB_CONTAINER_ENGINE WEALTHDB_ENGINE_IDLE_MINUTES WEALTHDB_ENGINE_PRO
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-BIN="$TMP/bin" STOCK="$TMP/stock" STATE="$TMP/state"
-mkdir -p "$BIN" "$STOCK" "$STATE" "$TMP/secrets" "$TMP/work"
+BIN="$TMP/bin" STOCK="$TMP/stock" STATE="$TMP/state" SYS="$TMP/sys"
+mkdir -p "$BIN" "$STOCK" "$STATE" "$SYS" "$TMP/secrets" "$TMP/work"
+for tool in /usr/bin/* /bin/*; do
+    case "${tool##*/}" in
+        docker* | colima | lima* | brew | podman*) continue ;;
+    esac
+    [[ -e "$SYS/${tool##*/}" ]] || ln -s "$tool" "$SYS/${tool##*/}"
+done
 export STATE STUB_LOG="$TMP/log" STOCK BIN
 
 # Colima: the profile runs when $STATE/running exists and is made when
@@ -111,7 +118,7 @@ verb() {
     while [[ "$1" != -- ]]; do env+=("$1"); shift; done
     shift
     (
-        export PATH="$BIN:/usr/bin:/bin" HOME="$TMP/home" XDG_CACHE_HOME="$TMP/xdgcache" \
+        export PATH="$BIN:$SYS" HOME="$TMP/home" XDG_CACHE_HOME="$TMP/xdgcache" \
             XDG_DATA_HOME="$TMP/xdgdata" XDG_CONFIG_HOME="$TMP/xdgconfig" \
             WEALTHDB_SECRETS_DIR="$TMP/secrets" WEALTHDB_SETUP_ASK=0 ${env[@]+"${env[@]}"}
         cd "$TMP/work" || exit 1
@@ -290,7 +297,7 @@ status() {  # status [ENV...] -- [TREE]: wealthdb-collect status in TREE (the in
     while [[ "$1" != -- ]]; do env+=("$1"); shift; done
     shift
     (
-        export PATH="$BIN:/usr/bin:/bin" HOME="$TMP/home" XDG_CACHE_HOME="$TMP/xdgcache" \
+        export PATH="$BIN:$SYS" HOME="$TMP/home" XDG_CACHE_HOME="$TMP/xdgcache" \
             XDG_DATA_HOME="$TMP/xdgdata" XDG_CONFIG_HOME="$TMP/xdgconfig" ${env[@]+"${env[@]}"}
         "${1:-$INST}/bin/wealthdb-collect" status 2>&1
     )
