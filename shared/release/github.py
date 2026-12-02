@@ -121,8 +121,13 @@ def needs_token() -> None:
 
 
 def newest_run(commit: str) -> dict | None:
-    runs = get(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs?head_sha={commit}&per_page=100")
-    return max(runs.get("workflow_runs", []), key=lambda r: r["id"], default=None)
+    """The newest run of the release check on commit. The runs are read
+    unfiltered and picked here: GitHub's filter by commit (head_sha) misses
+    a run for minutes after it was asked for, and the plain list has it
+    at once."""
+    runs = get(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs?per_page=100")
+    mine = [r for r in runs.get("workflow_runs", []) if r.get("head_sha") == commit]
+    return max(mine, key=lambda r: r["id"], default=None)
 
 
 def jobs_of(run: dict) -> list[tuple[dict, str]]:

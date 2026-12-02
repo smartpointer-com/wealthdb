@@ -177,8 +177,12 @@ for _ in $(seq 300); do [ -s "$TMP/port" ] && break; sleep 0.1; done
 [ -s "$TMP/port" ] || { echo "the fake API did not start" >&2; exit 1; }
 export WEALTHDB_GITHUB_API="http://127.0.0.1:$(cat "$TMP/port")"
 
+# The API lists every run of the check, newest first, whatever the
+# query: run 7 on this commit, and a newer run 9 on another commit.
 runs() {  # runs JOB=STATE...: one run of the release check with these jobs
-    printf '{"workflow_runs": [{"id": 7, "html_url": "https://example.invalid/run/7"}]}\n' > "$TMP/api/runs.json"
+    printf '{"workflow_runs": [{"id": 9, "head_sha": "%s", "html_url": "https://example.invalid/run/9"},
+        {"id": 7, "head_sha": "%s", "html_url": "https://example.invalid/run/7"}]}\n' \
+        "$(printf '9%.0s' $(seq 40))" "$C" > "$TMP/api/runs.json"
     python3 -I - "$TMP/api/jobs-7.json" "$@" <<'PY'
 import json, sys
 jobs = []
@@ -212,6 +216,7 @@ runs native=success deb=failure images-index=skipped
 out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 1 ] && ok "a failed job fails the walk" || bad "exit $rc: $out"
 has "...naming it and the run" "failed (deb): https://example.invalid/run/7" "$out"
+lacks "...which is the newest run of this commit, not of another" "run/9" "$out"
 runs native=success "images (amd64, ubuntu-24.04)=running"
 out="$(walk 1.2.3 </dev/null)"
 has "a run that goes on stops the walk without --wait" "It is running: https://example.invalid/run/7" "$out"
@@ -244,7 +249,7 @@ printf 't0ken-of-the-test\n' > "$TMP/token" && chmod 600 "$TMP/token"
 twalk() { WEALTHDB_RELEASE_CFG="$TMP/token.cfg" WEALTHDB_GITHUB_LISTED_S=0 walk "$@"; }
 requests() { grep -E "^$1 " "$TMP/api/requests" 2>/dev/null; }
 next_run8() {  # what a start brings: run 8, its one job running
-    printf '{"workflow_runs": [{"id": 8, "html_url": "https://example.invalid/run/8"}]}\n' > "$TMP/api/runs.json.next"
+    printf '{"workflow_runs": [{"id": 8, "head_sha": "%s", "html_url": "https://example.invalid/run/8"}]}\n' "$C" > "$TMP/api/runs.json.next"
     printf '{"jobs": [{"id": 1, "name": "deb", "status": "in_progress", "conclusion": null}]}\n' > "$TMP/api/jobs-8.json"
 }
 printf '{"workflow_runs": []}\n' > "$TMP/api/runs.json"
@@ -309,7 +314,7 @@ has "the API is asked for the log with the token" \
 has "...and the storage it redirects to without" "GET /blob/2 auth=- " "$(requests GET)"
 has "the walk offers to run the failed jobs again" "Run the failed jobs again? [y/N]" "$out"
 [ -z "$(requests POST)" ] && ok "...and a no runs none" || bad "a no ran: $(requests POST)"
-printf '{"workflow_runs": [{"id": 7, "run_attempt": 2, "html_url": "https://example.invalid/run/7"}]}\n' > "$TMP/api/runs.json.next"
+printf '{"workflow_runs": [{"id": 7, "run_attempt": 2, "head_sha": "%s", "html_url": "https://example.invalid/run/7"}]}\n' "$C" > "$TMP/api/runs.json.next"
 printf '{"jobs": [{"id": 5, "name": "deb", "status": "in_progress", "conclusion": null}]}\n' > "$TMP/api/jobs-7.json.next"
 out="$(twalk 1.2.3 <<<"y")"; rc=$?
 [ "$rc" = 0 ] && ok "a yes runs them again" || bad "exit $rc: $out"
