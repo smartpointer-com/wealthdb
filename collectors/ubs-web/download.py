@@ -1025,16 +1025,18 @@ def _fetch_document(context, href: str, token: str,
     except Exception as e:
         # The href carries an apikey in its query and a request error
         # reproduces the whole call log; neither belongs in a log line.
-        log.warning("doc fetch failed for token %s…: %s",
-                    token[:12], debugcap.safe_error(e))
+        log.warning("doc fetch failed for token %s: %s",
+                    bronze.log_id(token), debugcap.safe_error(e))
         return None
     if not resp.ok:
-        log.warning("doc fetch HTTP %d for token %s…", resp.status, token[:12])
+        log.warning("doc fetch HTTP %d for token %s", resp.status,
+                    bronze.log_id(token))
         return None
     body = resp.body()
     if not body or not body.startswith(b"%PDF-"):
-        log.warning("doc fetch returned non-PDF for token %s… (%d bytes, "
-                    "first 8: %r)", token[:12], len(body or b""), body[:8])
+        log.warning("doc fetch returned non-PDF for token %s (%d bytes, "
+                    "first 8: %r)", bronze.log_id(token), len(body or b""),
+                    body[:8])
         return None
     sha = hashlib.sha256(body).hexdigest()
     out_path = docs_dir / f"{sha}.pdf"

@@ -356,15 +356,15 @@ def main(argv: list[str]) -> int:
         log.info("loading portfolio list")
         page.goto(PORTFOLIO_URL, wait_until="domcontentloaded")
         page.wait_for_timeout(1500)
-        # Taken before the auth check, so it survives the SystemExit below:
-        # this one page carries both diagnostics — whether the session landed
+        # Taken before the auth check, so it survives the exit below: this
+        # one page carries both diagnostics — whether the session landed
         # authenticated, and whether the Ant stage tabs the sweep clicks are
         # still shaped as the locators expect.
         capture(page, "10-portfolio")
         if not _authenticated(page):
-            raise SystemExit(
-                "Not authenticated — run "
-                f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb-collect')} equityzen login` first.")
+            log.error("Not authenticated — run `%s equityzen login` first.",
+                      os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"))
+            return cli.EXIT_NEEDS_PERSON
         stage_bodies: dict[str, dict] = {}
         deal_ids: list[str] = []
         for stage, label in (("ONGOING", "Ongoing"), ("CLOSED", "Closed"), ("EXITED", "Exited")):

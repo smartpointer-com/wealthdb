@@ -245,7 +245,7 @@ touched.
 `load` rejects the whole load, with a `file:row:column` message and a
 non-zero exit, on any of these:
 
-- a missing, unknown (typo'd) or extra column;
+- a missing, unknown (misspelt) or extra column;
 - a duplicate id;
 - an unknown `kind` or `vehicle`;
 - an `account_kind`, `tax_wrapper` or `management_style` outside the

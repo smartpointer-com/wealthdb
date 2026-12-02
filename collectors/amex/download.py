@@ -268,16 +268,16 @@ def _download_statements(context, acct: dict, run_dir: Path, *,
     return pdfs, summaries
 
 
-def build_manifest(status: str, *, accounts: list[dict], counts: dict,
-                   since: date | None, until: date | None,
+def build_manifest(status: str, *, created_at: str, accounts: list[dict],
+                   counts: dict, since: date | None, until: date | None,
                    formats: tuple[str, ...], clamped: bool,
                    documents_since: date | None,
                    pagination: str | None = None,
                    coverage: dict | None = None) -> dict:
     """The run.json body. `status` is 'in-progress' at creation, overwritten
-    with 'complete' (or 'dry-run') at the end. Account keys only — no
-    balances, and no card number beyond the mask the roster already
-    carries.
+    with 'complete' (or 'dry-run') at the end. `created_at` is the run's
+    slug, the instant it opened. Account keys only — no balances, and no
+    card number beyond the mask the roster already carries.
 
     `coverage` says, per account, how much of the activity window the source
     actually honoured. A run whose fetch came back short is still `complete`
@@ -286,7 +286,7 @@ def build_manifest(status: str, *, accounts: list[dict], counts: dict,
     return {
         "source": "amex",
         "status": status,
-        "created_at": bronze.ts_slug(),
+        "created_at": created_at,
         "since": since.isoformat() if since else None,
         "until": until.isoformat() if until else None,
         "window_clamped": clamped,
@@ -335,7 +335,8 @@ def walk(context, bronze_dir: Path, *, since: date | None = None,
     slug = bronze.ts_slug()
     run = bronze.open_run(bronze_dir, slug, dry_run=dry_run,
                           dry_policy="stamp", meta=build_manifest(
-                              bronze.IN_PROGRESS, accounts=[], counts={},
+                              bronze.IN_PROGRESS, created_at=slug,
+                              accounts=[], counts={},
                               since=since, until=until, formats=formats,
                               clamped=clamped,
                               documents_since=documents_since))
@@ -423,8 +424,8 @@ def walk(context, bronze_dir: Path, *, since: date | None = None,
 
     status_str = bronze.DRY_RUN if dry_run else bronze.COMPLETE_STATUS
     run.finish(build_manifest(
-        status_str, accounts=accounts, counts=counts, since=since,
-        until=until, formats=formats, clamped=clamped,
+        status_str, created_at=slug, accounts=accounts, counts=counts,
+        since=since, until=until, formats=formats, clamped=clamped,
         documents_since=documents_since, pagination=pagination,
         coverage=coverage))
     log.info("download %s: %s", status_str, counts)

@@ -524,7 +524,7 @@ pypdfium2 extractor the statement parser uses.
 - Each letter is parsed once per parser generation: its parse marker
   (§4.4) skips it on later loads, also when it yielded no rows.
 
-## 7. Known gaps (not blockers for the gold merge, but worth noting)
+## 7. Known gaps
 
 - **Statement-PDF parser handles three layout eras** (2017-2019
   bare "Investment Detail" / "Transaction Detail"; 2020-2024

@@ -2036,3 +2036,19 @@ def test_a_failed_supplied_document_pass_fails_the_load(tmp_path,
     monkeypatch.setattr(loader, "_load_supplied_documents", fails)
     assert loader.main(["--silver-db", str(tmp_path / "ubs-web.db"),
                         "--bronze-dir", str(root)]) == 1
+
+
+def test_a_document_already_loaded_is_logged_by_its_last_four(tmp_path,
+                                                              caplog):
+    dump = tmp_path / "20260301T000000Z"
+    (dump / "documents").mkdir(parents=True)
+    (dump / "documents" / "doc.pdf").write_bytes(b"%PDF-1.4 synthetic\n")
+    token = "persessiontoken0000WXYZ"
+    meta = {"documents": {"items": [{"filename": "doc.pdf", "token": token,
+                                     "label": ""}]}}
+    conn = fresh_db(tmp_path)
+    assert documents_load._load_documents(conn, 1, dump, meta) == 1
+    with caplog.at_level("DEBUG", logger=documents_load.log.name):
+        assert documents_load._load_documents(conn, 1, dump, meta) == 0
+    assert "doc …WXYZ already in silver" in caplog.text
+    assert "persessiontoken" not in caplog.text

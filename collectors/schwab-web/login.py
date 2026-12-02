@@ -275,8 +275,8 @@ def log_cookie_jar(context) -> None:
 
     Used by --check to show what the session carries."""
     try:
-        jar = context.cookies("https://client.schwab.com")
-        schwab_cookies = [c for c in jar if "schwab.com" in c.get("domain", "")]
+        # The URL narrows the jar to the cookies a request there carries.
+        schwab_cookies = context.cookies("https://client.schwab.com")
         log.info("cookie jar: %d schwab.com cookies", len(schwab_cookies))
         for c in schwab_cookies:
             n = c.get("name", "?")

@@ -38,6 +38,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from collectorkit import cli, debugcap, explore
 
@@ -142,7 +143,8 @@ def _dump_links(page, debug_dir: Path) -> None:
     except Exception as exc:
         hrefs = []
         log.warning("dump-links eval failed: %s", debugcap.safe_error(exc))
-    links = sorted(h for h in hrefs if "angellist.com" in h)
+    links = sorted(h for h in hrefs
+                   if HOST_RE.search(urlsplit(h).hostname or ""))
     (debug_dir / "links.txt").write_text("\n".join(links) + "\n")
     log.info("dump-links: %d angellist link(s) -> %s",
              len(links), debug_dir / "links.txt")

@@ -131,7 +131,8 @@ def test_load_finds_a_statement_where_download_puts_it(tmp_path, monkeypatch):
 def test_manifest_records_ids_not_balances():
     accounts = [{"id": "7000001", "account_external_id": "XXXXXX0000",
                  "balances": [{"description": "Available", "value": "1.00"}]}]
-    m = download.build_manifest("complete", accounts=accounts,
+    m = download.build_manifest("complete", created_at="20260801T000000Z",
+                                accounts=accounts,
                                 counts={"exports": 2}, since=None, until=None,
                                 formats=("csv", "qfx"))
     assert m["status"] == "complete"
@@ -139,6 +140,21 @@ def test_manifest_records_ids_not_balances():
     assert m["formats"] == ["csv", "qfx"]
     # The manifest must not embed balances (root AGENTS.md §4).
     assert "1.00" not in repr(m)
+
+
+def test_the_finished_manifest_keeps_the_instant_the_run_opened(
+        tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(login, "q2_get_json", lambda ctx, url: (200, {}))
+    monkeypatch.setattr(q2client, "parse_accounts", lambda roster: [])
+    slugs = iter(["20260801T000000Z", "20260801T010000Z"])
+    monkeypatch.setattr(download.bronze, "ts_slug", lambda: next(slugs))
+    summary = download.walk(object(), tmp_path, formats=("csv",))
+    run = Path(summary["run_dir"])
+    manifest = json.loads((run / "run.json").read_text())
+    assert manifest["status"] == "complete"
+    assert manifest["created_at"] == run.name == "20260801T000000Z"
 
 
 # ============================================================

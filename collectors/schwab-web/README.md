@@ -206,7 +206,7 @@ wealthdb-collect schwab-web prune --dry-run                  # preview the disk 
   is capped, with a warning.
 - The Transaction History pass also opens each row's "More" detail by
   default. That costs about one click per transaction;
-  `--no-more-detail` skips it ([DESIGN.md §7](DESIGN.md#7-known-gaps-not-blockers-for-the-gold-merge-but-worth-noting)).
+  `--no-more-detail` skips it ([DESIGN.md §7](DESIGN.md#7-known-gaps)).
 - `--dry-run` signs in and walks the account and result pages without
   downloading a statement document. Its tx-history exports go to a
   temporary directory. Nothing is written under the bronze dir.

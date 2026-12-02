@@ -64,7 +64,7 @@ from itertools import repeat
 from pathlib import Path
 from typing import NamedTuple
 
-from collectorkit import bronze, cli, extract, silver, srcfp
+from collectorkit import bronze, cli, extract, series, silver, srcfp
 
 import derived_marks
 import instrument_links
@@ -84,13 +84,6 @@ _SIGNATURE_SIDECAR = "signature.txt"
 _DERIVED_MARKS_FILE = "derived-marks.xlsx"
 _PARSE_CACHE_FILE = "parse-cache.json"
 _PARSE_CACHE_SCHEMA = 1  # bump whenever the sidecar's on-disk layout changes
-
-
-def ts_from_iso(d: str) -> int:
-    """ISO ``YYYY-MM-DD`` → Unix seconds at midnight UTC."""
-    return int(
-        datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
-    )
 
 
 def read_signatures(bronze_dir: Path,
@@ -162,7 +155,7 @@ def insert_statement(conn: sqlite3.Connection, parsed: dict, sha: str) -> int:
     period_end = parsed.get("period_end")
     if not period_end:
         return 0
-    as_of = ts_from_iso(period_end)
+    as_of = series.date_to_epoch(period_end)
     if parsed.get("family") == pdf_parsers_svbdep.FAMILY_MORTGAGE:
         as_of += _LOAN_ROW_DELAY
     inserted = 0
@@ -749,7 +742,8 @@ def insert_transactions(conn: sqlite3.Connection, parsed: dict, sha: str,
             "instrument_key, quantity, price, amount, settlement_date, "
             "currency, source_sha256, payload) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (
-                activity_id(sha, aid, row), ts_from_iso(row["date"]), aid,
+                activity_id(sha, aid, row),
+                series.date_to_epoch(row["date"]), aid,
                 kind, links.keys.get(ref), row.get("quantity"), None,
                 row.get("amount"), None, "USD", sha,
                 json.dumps(payload, separators=(",", ":")),
@@ -813,7 +807,7 @@ def insert_derived_marks(conn: sqlite3.Connection,
         conn.execute(
             _INSERT_SNAPSHOT,
             (
-                ts_from_iso(mark.as_of), mark.account_external_id,
+                series.date_to_epoch(mark.as_of), mark.account_external_id,
                 derived_marks.DERIVED_DESC, None, None, None,
                 mark.market_value, None, "USD", derived_marks.DERIVED_SHA,
                 json.dumps({"description": derived_marks.DERIVED_DESC,
@@ -854,7 +848,8 @@ def insert_stated_periods(conn: sqlite3.Connection,
             "net_additions, net_gain, income, fees, currency, source_sha256, "
             "payload) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
-                ts_from_iso(p.period_start), ts_from_iso(p.period_end),
+                series.date_to_epoch(p.period_start),
+                series.date_to_epoch(p.period_end),
                 p.account_external_id, p.beginning_value, p.ending_value,
                 p.accrual, p.net_additions, p.net_gain, p.income, p.fees,
                 "USD", sha, json.dumps(p.cells, separators=(",", ":")),

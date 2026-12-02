@@ -30,7 +30,8 @@ from decimal import Decimal
 from pathlib import Path
 
 import _txartefacts
-from collectorkit import bronze, cli, compress, loader, parse, prune, silver
+from collectorkit import (bronze, cli, compress, loader, parse, prune, series,
+                          silver)
 
 from prune import CONFIG as PRUNE_CONFIG
 
@@ -58,12 +59,6 @@ def parse_schwab_timestamp(s: str) -> int:
     if re.search(r"[+-]\d{4}$", s):
         s = s[:-5] + s[-5:-2] + ":" + s[-2:]
     return int(datetime.fromisoformat(s).timestamp())
-
-
-def parse_iso_date_start_of_day(s: str) -> int:
-    """Parse 'YYYY-MM-DD' to Unix seconds at 00:00:00 UTC."""
-    dt = datetime.strptime(s, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-    return int(dt.timestamp())
 
 
 def parse_iso_date_end_of_day(s: str) -> int:
@@ -399,7 +394,7 @@ def load_transactions(conn, windows: list[dict]) -> int:
     total = 0
     for data in windows:
         acct_hash = data["account_hash"]
-        window_start = parse_iso_date_start_of_day(data["window_start"])
+        window_start = series.date_to_epoch(data["window_start"])
         window_end = parse_iso_date_end_of_day(data["window_end"])
 
         conn.execute(

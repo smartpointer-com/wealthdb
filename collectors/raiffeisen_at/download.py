@@ -45,15 +45,17 @@ import login
 log = logging.getLogger("raiffeisen_at.download")
 
 
-def build_manifest(status: str, *, accounts: list[dict], counts: dict,
-                   since: date | None, until: date | None) -> dict:
+def build_manifest(status: str, *, created_at: str, accounts: list[dict],
+                   counts: dict, since: date | None,
+                   until: date | None) -> dict:
     """The run.json body. `status` is 'in-progress' at creation, overwritten
-    with 'complete' (or 'dry-run') at the end. IBANs only — no balances or
-    counterparties (the roster's own account key)."""
+    with 'complete' (or 'dry-run') at the end. `created_at` is the run's
+    slug, the instant it opened. IBANs only — no balances or counterparties
+    (the roster's own account key)."""
     return {
         "source": "raiffeisen_at",
         "status": status,
-        "created_at": bronze.ts_slug(),
+        "created_at": created_at,
         "since": since.isoformat() if since else None,
         "until": until.isoformat() if until else None,
         "account_ibans": [a.get("iban") for a in accounts],
@@ -208,7 +210,8 @@ def walk(context, watch, bronze_dir: Path, *, since: date | None = None,
     slug = bronze.ts_slug()
     run = bronze.open_run(bronze_dir, slug, dry_run=dry_run,
                           dry_policy="stamp", meta=build_manifest(
-                              bronze.IN_PROGRESS, accounts=[], counts={},
+                              bronze.IN_PROGRESS, created_at=slug,
+                              accounts=[], counts={},
                               since=since, until=until))
     run_dir = run.dir
     (run_dir / "raw").mkdir(parents=True, exist_ok=True)
@@ -236,13 +239,15 @@ def walk(context, watch, bronze_dir: Path, *, since: date | None = None,
     counts = {"transactions": 0, "details": 0, "balances": 0, "statements": 0}
     for acct in accounts:
         iban = acct["iban"]
-        stem = bronze.safe_stem(iban)
         if dry_run:
             log.info("  [dry-run] %s: would fetch details + history + "
-                     "balances%s", stem,
+                     "balances%s", bronze.log_id(iban),
                      " + statements" if documents else "")
             continue
 
+        # The whole IBAN names the account's files; a log line carries
+        # only bronze.log_id(iban).
+        stem = bronze.safe_stem(iban)
         details = _fetch_details(context, watch, iban)
         if details is not None:
             bronze.atomic_write_json(
@@ -255,9 +260,9 @@ def walk(context, watch, bronze_dir: Path, *, since: date | None = None,
                 run_dir / "history" / f"{stem}.json", merged)
             n = len(merged["transactions"])
             counts["transactions"] += n
-            log.info("  %s: %d transaction(s)", stem, n)
+            log.info("  %s: %d transaction(s)", bronze.log_id(iban), n)
         else:
-            log.warning("history %s: fetch failed", stem)
+            log.warning("history %s: fetch failed", bronze.log_id(iban))
 
         if since and until:
             bal = _fetch_balances(context, watch, iban, since, until)
@@ -272,7 +277,8 @@ def walk(context, watch, bronze_dir: Path, *, since: date | None = None,
 
     status_str = bronze.DRY_RUN if dry_run else bronze.COMPLETE_STATUS
     run.finish(build_manifest(
-        status_str, accounts=accounts, counts=counts, since=since, until=until))
+        status_str, created_at=slug, accounts=accounts, counts=counts,
+        since=since, until=until))
     log.info("download %s: %s", status_str, counts)
     return {"run_dir": str(run_dir), "accounts": len(accounts), **counts}
 

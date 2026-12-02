@@ -899,7 +899,7 @@ The URLs and selectors below mirror the constants in `landmarks.py`.
 | --- | --- |
 | Signin SPA | `https://digital.fidelity.com/prgw/digital/signin/` |
 | Post-auth landing | `https://digital.fidelity.com/ftgw/digital/portfolio/summary` |
-| Positions SPA | `https://digital.fidelity.com/ctgw/digital/positions/poswebex/client/` (we use the wrapper URL at `/ftgw/digital/portfolio/positions` which routes through) |
+| Positions SPA | `https://digital.fidelity.com/ctgw/digital/positions/poswebex/client/` (the collector loads the wrapper URL at `/ftgw/digital/portfolio/positions` which routes through) |
 | Activity & Orders | `https://digital.fidelity.com/ftgw/digital/portfolio/activity` |
 | Documents hub | `https://digital.fidelity.com/ftgw/digital/portfolio/documents` — 302s to the Enterprise Document Center at `https://digitalservices.fidelity.com/navigate/ent-documentcenter/statements` (a **different host**). The documents phase accepts that host as a valid landing (`DOCCENTER_PREFIX`); only a redirect to `/prgw/digital/signin` is treated as a session timeout. |
 | GraphQL endpoint | `https://digital.fidelity.com/ftgw/digital/portfolio/api/graphql` (not used; §11.2) |

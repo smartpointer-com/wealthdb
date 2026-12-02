@@ -228,7 +228,8 @@ def _load_documents(conn: sqlite3.Connection, snapshot_at: int,
             inserted += 1
         except sqlite3.IntegrityError:
             # Same doc_token or sha already loaded in a previous dump.
-            log.debug("doc %s already in silver; skipping", token[:12])
+            log.debug("doc %s already in silver; skipping",
+                      bronze.log_id(token))
     return inserted
 
 

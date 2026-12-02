@@ -2,7 +2,9 @@
 portal names the signed-in user, 1 when it turns the cookie away (a
 Viewer answer with no user, or the login form), and 3 when it cannot
 tell: a navigation that fails, a page that is neither, or a probe that
-breaks off. A fake browser, an invented cookie and invented slugs only.
+breaks off. A download that finds no session (no cookie jar, no
+identity, nothing captured) exits 6: a person has to sign in first.
+A fake browser, an invented cookie and invented slugs only.
 """
 from __future__ import annotations
 
@@ -38,14 +40,16 @@ class _Response:
 
 
 class _Page:
-    def __init__(self, context, *, viewer, form, goto_error):
+    def __init__(self, context, *, viewer, form, goto_error, landing):
         self.context, self.url = context, "about:blank"
         self._viewer, self._form, self._goto_error = viewer, form, goto_error
+        self._landing = landing
 
     def goto(self, url, **kw):
         if self._goto_error is not None:
             raise self._goto_error
-        self.url = url
+        self.url = (self._landing if self._landing and url == LOGIN_URL
+                    else url)
         if self._viewer is not None:
             self.context.handler(_Response(self._viewer))
 
@@ -58,10 +62,11 @@ class _Page:
 
 
 def _wire(monkeypatch, *, viewer=None, form=False, goto_error=None,
-          page_error=None):
+          page_error=None, landing=None):
     """Install a fake Camoufox. `viewer` is the Viewer answer's data
     (None: no answer), `form` whether the login form shows, `goto_error`
-    the navigation's error and `page_error` the error opening the page."""
+    the navigation's error, `page_error` the error opening the page and
+    `landing` the URL /v/login settles on (None: /v/login itself)."""
 
     class _Context:
         handler = None
@@ -76,7 +81,7 @@ def _wire(monkeypatch, *, viewer=None, form=False, goto_error=None,
             if page_error is not None:
                 raise page_error
             return _Page(self, viewer=viewer, form=form,
-                         goto_error=goto_error)
+                         goto_error=goto_error, landing=landing)
 
     class FakeFox:
         def __init__(self, **kwargs):
@@ -116,7 +121,8 @@ def test_a_named_user_is_alive(monkeypatch, jar):
 
 
 def test_a_viewer_answer_without_a_user_is_refused(monkeypatch, jar):
-    _wire(monkeypatch, viewer={"currentUser": None}, form=True)
+    # No login form: the Viewer answer alone refuses the session.
+    _wire(monkeypatch, viewer={"currentUser": None})
     assert _check(jar) == cli.EXIT_FAILED
 
 
@@ -151,3 +157,37 @@ def test_signed_out_reads_the_viewer_answer_and_the_page():
     assert download._signed_out({"currentUser": None}, page)
     assert not download._signed_out(None, page)
     assert not download._signed_out({}, page)
+
+
+# ---- a download that finds no session --------------------------------------
+
+def _download(jar, bronze):
+    # --settle=-14 leaves every wait no time, so the walk ends at once.
+    return download.main(["--cookies", str(jar), "--bronze-dir", str(bronze),
+                          "--no-documents", "--settle=-14"])
+
+
+def test_no_cookie_jar_needs_a_person_for_a_download(tmp_path):
+    assert _download(tmp_path / "missing.json", tmp_path / "bronze") == \
+        cli.EXIT_NEEDS_PERSON == 6
+
+
+def test_a_download_without_an_identity_needs_a_person(monkeypatch, jar,
+                                                       tmp_path, caplog):
+    _wire(monkeypatch, viewer={"currentUser": None})
+    bronze = tmp_path / "bronze"
+    assert _download(jar, bronze) == cli.EXIT_NEEDS_PERSON
+    assert "could not establish identity" in caplog.text
+    assert not bronze.exists()
+
+
+def test_a_download_that_captures_nothing_needs_a_person(monkeypatch, jar,
+                                                         tmp_path, caplog):
+    # The SPA lands on a slug URL without a Viewer answer, and no route
+    # answers either.
+    _wire(monkeypatch,
+          landing=f"{download.VENTURE}/v/demo-user/i/demo-acct")
+    bronze = tmp_path / "bronze"
+    assert _download(jar, bronze) == cli.EXIT_NEEDS_PERSON
+    assert "nothing captured" in caplog.text
+    assert not bronze.exists()

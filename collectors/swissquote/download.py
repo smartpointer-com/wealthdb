@@ -105,11 +105,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 # ============================================================
 
 def _new_context(p, state_path: Path):
-    """Launch Chromium and load the persisted session into a context."""
+    """Launch Chromium and load the persisted session into a context.
+    Exits 6 when there is no state file: a person has to sign in first."""
     if not state_path.is_file():
-        raise SystemExit(
-            f"No state file at {state_path}. Run login.py first."
-        )
+        log.error("No state file at %s. Run login.py first.", state_path)
+        raise SystemExit(cli.EXIT_NEEDS_PERSON)
     return login.new_context(p, storage_state=state_path,
                              accept_downloads=True)
 
@@ -159,7 +159,8 @@ def _maybe_start_trace(context, enabled: bool):
 
 
 def _verify_session(page) -> None:
-    """Hit an F5-protected URL; raise unless the page lands at the post-auth URL.
+    """Hit an F5-protected URL; exit 6 (a person has to sign in) unless the
+    page lands at the post-auth URL.
 
     Navigating DIRECTLY to the Trading Platform proves nothing (F5 lets
     it load as a blank SPA when unauthenticated), so the probe is always
@@ -177,10 +178,9 @@ def _verify_session(page) -> None:
     except PWTimeout:
         pass
     if not sq.is_post_auth_url(page.url):
-        raise SystemExit(
-            f"Session expired (final URL: {page.url}). "
-            "Re-run login.py to mint a fresh session."
-        )
+        log.error("Session expired (final URL: %s). "
+                  "Re-run login.py to mint a fresh session.", page.url)
+        raise SystemExit(cli.EXIT_NEEDS_PERSON)
     log.info("Session OK (settled at %s)", page.url)
 
 

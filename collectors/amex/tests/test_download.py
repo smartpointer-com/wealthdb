@@ -209,7 +209,8 @@ def test_no_window_keeps_everything():
 
 def test_manifest_records_the_window_and_keys_but_no_balances():
     accounts = [{"account_key": KEY, "balance": {"amount": "1.00"}}]
-    m = download.build_manifest("complete", accounts=accounts,
+    m = download.build_manifest("complete", created_at="20260301T010000Z",
+                                accounts=accounts,
                                 counts={"transactions": 3},
                                 since=date(2026, 1, 1), until=date(2026, 3, 1),
                                 formats=("csv",), clamped=True,
@@ -225,7 +226,8 @@ def test_manifest_records_the_window_and_keys_but_no_balances():
 
 
 def test_manifest_without_a_window():
-    m = download.build_manifest("dry-run", accounts=[], counts={},
+    m = download.build_manifest("dry-run", created_at="20260301T010000Z",
+                                accounts=[], counts={},
                                 since=None, until=None, formats=(),
                                 clamped=False, documents_since=None)
     assert m["since"] is None and m["until"] is None
@@ -484,6 +486,19 @@ def test_a_full_fetch_is_marked_covered(tmp_path, monkeypatch):
     manifest = json.loads((Path(summary["run_dir"]) / "run.json").read_text())
     assert manifest["coverage"][KEY] == {"transactions": 1, "expected": 1,
                                          "complete": True}
+
+
+def test_the_finished_manifest_keeps_the_instant_the_run_opened(
+        tmp_path, monkeypatch):
+    _stub_walk(monkeypatch)
+    slugs = iter(["20260301T010000Z", "20260301T020000Z"])
+    monkeypatch.setattr(download.bronze, "ts_slug", lambda: next(slugs))
+    summary = download.walk(object(), tmp_path, since=date(2026, 1, 1),
+                            until=date(2026, 3, 1))
+    run = Path(summary["run_dir"])
+    manifest = json.loads((run / "run.json").read_text())
+    assert manifest["status"] == "complete"
+    assert manifest["created_at"] == run.name == "20260301T010000Z"
 
 
 def test_a_short_activity_fetch_is_flagged_beside_a_complete_status(

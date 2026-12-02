@@ -88,6 +88,7 @@ from pathlib import Path
 import httpx
 
 from collectorkit import bronze, cli, debugcap, docdedup, parse
+from login import HEARTBEAT_REFUSED
 from viac_client import BASE_URL, ViacClient
 
 log = logging.getLogger("viac.download")
@@ -638,7 +639,7 @@ def main(argv: list[str]) -> int:
     if not args.state_path.is_file():
         log.error(
             "no session state at %s; run login.py first.", args.state_path)
-        return 1
+        return cli.EXIT_NEEDS_PERSON
 
     try:
         client = ViacClient.from_state(args.state_path)
@@ -655,6 +656,10 @@ def main(argv: list[str]) -> int:
                 log.error(
                     "heartbeat returned %d — session likely dead; "
                     "re-run login.py.", resp.status_code)
+                # A session VIAC has ended needs a person; any other
+                # answer (a 5xx in an outage) is a failed run.
+                if resp.status_code in HEARTBEAT_REFUSED:
+                    return cli.EXIT_NEEDS_PERSON
                 return 1
             manifest = walk(
                 client, args.bronze_dir,

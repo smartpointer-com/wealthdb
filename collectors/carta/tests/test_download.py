@@ -769,7 +769,7 @@ def test_landing_falls_back_to_the_account_switcher_redirect():
 
 def test_landing_bounced_to_login_is_not_authenticated():
     page = _RoutedPage({download.APP: f"https://{download.LOGIN_HOST}/x"})
-    with pytest.raises(RuntimeError, match="not authenticated"):
+    with pytest.raises(download.NotSignedIn, match="not authenticated"):
         download.land_and_get_individual_id(page, _api({}))
 
 
@@ -777,3 +777,33 @@ def test_landing_with_no_route_to_the_portfolio_raises():
     page = _RoutedPage({download.APP: _TASKS})
     with pytest.raises(RuntimeError, match="portfolio routes"):
         download.land_and_get_individual_id(page, _api({}))
+
+
+# ---- main: what a failed landing exits with ---------------------------------
+
+def _main_on(monkeypatch, tmp_path, page) -> int:
+    """Drive the real main() with the browser launch stubbed out."""
+    import contextlib
+    import types
+
+    @contextlib.contextmanager
+    def headed_camoufox(profile_dir):
+        yield _FakeContext(page, _ROUTES)
+
+    monkeypatch.setattr(download, "launch", types.SimpleNamespace(
+        prepare_profile_dir=lambda profile_dir: None,
+        headed_camoufox=headed_camoufox))
+    return download.main(["--bronze-dir", str(tmp_path),
+                          "--profile-dir", str(tmp_path / "profile"),
+                          "--no-documents"])
+
+
+def test_main_bounced_to_login_needs_a_person(monkeypatch, tmp_path):
+    page = _RoutedPage({download.APP: f"https://{download.LOGIN_HOST}/x"})
+    assert _main_on(monkeypatch, tmp_path, page) == \
+        download.cli.EXIT_NEEDS_PERSON == 6
+
+
+def test_main_with_no_route_to_the_portfolio_fails(monkeypatch, tmp_path):
+    page = _RoutedPage({download.APP: _TASKS})
+    assert _main_on(monkeypatch, tmp_path, page) == download.cli.EXIT_FAILED

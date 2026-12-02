@@ -416,3 +416,50 @@ def test_offering_documents_keeps_the_documents_with_an_id():
     node = {"documents": [{"id": "A"}, {"id": None}, None, {"id": "B"}]}
     assert [d["id"] for d in download._offering_documents(node)] == ["A", "B"]
     assert download._offering_documents({"documents": None}) == []
+
+
+# ---------------------------------------------------------------------------
+# The auth gate: a dead session needs a person
+# ---------------------------------------------------------------------------
+
+class _SignedOutPage:
+    """A page that loads and never shows the dashboard."""
+
+    def __init__(self):
+        self.visited = []
+
+    def set_default_timeout(self, ms):
+        pass
+
+    def on(self, event, handler):
+        pass
+
+    def goto(self, url, **kw):
+        self.visited.append(url)
+
+    def wait_for_timeout(self, ms):
+        pass
+
+
+def test_a_dead_session_needs_a_person(monkeypatch, tmp_path):
+    import contextlib
+    import types
+
+    page = _SignedOutPage()
+
+    @contextlib.contextmanager
+    def headed_camoufox(profile_dir):
+        yield types.SimpleNamespace(new_page=lambda: page)
+
+    monkeypatch.setattr(download, "launch", types.SimpleNamespace(
+        prepare_profile_dir=lambda profile_dir: None,
+        headed_camoufox=headed_camoufox))
+    monkeypatch.setattr(download, "_authenticated", lambda page: False)
+    bronze_dir = tmp_path / "bronze"
+    bronze_dir.mkdir()
+    rc = download.main(["--bronze-dir", str(bronze_dir),
+                        "--profile-dir", str(tmp_path / "profile")])
+    assert rc == download.cli.EXIT_NEEDS_PERSON == 6
+    # The gate stops the walk at the portfolio list, before any run dir.
+    assert page.visited == [download.PORTFOLIO_URL]
+    assert list(bronze_dir.iterdir()) == []

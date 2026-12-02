@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from collectorkit.series import date_to_epoch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -290,7 +291,7 @@ def test_lost_holdings_table_carries_forward(tmp_path, monkeypatch):
     # Only the 2021-12-31 holding row — the 2022-06 statement stated no total,
     # so its empty table is read as "unknown", not as a real zero.
     assert len(rows) == 1
-    assert rows[0] == (B.ts_from_iso("2021-12-31"), 50.0)
+    assert rows[0] == (date_to_epoch("2021-12-31"), 50.0)
 
 
 def test_stated_zero_is_recorded_as_a_real_row(tmp_path, monkeypatch):
@@ -298,7 +299,7 @@ def test_stated_zero_is_recorded_as_a_real_row(tmp_path, monkeypatch):
     row = conn.execute(
         "SELECT market_value, description, source_sha256 FROM "
         "historical_position_snapshots WHERE account_external_id='SVM-000001' "
-        "AND as_of_date=?", (B.ts_from_iso("2022-12-31"),)).fetchone()
+        "AND as_of_date=?", (date_to_epoch("2022-12-31"),)).fetchone()
     assert row[0] == 0.0
     assert row[1] == B._ZERO_DESC
     # It carries the statement's own sha: it is an observation, not a marker.
@@ -312,8 +313,8 @@ def test_zero_is_not_a_closure(tmp_path, monkeypatch):
     rows = conn.execute(
         "SELECT as_of_date, market_value FROM historical_position_snapshots "
         "WHERE account_external_id='SVM-000001' ORDER BY as_of_date").fetchall()
-    assert rows == [(B.ts_from_iso("2022-12-31"), 0.0),
-                    (B.ts_from_iso("2023-01-31"), 200.0)]
+    assert rows == [(date_to_epoch("2022-12-31"), 0.0),
+                    (date_to_epoch("2023-01-31"), 200.0)]
 
 
 def test_every_row_names_where_it_came_from(tmp_path, monkeypatch):
@@ -342,7 +343,7 @@ def test_masters_synthesised_neutral(tmp_path, monkeypatch):
     latest = conn.execute(
         "SELECT snapshot_at FROM accounts WHERE account_external_id='SVM-000001'"
     ).fetchone()[0]
-    assert latest == B.ts_from_iso("2023-01-31")
+    assert latest == date_to_epoch("2023-01-31")
 
 
 def test_duplicate_option_descriptions_all_survive(tmp_path, monkeypatch):
@@ -1322,13 +1323,13 @@ def test_every_workbook_row_is_a_stated_period(tmp_path, monkeypatch):
     sha = hashlib.sha256(workbook.read_bytes()).hexdigest()
     # Every row, the covered months and the one past the archive alike.
     assert [r[:11] for r in rows] == [
-        (B.ts_from_iso("2022-01-01"), B.ts_from_iso("2022-01-31"),
+        (date_to_epoch("2022-01-01"), date_to_epoch("2022-01-31"),
          "SVM-000000", 0.0, 10.0, 0.0, 10.0, 0.0, 0.0, 0.0, "USD"),
-        (B.ts_from_iso("2022-02-01"), B.ts_from_iso("2022-02-28"),
+        (date_to_epoch("2022-02-01"), date_to_epoch("2022-02-28"),
          "SVM-000000", 10.0, 20.0, 0.0, 5.0, 5.0, 1.0, None, "USD"),
-        (B.ts_from_iso("2022-03-01"), B.ts_from_iso("2022-03-31"),
+        (date_to_epoch("2022-03-01"), date_to_epoch("2022-03-31"),
          "SVM-000000", 20.0, 30.0, 0.0, 0.0, 10.0, None, 1.0, "USD"),
-        (B.ts_from_iso("2022-04-01"), B.ts_from_iso("2022-04-30"),
+        (date_to_epoch("2022-04-01"), date_to_epoch("2022-04-30"),
          "SVM-000000", 30.0, 40.0, 0.0, 0.0, 10.0, 0.0, 0.0, "USD"),
     ]
     assert {r[11] for r in rows} == {sha}
@@ -1347,9 +1348,9 @@ def test_stated_periods_leave_the_gap_fill_alone(tmp_path, monkeypatch):
         "SELECT as_of_date, market_value, description, source_sha256 FROM "
         "historical_position_snapshots ORDER BY as_of_date").fetchall()
     assert [(r[0], r[1], r[3] == DERIVED_SHA) for r in rows] == [
-        (B.ts_from_iso("2022-01-31"), 10.0, False),
-        (B.ts_from_iso("2022-02-28"), 20.0, True),
-        (B.ts_from_iso("2022-03-31"), 30.0, False)]
+        (date_to_epoch("2022-01-31"), 10.0, False),
+        (date_to_epoch("2022-02-28"), 20.0, True),
+        (date_to_epoch("2022-03-31"), 30.0, False)]
     assert rows[1][2] == B.derived_marks.DERIVED_DESC
     assert conn.execute(
         "SELECT COUNT(*) FROM transactions").fetchone()[0] == 0
@@ -1384,7 +1385,7 @@ def test_a_month_stated_twice_keeps_the_later_row(tmp_path, monkeypatch,
         "SELECT period_start, period_end, beginning_value, ending_value, "
         "net_additions, net_gain, income, fees FROM stated_periods"
     ).fetchall() == [
-        (B.ts_from_iso("2022-02-15"), B.ts_from_iso("2022-02-28"),
+        (date_to_epoch("2022-02-15"), date_to_epoch("2022-02-28"),
          11.0, 21.0, 6.0, 4.0, 2.0, 1.0)]
     # The account is named by a hash, never by its id.
     token = B.bronze.short_token("SVM-000000")[:8]
@@ -1416,7 +1417,7 @@ def test_dump_run_marker_is_written(tmp_path, monkeypatch):
         "FROM dump_runs").fetchall()
     applied = conn.execute(
         "SELECT MAX(silver_schema_version) FROM schema_meta").fetchone()[0]
-    assert run == [(B.ts_from_iso("2023-01-31"), "svb-sleeves-build",
+    assert run == [(date_to_epoch("2023-01-31"), "svb-sleeves-build",
                     "historical", applied)]
 
 

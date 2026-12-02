@@ -18,6 +18,8 @@ These tests drive the real ``download.main`` with a fake ViacClient
     did not change what a real download persists.
   * ``--debug``: every walked request lands one trace line, a retried
     transient failure included; without the flag, no capture dir at all.
+  * no session: a missing state file, or a heartbeat that turns the
+    session away, exits 6 (a person has to sign in) and writes nothing.
 
 Synthetic fixtures only — empty portfolio inventory + empty document
 index, so no real portfolio numbers / holdings / doc ids appear.
@@ -269,6 +271,55 @@ def test_an_http_error_during_the_walk_is_a_failure(tmp_path, monkeypatch):
     rc = download.main(["--bronze-dir", str(tmp_path / "bronze"),
                         "--state-path", str(_state_file(tmp_path))])
     assert rc == download.cli.EXIT_FAILED
+
+
+# ============================================================
+# no session: a person has to sign in first
+# ============================================================
+
+def test_no_state_file_needs_a_person(tmp_path):
+    dest = tmp_path / "bronze"
+    rc = download.main(["--bronze-dir", str(dest),
+                        "--state-path", str(tmp_path / "absent.json")])
+    assert rc == download.cli.EXIT_NEEDS_PERSON == 6
+    assert not dest.exists()
+
+
+def test_a_dead_heartbeat_needs_a_person(tmp_path, monkeypatch):
+    class _EndedClient(FakeClient):
+        def get(self, path, **kwargs):
+            self.calls.append(path)
+            return FakeResponse(401, None)
+
+    fake = _EndedClient()
+    monkeypatch.setattr(download.ViacClient, "from_state",
+                        staticmethod(lambda path: fake))
+    dest = tmp_path / "bronze"
+    rc = download.main(["--bronze-dir", str(dest),
+                        "--state-path", str(_state_file(tmp_path))])
+    assert rc == download.cli.EXIT_NEEDS_PERSON
+    # The probe stops the run before the walk: one GET, no run dir.
+    assert fake.calls == ["/rest/web/heartbeat"]
+    assert not dest.exists()
+
+
+def test_a_heartbeat_in_an_outage_fails_the_run(tmp_path, monkeypatch):
+    """A 5xx says nothing of the session: the run fails (1), and refresh
+    does not ask a person to sign in again."""
+    class _DownClient(FakeClient):
+        def get(self, path, **kwargs):
+            self.calls.append(path)
+            return FakeResponse(503, None)
+
+    fake = _DownClient()
+    monkeypatch.setattr(download.ViacClient, "from_state",
+                        staticmethod(lambda path: fake))
+    dest = tmp_path / "bronze"
+    rc = download.main(["--bronze-dir", str(dest),
+                        "--state-path", str(_state_file(tmp_path))])
+    assert rc == 1
+    assert fake.calls == ["/rest/web/heartbeat"]
+    assert not dest.exists()
 
 
 def test_dry_run_with_debug_persists_nothing_to_bronze(tmp_path, patched_client):

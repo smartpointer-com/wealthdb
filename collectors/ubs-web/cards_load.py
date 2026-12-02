@@ -8,6 +8,7 @@ import sqlite3
 from pathlib import Path
 
 import card_parsers  # local module
+from collectorkit import bronze
 from load_rows import _NEWER_DUMP_LOADED, _read_artefact_json, _written_by_a_newer_dump
 
 log = logging.getLogger("ubs-web.load")
@@ -225,8 +226,8 @@ def _insert_card_statements(conn: sqlite3.Connection, snapshot_at: int,
     for pdf in sorted(stmt_dir.glob("*.pdf")):
         meta = attribution.get(pdf.name)
         if meta is None:
-            log.warning("card statement %s… has no invoice attribution; "
-                        "not indexed", pdf.name[:12])
+            log.warning("card statement %s has no invoice attribution; "
+                        "not indexed", bronze.log_id(pdf.stem))
             continue
         if _written_by_a_newer_dump(conn, "card_statements",
                                     {"content_sha256": pdf.stem}, snapshot_at):

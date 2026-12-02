@@ -307,7 +307,9 @@ def main(argv: list[str]) -> int:
         log.error("cookie jar not found: %s — run `%s angellist login` "
                   "first to lift a session.", args.cookies,
                   os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"))
-        return cli.EXIT_FAILED
+        # --check reads a missing jar as a dead session (1); a download
+        # that finds none needs a person to sign in first (6).
+        return cli.EXIT_FAILED if args.check else cli.EXIT_NEEDS_PERSON
     cookies = json.loads(args.cookies.read_text(encoding="utf-8"))
     log.info("loaded %d BYO cookie(s) from %s", len(cookies), args.cookies)
 
@@ -437,7 +439,7 @@ def main(argv: list[str]) -> int:
                               "no slug URL — landed on %s). The session may be "
                               "stale; re-run `%s angellist login`.", page.url,
                               os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"))
-                    return 1
+                    return cli.EXIT_NEEDS_PERSON
                 user_slug, accounts = m.group(1), [{"slugName": m.group(2)}]
             else:
                 user_slug = cu.get("slug")
@@ -569,7 +571,7 @@ def main(argv: list[str]) -> int:
         log.error("nothing captured — session likely invalid. Re-run "
                   "`%s angellist login`.",
                   os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"))
-        return 1
+        return cli.EXIT_NEEDS_PERSON
 
     if args.no_documents:
         log.info("--no-documents: skipping the tax-document fetches")

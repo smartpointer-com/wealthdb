@@ -197,15 +197,19 @@ def _recorded_url(url: str) -> str:
 PORTFOLIO_ROUTE = f"{APP}/portfolio/"
 
 
+class NotSignedIn(RuntimeError):
+    """The session bounced to the login host: a person has to sign in."""
+
+
 def _settle_for_individual_id(page, url: str) -> str | None:
     """Open `url` and poll the settled URL for the individual id. Returns
-    the id, or None when the URL settles without one. Raises when the
-    session bounced to the Cloudflare-fronted login host."""
+    the id, or None when the URL settles without one. Raises NotSignedIn
+    when the session bounced to the Cloudflare-fronted login host."""
     page.goto(url, wait_until="domcontentloaded", timeout=60_000)
     for _ in range(30):
         settled = page.url
         if LOGIN_HOST in settled or "/accounts/login" in settled:
-            raise RuntimeError(
+            raise NotSignedIn(
                 "session is not authenticated — run "
                 f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb-collect')} carta login` first")
         m = re.search(r"/investors/individual/(\d+)/", settled)
@@ -840,6 +844,9 @@ def main(argv: list[str]) -> int:
     with launch.headed_camoufox(args.profile_dir) as context:
         try:
             return run(context, args, run_dir, snapshot_at, debug_dir)
+        except NotSignedIn as exc:
+            log.error("%s", exc)
+            return cli.EXIT_NEEDS_PERSON
         except RuntimeError as exc:
             log.error("%s", exc)
             return 1

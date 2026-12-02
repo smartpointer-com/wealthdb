@@ -222,11 +222,10 @@ silver is correct as-is.
 
 ---
 
-## 7. Open issues in `schwab-web` itself (for transparency)
+## 7. What the web feed does not carry
 
-These are tracked in [DESIGN.md §7](DESIGN.md) and do not block
-gold-layer work — but the gold-layer author should know what
-the web feed is and is not carrying:
+These gaps are listed in [DESIGN.md §7](DESIGN.md). The gold adapter
+handles each as the table says:
 
 | Gap | Impact on gold |
 | --- | --- |

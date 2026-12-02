@@ -274,6 +274,17 @@ def test_fetch_document_non_pdf_returns_none(tmp_path):
     assert list(docs.glob("*.pdf")) == []
 
 
+def test_a_failed_fetch_logs_the_token_by_its_last_four(tmp_path, caplog):
+    docs = tmp_path / "documents"
+    docs.mkdir()
+    token = "persessiontoken0000WXYZ"
+    assert download._fetch_document(
+        _FakeReqContext(b"<html>login</html>"),
+        "https://u?apikey=K", token, "L", docs) is None
+    assert "non-PDF for token …WXYZ " in caplog.text
+    assert "persessiontoken" not in caplog.text
+
+
 # --------------------------------------------------------------------
 # The card pass is gated by its flags, and by the apikey being there
 # --------------------------------------------------------------------

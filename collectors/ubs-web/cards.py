@@ -225,13 +225,13 @@ class CardApi:
         resp = self._get(f"/api/v1/credit-card-invoices/{invoice_id}/extract",
                          accept="application/pdf")
         if not resp.ok:
-            log.warning("statement HTTP %d for invoice %s…",
-                        resp.status, invoice_id[:12])
+            log.warning("statement HTTP %d for invoice %s",
+                        resp.status, bronze.log_id(invoice_id))
             return None
         body = resp.body()
         if not body or not body.startswith(b"%PDF-"):
-            log.warning("statement for invoice %s… was not a PDF (%d bytes)",
-                        invoice_id[:12], len(body or b""))
+            log.warning("statement for invoice %s was not a PDF (%d bytes)",
+                        bronze.log_id(invoice_id), len(body or b""))
             return None
         return body
 
@@ -381,8 +381,8 @@ def _capture_invoices(api: CardApi, cards_dir: Path, account_id: str,
                 details.append(api.invoice(invoice_id, account_id))
             except Exception as e:  # noqa: BLE001 — one period, not the account
                 detail_failures += 1
-                log.warning("invoice detail failed for %s…: %s",
-                            invoice_id[:12], debugcap.safe_error(e))
+                log.warning("invoice detail failed for %s: %s",
+                            bronze.log_id(invoice_id), debugcap.safe_error(e))
                 errors.append({"account_short_id": short,
                                "stage": "invoice-detail",
                                "error": debugcap.safe_error(e)})
@@ -391,8 +391,8 @@ def _capture_invoices(api: CardApi, cards_dir: Path, account_id: str,
             try:
                 body = api.statement_pdf(invoice_id)
             except Exception as e:  # noqa: BLE001 — one PDF, not the account
-                log.warning("statement fetch failed for %s…: %s",
-                            invoice_id[:12], debugcap.safe_error(e))
+                log.warning("statement fetch failed for %s: %s",
+                            bronze.log_id(invoice_id), debugcap.safe_error(e))
                 errors.append({"account_short_id": short,
                                "stage": "statement",
                                "error": debugcap.safe_error(e)})

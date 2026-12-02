@@ -83,16 +83,17 @@ def _fetch_history(context, account_id: str,
             "oldestTransactionDate": oldest, "transactions": all_tx}
 
 
-def build_manifest(status: str, *, accounts: list[dict], counts: dict,
-                   since: date | None, until: date | None,
+def build_manifest(status: str, *, created_at: str, accounts: list[dict],
+                   counts: dict, since: date | None, until: date | None,
                    formats: tuple[str, ...]) -> dict:
     """The run.json body. `status` is 'in-progress' at creation, overwritten
-    with 'complete' (or 'dry-run') at the end. Account ids only — no balances
-    or numbers beyond the already-masked external id the roster carries."""
+    with 'complete' (or 'dry-run') at the end. `created_at` is the run's
+    slug, the instant it opened. Account ids only — no balances or numbers
+    beyond the already-masked external id the roster carries."""
     return {
         "source": "firstcitizens",
         "status": status,
-        "created_at": bronze.ts_slug(),
+        "created_at": created_at,
         "since": since.isoformat() if since else None,
         "until": until.isoformat() if until else None,
         "formats": list(formats),
@@ -200,7 +201,8 @@ def walk(context, bronze_dir: Path, *, formats: tuple[str, ...],
     slug = bronze.ts_slug()
     run = bronze.open_run(bronze_dir, slug, dry_run=dry_run,
                           dry_policy="stamp", meta=build_manifest(
-                              bronze.IN_PROGRESS, accounts=[], counts={},
+                              bronze.IN_PROGRESS, created_at=slug,
+                              accounts=[], counts={},
                               since=since, until=until, formats=formats))
     run_dir = run.dir
     (run_dir / "raw").mkdir(parents=True, exist_ok=True)
@@ -258,8 +260,8 @@ def walk(context, bronze_dir: Path, *, formats: tuple[str, ...],
 
     status_str = bronze.DRY_RUN if dry_run else bronze.COMPLETE_STATUS
     run.finish(build_manifest(
-        status_str, accounts=accounts, counts=counts, since=since,
-        until=until, formats=formats))
+        status_str, created_at=slug, accounts=accounts, counts=counts,
+        since=since, until=until, formats=formats))
     log.info("download %s: %s", status_str, counts)
     return {"run_dir": str(run_dir), "accounts": len(accounts), **counts}
 

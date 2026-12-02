@@ -1,13 +1,15 @@
 """Unit tests for download.py's browserless surface: the filesystem-safe
 stem, the run manifest, and a full :func:`walk` driven against stubbed REST
 helpers (no browser) — covering the keyset-pagination merge, the balance
-series, and the statement filter/download into a bronze run dir.
+series, the statement filter/download into a bronze run dir, and log lines
+that name an account by its last four characters only.
 
 Synthetic values only: placeholder-letter IBANs, round balances.
 """
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from datetime import date
 from pathlib import Path
@@ -17,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import download  # noqa: E402
 import elba_client as elba  # noqa: E402
 import login  # noqa: E402
+from collectorkit import bronze  # noqa: E402
 
 IBAN_A = "ATkkBBBBBKKKKKKKKKKK"
 
@@ -27,7 +30,8 @@ IBAN_A = "ATkkBBBBBKKKKKKKKKKK"
 
 def test_build_manifest_carries_only_ibans():
     m = download.build_manifest(
-        "complete", accounts=[{"iban": IBAN_A, "balance": {"amount": 9}}],
+        "complete", created_at="20260801T000000Z",
+        accounts=[{"iban": IBAN_A, "balance": {"amount": 9}}],
         counts={"transactions": 3}, since=date(2026, 5, 1), until=date(2026, 8, 1))
     assert m["source"] == "raiffeisen_at"
     assert m["status"] == "complete"
@@ -122,7 +126,9 @@ def _statement_doc(doc_id="a1", created="2026-08-01T01:00:00"):
             "referenzIds": [{"typ": "IBAN", "iban": IBAN_A}]}
 
 
-def test_walk_paginates_history_and_writes_bronze(monkeypatch, tmp_path):
+def test_walk_paginates_history_and_writes_bronze(monkeypatch, tmp_path,
+                                                  caplog):
+    caplog.set_level(logging.INFO, logger="raiffeisen_at.download")
     # Two history pages: page 1 (hasMore=True), page 2 (hasMore=False).
     page1 = ([{"id": 2, "buchungstag": "2026-07-01", "neuanlage": "n2"},
               {"id": 1, "buchungstag": "2026-06-01", "neuanlage": "n1"}], True)
@@ -157,6 +163,37 @@ def test_walk_paginates_history_and_writes_bronze(monkeypatch, tmp_path):
     assert len(pdfs) == 1
     # The PDF name embeds the stable (created, systemId, docId) key.
     assert "EAZ" in pdfs[0].name and "a1" in pdfs[0].name
+    # The files carry the whole IBAN; the log only its last four.
+    assert f"{bronze.log_id(IBAN_A)}: 3 transaction(s)" in caplog.text
+    assert IBAN_A not in caplog.text
+
+
+def test_walk_logs_a_failed_history_by_its_last_four(monkeypatch, tmp_path,
+                                                     caplog):
+    _install_rest_stubs(
+        monkeypatch, roster=_roster(), history_pages=[None],
+        balances={"tagessalden": []}, docs=[])
+    summary = download.walk(_Context(), watch=login._Watch(),
+                            bronze_dir=tmp_path, since=date(2026, 5, 1),
+                            until=date(2026, 8, 15), documents=False)
+    assert summary["transactions"] == 0
+    assert f"history {bronze.log_id(IBAN_A)}: fetch failed" in caplog.text
+    assert IBAN_A not in caplog.text
+
+
+def test_the_finished_manifest_keeps_the_instant_the_run_opened(
+        monkeypatch, tmp_path):
+    _install_rest_stubs(
+        monkeypatch, roster=[], history_pages=[],
+        balances={}, docs=[])
+    slugs = iter(["20260801T000000Z", "20260801T010000Z"])
+    monkeypatch.setattr(download.bronze, "ts_slug", lambda: next(slugs))
+    summary = download.walk(_Context(), watch=login._Watch(),
+                            bronze_dir=tmp_path, documents=False)
+    run_dir = Path(summary["run_dir"])
+    manifest = json.loads((run_dir / "run.json").read_text())
+    assert manifest["status"] == "complete"
+    assert manifest["created_at"] == run_dir.name == "20260801T000000Z"
 
 
 def test_walk_marks_a_history_cut_short(monkeypatch, tmp_path):
@@ -201,7 +238,8 @@ def test_walk_downloads_kdm_via_versioned_url(monkeypatch, tmp_path):
     assert json.loads((run_dir / "run.json").read_text())["status"] == "complete"
 
 
-def test_walk_dry_run_writes_no_data(monkeypatch, tmp_path):
+def test_walk_dry_run_writes_no_data(monkeypatch, tmp_path, caplog):
+    caplog.set_level(logging.INFO, logger="raiffeisen_at.download")
     _install_rest_stubs(
         monkeypatch, roster=_roster(),
         history_pages=[([{"id": 1, "buchungstag": "2026-06-01"}], False)],
@@ -215,6 +253,8 @@ def test_walk_dry_run_writes_no_data(monkeypatch, tmp_path):
     assert manifest["status"] == "dry-run"
     assert summary["transactions"] == 0
     assert not (run_dir / "history" / f"{IBAN_A}.json").exists()
+    assert f"[dry-run] {bronze.log_id(IBAN_A)}: would fetch" in caplog.text
+    assert IBAN_A not in caplog.text
 
 
 def test_walk_no_documents_skips_statements(monkeypatch, tmp_path):
