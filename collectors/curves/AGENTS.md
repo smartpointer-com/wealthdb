@@ -14,9 +14,9 @@ tests.
 ## 1. Public reads only
 
 - GET requests to the two APIs [README.md](README.md) names
-  (download.py's `ECB_URL` and `SNB_URL`): the ECB Data Portal's data
-  API and the SNB data portal's warehouse API, the latter's
-  latest-update endpoint included.
+  (collectorkit.ecbdata's `DATA_URL` and download.py's `SNB_URL`): the
+  ECB Data Portal's data API and the SNB data portal's warehouse API,
+  the latter's latest-update endpoint included.
 - No login, no account, no form, no POST.
 - A run asks each portal once for its data. Keep it that way: the SNB
   asks API users not to poll its data endpoints, so a run checks its

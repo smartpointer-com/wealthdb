@@ -51,7 +51,7 @@ import urllib.parse
 from datetime import date
 from pathlib import Path
 
-from collectorkit import bronze, cli, debugcap
+from collectorkit import bronze, cli, debugcap, ecbdata
 
 # The loader owns the manifest contract and the parsers of both answers.
 # The downloader writes each entry from the same field names and counts
@@ -60,7 +60,6 @@ from load import PARSERS, RATE_MEANING, SNB_CUBE, SNB_FIXED, parse_ecb
 
 log = logging.getLogger("curves.download")
 
-ECB_URL = "https://data-api.ecb.europa.eu/service/data"
 SNB_URL = "https://data.snb.ch/api"
 USER_AGENT = "wealthdb-curves/1"
 
@@ -175,11 +174,9 @@ def _item(sid: str) -> str:
 
 def ecb_url(sids: list[str], **params: str) -> str:
     """The ECB's data URL for the series sids, one key with their items
-    joined by `+`, answered as CSV with the data alone."""
+    joined by `+`."""
     keys = "+".join(_item(sid) for sid in sids)
-    query = urllib.parse.urlencode(
-        {**params, "format": "csvdata", "detail": "dataonly"})
-    return f"{ECB_URL}/{ECB_FLOW}/{ECB_KEY}.{keys}?{query}"
+    return ecbdata.data_url(ECB_FLOW, f"{ECB_KEY}.{keys}", **params)
 
 
 def snb_url(sids: list[str], since: date, until: date) -> str:
@@ -236,14 +233,7 @@ def ask_ecb(sids: list[str], since: date, until: date, *, bronze_dir: Path,
     every time."""
     url = ecb_url(sids, startPeriod=since.isoformat(),
                   endPeriod=until.isoformat())
-    try:
-        body = fetch(url, trace=trace)
-    except urllib.error.HTTPError as e:
-        # SDMX answers a window with no observation with 404; the portal
-        # also answers it with an empty 200.
-        if e.code != 404:
-            raise
-        body = b""
+    body = ecbdata.get(url, user_agent=USER_AGENT, timeout=90, trace=trace)
     return {"url": url, "file": ANSWER_FILE.format(portal="ecb")}, body
 
 
@@ -360,8 +350,9 @@ def main(argv: list[str] | None = None) -> int:
 
     # The "in-progress" manifest goes down up front and makes the run dir;
     # a dry run makes none and writes nothing. A walk that crashes
-    # mid-fetch thus leaves status="in-progress": load skips such a dump,
-    # and prune reclaims it once quiescent.
+    # mid-fetch thus leaves status="in-progress", and one whose every
+    # portal failed ends "failed": load skips such a dump, and prune
+    # reclaims it once quiescent.
     run = bronze.open_run(args.bronze_dir, slug, dry_run=args.dry_run,
                           meta=manifest)
 
@@ -408,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
                  "(nothing written)", total, len(manifest["series"]), failures)
         return rc
 
-    run.finish(manifest)
+    run.finish(manifest, status=bronze.FAILED if rc else bronze.COMPLETE_STATUS)
     log.info("wrote %d series (%d observations, %d failures) to %s",
              len(manifest["series"]), total, failures, run.dir)
     return rc

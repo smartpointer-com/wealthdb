@@ -136,6 +136,35 @@ def test_the_spec_loads_runs_through_the_frame(tmp_path):
         p.parse_args([])
 
 
+def test_fx_rows_place_the_pair_and_append_the_extra_columns():
+    means = {"base": "CHF", "quote": "USD"}
+    dated = [(DAY_1, "0.89"), (DAY_2, "0.9")]
+    assert series.fx_rows("S1", means, dated) == [
+        (DAY_1, "CHF", "USD", "0.89", '{"series_id":"S1","value":"0.89"}'),
+        (DAY_2, "CHF", "USD", "0.9", '{"series_id":"S1","value":"0.9"}')]
+    assert series.fx_rows("S1", means, dated[:1], 7) == [
+        (DAY_1, "CHF", "USD", "0.89", '{"series_id":"S1","value":"0.89"}', 7)]
+    assert len(series.FX_COLUMNS) == len(series.fx_rows("S1", means, dated)[0])
+
+
+@pytest.mark.parametrize("value, kept", [
+    ("1.0425", "1.0425"), (" 0.93 ", "0.93"), ("-0.25", "-0.25"),
+    ("+1", "+1"), (".5", ".5"), ("5.", "5."), ("1e-3", "1e-3"),
+    ("2.5E+02", "2.5E+02"),
+])
+def test_decimal_keeps_a_number_as_it_is_written(value, kept):
+    assert series.decimal(value) == kept
+
+
+@pytest.mark.parametrize("value", [
+    None, "", "NaN", "nan", "inf", "-", "n/a", "1e999", "0x10", "1,5",
+    # float() reads both; the engine's decimal reader refuses both.
+    "1_000.5", "\u0661\u0662",
+])
+def test_decimal_refuses_what_the_engine_cannot_read(value):
+    assert series.decimal(value) is None
+
+
 def test_payload_is_compact_and_keeps_key_order():
     assert series.payload({"b": 1, "a": "x"}) == '{"b":1,"a":"x"}'
     assert series.date_to_epoch("2024-01-02") == DAY_2

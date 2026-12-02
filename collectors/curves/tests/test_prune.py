@@ -64,12 +64,15 @@ def test_main_reclaims_debug_trace_and_noncomplete_dumps(tmp_path):
                         age_s=STALE_S)
     in_progress = make_dump(tmp_path, "20260103T010000Z",
                             status="in-progress", age_s=STALE_S)
+    failed = make_dump(tmp_path, "20260104T010000Z", status="failed",
+                       age_s=STALE_S)
     assert run_main(tmp_path) == 0
     assert not (complete / "screenshots").exists()
     for name in ("run.json", "ecb.csv", "snb.csv"):
         assert (complete / name).exists()
     assert not crashed.exists()
     assert not in_progress.exists()
+    assert not failed.exists()
 
 
 def test_validate_target_refuses_load_inputs(tmp_path):

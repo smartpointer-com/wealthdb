@@ -1,4 +1,4 @@
-"""One loader for a collector of dated series (fred, curves).
+"""One loader for a collector of dated series (fred, curves, ecb).
 
 A series collector's bronze run holds observations, each a (date,
 value) pair of one named series, and a run.json manifest that lists the
@@ -20,6 +20,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
+import re
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -28,14 +30,38 @@ from pathlib import Path
 
 from collectorkit import loader, parse, silver
 
-# The columns of the `rates` table both series collectors write.
+# The columns of the `rates` table fred and curves write.
 RATE_COLUMNS = ("as_of", "series_id", "value", "payload")
+
+# The columns of the `fx_rates` table fred and ecb write (ecb's adds
+# loaded_at), and the manifest fields that say what an FX series is: the
+# pair's base and quote currency.
+FX_COLUMNS = ("snapshot_at", "base_currency_iso", "quote_currency_iso",
+              "mid", "payload")
+FX_MEANING = ("base", "quote")
+
+# A number as both Python's float() and the engine's decimal reader take
+# it: ASCII digits with an optional sign, point and exponent. float() also
+# takes "1_000.5" and digits of other scripts, which silver would store as
+# written and the engine would then refuse, failing the source's load.
+_DECIMAL_RE = re.compile(r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?")
 
 
 def date_to_epoch(s: str) -> int:
-    """An observation date 'YYYY-MM-DD' -> Unix seconds at 00:00 UTC.
-    Strict: anything else raises."""
+    """A date 'YYYY-MM-DD' -> Unix seconds at 00:00 UTC. Strict: anything
+    else raises."""
     return parse.epoch_day(datetime.strptime(s, "%Y-%m-%d"))
+
+
+def decimal(value: str | None) -> str | None:
+    """An observation's value as silver keeps it: the decimal string as
+    the source writes it, trimmed. None for an empty value, a placeholder
+    that is no finite number (NaN, -, n/a) and a spelling the engine's
+    decimal reader refuses."""
+    value = (value or "").strip()
+    if not _DECIMAL_RE.fullmatch(value):
+        return None
+    return value if math.isfinite(float(value)) else None
 
 
 def payload(fields: dict) -> str:
@@ -65,6 +91,16 @@ def rate_rows(sid: str, means: dict,
     """A series' `rates` rows: its meaning is each row's payload."""
     p = payload(means)
     return [(day, sid, value, p) for day, value in dated]
+
+
+def fx_rows(sid: str, means: dict, dated: list[tuple[int, str]],
+            *extra) -> list[tuple]:
+    """A series' `fx_rates` rows, each with `extra` appended: its pair
+    from its meaning, and a payload naming the series and the value."""
+    base, quote = means["base"], means["quote"]
+    return [(day, base, quote, value,
+             payload({"series_id": sid, "value": value}), *extra)
+            for day, value in dated]
 
 
 @dataclass(frozen=True)

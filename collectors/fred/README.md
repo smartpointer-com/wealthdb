@@ -23,7 +23,7 @@ Federal Reserve, pulled via the [FRED API](https://fred.stlouisfed.org/docs/api/
 | --- | --- |
 | [`download.py`](download.py) | Fetch each FRED series of both families for the requested window into bronze (raw JSON + a `run.json` manifest). Read-only. |
 | [`load.py`](load.py) | Parse bronze into the silver `fx_rates` and `rates` tables. Rows upsert by date (so a re-fetch overwrites FRED revisions); already-loaded runs are skipped. |
-| [`prune.py`](prune.py) | Reclaim bronze disk: delete non-complete (crashed) run dirs and `--debug` traces. A complete dump's `load` inputs are never touched. |
+| [`prune.py`](prune.py) | Reclaim bronze disk: delete non-complete (crashed or failed) run dirs and `--debug` traces. A complete dump's `load` inputs are never touched. |
 
 FRED authenticates with an API key, not a session, so a bare `login` is
 a no-op. Without a key, it says how to get and store one.
@@ -116,8 +116,9 @@ Each `download` writes one UTC-timestamped bronze run dir under
 series is (an FX pair's base and quote, a rate's currency, tenor and
 basis), so `load` rebuilds silver from bronze alone. It follows the
 [shared `status` lifecycle](../README.md#debug-artefacts-run-status-and-pruning-bronze),
-so `load` never ingests a crashed walk. The silver DB is `fred.db`,
-beside the run dirs.
+so `load` never ingests a crashed walk. A run whose every series fails
+ends `failed`: `load` skips it and `prune` reclaims it. The silver DB is
+`fred.db`, beside the run dirs.
 
 `download --debug` adds `screenshots/http-trace.jsonl` to the run dir.
 Each line records one FRED request: status, timing, size and any

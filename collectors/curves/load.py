@@ -26,11 +26,10 @@ from __future__ import annotations
 
 import csv
 import logging
-import math
 import sys
 from pathlib import Path
 
-from collectorkit import loader, series
+from collectorkit import ecbdata, loader, series
 
 log = logging.getLogger("curves.load")
 
@@ -56,41 +55,12 @@ SNB_FIXED = {"ZEITPUNKT": "A1100", "frequency": "P1D_L",
 BOM = "\ufeff"
 
 
-def _number(value: str | None) -> str | None:
-    """A cell's value as silver keeps it: the decimal string as the
-    portal writes it. None for an empty cell or a placeholder that is no
-    finite number (NaN, -, n/a), which the engine could not load."""
-    value = (value or "").strip()
-    try:
-        return value if math.isfinite(float(value)) else None
-    except ValueError:
-        return None
-
-
-def _warn_skipped(portal: str, skipped: int) -> None:
-    if skipped:
-        log.warning("%s: skipped %d value(s) that are no number", portal,
-                    skipped)
-
-
 def parse_ecb(text: str) -> dict[str, list[tuple[str, str]]]:
-    """The ECB's CSV answer (format=csvdata) as {series key: [(date,
-    value), ...]}. A series is named by the KEY column, the whole SDMX key
-    with its dataflow. An empty answer (no business day in the window) has
-    no header and holds nothing. A row whose value is empty or no number
-    is skipped, the latter with a warning. An answer without the KEY,
-    TIME_PERIOD or OBS_VALUE column raises KeyError."""
-    out: dict[str, list[tuple[str, str]]] = {}
-    skipped = 0
-    for row in csv.DictReader(text.splitlines()):
-        raw = row["OBS_VALUE"]
-        value = _number(raw)
-        if value is None:
-            skipped += bool((raw or "").strip())
-            continue
-        out.setdefault(row["KEY"], []).append((row["TIME_PERIOD"], value))
-    _warn_skipped("ecb", skipped)
-    return out
+    """The ECB's CSV answer as {series key: [(date, value), ...]}
+    (ecbdata.parse_csv), each value as series.decimal keeps it. A row
+    whose value is empty or no number is skipped, the latter with a
+    warning."""
+    return ecbdata.parse_csv(text, series.decimal, log=log, noun="number")
 
 
 def parse_snb(text: str) -> dict[str, list[tuple[str, str]]]:
@@ -122,13 +92,14 @@ def parse_snb(text: str) -> dict[str, list[tuple[str, str]]]:
         if any(row.get(k, v) != v for k, v in SNB_FIXED.items()):
             continue
         raw = row["Value"]
-        value = _number(raw)
+        value = series.decimal(raw)
         if value is None:
             skipped += bool((raw or "").strip())
             continue
         out.setdefault(f"{SNB_CUBE}.{row['LAUFZEIT']}", []).append(
             (row["Date"], value))
-    _warn_skipped("snb", skipped)
+    if skipped:
+        log.warning("snb: skipped %d value(s) that are no number", skipped)
     return out
 
 

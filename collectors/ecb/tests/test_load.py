@@ -3,8 +3,9 @@ Bronze->silver tests for the ecb collector's load.py.
 
 Seeds bronze runs (run.json manifest + the portal's CSV answer, in its
 real layout) and runs the real loader, asserting the silver `fx_rates`
-rows. The parser is tested on the quirks of the answer. No real data:
-invented values only.
+rows. The parser's quirks are collectorkit.ecbdata's and are tested
+there; ecb's own gate on a rate is tested here. No real data: invented
+values only.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ import logging
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+
+import pytest
 
 import load as loader
 from conftest import exr_csv, key
@@ -63,14 +66,6 @@ def _load(db: Path, bronze: Path, *extra: str) -> int:
 
 
 # --- the parser -----------------------------------------------------------------
-
-def test_parse_keys_rows_by_the_whole_key():
-    text = exr_csv([("CHF", "2026-01-05", "0.9312"), ("USD", "2026-01-05", ""),
-                    ("CHF", "2026-01-06", "0.9320")])
-    assert loader.parse(text) == {
-        key("CHF"): [("2026-01-05", "0.9312"), ("2026-01-06", "0.9320")]}
-    assert loader.parse("") == {}
-
 
 def test_parse_skips_a_value_that_is_no_rate(caplog):
     text = exr_csv([("CHF", "2026-01-05", "NaN"), ("CHF", "2026-01-06", "0"),
@@ -160,7 +155,7 @@ def test_a_series_the_manifest_does_not_name_is_not_loaded(tmp_path):
     assert [r[1] for r in _fx(db)] == ["USD"]
 
 
-def test_a_run_whose_portal_failed_loads_nothing(tmp_path):
+def test_a_complete_run_that_names_no_answer_loads_nothing(tmp_path):
     bronze = tmp_path / "bronze"
     _seed_run(bronze, RUN_SLUG, [], file=False)
     db = tmp_path / "ecb.db"
@@ -179,10 +174,11 @@ def test_a_missing_answer_file_is_skipped_with_a_warning(tmp_path, caplog):
     assert _fx(db) == []
 
 
-def test_an_incomplete_run_is_not_loaded(tmp_path):
+@pytest.mark.parametrize("status", ["in-progress", "failed"])
+def test_an_unfinished_or_failed_run_is_not_loaded(tmp_path, status):
     bronze = tmp_path / "bronze"
     _seed_run(bronze, RUN_SLUG, [("USD", "2026-01-05", "1.0425")],
-              status="in-progress")
+              status=status)
     db = tmp_path / "ecb.db"
     assert _load(db, bronze) == 0
     assert _fx(db) == []

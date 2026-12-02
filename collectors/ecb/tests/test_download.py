@@ -8,7 +8,9 @@ bronze, and that load reads it back. No network, no real data.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -98,24 +100,73 @@ def test_a_key_of_another_shape_is_left_out(monkeypatch, tmp_path):
     assert set(_manifest(_runs(tmp_path)[0])["series"]) == {key("CHF")}
 
 
-def test_a_window_with_no_business_day_is_an_empty_run(monkeypatch, tmp_path):
+def test_a_window_with_no_business_day_is_an_empty_run(monkeypatch, tmp_path,
+                                                      caplog):
     # The portal answers such a window with 404, or with an empty 200.
     for i, fake in enumerate((FakePortal(code=404), FakePortal(body=b""))):
         monkeypatch.setattr(urllib.request, "urlopen", fake)
         bronze = tmp_path / f"case{i}"
-        assert _download(bronze) == 0
+        with caplog.at_level(logging.INFO, logger="ecb.download"):
+            assert _download(bronze) == 0
         (run,) = _runs(bronze)
         assert _manifest(run)["series"] == {}
         assert _manifest(run)["status"] == "complete"
+        assert "ecb: the portal stated no rate over the window" in caplog.text
 
 
-def test_a_failing_portal_fails_the_run_and_names_no_answer(monkeypatch, tmp_path):
-    monkeypatch.setattr(urllib.request, "urlopen", FakePortal(code=500))
+def test_a_named_currency_the_portal_left_out_is_told(monkeypatch, tmp_path,
+                                                      caplog):
+    # The portal answers a key it holds no series for as it answers an
+    # empty window, so nothing but the answer tells a currency it does
+    # not state.
+    body = exr_csv([("CHF", "2026-01-05", "0.93")])
+    monkeypatch.setattr(urllib.request, "urlopen", FakePortal(body=body.encode()))
+    with caplog.at_level(logging.WARNING, logger="ecb.download"):
+        assert _download(tmp_path, "--currency", "CHF,XYZ,QQQ") == 0
+    assert caplog.messages == [
+        "ecb: the portal stated no rate of XYZ, QQQ over the window"]
+    assert set(_manifest(_runs(tmp_path)[0])["series"]) == {key("CHF")}
+
+
+def _raising(exc):
+    def urlopen(req, timeout=None):
+        raise exc
+    return urlopen
+
+
+@pytest.mark.parametrize("urlopen", [
+    FakePortal(code=500),
+    _raising(urllib.error.URLError("no route")),
+    _raising(TimeoutError()),
+    # An answer without its KEY column, and one that is not UTF-8.
+    FakePortal(body=b"TIME_PERIOD,OBS_VALUE\r\n2026-01-05,1.04\r\n"),
+    FakePortal(body=b"\xff"),
+], ids=["http-500", "no-route", "timeout", "no-key-column", "not-utf-8"])
+def test_a_failed_fetch_fails_the_run_and_keeps_no_answer(monkeypatch, tmp_path,
+                                                          urlopen):
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     assert _download(tmp_path) == 5
     (run,) = _runs(tmp_path)
     m = _manifest(run)
+    assert m["status"] == "failed"
     assert m["portal"] == {} and m["series"] == {}
     assert not (run / "ecb.csv").exists()
+
+
+def test_load_skips_a_failed_run(monkeypatch, tmp_path):
+    # A run that read nothing is no observation of the portal: it gets no
+    # dump_runs row, so the source's freshness stays at the last run that
+    # did.
+    bronze = tmp_path / "bronze"
+    monkeypatch.setattr(urllib.request, "urlopen", FakePortal(code=500))
+    assert _download(bronze) == 5
+    db = tmp_path / "ecb.db"
+    assert load.main(["--silver-db", str(db), "--bronze-dir", str(bronze)]) == 0
+    conn = sqlite3.connect(db)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dump_runs").fetchone() == (0,)
+    finally:
+        conn.close()
 
 
 def test_a_dry_run_writes_nothing(portal, tmp_path):

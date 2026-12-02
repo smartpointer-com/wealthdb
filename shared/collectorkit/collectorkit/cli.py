@@ -28,15 +28,16 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 # A download's or a session probe's exit status, one meaning each, so a
 # caller can tell a run that needs a person from one that failed. 2 stays
-# argparse's usage error. 5 is left out: fred and curves give it to a
-# download with no usable series. The vocabulary does not cover a full
-# login: the ubs-web, schwab-api and schwab-web logins give 4 to 8 their
-# own sign-in failures.
+# argparse's usage error. 5 is left out: fred, curves and ecb give it to
+# a download that fetched nothing usable. The vocabulary does not cover a
+# full login: the ubs-web, schwab-api and schwab-web logins give 4 to 8
+# their own sign-in failures.
 EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_USAGE = 2
-# A probe that could not run, such as a browser that did not start: no
-# verdict on the session either way.
+# A probe that could not tell: it could not run (no browser, no network),
+# or its answer was neither alive nor refused (a 5xx, a page that is
+# neither the site nor its sign-in). No verdict on the session either way.
 EXIT_NO_VERDICT = 3
 # A download whose phases ran but came back short: a phase it attempted
 # returned less than it should have.

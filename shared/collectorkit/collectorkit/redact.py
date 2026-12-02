@@ -102,10 +102,28 @@ def _mask_value(name: str, value: str) -> str:
     return value
 
 
+def _fragment_pair(m: re.Match) -> tuple[str, str]:
+    """A fragment pair's name and value, decoded as
+    :func:`urllib.parse.parse_qsl` decodes a query's. Nothing decodes a
+    fragment on the way in, and a URL handed on there is usually
+    percent-encoded (`#next=https%3A%2F%2F…`)."""
+    return (urllib.parse.unquote_plus(m["name"]),
+            urllib.parse.unquote_plus(m["value"]))
+
+
 def _mask_fragment(fragment: str) -> str:
+    """`fragment` with its pairs masked as a query's are, each read
+    decoded (:func:`_fragment_pair`). A nested URL masked in an encoded
+    value is written back encoded; a pair with nothing to mask keeps its
+    spelling."""
     def mask(m):
-        value = _mask_value(m["name"], m["value"])
-        return m.group(0) if value == m["value"] else f"{m['name']}={value}"
+        name, value = _fragment_pair(m)
+        masked = _mask_value(name, value)
+        if masked == value:
+            return m.group(0)
+        if masked != REDACTED and value != m["value"]:
+            masked = urllib.parse.quote(masked, safe="")
+        return f"{m['name']}={masked}"
     return _FRAGMENT_PAIR_RE.sub(mask, fragment)
 
 
@@ -139,15 +157,32 @@ def redact_url(url: str) -> str:
         parts._replace(query=query, fragment=fragment))
 
 
+def _is_one_url(name, value: str) -> bool:
+    """Whether a URL-valued header's value is the one URL it names:
+    `Location` and `Content-Location`, relative or not, or a `Refresh` or
+    `Link` value with no absolute URL written in it."""
+    return str(name).lower() in _ONE_URL_HEADERS or "://" not in value
+
+
 def _redact_url_header(name, value):
     """A URL-valued header with every URL in it masked: `Location` and
     `Content-Location` as the one URL they are, relative or not, and the
     URLs written in a `Refresh` or `Link` value."""
     if not isinstance(value, str):
         return value
-    if str(name).lower() in _ONE_URL_HEADERS or "://" not in value:
+    if _is_one_url(name, value):
         return redact_url(value)
     return _EMBEDDED_URL_RE.sub(lambda m: redact_url(m.group(0)), value)
+
+
+def _header_urls(name, value) -> list[str]:
+    """The URLs a URL-valued header holds, read as
+    :func:`_redact_url_header` reads them."""
+    if not isinstance(value, str):
+        return []
+    if _is_one_url(name, value):
+        return [value]
+    return _EMBEDDED_URL_RE.findall(value)
 
 
 def safe_error(exc: BaseException) -> str:
@@ -284,7 +319,9 @@ def _echo(found, value) -> None:
 
 def _mask_har_pairs(pairs, names, found) -> None:
     """Mask the `value` of every {name, value} pair a credential name
-    selects, recording what was masked in `found`.
+    selects, and the credential parameters of a value that is itself a
+    URL (a `next=` the recorder parsed out of the query), recording what
+    was masked in `found`.
 
     ``names=None`` masks every pair — what the cookie arrays need, since a
     cookie jar IS the session whatever the cookies are called.
@@ -297,6 +334,8 @@ def _mask_har_pairs(pairs, names, found) -> None:
         if names is None or str(pair.get("name", "")).lower() in names:
             _echo(found, pair.get("value"))
             pair["value"] = REDACTED
+        elif (masked := _mask_url_value(pair.get("value"), found)) is not None:
+            pair["value"] = masked
 
 
 def _url_secrets(url: str) -> list[str]:
@@ -308,7 +347,7 @@ def _url_secrets(url: str) -> list[str]:
     except ValueError:
         return []
     pairs = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
-    pairs += [(m["name"], m["value"])
+    pairs += [_fragment_pair(m)
               for m in _FRAGMENT_PAIR_RE.finditer(parts.fragment)]
     out = []
     for name, value in pairs:
@@ -523,6 +562,17 @@ def _redact_har_entry(entry: dict, redact) -> None:
         (post.get("params"), _SECRET_NAMES),
     )
     found: set = set()
+    # A URL header's own URLs are masked where they sit, further down. The
+    # token one carries is chased too, read before any pass rewrites it:
+    # the body beside a redirect (a page that links on, a script that
+    # reads its fragment) spells it again.
+    for pairs, _ in pair_lists[:2]:
+        for pair in pairs if isinstance(pairs, list) else ():
+            if (isinstance(pair, dict)
+                    and str(pair.get("name", "")).lower() in _URL_HEADERS):
+                for url in _header_urls(pair["name"], pair.get("value")):
+                    for secret in _url_secrets(url):
+                        _echo(found, secret)
     for pairs, names in pair_lists:
         _mask_har_pairs(pairs, names, found)
     # A body carries its own copy of what the pass above masked, in a

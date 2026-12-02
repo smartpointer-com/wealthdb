@@ -125,6 +125,32 @@ class RedactUrlTest(unittest.TestCase):
         url = "https://x.invalid/a?q=a+b%20c&next=https%3A%2F%2Fapp.invalid%2F"
         self.assertEqual(debugcap.redact_url(url), url)
 
+    def test_masks_a_token_in_a_percent_encoded_url_in_the_fragment(self):
+        # Nothing decodes a fragment on the way in, and a URL handed on
+        # there is usually encoded. The masked URL stays encoded, and so
+        # does the fragment's spelling where nothing was masked.
+        out = debugcap.redact_url(
+            "https://x.invalid/p#next=https%3A%2F%2Fapp.invalid%2Fcb"
+            "%3Ftoken%3DLEAKME&lang=de")
+        self.assertNotIn("LEAKME", out)
+        self.assertIn("#next=https%3A%2F%2Fapp.invalid%2Fcb%3Ftoken%3D", out)
+        self.assertIn("&lang=de", out)
+        url = "https://x.invalid/p#next=https%3A%2F%2Fapp.invalid%2F%3Fq%3D1"
+        self.assertEqual(debugcap.redact_url(url), url)
+
+    def test_masks_a_fragment_token_under_a_percent_encoded_name(self):
+        out = debugcap.redact_url(
+            "https://x.invalid/p#access%5Ftoken=LEAKME&x=1")
+        self.assertNotIn("LEAKME", out)
+        self.assertIn("access%5Ftoken=", out)
+
+    def test_a_message_keeps_no_token_of_an_encoded_fragment_url(self):
+        out = redact.safe_text(
+            "redirect to https://x.invalid/p#redirect=https%3A%2F%2F"
+            "app.invalid%2F%23access_token%3DLEAKME failed")
+        self.assertNotIn("LEAKME", out)
+        self.assertTrue(out.endswith(" failed"))
+
 
 class SecretRedactorTest(unittest.TestCase):
     """A credential reaches the wire encoded, so the redactor has to know
@@ -1041,6 +1067,54 @@ class RedactHarTest(unittest.TestCase):
         blob = self._redacted(entry=self.REDIRECT_ENTRY)
         self.assertNotIn("EXAMPLETOKEN", blob)
         self.assertIn("#access_token=", blob)
+
+    def test_masks_a_token_in_a_url_the_query_string_hands_on(self):
+        # The recorder parses the query into queryString, decoded: the
+        # nested URL is a value there, and no parameter name marks it.
+        entry = {
+            "request": {
+                "method": "GET",
+                "url": "https://x.invalid/login?next=https%3A%2F%2F"
+                       "app.x.invalid%2Fcb%3Ftoken%3DEXAMPLETOKEN&lang=de",
+                "queryString": [
+                    {"name": "next", "value": "https://app.x.invalid/cb"
+                                              "?token=EXAMPLETOKEN"},
+                    {"name": "lang", "value": "de"}],
+            },
+            "response": {"status": 200},
+        }
+        out = json.loads(self._redacted(entry=entry))["log"]["entries"][0]
+        self.assertNotIn("EXAMPLETOKEN", json.dumps(out))
+        pairs = {p["name"]: p["value"] for p in out["request"]["queryString"]}
+        self.assertTrue(pairs["next"].startswith("https://app.x.invalid/cb?"))
+        self.assertEqual(pairs["lang"], "de")
+
+    def test_a_redirect_token_is_chased_into_the_body_beside_it(self):
+        # The page a redirect answers with links on to the same URL, and
+        # no name in the body marks the token there.
+        for name, value in (
+                ("Location", "https://app.x.invalid/#access_token=EXAMPLETOKEN"),
+                ("Location", "/cb#access_token=EXAMPLETOKEN"),
+                ("Refresh", "0; url=https://app.x.invalid/"
+                            "#access_token=EXAMPLETOKEN"),
+                ("Link", "<https://app.x.invalid/?token=EXAMPLETOKEN>; "
+                         "rel=next")):
+            with self.subTest(name=name, value=value):
+                entry = {
+                    "request": {"method": "GET",
+                                "url": "https://login.x.invalid/authorize"},
+                    "response": {
+                        "status": 302,
+                        "headers": [{"name": name, "value": value}],
+                        "content": {
+                            "mimeType": "text/html",
+                            "text": '<a href="/cb#access_token='
+                                    'EXAMPLETOKEN">continue</a>'},
+                    },
+                }
+                blob = self._redacted(entry=entry)
+                self.assertNotIn("EXAMPLETOKEN", blob)
+                self.assertIn("continue", blob)
 
     def test_masks_the_credentials_it_was_given(self):
         blob = self._redacted(debugcap.secret_redactor(self.SECRET,

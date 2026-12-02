@@ -44,6 +44,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+import os
 import re
 import signal
 import threading
@@ -52,7 +53,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
 
-from collectorkit import bronze, cli, debugcap, launch
+from collectorkit import bronze, cli, debugcap, envfile, launch
 # The form fill and the profile prep, re-exported: harnesses and logins
 # read them from here.
 from collectorkit.launch import prepare_profile
@@ -114,13 +115,15 @@ def safe_download_name(suggested: str | None, seq: int) -> str:
 
 def add_args(p: argparse.ArgumentParser, *, url: str,
              env_file: Path | None, profile_dir: Path | None = None,
-             dom_snapshots: bool = False, env_help: str | None = None) -> None:
+             dom_snapshots: bool = False, env_help: str | None = None,
+             prefill: bool = True) -> None:
     """The flags every explore harness shares.
 
     `profile_dir` adds ``--profile-dir`` and ``--fresh`` for a persistent
     Camoufox profile; `dom_snapshots` adds ``--dom-interval``; `env_help`
     replaces ``--env-file``'s help where the default is resolved at run
-    time. Site-specific flags are added by the caller.
+    time. `prefill` offers ``--no-prefill``; a harness that fills no form
+    leaves it out. Site-specific flags are added by the caller.
     """
     if profile_dir is not None:
         p.add_argument(
@@ -162,12 +165,13 @@ def add_args(p: argparse.ArgumentParser, *, url: str,
                   "structurally new screens are written. 0 disables. "
                   "Default: %(default)s."),
         )
-    p.add_argument(
-        "--no-prefill", action="store_true",
-        help=("Do not pre-fill the login form; type the credentials by "
-              "hand in the VNC session. The harness never submits it "
-              "either way."),
-    )
+    if prefill:
+        p.add_argument(
+            "--no-prefill", action="store_true",
+            help=("Do not pre-fill the login form; type the credentials by "
+                  "hand in the VNC session. The harness never submits it "
+                  "either way."),
+        )
     if profile_dir is not None:
         p.add_argument(
             "--fresh", action="store_true",
@@ -820,6 +824,9 @@ class Site:
       `label` names those frames in the log.
     - `dom_snapshots` offers ``--dom-interval``. `poll_prefill` offers
       the fill on the wait loop's poll, not only when a form mounts.
+    - `prefill` False declares a sign-in typed by hand: nothing is filled
+      and there is no ``--no-prefill``. The credentials are still read,
+      so the captures mask them.
     """
     name: str
     url: str
@@ -840,6 +847,7 @@ class Site:
     label: str = "site"
     dom_snapshots: bool = True
     poll_prefill: bool = True
+    prefill: bool = True
 
 
 def parser(site: Site, doc: str) -> argparse.ArgumentParser:
@@ -850,8 +858,33 @@ def parser(site: Site, doc: str) -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     add_args(p, url=site.url, env_file=site.env_file,
-             profile_dir=site.profile_dir, dom_snapshots=site.dom_snapshots)
+             profile_dir=site.profile_dir, dom_snapshots=site.dom_snapshots,
+             prefill=site.prefill,
+             env_help=None if site.prefill else (
+                 "Bash-sourced env file supplying the credentials the "
+                 "captures are masked against. Skipped when absent. "
+                 "Default: %(default)s."))
     return p
+
+
+def _mask_credentials(env_file: Path | None, user_envs: tuple[str, ...],
+                      pass_envs: tuple[str, ...], *,
+                      log: logging.Logger) -> tuple[str, str]:
+    """The credentials of a site whose sign-in is typed by hand, read
+    only so the captures mask them: (username, password), each the first
+    non-empty of its env names, `env_file` sourced as
+    :func:`load_credentials` does. Without the user name a capture can
+    hold it in clear, so its absence is a warning."""
+    envfile.load(None, candidates=(env_file,), logger=log)
+
+    def first_set(names: tuple[str, ...]) -> str:
+        return next((os.environ[k] for k in names if os.environ.get(k)), "")
+
+    username = first_set(user_envs)
+    if not username:
+        log.warning("%s not set: the captures cannot mask the user name. "
+                    "Set it in %s.", "/".join(user_envs), env_file)
+    return username, first_set(pass_envs)
 
 
 def main(site: Site, argv: list[str], doc: str,
@@ -863,16 +896,21 @@ def main(site: Site, argv: list[str], doc: str,
     `prefill(page, username, password, filled)` fills the sign-in form
     and says whether it filled anything. Without it, :func:`prefill_login`
     fills the site's own selectors. Nothing is filled when a credential is
-    missing or ``--no-prefill`` is given.
+    missing, ``--no-prefill`` is given or the site fills no form.
     """
     log = logging.getLogger(f"{site.name}.explore")
     args = parser(site, doc).parse_args(argv)
     cli.configure_logging(args.verbose)
     prepare_profile(args.profile_dir, fresh=args.fresh, log=log,
                     note=site.fresh_note)
-    username, password, ready = load_credentials(
-        args.env_file, site.user_envs, site.pass_envs,
-        no_prefill=args.no_prefill, host=site.host, log=log)
+    if site.prefill:
+        username, password, ready = load_credentials(
+            args.env_file, site.user_envs, site.pass_envs,
+            no_prefill=args.no_prefill, host=site.host, log=log)
+    else:
+        username, password = _mask_credentials(
+            args.env_file, site.user_envs, site.pass_envs, log=log)
+        ready = False
 
     def site_fill(page, username: str, password: str, filled: set) -> bool:
         return prefill_login(

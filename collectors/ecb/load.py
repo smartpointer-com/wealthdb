@@ -24,25 +24,21 @@ Usage:
 
 from __future__ import annotations
 
-import csv
 import logging
-import math
 import sys
 from pathlib import Path
 
-from collectorkit import loader, series
+from collectorkit import ecbdata, loader, series
 
 log = logging.getLogger("ecb.load")
 
 HERE = Path(__file__).resolve().parent
 MIGRATIONS = HERE / "migrations"
 
-FX_COLUMNS = ("snapshot_at", "base_currency_iso", "quote_currency_iso",
-              "mid", "payload", "loaded_at")
-
-# The manifest fields that say what a series is: its currency (base) and
-# the euro it is stated against (quote).
-FX_MEANING = ("base", "quote")
+# fred's fx_rates columns, and the run that wrote the row. A series'
+# meaning is its currency (base) and the euro it is stated against
+# (quote).
+FX_COLUMNS = (*series.FX_COLUMNS, "loaded_at")
 
 # The one answer a run keeps, beside its run.json.
 ANSWER_FILE = "ecb.csv"
@@ -63,50 +59,26 @@ def meaning(key: str) -> dict[str, str] | None:
     return {"base": base, "quote": quote}
 
 
-def _number(value: str | None) -> str | None:
-    """A cell's value as silver keeps it: the decimal string as the
-    portal writes it. None for an empty cell, for a placeholder that is
-    no finite number (NaN, -, n/a), and for zero or a negative number,
-    which is no exchange rate."""
-    value = (value or "").strip()
-    try:
-        number = float(value)
-    except ValueError:
-        return None
-    return value if math.isfinite(number) and number > 0 else None
+def _rate(value: str | None) -> str | None:
+    """A cell's value as silver keeps it (series.decimal), and None for
+    zero or a negative number, which is no exchange rate."""
+    value = series.decimal(value)
+    return value if value is not None and float(value) > 0 else None
 
 
 def parse(text: str) -> dict[str, list[tuple[str, str]]]:
-    """The ECB's CSV answer (format=csvdata) as {series key: [(date,
-    value), ...]}. A series is named by the KEY column, the whole SDMX key
-    with its dataflow. An empty answer (no business day in the window) has
-    no header and holds nothing. A row whose value is empty or no rate is
-    skipped, the latter with a warning. An answer without the KEY,
-    TIME_PERIOD or OBS_VALUE column raises KeyError."""
-    out: dict[str, list[tuple[str, str]]] = {}
-    skipped = 0
-    for row in csv.DictReader(text.splitlines()):
-        raw = row["OBS_VALUE"]
-        value = _number(raw)
-        if value is None:
-            skipped += bool((raw or "").strip())
-            continue
-        out.setdefault(row["KEY"], []).append((row["TIME_PERIOD"], value))
-    if skipped:
-        log.warning("ecb: skipped %d value(s) that are no rate", skipped)
-    return out
+    """The ECB's CSV answer as {series key: [(date, value), ...]}
+    (ecbdata.parse_csv). A row whose value is empty or no rate is skipped,
+    the latter with a warning."""
+    return ecbdata.parse_csv(text, _rate, log=log, noun="rate")
 
 
 def _families(loaded_at: int) -> dict[str, series.Family]:
     """The one family, every series an exchange rate, whose rows the run
     loaded_at writes."""
-    def rows(sid: str, means: dict,
-             dated: list[tuple[int, str]]) -> list[tuple]:
-        base, quote = means["base"], means["quote"]
-        return [(day, base, quote, val,
-                 series.payload({"series_id": sid, "value": val}), loaded_at)
-                for day, val in dated]
-    return {"fx": series.Family("fx_rates", FX_COLUMNS, FX_MEANING, rows)}
+    return {"fx": series.Family(
+        "fx_rates", FX_COLUMNS, series.FX_MEANING,
+        lambda sid, means, dated: series.fx_rows(sid, means, dated, loaded_at))}
 
 
 def _answer(run_dir: Path, manifest: dict) -> dict[str, list[tuple[str, str]]]:

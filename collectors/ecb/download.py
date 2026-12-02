@@ -30,10 +30,9 @@ import logging
 import re
 import sys
 import urllib.error
-import urllib.parse
 from pathlib import Path
 
-from collectorkit import bronze, cli, debugcap
+from collectorkit import bronze, cli, debugcap, ecbdata
 
 # The loader owns the manifest contract and the parser. The downloader
 # writes each entry from the same fields and counts with the same parser,
@@ -42,7 +41,6 @@ from load import ANSWER_FILE, meaning, parse
 
 log = logging.getLogger("ecb.download")
 
-ECB_URL = "https://data-api.ecb.europa.eu/service/data"
 USER_AGENT = "wealthdb-ecb/1"
 
 # The ECB's exchange rates: dataflow EXR. A key is five dimensions: the
@@ -103,11 +101,9 @@ def fetch(url: str, timeout: int = 120, *,
 
 def ecb_url(currencies: list[str], **params: str) -> str:
     """The portal's URL for the currencies' rates against the euro, every
-    currency when none is named, answered as CSV with the data alone."""
-    key = f"D.{'+'.join(currencies)}.EUR.SP00.A"
-    query = urllib.parse.urlencode(
-        {**params, "format": "csvdata", "detail": "dataonly"})
-    return f"{ECB_URL}/{FLOW}/{key}?{query}"
+    currency when none is named."""
+    return ecbdata.data_url(FLOW, f"D.{'+'.join(currencies)}.EUR.SP00.A",
+                            **params)
 
 
 def select(spec: str | None) -> list[str]:
@@ -144,18 +140,6 @@ def check() -> int:
     return cli.EXIT_OK
 
 
-def ask(url: str, trace: debugcap.HttpTrace) -> bytes:
-    """The portal's answer for url. SDMX answers a window with no
-    observation with 404, which reads as an empty answer; the portal also
-    answers it with an empty 200."""
-    try:
-        return fetch(url, trace=trace)
-    except urllib.error.HTTPError as e:
-        if e.code != 404:
-            raise
-        return b""
-
-
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     cli.configure_logging(args.verbose)
@@ -182,8 +166,9 @@ def main(argv: list[str] | None = None) -> int:
 
     # The "in-progress" manifest goes down up front and makes the run dir;
     # a dry run makes none and writes nothing. A walk that crashes
-    # mid-fetch thus leaves status="in-progress": load skips such a dump,
-    # and prune reclaims it once quiescent.
+    # mid-fetch thus leaves status="in-progress", and one whose fetch
+    # failed ends "failed": load skips such a dump, and prune reclaims it
+    # once quiescent.
     run = bronze.open_run(args.bronze_dir, slug, dry_run=args.dry_run,
                           meta=manifest)
 
@@ -193,7 +178,8 @@ def main(argv: list[str] | None = None) -> int:
 
     rc = total = 0
     try:
-        body = ask(url, trace)
+        body = ecbdata.get(url, user_agent=USER_AGENT, timeout=120,
+                           trace=trace)
         answer = parse(body.decode("utf-8"))
     except urllib.error.HTTPError as e:
         text = (e.read() or b"")[:200].decode("utf-8", "replace")
@@ -211,8 +197,15 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             manifest["series"][key] = {**means, "rows": len(obs)}
             total += len(obs)
-        if not manifest["series"]:
-            log.info("ecb: no business day in the window")
+        # The portal answers a currency it states nothing of as it answers
+        # an empty window, so a named currency it left out is told here.
+        missing = [c for c in currencies
+                   if f"{FLOW}.D.{c}.EUR.SP00.A" not in answer]
+        if missing:
+            log.warning("ecb: the portal stated no rate of %s over the "
+                        "window", ", ".join(missing))
+        elif not manifest["series"]:
+            log.info("ecb: the portal stated no rate over the window")
         run.write_bytes(ANSWER_FILE, body)
 
     if run.dir is None:
@@ -220,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
                  total, len(manifest["series"]))
         return rc
 
-    run.finish(manifest)
+    run.finish(manifest, status=bronze.FAILED if rc else bronze.COMPLETE_STATUS)
     log.info("wrote %d currencies (%d rates) to %s", len(manifest["series"]),
              total, run.dir)
     return rc

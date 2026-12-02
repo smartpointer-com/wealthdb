@@ -175,6 +175,31 @@ def test_a_failed_series_is_left_out_and_the_run_completes(monkeypatch,
         ["run.json", *(f"{sid}.json" for sid in rest)])
 
 
+def test_a_run_whose_every_series_failed_exits_nonzero_and_fails(monkeypatch,
+                                                                tmp_path):
+    # A run that read nothing is no observation of FRED: load skips it
+    # and prune reclaims it.
+    monkeypatch.setattr(urllib.request, "urlopen", _FakeFred(
+        failing={*download.FX_SERIES, *download.RATE_SERIES}))
+    bronze = tmp_path / "bronze"
+    assert _download(bronze) == 5
+    manifest = _manifest(bronze)
+    assert manifest["series"] == {} and manifest["status"] == "failed"
+    db = tmp_path / "fred.db"
+    assert load.main(["--silver-db", str(db), "--bronze-dir", str(bronze)]) == 0
+    conn = sqlite3.connect(db)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dump_runs").fetchone() == (0,)
+    finally:
+        conn.close()
+
+
+def test_a_dry_run_makes_no_bronze_dir(fred, tmp_path):
+    assert _download(tmp_path / "bronze", "--dry-run") == 0
+    assert not (tmp_path / "bronze").exists()
+    assert len(fred.requested) == len(download.SERIES)
+
+
 # --- --base-url ---------------------------------------------------------------
 
 def test_base_url_points_the_run_at_another_endpoint(fred, tmp_path):

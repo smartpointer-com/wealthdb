@@ -29,7 +29,8 @@ clamps the window to each series' own start.
 
 Usage:
     download.py --bronze-dir <dir> [--series ID,...]
-                [--lookback PRESET|YYYY-MM-DD] [--dry-run]
+                [--lookback PRESET|YYYY-MM-DD] [--dry-run] [--debug]
+    download.py --check
 """
 
 from __future__ import annotations
@@ -291,7 +292,6 @@ def main(argv: list[str] | None = None) -> int:
     log.info("FRED download: %s … %s, %d series", since, until,
              len(series_ids))
 
-    args.bronze_dir.mkdir(parents=True, exist_ok=True)
     slug = bronze.ts_slug()
     manifest = {
         "slug": slug,
@@ -303,9 +303,10 @@ def main(argv: list[str] | None = None) -> int:
 
     # The "in-progress" manifest goes down before the fetch loop starts,
     # and makes the run dir; a dry run makes none and writes nothing. A
-    # walk that crashes mid-fetch thus leaves status="in-progress": load
-    # skips such a dump rather than ingesting its partial series, and prune
-    # reclaims it as a non-complete dump once quiescent.
+    # walk that crashes mid-fetch thus leaves status="in-progress", and one
+    # whose every series failed ends "failed": load skips such a dump
+    # rather than ingesting its partial series, and prune reclaims it as a
+    # non-complete dump once quiescent.
     run = bronze.open_run(args.bronze_dir, slug, dry_run=args.dry_run,
                           meta=manifest)
 
@@ -343,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
                  "(nothing written)", total, len(manifest["series"]), failures)
         return rc
 
-    run.finish(manifest)
+    run.finish(manifest, status=bronze.FAILED if rc else bronze.COMPLETE_STATUS)
     log.info("wrote %d series (%d observations, %d failures) to %s",
              len(manifest["series"]), total, failures, run.dir)
     return rc

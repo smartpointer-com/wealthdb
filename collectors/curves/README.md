@@ -32,7 +32,7 @@ APIs:
 | --- | --- |
 | [`download.py`](download.py) | Ask each portal for its series over the requested window, into bronze (each raw CSV answer + a `run.json` manifest). Read-only. |
 | [`load.py`](load.py) | Parse bronze into the silver `rates` table. Rows upsert by date, so a re-fetch overwrites a revised day. Already-loaded runs are skipped. |
-| [`prune.py`](prune.py) | Reclaim bronze disk: delete non-complete (crashed) run dirs and `--debug` traces. A complete dump's `load` inputs are never touched. |
+| [`prune.py`](prune.py) | Reclaim bronze disk: delete non-complete (crashed or failed) run dirs and `--debug` traces. A complete dump's `load` inputs are never touched. |
 
 `login` is a no-op, since there is no session. `login --check` asks each
 portal for its cheapest answer and reports it:
@@ -142,8 +142,9 @@ CSV answer per portal asked: `ecb.csv`, `snb.csv`. The manifest records
 what each series is (its portal, currency, tenor, basis and compounding),
 so `load` rebuilds silver from bronze alone. It follows the
 [shared `status` lifecycle](../README.md#debug-artefacts-run-status-and-pruning-bronze),
-so `load` never ingests a crashed walk. The silver DB is `curves.db`,
-beside the run dirs.
+so `load` never ingests a crashed walk. A run whose every portal fails
+ends `failed`: `load` skips it and `prune` reclaims it. The silver DB is
+`curves.db`, beside the run dirs.
 
 `download --debug` adds `screenshots/http-trace.jsonl` to the run dir.
 Each line records one request: its URL, status, timing, size and cache

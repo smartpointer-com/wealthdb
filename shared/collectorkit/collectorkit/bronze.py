@@ -102,6 +102,10 @@ COMPLETE_STATUS = "complete"
 IN_PROGRESS = "in-progress"
 # The terminal status of a dry run that leaves its run dir in place.
 DRY_RUN = "dry-run"
+# The terminal status of a run whose fetch read nothing: every request it
+# made failed. A load skips it and prune reclaims it, so it never counts
+# as a run that observed the source.
+FAILED = "failed"
 
 
 def is_loadable_status(status: str | None) -> bool:

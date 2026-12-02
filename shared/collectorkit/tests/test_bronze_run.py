@@ -65,6 +65,14 @@ def test_finish_takes_another_terminal_status(tmp_path):
     assert not bronze.run_is_loadable(run.dir)
 
 
+def test_a_failed_run_is_skipped_and_reclaimed(tmp_path):
+    run = bronze.open_run(tmp_path, SLUG)
+    run.finish(status=bronze.FAILED)
+    assert json.loads(_bytes(run)) == {"status": "failed"}
+    assert not bronze.run_is_loadable(run.dir)
+    assert bronze.classify_run(run.dir)[0] == bronze.NON_COMPLETE
+
+
 def test_writes_land_under_the_run_dir(tmp_path):
     run = bronze.open_run(tmp_path, SLUG)
     assert run.write_json("a/b.json", {"k": 1}) == run.dir / "a" / "b.json"

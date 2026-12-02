@@ -24,7 +24,7 @@ API, the ECB's data API, `https://data-api.ecb.europa.eu/service/data`.
 | --- | --- |
 | [`download.py`](download.py) | Ask the portal for every currency's rates over the requested window, into bronze (the raw CSV answer + a `run.json` manifest). Read-only. |
 | [`load.py`](load.py) | Parse bronze into the silver `fx_rates` table. Rows upsert by date, so a re-fetch overwrites a revised day. Already-loaded runs are skipped. |
-| [`prune.py`](prune.py) | Reclaim bronze disk: delete non-complete (crashed) run dirs and `--debug` traces. A complete dump's `load` inputs are never touched. |
+| [`prune.py`](prune.py) | Reclaim bronze disk: delete non-complete (crashed or failed) run dirs and `--debug` traces. A complete dump's `load` inputs are never touched. |
 
 `login` is a no-op, since there is no session. `login --check` asks the
 portal for the newest rate of the US dollar and reports it. It exits 0
@@ -47,9 +47,9 @@ wealthdb-collect ecb prune --dry-run
 `download` honours the shared
 [`--lookback` window](../README.md#collector-cli-conventions). The
 setup's first download takes `--lookback all`: a holding older than the
-first rate of its currency converts at that first rate (§10.6 of
-[DESIGN.md](../../wealthdb/docs/DESIGN.md)), so the history matters. The
-directory overrides follow the
+first rate of its currency converts at that first rate
+([DESIGN.md §10.6](../../wealthdb/docs/DESIGN.md#106-currency-conversion-with-historic-fx-rates)),
+so the history matters. The directory overrides follow the
 [shared contract](../README.md#the-wrapper--the-wealthdb-collect-contract).
 `--secrets-dir` is accepted but unused.
 
@@ -59,8 +59,9 @@ It holds a `run.json` manifest and the CSV answer, `ecb.csv`. The
 manifest names each series and its two currencies, so `load` rebuilds
 silver from bronze alone. It follows the
 [shared `status` lifecycle](../README.md#debug-artefacts-run-status-and-pruning-bronze),
-so `load` never ingests a crashed walk. The silver DB is `ecb.db`,
-beside the run dirs.
+so `load` never ingests a crashed walk. A run whose request fails
+ends `failed`: `load` skips it and `prune` reclaims it. The silver DB is
+`ecb.db`, beside the run dirs.
 
 `download --debug` adds `screenshots/http-trace.jsonl` to the run dir.
 Each line records one request: its URL, status, timing, size and cache
@@ -78,10 +79,13 @@ the one below.
 ]
 ```
 
-After adding the source, `wealthdb load ecb` merges it into gold.
-Another source of exchange rates, such as a bank's own, wins on a day
-both state a pair, by `fx_priority` (see
-[config fields](../../wealthdb/docs/DESIGN.md#51-fields)).
+After adding the source, `wealthdb load ecb` merges it into gold. When
+two sources state a pair on the same day, the one with the lower
+`fx_priority` wins. A source without one ranks below every source with
+one. Among equals, the source declared first wins. `fx_priority` is set
+by hand: to prefer a bank's own rates, give that source a lower number
+than `ecb` (see [config fields](../../wealthdb/docs/DESIGN.md#51-fields)
+and [DESIGN.md §13.2](../../wealthdb/docs/DESIGN.md#132-fx-rate-precedence-among-silvers)).
 
 ### Reclaiming disk
 

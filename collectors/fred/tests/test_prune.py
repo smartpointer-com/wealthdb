@@ -111,18 +111,19 @@ def test_main_reclaims_debug_trace_and_noncomplete_dumps(tmp_path):
     assert not crashed.exists()
 
 
-def test_total_failure_complete_dump_kept(tmp_path):
-    # A run where every series failed writes run.json status="complete"
-    # with an empty series dict (the walk finished, just fetched nothing).
-    # It is a complete dump and must be kept.
-    d = tmp_path / OLD_TS
-    d.mkdir()
-    (d / "run.json").write_text(json.dumps(
-        {"slug": OLD_TS, "series": {}, "status": "complete"}))
-    backdate(d, STALE_S)
+def test_the_status_alone_decides_a_dump_with_no_series(tmp_path):
+    # A run whose every series failed ends status="failed" and goes whole.
+    # A complete dump is kept whatever it holds, an empty series dict
+    # included.
+    for slug, status in ((OLD_TS, "complete"), ("20260102T010000Z", "failed")):
+        d = tmp_path / slug
+        d.mkdir()
+        (d / "run.json").write_text(json.dumps(
+            {"slug": slug, "series": {}, "status": status}))
+        backdate(d, STALE_S)
     assert run_main(tmp_path) == 0
-    assert d.exists()
-    assert (d / "run.json").exists()
+    assert (tmp_path / OLD_TS / "run.json").exists()
+    assert not (tmp_path / "20260102T010000Z").exists()
 
 
 def test_validate_target_refuses_load_inputs(tmp_path):

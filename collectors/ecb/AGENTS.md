@@ -12,8 +12,8 @@ in the tests.
 
 ## 1. Public reads only
 
-- GET requests to the API [README.md](README.md) names (download.py's
-  `ECB_URL`): the ECB Data Portal's data API.
+- GET requests to the API [README.md](README.md) names
+  (collectorkit.ecbdata's `DATA_URL`): the ECB Data Portal's data API.
 - No login, no account, no form, no POST.
 - A run asks the portal once, for every currency it fetches. Keep it
   that way.

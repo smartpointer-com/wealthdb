@@ -171,11 +171,15 @@ def test_a_failed_portal_is_left_out_and_the_run_completes(monkeypatch,
     assert not (run / "ecb.csv").exists()
 
 
-def test_a_run_with_no_answer_exits_nonzero(monkeypatch, tmp_path):
+def test_a_run_with_no_answer_exits_nonzero_and_fails(monkeypatch, tmp_path):
+    # A run that read nothing is no observation of the portals: load
+    # skips it and prune reclaims it.
     monkeypatch.setattr(urllib.request, "urlopen",
                         FakePortals(failing={"ecb", "snb"}))
     assert _download(tmp_path) == 5
-    assert _manifest(_runs(tmp_path)[0])["series"] == {}
+    manifest = _manifest(_runs(tmp_path)[0])
+    assert manifest["series"] == {} and manifest["portals"] == {}
+    assert manifest["status"] == "failed"
 
 
 def test_an_empty_ecb_window_has_no_rows(monkeypatch, tmp_path):

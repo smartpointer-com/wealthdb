@@ -3,8 +3,9 @@ Bronze->silver tests for the curves collector's load.py.
 
 Seeds bronze runs (run.json manifest + each portal's CSV answer, in the
 portals' real layout) and runs the real loader, asserting the silver
-`rates` rows. The parsers are tested on the quirks of each answer. No
-real data: invented values only.
+`rates` rows. The SNB's parser is tested on the quirks of its answer;
+the ECB's are collectorkit.ecbdata's and are tested there. No real data:
+invented values only.
 """
 
 from __future__ import annotations
@@ -92,14 +93,6 @@ def _load(db: Path, bronze: Path, *extra: str) -> int:
 
 
 # --- the parsers --------------------------------------------------------------
-
-def test_parse_ecb_keys_rows_by_the_whole_key():
-    text = ecb_csv([(EUR_10Y, "2026-01-05", "2.5"), (EUR_3M, "2026-01-05", ""),
-                    (EUR_10Y, "2026-01-06", "2.6")])
-    assert loader.parse_ecb(text) == {
-        EUR_10Y: [("2026-01-05", "2.5"), ("2026-01-06", "2.6")]}
-    assert loader.parse_ecb("") == {}
-
 
 def test_parse_ecb_skips_a_value_that_is_no_number(caplog):
     text = ecb_csv([(EUR_10Y, "2026-01-05", "NaN"), (EUR_10Y, "2026-01-06", "-"),
@@ -232,6 +225,18 @@ def test_an_in_progress_run_is_not_loaded_until_complete(tmp_path):
     (run / "run.json").write_text(json.dumps(manifest))
     assert _load(db, bronze) == 0
     assert len(_rates(db)) == 1
+
+
+def test_a_failed_run_is_not_loaded(tmp_path):
+    bronze = tmp_path / "bronze"
+    _seed_run(bronze, RUN_SLUG, series={}, status="failed")
+    db = tmp_path / "curves.db"
+    assert _load(db, bronze) == 0
+    conn = sqlite3.connect(db)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dump_runs").fetchone() == (0,)
+    finally:
+        conn.close()
 
 
 def test_an_entry_without_its_meaning_is_skipped(tmp_path, caplog):

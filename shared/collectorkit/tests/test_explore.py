@@ -566,6 +566,41 @@ class MainTest(_Tmp):
         self.assertNotIn(USERNAME, clicks)
         self.assertIn(debugcap.REDACTED, clicks)
 
+    def test_a_filling_site_offers_no_prefill(self):
+        args = explore.parser(_site(), "doc").parse_args(["--no-prefill"])
+        self.assertTrue(args.no_prefill)
+
+    def test_a_hand_typed_site_has_no_no_prefill_flag(self):
+        with self.assertRaises(SystemExit), \
+                contextlib.redirect_stderr(io.StringIO()):
+            explore.parser(_site(prefill=False), "doc").parse_args(
+                ["--no-prefill"])
+
+    def test_a_hand_typed_site_fills_nothing(self):
+        calls = []
+        with mock.patch.object(explore, "load_credentials") as load:
+            explore.main(_site(prefill=False), self._argv(), "doc",
+                         prefill=lambda *a: calls.append(a) or False)
+        load.assert_not_called()
+        self.assertEqual(calls, [])
+
+    def test_a_hand_typed_site_masks_the_env_files_user_name(self):
+        env_file = self.root / "example.env"
+        env_file.write_text(f"EXAMPLE_USERNAME='{USERNAME}'\n")
+        with mock.patch.dict("os.environ", {"EXAMPLE_USERNAME": ""}):
+            explore.main(_site(prefill=False, pass_envs=()), self._argv(
+                "--env-file", str(env_file),
+                "--url", f"https://www.example.com/{USERNAME}"), "doc")
+        clicks = (self.root / "debug" / "clicks.jsonl").read_text()
+        self.assertNotIn(USERNAME, clicks)
+        self.assertIn(debugcap.REDACTED, clicks)
+
+    def test_a_hand_typed_site_warns_without_a_user_name(self):
+        with mock.patch.dict("os.environ", {"EXAMPLE_USERNAME": ""}), \
+                self.assertLogs("example.explore", "WARNING") as logs:
+            explore.main(_site(prefill=False), self._argv(), "doc")
+        self.assertIn("cannot mask the user name", logs.output[0])
+
     def test_the_walk_and_the_poll_reach_the_recorder(self):
         with mock.patch.object(explore.Session, "record",
                                return_value="timeout") as record:

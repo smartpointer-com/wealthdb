@@ -35,14 +35,11 @@ MIGRATIONS = HERE / "migrations"
 # FRED's no-data / market-holiday sentinel.
 NO_DATA = {".", None, ""}
 
-FX_COLUMNS = ("snapshot_at", "base_currency_iso", "quote_currency_iso",
-              "mid", "payload")
-
 # The manifest fields that say what a series is, per family. An FX entry
 # names no family, the shape every FX entry in bronze has. A rates entry
 # names "rates", and each rates row's payload holds its fields in this
 # order.
-FX_MEANING = ("base", "quote")
+FX_MEANING = series.FX_MEANING
 RATE_MEANING = ("currency", "tenor", "basis")
 
 
@@ -65,17 +62,10 @@ def _dated(run_dir: Path, sid: str) -> list[tuple[str, str]]:
     return [(o["date"], o["value"]) for o in dated_observations(doc)]
 
 
-def _fx_rows(sid: str, means: dict,
-             dated: list[tuple[int, str]]) -> list[tuple]:
-    base, quote = means["base"], means["quote"]
-    return [(day, base, quote, val,
-             series.payload({"series_id": sid, "value": val}))
-            for day, val in dated]
-
-
 # The two families, in the order load_run counts them.
 FAMILIES = {
-    "fx": series.Family("fx_rates", FX_COLUMNS, FX_MEANING, _fx_rows),
+    "fx": series.Family("fx_rates", series.FX_COLUMNS, FX_MEANING,
+                        series.fx_rows),
     "rates": series.Family("rates", series.RATE_COLUMNS, RATE_MEANING),
 }
 
