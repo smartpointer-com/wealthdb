@@ -239,6 +239,10 @@ root, no `cd`-ing into subdirectories:
   signed off ([CONTRIBUTING.md](CONTRIBUTING.md)). The suites run in
   jobs of their own, and the `check` job passes only when every other
   job has.
+- A workflow step that downloads (an image build, a package install)
+  runs under `.github/retry.sh`, which runs it again when it fails. A
+  step that tests never does: a test that passes on a second run is a
+  bug to find.
 - `.github/workflows/release-check.yml` runs the tests a release needs
   beyond CI, which take too long for every push. It runs when started by
   hand (Actions, Run workflow) on the commit to be tagged, and a tag

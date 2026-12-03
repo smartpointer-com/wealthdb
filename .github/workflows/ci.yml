@@ -124,8 +124,8 @@ jobs:
           kind: lint
       - name: Go modules
         run: |
-          make build-wealthdb
-          wealthdb/wealthdb-go mod download
+          .github/retry.sh make build-wealthdb
+          .github/retry.sh wealthdb/wealthdb-go mod download
       - name: Lint
         run: make lint
       - name: Save the Go caches
@@ -175,7 +175,7 @@ jobs:
           PKGS: ${{ matrix.pkgs }}
           FLAGS: ${{ matrix.flags }}
         run: |
-          make build-wealthdb
+          .github/retry.sh make build-wealthdb
           if [ -z "$PKGS" ]; then
             # The packages the other entries name, read from this
             # job's matrix.
@@ -203,6 +203,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Build
+        run: .github/retry.sh make build-wealthdb
       - name: Test
         run: make test-demo
 
@@ -211,7 +213,7 @@ jobs:
     timeout-minutes: 30
     steps:
       # The browser base images need more disk than a fresh runner has
-      # free. The delete runs while the job sets up, and the test step
+      # free. The delete runs while the job sets up, and the build step
       # waits up to 10 minutes for its exit status.
       - name: Free disk space
         run: |
@@ -226,15 +228,21 @@ jobs:
           python-version: "3.12"
       - name: Host tools
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends poppler-utils
-      - name: Test
+          .github/retry.sh sudo apt-get update -q
+          .github/retry.sh sudo apt-get install -y -q --no-install-recommends poppler-utils
+      # The images and the venvs download, so their build may run again
+      # (.github/retry.sh): Docker keeps every layer it finished. The
+      # tests then run once, on what is built.
+      - name: Build
         run: |
-          split=$(.github/ci-suites.sh)
           m="$RUNNER_TEMP/free-disk"
           for _ in $(seq 300); do [ -e "$m" ] && break; sleep 2; done
           [ -e "$m" ] || { echo "freeing disk space did not finish in 10 minutes" >&2; exit 1; }
           [ "$(cat "$m")" = 0 ] || { echo "freeing disk space failed" >&2; exit 1; }
+          .github/retry.sh make -j "$(nproc)" build-collectors
+      - name: Test
+        run: |
+          split=$(.github/ci-suites.sh)
           make test SUITES="$(echo "$split" | sed -n 's/^collectors=//p')"
 
   rest:
@@ -249,8 +257,8 @@ jobs:
           python-version: "3.12"
       - name: Host tools
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends poppler-utils
+          .github/retry.sh sudo apt-get update -q
+          .github/retry.sh sudo apt-get install -y -q --no-install-recommends poppler-utils
       - name: Test
         run: |
           split=$(.github/ci-suites.sh)

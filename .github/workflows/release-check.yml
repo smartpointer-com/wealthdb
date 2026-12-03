@@ -72,6 +72,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # The image downloads its tools, so its build may run again
+      # (.github/retry.sh). The tests run once.
+      - name: Build the test image
+        run: .github/retry.sh make native-test-image
       - name: Test
         run: make test-native NATIVE_SUITES="demo web mcp wrappers"
 
@@ -144,7 +148,13 @@ jobs:
       # the runner's tools for other languages give it.
       - name: Make room
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-      - name: Build and test
+      # The bases and the images download from Ubuntu's mirrors, PyPI
+      # and GitHub, any of which fails now and then, so their build may
+      # run again: Docker keeps every layer it finished, and a new try
+      # repeats only the one that failed. The tests run once.
+      - name: Build
+        run: .github/retry.sh make build-docker-collectors WEALTHDB_IMAGE_TAG=ci
+      - name: Test
         env:
           WEALTHDB_RELEASE_SOURCE: ${{ github.server_url }}/${{ github.repository }}
         run: make release-images WEALTHDB_IMAGE_TAG=ci

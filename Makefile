@@ -133,7 +133,7 @@ endef
         test-wrappers test-pii pii pii-history \
         clean cleanall clean-wealthdb cleanall-wealthdb clean-build-locks \
         clean-collectors cleanall-collectors base-images camoufox-archive cleanall-bases \
-        release-images \
+        release-images build-docker-collectors native-test-image \
         update update-venvs update-wealthdb update-playwright update-bases \
         lint lint-go lint-python cleanall-lint \
         demo demo-roll demo-web demo-web-stop demo-mcp demo-mcp-stop test-demo \
@@ -431,7 +431,12 @@ DOCKER_COLLECTORS := $(foreach c,$(COLLECTORS),$(if $(wildcard collectors/$(c)/D
 # installed copy runs, as it mounts none (shared/release/images.sh). Each
 # one's tests run inside it. The release check builds these and pushes
 # them; nothing here pushes.
-release-images: $(addprefix build-,$(DOCKER_COLLECTORS))
+# build-docker-collectors is what release-images builds on, alone: the
+# release check runs it under .github/retry.sh, since it downloads, and
+# then release-images, whose tests are never run twice.
+build-docker-collectors: $(addprefix build-,$(DOCKER_COLLECTORS))
+
+release-images: build-docker-collectors
 	@sh shared/release/images.sh "$(TAG)" $(DOCKER_COLLECTORS)
 
 # The local archive of the pinned Camoufox build, written from the
@@ -853,7 +858,9 @@ NATIVE_TEST_IMAGE := wealthdb/native-test:$(TAG)
 NATIVE_CACHE := $(CACHE_ROOT)/native-test
 NATIVE_SUITES = wealthdb demo web mcp wrappers collectorkit pii
 
-test-native:
+# native-test-image is the image test-native runs in, alone: it
+# downloads, so the release check builds it under .github/retry.sh.
+native-test-image:
 	@echo "==> build $(NATIVE_TEST_IMAGE)"
 	@$(call LOCKED,native-test) \
 	docker build --quiet --provenance=false \
@@ -861,6 +868,8 @@ test-native:
 		--build-arg JAVA_IMAGE="$$(wealthdb_from_ref web/Dockerfile)" \
 		--build-arg PYTHON_IMAGE="$$(wealthdb_from_ref shared/images/base-python.Dockerfile)" \
 		-t "$(NATIVE_TEST_IMAGE)" - < shared/images/native-test.Dockerfile >/dev/null
+
+test-native: native-test-image
 	@mkdir -p "$(NATIVE_CACHE)"
 	@echo "==> test the native engine in a container ($(NATIVE_SUITES), then end to end)"
 	@docker run --rm --init --pull=never --user "$$(id -u):$$(id -g)" \
