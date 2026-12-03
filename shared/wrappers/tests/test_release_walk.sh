@@ -438,12 +438,22 @@ lacks "the package of the release check is not built again" "release-deb" "$(cat
 [ "$rc" = 0 ] && ok "no release yet: the walk stops" || bad "exit $rc: $out"
 has "...saying where to publish it" "https://github.com/smartpointer-com/wealthdb/releases/new?tag=v1.2.3" "$out"
 has "...with the files to attach" "attach $TMP/out/v1.2.3/images.lock" "$out"
+has "...and the files before the publish" "wait until the page lists both files" "$out"
 
 echo "the release:"
 published "$(sum_of 'another package')"
 out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 1 ] && ok "a release with another file fails the walk" || bad "exit $rc: $out"
 has "...naming the file" "wealthdb_1.2.3_amd64.deb on the release is not the file" "$out"
+has "...and what replaces it" "the next version replaces the release" "$out"
+python3 -I - "$TMP/api/release-v1.2.3.json" <<'PY'
+import json, sys
+json.dump({"draft": False, "body": "The notes of v1.2.3.", "assets": []}, open(sys.argv[1], "w"))
+PY
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && ok "a release with no files fails the walk" || bad "exit $rc: $out"
+has "...naming the package" "wealthdb_1.2.3_amd64.deb is not on the release" "$out"
+has "...and the lock" "images.lock is not on the release" "$out"
 published "$STUB_PACKAGE" "Other notes."
 out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 1 ] && has "a release with other notes fails the walk" "the notes are not those of $TMP/notes/v1.2.3.md" "$out" ||

@@ -256,8 +256,13 @@ case "$rc" in
             "  - the notes: $NOTES (pbcopy < $NOTES copies them on a Mac)" \
             "  - attach $DEB" \
             "  - attach $LOCK" \
-            "  - publish: a published release cannot change." ;;
-    1) fail "the release differs: $(tr '\n' ';' <<<"$diffs")" ;;
+            "  - wait until the page lists both files, each with its size" \
+            "  - publish: a published release takes no more files." ;;
+    # GitHub keeps a published release's files as they are, and its tag.
+    # Its notes stay open to an edit.
+    1) printf '    %s\n' "$diffs"
+        fail "the release differs. Its notes can be edited on GitHub." \
+            "Its files cannot change: with a file missing or wrong, the next version replaces the release" ;;
     *) fail "GitHub's API could not be read" ;;
 esac
 
