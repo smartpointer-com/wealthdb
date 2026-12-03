@@ -269,7 +269,8 @@ root, no `cd`-ing into subdirectories:
   signs the tag and the tap's commit, and asks before each push
   (`--help`). With a token that may run the repository's Actions and
   cannot push, it starts the check itself after asking, and saves the
-  log of a job that failed.
+  log of a job that failed. Under `--wait` it runs a job that failed
+  outside its tests again once by itself (`github.py check`).
 - `make build-<name>` / `make test-<name>` — one component (the
   gold engine is `wealthdb`; e.g. `make test-wealthdb`).
 - `make update` — bring deps forward (host venvs, the host

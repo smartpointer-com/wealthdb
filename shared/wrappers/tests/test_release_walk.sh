@@ -207,19 +207,24 @@ export WEALTHDB_GITHUB_API="http://127.0.0.1:$(cat "$TMP/port")"
 # The API lists every run of the check, newest first, whatever the
 # query: run 7 on this commit, and a newer run 9 on another commit. Run
 # 7 is completed unless a job runs.
-runs() {  # runs JOB=STATE...: one run of the release check with these jobs
+runs() {  # runs JOB=STATE[:STEP]...: one run of the release check with these
+    # jobs, of attempt $ATTEMPT (1); a failed job's STEP is the step that failed
     local status=completed
     case " $* " in *=running\ *) status=in_progress ;; esac
     printf '{"workflow_runs": [{"id": 9, "status": "completed", "head_sha": "%s", "html_url": "https://example.invalid/run/9"},
-        {"id": 7, "status": "%s", "head_sha": "%s", "html_url": "https://example.invalid/run/7"}]}\n' \
-        "$(printf '9%.0s' $(seq 40))" "$status" "$C" > "$TMP/api/runs.json"
+        {"id": 7, "run_attempt": %s, "status": "%s", "head_sha": "%s", "html_url": "https://example.invalid/run/7"}]}\n' \
+        "$(printf '9%.0s' $(seq 40))" "${ATTEMPT:-1}" "$status" "$C" > "$TMP/api/runs.json"
     python3 -I - "$TMP/api/jobs-7.json" "$@" <<'PY'
 import json, sys
 jobs = []
 for n, a in enumerate(sys.argv[2:], 1):
     name, state = a.rsplit("=", 1)
+    state, _, step = state.partition(":")
+    steps = [{"name": "Set up job", "conclusion": "success"}]
+    if step:
+        steps.append({"name": step, "conclusion": "failure"})
     jobs.append({"id": n, "name": name, "status": "in_progress" if state == "running" else "completed",
-                 "conclusion": {"running": None}.get(state, state)})
+                 "conclusion": {"running": None}.get(state, state), "steps": steps})
 json.dump({"jobs": jobs}, open(sys.argv[1], "w"))
 PY
 }
@@ -395,6 +400,71 @@ out="$(twalk 1.2.3 <<<"y")"; rc=$?
 has "...of that run" \
     "POST /repos/smartpointer-com/wealthdb/actions/runs/7/rerun-failed-jobs auth=Bearer t0ken-of-the-test" "$(requests POST)"
 has "...and the walk finds the new attempt running" "It is running: https://example.invalid/run/7" "$out"
+# Under --wait, failed jobs of a first attempt that each failed outside
+# their tests run again by themselves, once; one that failed in a test
+# is asked about.
+: > "$TMP/api/log-2.txt"
+waitwalk() { WEALTHDB_RELEASE_CFG="$TMP/token.cfg" WEALTHDB_GITHUB_LISTED_S=0 walk 1.2.3 --wait </dev/null; }
+again() {  # again JOB=STATE[:STEP]...: what a re-run of run 7 brings, attempt 2
+    printf '{"workflow_runs": [{"id": 7, "run_attempt": 2, "status": "completed", "head_sha": "%s", "html_url": "https://example.invalid/run/7"}]}\n' "$C" > "$TMP/api/runs.json.next"
+    python3 -I - "$TMP/api/jobs-7.json.next" "$@" <<'PY'
+import json, sys
+jobs = [{"id": n, "name": a.split("=")[0], "status": "completed", "conclusion": "failure",
+         "steps": [{"name": a.split(":")[1], "conclusion": "failure"}]} for n, a in enumerate(sys.argv[2:], 1)]
+json.dump({"jobs": jobs}, open(sys.argv[1], "w"))
+PY
+}
+runs native=success "deb=failure:Build" "images (arm64, ubuntu-24.04-arm)=failure"
+again "deb=failure:Test"
+: > "$TMP/api/requests"
+out="$(waitwalk)"; rc=$?
+has "--wait runs jobs that failed outside their tests again by itself" \
+    "each failed outside its tests: running them again, once" "$out"
+[ "$(requests POST | grep -c rerun-failed-jobs)" = 1 ] && ok "...once" || bad "re-runs: $(requests POST)"
+[ "$rc" = 1 ] && has "...and asks about a job that then fails in a test" "Run the failed jobs again? [y/N]" "$out" ||
+    bad "exit $rc: $out"
+runs native=success "deb=failure:Install on each Ubuntu release"
+: > "$TMP/api/requests"
+out="$(waitwalk)"; rc=$?
+[ "$rc" = 1 ] && has "a job that failed in a test is asked about under --wait too" "Run the failed jobs again? [y/N]" "$out" ||
+    bad "exit $rc: $out"
+lacks "...and not run again by itself" "running them again, once" "$out"
+ATTEMPT=2 runs native=success "deb=failure:Build"
+out="$(waitwalk)"; rc=$?
+[ "$rc" = 1 ] && lacks "a second attempt is not run again by itself" "running them again, once" "$out" ||
+    bad "exit $rc: $out"
+runs native=success "deb=failure:Build"
+out="$(twalk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && lacks "without --wait nothing runs again by itself" "running them again, once" "$out" ||
+    bad "exit $rc: $out"
+rm -f "$TMP/api/runs.json.next" "$TMP/api/jobs-7.json.next"
+echo "outside_tests:"
+outside_cases() {
+python3 -I - "$ROOT/shared/release/github.py" "$ROOT/.github/workflows/release-check.yml" <<'PY'
+import importlib.util, re, sys
+spec = importlib.util.spec_from_file_location("gh", sys.argv[1])
+gh = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gh)
+def job(*steps, conclusion="failure"):
+    return {"conclusion": conclusion, "steps": [{"name": n, "conclusion": c} for n, c in steps]}
+cases = [
+    ("a job no runner took", job(), True),
+    ("a failed checkout", job(("Set up job", "success"), ("Run actions/checkout@v7", "failure")), True),
+    ("a build that failed", job(("Set up job", "success"), ("Build", "failure")), True),
+    ("a failed test", job(("Build", "success"), ("Test", "failure")), False),
+    ("a test that ran out of time", job(("Build", "success"), ("Go tests", "cancelled")), False),
+    ("a job a person cancelled", job(("Build", "cancelled"), conclusion="cancelled"), False),
+]
+for what, j, want in cases:
+    print("OK" if gh.outside_tests(j) == want else "BAD", what, "is" if want else "is not", "outside the tests")
+names = set(re.findall(r"^\s+- name: (.+)$", open(sys.argv[2]).read(), re.M))
+gone = sorted(gh.SETUP_STEPS - names)
+print("OK" if not gone else "BAD", "every setup step names a step of release-check.yml" + (f": not {gone}" if gone else ""))
+PY
+}
+while read -r word rest; do
+    case "$word" in OK) ok "$rest" ;; *) bad "$word $rest" ;; esac
+done < <(outside_cases 2>&1)
 # A run without the version: the walk offers to start one with it.
 runs native=success "images (amd64, ubuntu-24.04)=skipped" deb=success
 next_run8

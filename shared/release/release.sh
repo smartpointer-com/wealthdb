@@ -21,7 +21,11 @@
 #      signed in the tap and pushed.
 #
 # --wait waits for a release check that is running, instead of stopping,
-# and for GitHub's API when it cannot be read.
+# and for GitHub's API when it cannot be read. With a token it also runs
+# the failed jobs of a run's first attempt again by itself, once, when
+# each failed outside its tests (github.py check): a runner that never
+# came, a mirror or a registry that did not answer. A job that failed in
+# a test is asked about, as without --wait.
 #
 # With a token the walk offers to start the release check itself and to
 # run its failed jobs again, and saves the log of each job that failed
@@ -177,7 +181,12 @@ while :; do
         [[ -n "${RELEASE_TOKEN:-}" ]] || fail "the release check failed ($failed): $url"
         echo "    failed ($failed): $url"
         github logs "$commit" "$OUT/release-check" | sed 's/^/    /' || true
-        ask "Run the failed jobs again?" || fail "the release check failed ($failed): $url"
+        outside="$(sed -n 's/^outside-tests //p' <<<"$report" | paste -sd ';' -)"
+        if [[ -n "$WAIT" && "$outside" == "$failed" && "$(sed -n 's/^run-attempt //p' <<<"$report")" == 1 ]]; then
+            echo "    each failed outside its tests: running them again, once"
+        else
+            ask "Run the failed jobs again?" || fail "the release check failed ($failed): $url"
+        fi
         github rerun "$commit" || fail "the failed jobs could not be run again"
         continue
     fi

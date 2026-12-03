@@ -11,10 +11,12 @@ write" and no right to its contents, so it cannot push.
   github.py check COMMIT
       The newest run of the release check (release-check.yml) on COMMIT,
       one line per job: "JOB STATE", STATE being passed, failed, skipped
-      or running; then "run-state STATUS", the run's own status as GitHub
-      states it (queued, in_progress, completed, ...); then "run URL".
-      GitHub lists a run before its jobs, so a run that is not completed
-      may show none yet. No run prints "none". Status 0.
+      or running; then "outside-tests JOB" for each failed job that
+      failed outside its tests (outside_tests); then "run-state STATUS",
+      the run's own status as GitHub states it (queued, in_progress,
+      completed, ...); then "run-attempt N"; then "run URL". GitHub lists
+      a run before its jobs, so a run that is not completed may show
+      none yet. No run prints "none". Status 0.
   github.py start COMMIT VERSION
       Start the release check on main with VERSION, and print "run URL"
       once GitHub lists the run. Status 5 when main is not COMMIT there.
@@ -59,6 +61,13 @@ TIMEOUT = 60
 # How often, and how many times, a run just asked for is looked up.
 LISTED_S = float(os.environ.get("WEALTHDB_GITHUB_LISTED_S", "3"))
 LISTED_TRIES = 20
+# The steps of the release check that set a job up, build or talk to a
+# registry, and test nothing: a failure in one of them is the
+# infrastructure's as often as the tree's (outside_tests). Steps that
+# run an action, and GitHub's own, go by their prefixes.
+SETUP_STEPS = frozenset({"Build", "Build the test image", "Make room", "Push",
+                         "Join the architectures", "Lock"})
+SETUP_PREFIXES = ("Set up ", "Run actions/", "Post ", "Complete job")
 # What a failed job's log is cut down to: lines that say FAIL, and the
 # lines that end at the first error GitHub marks.
 FAIL_LINES = 20
@@ -173,12 +182,32 @@ def jobs_of(run: dict) -> list[tuple[dict, str]]:
     return out
 
 
+def outside_tests(job: dict) -> bool:
+    """Whether a failed job failed outside its tests. Its first step
+    that did not pass decides: none (the runner never took the job, or
+    lost it), or one that only sets the job up, builds or talks to a
+    registry (SETUP_STEPS, SETUP_PREFIXES). A job a person cancelled
+    did not fail on its own, and a step that tests is the tree's."""
+    if job.get("conclusion") == "cancelled":
+        return False
+    bad = next((s for s in job.get("steps") or []
+                if s.get("conclusion") in ("failure", "cancelled", "timed_out")), None)
+    if bad is None:
+        return True
+    name = bad.get("name", "")
+    return name in SETUP_STEPS or name.startswith(SETUP_PREFIXES)
+
+
 def check(commit: str) -> list[str]:
     newest = newest_run(commit)
     if newest is None:
         return ["none"]
-    return [*(f"{job['name']} {state}" for job, state in jobs_of(newest)),
+    jobs = jobs_of(newest)
+    return [*(f"{job['name']} {state}" for job, state in jobs),
+            *(f"outside-tests {job['name']}" for job, state in jobs
+              if state == "failed" and outside_tests(job)),
             f"run-state {newest.get('status') or 'unknown'}",
+            f"run-attempt {newest.get('run_attempt', 1)}",
             f"run {newest.get('html_url', '')}"]
 
 
