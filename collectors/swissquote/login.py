@@ -337,6 +337,113 @@ def _probe_session(args: argparse.Namespace) -> int:
             browser.close()
 
 
+def _await_approval(page, args: argparse.Namespace, ts: str, *,
+                    announced: bool) -> None:
+    """Wait for the push's approval, then for the post-auth landing URL,
+    or stop the run when args.mfa_timeout passes first. `announced` says
+    whether the first look found the MFA page and printed its operation
+    code. A page that renders later has its code printed once, when the
+    wait first sees it, so it is on screen before the backstop below
+    re-issues the push; each re-issued push prints its code again.
+
+    DETECTOR — watch the URL. When the phone approves, the MFA SPA
+    short-polls its own status endpoint
+    (api/thirdlevel/smartL3/check-challenge/<urlId>, seen ~4s apart at
+    ~80ms each) and navigates itself to the post-auth SPA, which the
+    `is_post_auth_url` check below catches within a tick.
+
+    BACKSTOP — the page does not always self-navigate (it stops polling
+    when it detects automation), so the trigger URL is re-navigated
+    every MFA_APPROVAL_PROBE_SECONDS. If approval has landed that routes
+    straight through; if it has not, F5 re-issues the push.
+
+    No endpoint holds the request open until approval, so there is no
+    long poll to ride; instant detection would mean reading the short
+    poll's response body — see landmarks.py.
+    """
+    deadline = time.monotonic() + args.mfa_timeout
+    last_logged_url = None
+    last_heartbeat = 0.0
+    last_repoke = time.monotonic()
+    api_calls: dict = {}
+    last_api_sample = 0.0
+    while time.monotonic() < deadline:
+        url = page.url
+        if time.monotonic() - last_api_sample > 1:
+            # Sampled while the MFA document is still open: the
+            # timing buffer is cleared by the next navigation.
+            debugcap.merge_api_sample(api_calls,
+                                      debugcap.sample_api_calls(page))
+            last_api_sample = time.monotonic()
+        if url != last_logged_url:
+            log.info("waiting; current URL: %s", url)
+            last_logged_url = url
+        elif time.monotonic() - last_heartbeat > 15:
+            log.info("still waiting at %s", url)
+            last_heartbeat = time.monotonic()
+        if sq.is_post_auth_url(url):
+            break
+        if sq.is_profile_validation_url(url):
+            screenshot(
+                page, args.screenshot_dir,
+                f"login_{ts}_04_profile_validation",
+            )
+            raise SystemExit(
+                "Swissquote is asking you to complete a "
+                "profile-validation question (regulatory KYC "
+                "refresh — e.g. the 'executive position' "
+                "prompt). This script cannot answer that on "
+                "your behalf. Log in once via a regular "
+                "browser at https://trade.swissquote.ch/, "
+                "answer the question, then re-run login.py.\n"
+                f"Stuck at: {url}"
+            )
+        if "sq-thirdlevel-plugin" not in url:
+            # A transient F5 redirect between the MFA page and the
+            # post-auth URL; keep watching.
+            time.sleep(0.25)
+            continue
+        if not announced:
+            _announce_operation_code(
+                page,
+                waiting_note=f"Waiting up to {int(deadline - time.monotonic())}s ...",
+            )
+            announced = True
+
+        # Backstop: re-navigate to the trigger URL on a fixed
+        # interval, so approval is never missed when the MFA page
+        # does not navigate itself. If approval has landed this
+        # routes to the post-auth URL; otherwise F5 re-issues the
+        # push, so the fresh code is re-printed to keep the terminal
+        # in sync with the phone.
+        if time.monotonic() - last_repoke > MFA_APPROVAL_PROBE_SECONDS:
+            log.info("probing for approval (re-navigating to the "
+                     "trigger URL)")
+            try:
+                page.goto(
+                    sq.LOGIN_TRIGGER_URL, wait_until="domcontentloaded",
+                )
+                if "sq-thirdlevel-plugin" in page.url:
+                    _announce_operation_code(page)
+            except Exception as e:  # noqa: BLE001 - best effort
+                log.warning("re-poke navigation failed: %s", e)
+            last_repoke = time.monotonic()
+        time.sleep(0.25)
+    else:
+        screenshot(
+            page, args.screenshot_dir, f"login_{ts}_04_mfa_timeout",
+        )
+        report_mfa_api_calls(api_calls, args.screenshot_dir)
+        raise SystemExit(
+            f"Login did not complete within {args.mfa_timeout}s. "
+            f"Final URL: {page.url}. The push may not have been "
+            f"approved, the credentials may be wrong, or F5 may "
+            f"have shown an unfamiliar interstitial. Re-run with "
+            f"--screenshot-dir -v to diagnose."
+        )
+    report_mfa_api_calls(api_calls, args.screenshot_dir)
+
+
 def login(args: argparse.Namespace) -> int:
     """Mint a fresh storageState.json by driving the live login + MFA."""
     from playwright.sync_api import sync_playwright
@@ -397,6 +504,7 @@ def login(args: argparse.Namespace) -> int:
             # MFA page renders. Brief (5s) wait — if no MFA page,
             # F5 trusted the fingerprint and skipped the push, and
             # the post-auth wait below will resolve nearly instantly.
+            announced = False
             try:
                 page.wait_for_selector(
                     f'text="{sq.MFA_PAGE_TEXT_LANDMARK}"',
@@ -409,105 +517,14 @@ def login(args: argparse.Namespace) -> int:
                     page,
                     waiting_note=f"Waiting up to {args.mfa_timeout}s ...",
                 )
+                announced = True
             except Exception:
                 log.info(
                     "No MFA page detected — device fingerprint likely "
                     "trusted; waiting for post-auth landing URL."
                 )
+            _await_approval(page, args, ts, announced=announced)
 
-            # Wait for approval, then for the post-auth landing URL.
-            #
-            # DETECTOR — watch the URL. When the phone approves, the MFA
-            # SPA short-polls its own status endpoint
-            # (api/thirdlevel/smartL3/check-challenge/<urlId>, seen ~4s
-            # apart at ~80ms each) and navigates itself to the post-auth
-            # SPA, which the `is_post_auth_url` check below catches within
-            # a tick.
-            #
-            # BACKSTOP — the page does not always self-navigate (it stops
-            # polling when it detects automation), so the trigger URL is
-            # re-navigated every MFA_APPROVAL_PROBE_SECONDS. If approval has
-            # landed that routes straight through; if it has not, F5
-            # re-issues the push.
-            #
-            # No endpoint holds the request open until approval, so there is
-            # no long poll to ride; instant detection would mean reading the
-            # short poll's response body — see landmarks.py.
-            deadline = time.monotonic() + args.mfa_timeout
-            last_logged_url = None
-            last_heartbeat = 0.0
-            last_repoke = time.monotonic()
-            api_calls: dict = {}
-            last_api_sample = 0.0
-            while time.monotonic() < deadline:
-                url = page.url
-                if time.monotonic() - last_api_sample > 1:
-                    # Sampled while the MFA document is still open: the
-                    # timing buffer is cleared by the next navigation.
-                    debugcap.merge_api_sample(api_calls,
-                                              debugcap.sample_api_calls(page))
-                    last_api_sample = time.monotonic()
-                if url != last_logged_url:
-                    log.info("waiting; current URL: %s", url)
-                    last_logged_url = url
-                elif time.monotonic() - last_heartbeat > 15:
-                    log.info("still waiting at %s", url)
-                    last_heartbeat = time.monotonic()
-                if sq.is_post_auth_url(url):
-                    break
-                if sq.is_profile_validation_url(url):
-                    screenshot(
-                        page, args.screenshot_dir,
-                        f"login_{ts}_04_profile_validation",
-                    )
-                    raise SystemExit(
-                        "Swissquote is asking you to complete a "
-                        "profile-validation question (regulatory KYC "
-                        "refresh — e.g. the 'executive position' "
-                        "prompt). This script cannot answer that on "
-                        "your behalf. Log in once via a regular "
-                        "browser at https://trade.swissquote.ch/, "
-                        "answer the question, then re-run login.py.\n"
-                        f"Stuck at: {url}"
-                    )
-                if "sq-thirdlevel-plugin" not in url:
-                    # A transient F5 redirect between the MFA page and the
-                    # post-auth URL; keep watching.
-                    time.sleep(0.25)
-                    continue
-
-                # Backstop: re-navigate to the trigger URL on a fixed
-                # interval, so approval is never missed when the MFA page
-                # does not navigate itself. If approval has landed this
-                # routes to the post-auth URL; otherwise F5 re-issues the
-                # push, so the fresh code is re-printed to keep the terminal
-                # in sync with the phone.
-                if time.monotonic() - last_repoke > MFA_APPROVAL_PROBE_SECONDS:
-                    log.info("probing for approval (re-navigating to the "
-                             "trigger URL)")
-                    try:
-                        page.goto(
-                            sq.LOGIN_TRIGGER_URL, wait_until="domcontentloaded",
-                        )
-                        if "sq-thirdlevel-plugin" in page.url:
-                            _announce_operation_code(page)
-                    except Exception as e:  # noqa: BLE001 - best effort
-                        log.warning("re-poke navigation failed: %s", e)
-                    last_repoke = time.monotonic()
-                time.sleep(0.25)
-            else:
-                screenshot(
-                    page, args.screenshot_dir, f"login_{ts}_04_mfa_timeout",
-                )
-                report_mfa_api_calls(api_calls, args.screenshot_dir)
-                raise SystemExit(
-                    f"Login did not complete within {args.mfa_timeout}s. "
-                    f"Final URL: {page.url}. The push may not have been "
-                    f"approved, the credentials may be wrong, or F5 may "
-                    f"have shown an unfamiliar interstitial. Re-run with "
-                    f"--screenshot-dir -v to diagnose."
-                )
-            report_mfa_api_calls(api_calls, args.screenshot_dir)
             # After the wait fires, give the SPA a beat to settle —
             # F5 may issue follow-up redirects and additional cookies
             # before the session is fully bedded in.
