@@ -12,7 +12,7 @@ from providers import reports
 from providers.base import Context, ProviderError
 from providers.reports import number, own_title, parse_report, report_date
 from providers.swisscanto import Swisscanto
-from providers.swissfunddata import ENTRY, SwissFundData, documents
+from providers.swissfunddata import API, SwissFundData, newest_reports, share_class
 from tests.helpers import FakeClient, pdf
 from wanted import Fund
 
@@ -186,39 +186,78 @@ def test_swisscanto_claims_its_fund_and_fetches_and_reads_both_reports(tmp_path)
     assert sum(1 for u in site.urls() if u.endswith(".pdf")) == 2
 
 
-DOCS = ('<tr><td></td><td><a href="/sfdpub/en/funds/docs/9">\n  Qumbra Harbour - Qumbra Brindle Qland UCITS ETF QLD dis\n'
-        '</a></td><td>8</td><td><a href="/sfdpub/docs/prp-1_01_01-20260505-en.pdf" title="PRIIPS-KID as of 05.05.2026">'
-        '</a><a href="/sfdpub/docs/anr-1_01_01-20260612-en.pdf" title="Annual report as of 12.06.2026, published">'
-        '</a><a href="/sfdpub/docs/sar-1_01_01-20260630-de.pdf" title="Semi-annual report as of 30.06.2026">'
-        '</a></td></tr>')
+SHARE = "00000000-0000-4000-8000-000000000009"
 
 
-def swissfunddata(docs=DOCS, report=b"%PDF-1.4"):
-    # The disclaimer's answer leads to a page the site does not have.
-    return FakeClient({"/funds/documents": docs, "sfd-entry": lambda url, data: 404 if data else "<p>entry</p>",
-                       ".pdf": report})
+def sfd_doc(kind, day, language, n):
+    return {"type": kind, "url": f"/documents/00000000-0000-4000-8000-{n:012d}", "date": day, "language": language}
 
 
-def test_swissfunddata_states_the_category_once_and_claims_by_the_document_list():
+def sfd_url(n):
+    return f"{API}/documents/00000000-0000-4000-8000-{n:012d}"
+
+
+# A key information document, annual reports of two years in two
+# languages, and a semi-annual report in a language that is not read
+# and in one that is.
+DETAILS = {"isAccessRestricted": False, "id": SHARE,
+           "staticData": {"fullShareClassName": "Qumbra Harbour - Qumbra Brindle Qland UCITS ETF QLD dis",
+                          "legalFundNameOnly": "Qumbra Brindle Qland UCITS ETF"},
+           "documentData": {"documents": [
+               sfd_doc("PRP", "2026-07-05", "EN", 1), sfd_doc("AR", "2026-06-12", "DE", 2),
+               sfd_doc("AR", "2026-06-12", "EN", 3), sfd_doc("AR", "2025-06-12", "EN", 4),
+               sfd_doc("SAR", "2026-06-30", "FR", 5), sfd_doc("SAR", "2025-12-31", "DE", 6)]}}
+
+
+def sfd_found(*isins):
+    return {"groups": {"shareClasses": [{"id": SHARE, "name": "Q", "shareClassIsin": i} for i in isins],
+                       "funds": []}}
+
+
+def swissfunddata(details=DETAILS, report=b"%PDF-1.4", found=None):
+    return FakeClient({"/funds/suggestions": sfd_found("LU0000000101") if found is None else found, "/details": details,
+                       "/documents/": report})
+
+
+def test_swissfunddata_claims_the_share_class_of_the_isin_with_its_newest_reports():
     site = swissfunddata()
     ctx = Context(client=site)
     s = SwissFundData()
     claim = s.claim(Fund(ref="isin:LU0000000101", isin="LU0000000101", name="Qland ETF"), ctx)
+    # The newest of each kind; of one day's two, the English one; none
+    # in a language that is not read.
     assert claim == {"ref": "isin:LU0000000101", "isin": "LU0000000101",
                      "name": "Qumbra Harbour - Qumbra Brindle Qland UCITS ETF QLD dis",
-                     "reports": [("annual", "https://www.swissfunddata.ch/sfdpub/docs/anr-1_01_01-20260612-en.pdf"),
-                                 ("semiannual", "https://www.swissfunddata.ch/sfdpub/docs/sar-1_01_01-20260630-de.pdf")]}
-    s.claim(Fund(ref="isin:IE0000000102", isin="IE0000000102", name="Other"), ctx)
-    assert [(u, d) for m, u, d in site.asked if m == "POST"] == [(ENTRY, {"_action_set": "I agree"})]
+                     "reports": [("annual", sfd_url(3)), ("semiannual", sfd_url(6))]}
+    # Two reads, both GET, and no other request.
+    assert site.asked == [("GET", f"{API}/funds/suggestions", {"q": "LU0000000101"}),
+                          ("GET", f"{API}/funds/{SHARE}/details", None)]
     # A US fund is not asked.
     assert s.claim(Fund(ref="isin:US0000000105", isin="US0000000105", name="Q"), ctx) is None
+    assert len(site.asked) == 2
 
 
-def test_swissfunddata_refuses_when_the_entry_comes_back():
-    site = swissfunddata('<form><input name="_action_set" value="I agree"></form>')
-    with pytest.raises(ProviderError, match="investor category"):
-        SwissFundData().claim(Fund(ref="isin:LU0000000101", isin="LU0000000101", name="Q"), Context(client=site))
-    assert documents("<p>nothing</p>") == (None, [])
+def test_swissfunddata_claims_no_fund_the_site_does_not_name_alone():
+    fund = Fund(ref="isin:LU0000000101", isin="LU0000000101", name="Q")
+    for found in (sfd_found(), sfd_found("LU0000000199"), sfd_found("LU0000000101", "LU0000000101"),
+                  {"groups": {}}, [], {"groups": {"shareClasses": [{"id": "../x", "shareClassIsin": "LU0000000101"}]}}):
+        site = swissfunddata(found=found)
+        assert SwissFundData().claim(fund, Context(client=site)) is None
+        # The suggestions name none, so no details are asked for.
+        assert len(site.asked) == 1
+    assert share_class(sfd_found("LU0000000199", "LU0000000101"), "LU0000000101") == SHARE
+
+
+def test_swissfunddata_claims_no_restricted_share_class_and_none_without_a_report_it_reads():
+    fund = Fund(ref="isin:LU0000000101", isin="LU0000000101", name="Q")
+    for details in ({**DETAILS, "isAccessRestricted": True},
+                    {**DETAILS, "documentData": {"documents": [sfd_doc("AR", "2026-06-12", "FR", 2)]}},
+                    {**DETAILS, "documentData": {}}, {**DETAILS, "staticData": {}}, []):
+        assert SwissFundData().claim(fund, Context(client=swissfunddata(details=details))) is None
+    # A document whose URL is no document of the API is not asked for.
+    odd = {"type": "AR", "url": "https://example.org/a.pdf", "date": "2026-06-12", "language": "EN"}
+    assert newest_reports({"staticData": {"legalFundNameOnly": "Q"}, "documentData": {"documents": [odd, 7]}}) == \
+        ("Q", [])
 
 
 def test_an_inventory_that_ends_before_a_country_total_keeps_its_holdings():
@@ -251,11 +290,6 @@ def test_a_name_the_title_found_does_not_explain_is_refused():
 def test_numbers_read_in_either_convention_and_in_parentheses():
     assert number("(4.270)", ",") == Decimal("-4270") and number("-0,12", ",") == Decimal("-0.12")
     assert number("1'234.50", ".") == Decimal("1234.50") and number("1,234.50", ".") == Decimal("1234.50")
-
-
-def test_a_search_that_finds_several_funds_claims_none():
-    two = DOCS + DOCS.replace("docs/9", "docs/10")
-    assert documents(two) == (None, [])
 
 
 def test_swisscanto_asks_the_retail_classes_where_the_institutional_ones_do_not_know_the_fund():
@@ -348,15 +382,16 @@ def test_the_report_probes():
     site = FakeClient({"/translations": {}})
     assert Swisscanto().probe(Context(client=site)) == "Swisscanto product API answered 200"
     site = swissfunddata()
-    assert SwissFundData().probe(Context(client=site)) == "swissfunddata took the investor category"
-    assert [m for m, _, _ in site.asked] == ["GET", "POST", "GET"]
+    assert SwissFundData().probe(Context(client=site)) == "swissfunddata's API answered"
+    assert [m for m, _, _ in site.asked] == ["GET"]
+    with pytest.raises(ProviderError, match="another shape"):
+        SwissFundData().probe(Context(client=swissfunddata(found={"error": "busy"})))
 
 
 @pytest.mark.parametrize("provider,routes,failed", [
     pytest.param(Swisscanto(), {"/funds/": 404}, None, id="swisscanto-neither-segment-knows-it"),
     pytest.param(Swisscanto(), {"/funds/": 503}, "503", id="swisscanto-fails"),
-    pytest.param(SwissFundData(), {"sfd-entry": lambda url, data: 503 if data else "<p>entry</p>"}, "503",
-                 id="swissfunddata-entry-fails"),
+    pytest.param(SwissFundData(), {"/funds/suggestions": 503}, "503", id="swissfunddata-fails"),
 ])
 def test_a_source_that_does_not_know_the_fund_claims_none_and_one_that_fails_says_so(provider, routes, failed):
     fund = Fund(ref="isin:CH0000000118", isin="CH0000000118", name="Swisscanto Qland")

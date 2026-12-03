@@ -21,9 +21,6 @@ FINRA without them ([README.md, finra](README.md#finra)).
 - GET requests to the pages and files each provider documents in
   [README.md](README.md). A provider may add a read-only POST only where
   the source's lookup has no GET form.
-- A provider may also accept a disclaimer a public site requires before
-  it serves its documents: an investor category, no account. The
-  session cookie the site sets lasts one run and is never stored.
 - `finra` sends one more POST: its API credential to FINRA's token
   endpoint, which answers a bearer token for the run. The token is kept
   in memory only.

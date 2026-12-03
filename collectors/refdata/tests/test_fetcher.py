@@ -1,12 +1,10 @@
 """The HTTP client: https only, a pace per host, a User-Agent that names
 the tool, and redirects that keep the client's rules."""
 
-import email.message
 import http.client
 import io
 import json
 import logging
-import urllib.request
 
 import pytest
 
@@ -143,12 +141,12 @@ def test_a_lookup_is_posted_as_json():
         ("POST", [{"idType": "TICKER"}], "application/json", "application/json")
 
 
-def test_a_disclaimer_is_posted_as_a_form():
+def test_a_form_is_posted_url_encoded():
     c, _, seen = make_client()
-    c.post_form("https://example.org/entry", {"_action_set": "I agree"})
+    c.post_form("https://example.org/token", {"grant_type": "client credentials"})
     req = seen[-1]
     assert (req.get_method(), req.data, req.get_header("Content-type")) == \
-        ("POST", b"_action_set=I+agree", "application/x-www-form-urlencoded")
+        ("POST", b"grant_type=client+credentials", "application/x-www-form-urlencoded")
 
 
 def test_a_header_never_replaces_the_user_agent():
@@ -164,46 +162,20 @@ def test_an_answer_that_is_not_json_fails_the_request():
     assert fetcher.Response("https://example.org/a", 200, b'\xef\xbb\xbf{"a": 1}').json() == {"a": 1}
 
 
-def test_cookies_are_kept_for_a_session_host_only():
-    class Resp:
-        def __init__(self, headers):
-            self._h = headers
-
-        def info(self):
-            return self._h
-
-    c, _, _ = make_client()
-    # A host's own cookie and one set for its whole domain are kept; a
-    # cookie from any other host is not.
-    for host, cookie in (("www.swissfunddata.ch", "JSESSIONID=x1; Path=/"),
-                         ("www.swissfunddata.ch", "SCDID_S=x2; Path=/; Domain=.swissfunddata.ch"),
-                         ("www.example.org", "JSESSIONID=x3; Path=/")):
-        h = email.message.Message()
-        h["Set-Cookie"] = cookie
-        c.cookies.extract_cookies(Resp(h), urllib.request.Request(f"https://{host}/a"))
-    assert sorted(k.value for k in c.cookies) == ["x1", "x2"]
-    back = urllib.request.Request("https://www.swissfunddata.ch/b")
-    c.cookies.add_cookie_header(back)
-    assert "JSESSIONID=x1" in back.get_header("Cookie") and "SCDID_S=x2" in back.get_header("Cookie")
-    other = urllib.request.Request("https://www.example.org/b")
-    c.cookies.add_cookie_header(other)
-    assert not other.has_header("Cookie")
+ENTRY = "https://www.example.org/entry"
+MOVED = "https://www.example.org/moved"
 
 
-ENTRY = "https://www.swissfunddata.ch/sfdpub/sfd-entry/private?url=%2Fen%2F"
-MOVED = "https://www.swissfunddata.ch/sfdpub/en/"
-
-
-def test_a_same_host_redirect_is_followed_at_the_pace_with_the_session():
-    # The disclaimer's answer sets the session and redirects to a page
-    # the site does not have.
+def test_a_same_host_redirect_is_followed_at_the_pace_with_no_cookie():
+    # The answer sets a cookie and redirects to a page the site does not
+    # have. The cookie goes nowhere.
     c, sleeps, seen = make_client({ENTRY: (302, b"", {"Location": MOVED, "Set-Cookie": "JSESSIONID=s1; Path=/"}),
                                    MOVED: (404, b"", {})})
     with pytest.raises(fetcher.FetchError, match="404") as e:
-        c.post_form(ENTRY, {"_action_set": "I agree"})
+        c.get(ENTRY)
     assert e.value.url == MOVED
-    assert [(r.get_method(), r.full_url) for r in seen] == [("POST", ENTRY), ("GET", MOVED)]
-    assert seen[1].get_header("Cookie") == "JSESSIONID=s1" and sleeps == [1.0]
+    assert [(r.get_method(), r.full_url) for r in seen] == [("GET", ENTRY), ("GET", MOVED)]
+    assert not seen[1].has_header("Cookie") and sleeps == [1.0]
     # A 404 is no refusal: the site is asked again.
     assert c.refused == {}
 

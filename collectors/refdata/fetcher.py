@@ -13,12 +13,10 @@ the client keeps under it:
   every five seconds.
 
 The client sends GET, and a POST only for a lookup whose API has no GET
-form (OpenFIGI's mapping, Amundi's product API), a read either way, or
-for a disclaimer a source shows before its pages (swissfunddata's
-investor category). It keeps cookies only for a source that holds that
-statement in a session, and signs in to no account. For finra it sends
-a POST of the client credential to FINRA's token endpoint, which answers
-a bearer token for the run. It also sends finra's read-only POST of the
+form (OpenFIGI's mapping, Amundi's product API), a read either way. It
+keeps no cookie and signs in to no account. For finra it sends a POST
+of the client credential to FINRA's token endpoint, which answers a
+bearer token for the run. It also sends finra's read-only POST of the
 OTC Daily List filter, which has no GET form, with that token.
 
 A redirect is a request of its own: it keeps the pace and the refusals
@@ -46,7 +44,6 @@ status, timing and size, never a body or a request header.
 from __future__ import annotations
 
 import http.client
-import http.cookiejar
 import json
 import logging
 import time
@@ -72,10 +69,6 @@ INTERVALS = {"sec": 0.125, "api.openfigi.com": 60 / 24, "api.gleif.org": 1.2, "w
 
 # Sources whose 403 means "too fast or undeclared", not "no such page".
 REFUSES_WITH_403 = {"sec"}
-
-# Domains that keep a visitor's stated investor category in a session
-# cookie. No other host gets a cookie back.
-SESSION_DOMAINS = (".swissfunddata.ch",)
 
 # Sources that require a contact in the User-Agent. Every other host gets
 # the tool's name alone: the address goes nowhere it is not asked for.
@@ -144,11 +137,11 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 
 
 def build_opener(client: Client, https=None) -> urllib.request.OpenerDirector:
-    """The client's opener: HTTPS only, the session cookies, redirects
-    through the client's rules, and an HTTP error status raised as an
-    error. `https` stands in for the network in tests."""
+    """The client's opener: HTTPS only, no cookie, redirects through the
+    client's rules, and an HTTP error status raised as an error. `https`
+    stands in for the network in tests."""
     opener = urllib.request.OpenerDirector()
-    for handler in (https or urllib.request.HTTPSHandler(), urllib.request.HTTPCookieProcessor(client.cookies),
+    for handler in (https or urllib.request.HTTPSHandler(),
                     _Redirects(client), urllib.request.HTTPErrorProcessor(),
                     urllib.request.HTTPDefaultErrorHandler(), urllib.request.UnknownHandler()):
         opener.add_handler(handler)
@@ -164,7 +157,6 @@ class Client:
         self._last: dict[str, float] = {}
         self._received: dict[str, int] = {}
         self.refused: dict[str, str] = {}
-        self.cookies = http.cookiejar.CookieJar(http.cookiejar.DefaultCookiePolicy(allowed_domains=SESSION_DOMAINS))
         self._open = build_opener(self, https).open
         self.timeout = timeout
 
@@ -212,8 +204,7 @@ class Client:
         return self._send("POST", url, body, {"Content-Type": "application/json", **(headers or {})})
 
     def post_form(self, url: str, fields: dict, *, headers=None) -> Response:
-        """A form POST that changes nothing at the source: the statement a
-        disclaimer asks for before it shows its pages, or finra's exchange
+        """A form POST that changes nothing at the source: finra's exchange
         of its API credential for a token."""
         body = urllib.parse.urlencode(fields).encode("utf-8")
         return self._send("POST", url, body, {"Content-Type": "application/x-www-form-urlencoded", **(headers or {})})

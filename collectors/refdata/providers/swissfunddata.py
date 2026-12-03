@@ -3,12 +3,11 @@ swissfunddata: funds distributed in Switzerland, UBS's among them, from
 the annual and semi-annual reports swissfunddata.ch publishes.
 
 - Claim: a fund with a Swiss, Irish or Luxembourg ISIN that the site's
-  document list finds alone for that ISIN, with its newest annual and
-  semi-annual reports.
-  The site shows that list only after a visitor states an investor
-  category and agrees to its legal disclaimer: the provider states
-  "private investor" and agrees, once a run, in a session the site keeps
-  in a cookie. No account, no login.
+  search suggestions name as one share class of that ISIN, open to
+  every investor, with its newest annual and semi-annual reports in a
+  language the reports are read in.
+  Each is a GET of the site's public API: the suggestions for the ISIN,
+  the share class's details, a report. No account, no login, no cookie.
 - Dates: none. The reports are the newest two.
 - Fetch and parse: providers/reports.py. A report names its positions,
   with no identifier: gold finds each one's security by its name.
@@ -18,70 +17,76 @@ Terms: README.md, swisscanto and swissfunddata.
 
 from __future__ import annotations
 
-import html
 import re
-
-import fetcher
 
 from .base import ProviderError, ident
 from .reports import ReportProvider
 
-HOST = "https://www.swissfunddata.ch/sfdpub"
-ENTRY = f"{HOST}/sfd-entry/private?url=%2Fen%2F"
-ROW = re.compile(r'<a href="/sfdpub/en/funds/docs/\d+">\s*(?P<name>[^<]+?)\s*</a>(?P<rest>.*?)</tr>', re.S)
-REPORT = re.compile(r'<a href="(?P<href>/sfdpub/docs/[^"]+\.pdf)"[^>]*title="(?P<kind>Annual report|Semi-annual report)'
-                    r' as of')
-KINDS = {"Annual report": "annual", "Semi-annual report": "semiannual"}
+API = "https://www.swissfunddata.ch/sfdpub/api"
+KINDS = {"AR": "annual", "SAR": "semiannual"}
+# The languages providers/reports.py reads. Of two reports of one day,
+# the first language here is taken.
+LANGUAGES = ("EN", "DE")
+# What an answer may name as an id or a document: the client asks for
+# nothing else an answer states.
+UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+ID = re.compile(UUID)
+DOCUMENT = re.compile(rf"/documents/{UUID}")
 
 
-def documents(page: str) -> tuple:
-    """The fund a document list names, and its newest annual and
-    semi-annual reports as (kind, URL). A list of several funds, or of
-    none, names none: a search by ISIN finds one."""
-    rows = list(ROW.finditer(page))
-    if len(rows) != 1:
-        return None, []
-    reports = {}
-    for r in REPORT.finditer(rows[0].group("rest")):
-        reports.setdefault(KINDS[r.group("kind")], "https://www.swissfunddata.ch" + r.group("href"))
-    return html.unescape(rows[0].group("name")), sorted(reports.items())
+def share_class(found, isin: str) -> str | None:
+    """The id of the share class the suggestions name for `isin`. They
+    match names too, so only a share class of that very ISIN counts, and
+    only when it is the one: none, or several, names none."""
+    groups = found.get("groups") if isinstance(found, dict) else None
+    classes = groups.get("shareClasses") if isinstance(groups, dict) else None
+    hits = [s.get("id") for s in classes or [] if isinstance(s, dict) and s.get("shareClassIsin") == isin]
+    if len(hits) != 1 or not isinstance(hits[0], str) or not ID.fullmatch(hits[0]):
+        return None
+    return hits[0]
+
+
+def newest_reports(details: dict) -> tuple:
+    """The share class's name as the site states it, and its newest
+    annual and semi-annual reports as (kind, URL), each in a language
+    that is read."""
+    static = details.get("staticData") or {}
+    name = static.get("fullShareClassName") or static.get("legalFundNameOnly")
+    newest = {}
+    for doc in (details.get("documentData") or {}).get("documents") or []:
+        if not isinstance(doc, dict):
+            continue
+        kind, language, url = KINDS.get(doc.get("type")), doc.get("language"), doc.get("url")
+        if not kind or language not in LANGUAGES or not isinstance(url, str) or not DOCUMENT.fullmatch(url):
+            continue
+        rank = (str(doc.get("date") or ""), -LANGUAGES.index(language))
+        if kind not in newest or rank > newest[kind][0]:
+            newest[kind] = (rank, API + url)
+    return name, sorted((kind, url) for kind, (_, url) in newest.items())
 
 
 class SwissFundData(ReportProvider):
     name = "swissfunddata"
 
-    def _enter(self, ctx):
-        """States the investor category and agrees to the disclaimer, once
-        a run. The agreement answers with a redirect to a page the site
-        does not have; the session holds the statement all the same."""
-        def enter():
-            ctx.client.get(ENTRY)
-            try:
-                ctx.client.post_form(ENTRY, {"_action_set": "I agree"})
-            except fetcher.FetchError as e:
-                if e.status != 404:
-                    raise
-            return True
-        return ctx.once("swissfunddata_entry", enter)
-
     def claim(self, fund, ctx):
         isin = ident(fund, "isin")
         if isin[:2] not in ("CH", "IE", "LU"):
             return None
-        name, reports = documents(self._documents(isin, ctx))
-        if not name or not reports:
+        found = ctx.client.get(f"{API}/funds/suggestions", params={"q": isin}).json()
+        share = share_class(found, isin)
+        if not share:
             return None
-        return {"ref": fund.ref, "isin": isin, "name": name, "reports": reports}
-
-    def _documents(self, text, ctx) -> str:
-        """The document list a search finds, once the category is stated."""
-        self._enter(ctx)
-        page = ctx.client.get(f"{HOST}/en/funds/documents",
-                              params={"text": text, "max": "10", "offset": "0", "sort": "name", "order": "asc"}).text()
-        if 'name="_action_set"' in page:
-            raise ProviderError("swissfunddata did not take the investor category")
-        return page
+        details = ctx.client.get(f"{API}/funds/{share}/details").json()
+        # A share class for qualified investors alone is not read.
+        if not isinstance(details, dict) or details.get("isAccessRestricted"):
+            return None
+        name, found_reports = newest_reports(details)
+        if not name or not found_reports:
+            return None
+        return {"ref": fund.ref, "isin": isin, "name": name, "reports": found_reports}
 
     def probe(self, ctx) -> str:
-        self._documents("", ctx)
-        return "swissfunddata took the investor category"
+        found = ctx.client.get(f"{API}/funds/suggestions", params={"q": "SMI"}).json()
+        if not isinstance(found, dict) or not isinstance(found.get("groups"), dict):
+            raise ProviderError("swissfunddata's suggestions have another shape")
+        return "swissfunddata's API answered"

@@ -494,7 +494,9 @@ reports.
 - `swisscanto` finds a Swisscanto fund by its ISIN in Swisscanto's
   product API, which links its umbrella's reports.
 - `swissfunddata` finds a fund distributed in Switzerland by its ISIN
-  in the document list of swissfunddata.ch.
+  in the public API of swissfunddata.ch, which lists its documents. It
+  reads a share class that is open to every investor, and its reports
+  in English or German.
 - Each report is a PDF with an inventory per sub-fund. The held fund's
   is the one whose title its name names. Both reports are read, so a
   fund has two compositions a year.
@@ -504,10 +506,10 @@ reports.
 - Swisscanto's inventory lists each position's ISIN. Other reports list
   names only, under industry or country headings. Gold finds each
   name's share among the shares the other funds' files list.
-- swissfunddata shows its document list only after a visitor states an
-  investor category and agrees to its disclaimer. The provider states
-  "private investor" and agrees, once a run. The site keeps that in a
-  session cookie. No account, no login.
+- swissfunddata's site asks a visitor for an investor category and
+  shows a disclaimer. Its API answers the three reads the provider
+  makes without either: the suggestions for an ISIN, a share class's
+  details, a report. No account, no login, no cookie.
 
 **Terms.** Swisscanto's legal notice prohibits accessing the site's
 contents systematically "to compile a collection, a database or a
@@ -1100,13 +1102,12 @@ Every request goes through one small client:
 - a redirect counts as a request to the host it leads to, with that
   host's pace and User-Agent;
 - GET; a read-only POST for OpenFIGI's mapping and Amundi's product
-  API, which have no GET form; and the POST that states swissfunddata's
-  investor category;
+  API, which have no GET form;
 - for `finra`, a POST of the client credential to FINRA's token
   endpoint, which answers a token for the run;
 - for `finra`, a read-only POST of the daily list's filter, which has
   no GET form, with that token;
-- no cookies, except swissfunddata's session;
+- no cookies;
 - a source that refuses a request for its rate is not asked again in
   the run.
 
