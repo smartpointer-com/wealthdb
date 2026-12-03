@@ -1,0 +1,35 @@
+# The Python packages an installed copy of refdata fetches at its
+# first run, for each platform and Python: every wheel pinned by
+# version and by SHA-256 (shared/wrappers/host-lib.sh). Written by
+# `make update-wheels` from requirements.txt; not edited by hand.
+# requirements.txt sha256:ec016c4164d65dcfbfbc7ffe77961f6006ddfa4311a5a9504f3382941d440e2c
+
+[macos-arm64-cp312] 5 MB
+pypdfium2==5.15.2 --hash=sha256:e71fe832e94421ac3c28d6a6ed4a9e61f22417089652d339f391c4ffc2a44c35
+xlrd==2.0.2 --hash=sha256:ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9
+zstandard==0.25.0 --hash=sha256:913cbd31a400febff93b564a23e17c3ed2d56c064006f54efec210d586171c00
+
+[macos-arm64-cp313] 5 MB
+pypdfium2==5.15.2 --hash=sha256:e71fe832e94421ac3c28d6a6ed4a9e61f22417089652d339f391c4ffc2a44c35
+xlrd==2.0.2 --hash=sha256:ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9
+zstandard==0.25.0 --hash=sha256:a1a4ae2dec3993a32247995bdfe367fc3266da832d82f8438c8570f989753de1
+
+[macos-arm64-cp314] 5 MB
+pypdfium2==5.15.2 --hash=sha256:e71fe832e94421ac3c28d6a6ed4a9e61f22417089652d339f391c4ffc2a44c35
+xlrd==2.0.2 --hash=sha256:ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9
+zstandard==0.25.0 --hash=sha256:05df5136bc5a011f33cd25bc9f506e7426c0c9b3f9954f056831ce68f3b6689f
+
+[linux-x86_64-cp310] 10 MB
+pypdfium2==5.15.2 --hash=sha256:dc31aea5b0fb9fefc9b537a65f4113980b2c40798445736a7e6565bc85161e37
+xlrd==2.0.2 --hash=sha256:ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9
+zstandard==0.25.0 --hash=sha256:4b6d83057e713ff235a12e73916b6d356e3084fd3d14ced499d84240f3eecee0
+
+[linux-x86_64-cp312] 10 MB
+pypdfium2==5.15.2 --hash=sha256:dc31aea5b0fb9fefc9b537a65f4113980b2c40798445736a7e6565bc85161e37
+xlrd==2.0.2 --hash=sha256:ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9
+zstandard==0.25.0 --hash=sha256:5a56ba0db2d244117ed744dfa8f6f5b366e14148e00de44723413b2f3938a902
+
+[linux-x86_64-cp314] 10 MB
+pypdfium2==5.15.2 --hash=sha256:dc31aea5b0fb9fefc9b537a65f4113980b2c40798445736a7e6565bc85161e37
+xlrd==2.0.2 --hash=sha256:ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9
+zstandard==0.25.0 --hash=sha256:e09bb6252b6476d8d56100e8147b803befa9a12cea144bbe629dd508800d1ad0

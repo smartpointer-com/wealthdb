@@ -14,7 +14,8 @@
 #   - native-macos: built on a Mac, its Go tests in a time zone far from
 #     UTC, the suites of the launcher and the server scripts (a Mac has
 #     its own sed and tar, and launchd), and an install with a walk end
-#     to end under launchd;
+#     to end under launchd. In the install, each collector that needs
+#     Python packages makes its environment from its requirements.lock;
 #   - images, with a version only: each collector that runs in a
 #     container, built with its code inside (make release-images) and
 #     tested inside, on GitHub's x86-64 and arm64 runners, then pushed to
@@ -121,6 +122,15 @@ jobs:
         run: |
           make install
           shared/native/e2e.sh "$RUNNER_TEMP/prefix/bin/wealthdb" "$PWD" "$RUNNER_TEMP/e2e"
+      # A test, so it runs once: a fetch that fails here fails for a
+      # person too.
+      - name: The installed collectors' Python packages
+        run: |
+          for lock in "$RUNNER_TEMP"/prefix/libexec/wealthdb/collectors/*/requirements.lock; do
+            name="$(basename "$(dirname "$lock")")"
+            echo "== $name"
+            XDG_CACHE_HOME="$RUNNER_TEMP/cache" "$RUNNER_TEMP/prefix/bin/wealthdb-collect" "$name" load --help >/dev/null
+          done
 
   # The architectures an install runs: Colima's VM on a Mac with Apple
   # silicon is arm64, and the Debian package is for x86-64.

@@ -326,10 +326,8 @@ it installs them. On Ubuntu, such a collector needs Docker
 (`sudo apt install docker.io`, and this account in the `docker`
 group).
 
-An installed copy does not run the collectors that need Python
-packages: refdata, svb and ubs-psn. Nor does it run the verbs of
-schwab-api and fidelity-web that run outside a container, such as
-their `load`. These run from a checkout.
+A collector that needs Python packages fetches them once, at its
+first run. Nothing is compiled.
 
 **From a checkout**, to develop or to run the newest code. Needs
 `git`, `make`, Docker and Python 3.10 or newer, on macOS or Linux. No

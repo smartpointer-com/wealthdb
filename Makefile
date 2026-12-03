@@ -134,7 +134,7 @@ endef
         clean cleanall clean-wealthdb cleanall-wealthdb clean-build-locks \
         clean-collectors cleanall-collectors base-images camoufox-archive cleanall-bases \
         release-images build-docker-collectors native-test-image \
-        update update-venvs update-wealthdb update-playwright update-bases \
+        update update-venvs update-wheels update-wealthdb update-playwright update-bases \
         lint lint-go lint-python cleanall-lint \
         demo demo-roll demo-web demo-web-stop demo-mcp demo-mcp-stop test-demo \
         clean-demo site-shots site-images site-publish test-site \
@@ -201,7 +201,8 @@ list-collectors:
 # container runs the release's image its images.lock pins, fetched on
 # first use, with the code inside (shared/wrappers/wrapper-lib.sh); with
 # no lock, the image the checkout built, under the same tag. A collector
-# that needs Python packages runs from the checkout only.
+# that needs Python packages makes its environment at its first run, from
+# the wheels its requirements.lock pins (shared/wrappers/host-lib.sh).
 # An install extracts beside the copy that is there, then takes its
 # place as a whole, so a file the tree dropped is gone from the copy.
 # uninstall removes the copy. In a native tree it first stops both
@@ -1071,6 +1072,20 @@ update-venvs:
 		$(call UPDATE_VENV,$(v),$($(v)_PIP)); \
 	fi;) true
 
+# The wheels an installed copy fetches for a host collector, locked per
+# platform and Python (shared/update/lock-wheels.py) in the Python base
+# image, whose pip resolves them. The image is fetched first, as an
+# update does, and the run fetches nothing. A collector that needs no
+# package has no lock.
+update-wheels:
+	@echo "==> lock the wheels of the host collectors for an installed copy"
+	@. shared/wrappers/image-tag.sh; \
+	img="$$(wealthdb_from_ref shared/images/base-python.Dockerfile)"; \
+	docker pull -q "$$img" >/dev/null || exit 1; \
+	docker run --rm --pull=never --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
+		-v "$(CURDIR):/src" -w /src "$$img" \
+		python3 -I shared/update/lock-wheels.py $(HOST_VENV_COLLECTORS)
+
 # A tree of the native engine has no image whose Go resolves the
 # modules. update-wealthdb refuses there, and so does update, as a whole
 # and before any layer moves.
@@ -1082,7 +1097,7 @@ update update-wealthdb:
 else
 # The base rebuild follows the Playwright bump in one recipe, so a
 # parallel make cannot build the base on the old tag.
-update: update-venvs update-wealthdb
+update: update-venvs update-wheels update-wealthdb
 	@$(MAKE) --no-print-directory update-playwright
 	@$(MAKE) --no-print-directory update-bases
 	@echo ""
@@ -1198,9 +1213,11 @@ help:
 	@echo "                          .image-tag's first line, else latest)"
 	@echo ""
 	@echo "  make update             refresh all tooling: pip in every host venv,"
+	@echo "                          the wheels an installed copy fetches,"
 	@echo "                          the engine's Go image digest and its go modules,"
 	@echo "                          the Playwright pins, shared Docker bases"
-	@echo "  make update-venvs / update-wealthdb / update-playwright / update-bases"
+	@echo "  make update-venvs / update-wheels / update-wealthdb / update-playwright /"
+	@echo "                          update-bases"
 	@echo "                          (one layer at a time; update-bases pulls and"
 	@echo "                          rebuilds, and does not skip)"
 	@echo ""

@@ -38,7 +38,7 @@ has_item "the maintainer, at the address the site publishes" \
     "Maintainer: SmartPointer AG <hello@smartpointer.com>" "$out"
 has_item "problems go to the issues" " Report a problem at https://github.com/smartpointer-com/wealthdb/issues" "$out"
 has_item "what it depends on, at Ubuntu 22.04's versions at least" \
-    "Depends: libc6 (>= 2.35), libstdc++6 (>= 12), python3 (>= 3.10), openjdk-21-jre-headless, curl" "$out"
+    "Depends: libc6 (>= 2.35), libstdc++6 (>= 12), python3 (>= 3.10), python3-venv, openjdk-21-jre-headless, curl" "$out"
 has_item "Docker is recommended, Ubuntu's or Docker's own, not required" \
     "Recommends: docker.io | docker-ce-cli" "$out"
 # The files' 3050 bytes, and 1 KiB for each of the 6 folders and 2

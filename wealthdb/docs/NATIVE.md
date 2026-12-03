@@ -273,11 +273,20 @@ in a container runs the release's image of it, which holds its code,
 when the copy has a release's `images.lock` (the Debian package and
 the Homebrew formula install one). The first run fetches that image
 once, by the digest the lock names. Without a lock it uses the image
-built in the checkout, under the same tag. A collector that needs
-Python packages runs from a checkout only: refdata, svb, ubs-psn, and
-the host-side verbs of schwab-api (`download`, `load`, `prune`,
-`recompress`) and fidelity-web (`load`, `prune`, `recompress`). A
-second install replaces the copy as a whole.
+built in the checkout, under the same tag. A second install replaces
+the copy as a whole.
+
+A collector that needs Python packages runs on the computer in an
+environment of its own: refdata, svb, ubs-psn, and the verbs of
+schwab-api and fidelity-web that run outside a container. Its first
+run makes that environment under `~/.cache/wealthdb/venv/`, and says
+how much it fetches. The packages are the ones the collector's
+`requirements.lock` lists for the computer's platform and Python, each
+held to its SHA-256, and nothing is compiled. The lock covers macOS on
+Apple silicon and Ubuntu on x86-64, with the Python of each. A new
+release's lock, or another Python, makes the environment again.
+`make update-wheels` writes the locks. `wealthdb-collect status` lists
+which environments are made.
 
 On a Mac the copy runs those containers in an engine of its own, which
 it starts when a collector needs it and which stops when idle

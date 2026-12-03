@@ -7,6 +7,8 @@
 #   - `wealthdb version` names the engine, which loads its libraries;
 #   - the Python and Java the copy recorded at build time exist;
 #   - a config that is not set up yet is refused with the setup command;
+#   - each collector that needs Python packages makes its environment
+#     from its requirements.lock, and its `load` starts there;
 #   - the package removes cleanly.
 # Prints one ok / FAIL line per check and exits 1 when any failed.
 #
@@ -48,6 +50,14 @@ for release in "$@"; do
             2*"Not set up yet. Run: wealthdb -c /home/someone/try/wealthdb.cfg config"*) ok "a config not set up names the setup" ;;
             *) bad "status on no config: exit $rc: $out" ;;
         esac
+        for lock in /usr/lib/wealthdb/collectors/*/requirements.lock; do
+            name="$(basename "$(dirname "$lock")")"
+            out="$(su someone -c "wealthdb-collect $name load --help" 2>&1)" && rc=0 || rc=$?
+            case "$rc $out" in
+                0*"fetching its Python packages"*usage:*) ok "$name fetches its Python packages, and its load starts" ;;
+                *) bad "$name load --help: exit $rc: $(echo "$out" | tail -n 3 | tr "\n" " ")" ;;
+            esac
+        done
         if apt-get remove -y -q wealthdb >/dev/null 2>&1 && [ ! -e /usr/bin/wealthdb ] && [ ! -e /usr/lib/wealthdb ]; then
             ok "it removes cleanly"
         else bad "the removal left files"; fi

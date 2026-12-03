@@ -272,10 +272,11 @@ root, no `cd`-ing into subdirectories:
   log of a job that failed.
 - `make build-<name>` / `make test-<name>` — one component (the
   gold engine is `wealthdb`; e.g. `make test-wealthdb`).
-- `make update` — bring deps forward (host venvs, Go modules, base
-  images); commit any resulting `go.mod` / `go.sum` bump, never
-  revert it. It also moves the Playwright base image and its pins in
-  lockstep. Commit that rewrite the same way.
+- `make update` — bring deps forward (host venvs, the host
+  collectors' wheel locks, Go modules, base images); commit any
+  resulting `go.mod` / `go.sum` bump, never revert it. It also moves
+  the Playwright base image and its pins in lockstep. Commit that
+  rewrite the same way.
 - `./configure --engine=native` — make the tree build and run the
   engine, the dashboards and the MCP server as programs on the host
   instead of containers. `./configure` alone goes back.

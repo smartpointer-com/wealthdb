@@ -74,7 +74,7 @@ Version: $VERSION
 Architecture: $arch
 Maintainer: $maintainer
 Installed-Size: $size
-Depends: libc6 (>= 2.35), libstdc++6 (>= 12), python3 (>= 3.10), openjdk-21-jre-headless, curl
+Depends: libc6 (>= 2.35), libstdc++6 (>= 12), python3 (>= 3.10), python3-venv, openjdk-21-jre-headless, curl
 Recommends: docker.io | docker-ce-cli
 Section: utils
 Priority: optional

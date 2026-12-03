@@ -13,6 +13,11 @@
 #   ENV_PREFIX   upper-snake env-var prefix, derived from NAME when unset
 #                (see paths-lib.sh).
 #
+# In a checkout the .venv comes from `make build-<name>`. An installed
+# copy has no Makefile; there a collector that needs packages gets an
+# environment under the cache folder at its first run, from the wheels
+# its requirements.lock pins (host_make_env).
+#
 # A host wrapper reads, in order:
 #   host_begin VERB... -- "$@"   help, the verb check, the paths
 #   host_source_env_file         where the collector takes a credential
@@ -48,14 +53,23 @@ _HOST_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$(dirname "${BASH_SOURCE[0]}")/setup-lib.sh"
 
 # host_python — the interpreter to run the collector's .py with: the
-# collector's own .venv (built by `make build-<name>`), else the Python
-# ./configure recorded, else the one on PATH.
+# collector's own .venv (built by `make build-<name>`), else the
+# environment an installed copy made for it (HOST_ENV_PY, from
+# host_make_env), else the Python ./configure recorded.
 host_python() {
     if [[ -x "$HERE/.venv/bin/python" ]]; then
         echo "$HERE/.venv/bin/python"
+    elif [[ -n "${HOST_ENV_PY:-}" ]]; then
+        echo "$HOST_ENV_PY"
     else
-        wealthdb_tool "$_HOST_ROOT" PYTHON "$(command -v python3 || command -v python)"
+        _host_base_python
     fi
+}
+
+# _host_base_python — the Python ./configure recorded, else the one on
+# PATH.
+_host_base_python() {
+    wealthdb_tool "$_HOST_ROOT" PYTHON "$(command -v python3 || command -v python)"
 }
 
 # host_needs_packages — does the collector's requirements.txt name a
@@ -66,24 +80,134 @@ host_needs_packages() {
         grep -vE '^[[:space:]]*pytest([^A-Za-z0-9_.-]|$)')" ]]
 }
 
-# host_without_venv — get a collector with no .venv ready to run on a
-# bare interpreter. One that needs only the standard library runs as it
-# is, with the shared library found in the tree; a copy installed with a
-# prefix has no .venv. One that needs packages stops here, where its
-# first import would have failed. In a checkout it says how to build
-# them. An installed copy has no Makefile and builds nothing, so there
-# it names the checkout.
+# host_without_venv — get a collector with no .venv ready to run. The
+# shared library is found in the tree. One that needs only the standard
+# library runs on the recorded Python; a copy installed with a prefix
+# has no .venv. One that needs packages stops in a checkout, where its
+# first import would have failed, and says how to build them. An
+# installed copy has no Makefile and builds nothing, and makes the
+# collector's environment instead (host_make_env).
 host_without_venv() {
     [[ -x "$HERE/.venv/bin/python" ]] && return 0
     if host_needs_packages; then
         if [[ -f "$_HOST_ROOT/Makefile" ]]; then
             echo "$NAME: its Python packages are not installed. In a checkout, run: make build-$NAME" >&2
-        else
-            echo "$NAME: its Python packages are not installed, and an installed copy has none. Run this collector from a checkout." >&2
+            exit 2
         fi
-        exit 2
+        host_make_env
     fi
     export PYTHONPATH="$_HOST_ROOT/shared/collectorkit${PYTHONPATH:+:$PYTHONPATH}"
+}
+
+# host_env_dir NAME — the folder of NAME's environment in an installed
+# copy. It is a cache: removing it costs one fetch.
+host_env_dir() {
+    echo "${XDG_CACHE_HOME:-$HOME/.cache}/wealthdb/venv/$1"
+}
+
+# _host_env_target PY — this computer's section name in a
+# requirements.lock, as PY sees it: macos-arm64-cp313,
+# linux-x86_64-cp312.
+_host_env_target() {
+    "$1" -c 'import platform, sys
+p = {"darwin": "macos"}.get(sys.platform, sys.platform)
+m = platform.machine().lower().replace("amd64", "x86_64").replace("aarch64", "arm64")
+print("%s-%s-cp%d%d" % ((p, m) + tuple(sys.version_info[:2])))'
+}
+
+# _host_env_section LOCK TARGET — TARGET's section of LOCK, its
+# "[TARGET] SIZE" line first; nothing when LOCK has none.
+_host_env_section() {
+    awk -v t="[$2]" '$1 == t {f = 1; print; next} /^\[/ {f = 0} f && NF' "$1"
+}
+
+# _host_env_ready DIR SECTION — true when DIR holds an environment made
+# from SECTION whose Python still starts. The stamp is written last, so
+# an environment a stopped run left half made is none.
+_host_env_ready() {
+    [[ -f "$1/.stamp" && "$(cat "$1/.stamp")" == "$2" ]] &&
+        "$1/bin/python" -c '' 2>/dev/null
+}
+
+# host_make_env — in an installed copy, set HOST_ENV_PY to the Python
+# of this collector's environment, made first when it is missing or was
+# made from another section of the lock. The wheels are the ones its
+# requirements.lock pins for this platform and Python: pip takes no
+# other file, builds nothing and resolves nothing, and each file is
+# held to its SHA-256. A new lock or another Python (an upgrade) makes
+# the environment again. Two runs that find it missing make it once:
+# the second waits for the first. One line says what is fetched, and
+# how much. A computer the lock has no section for stops the verb with
+# status 2, and so does a failed fetch.
+host_make_env() {
+    local py lock="$HERE/requirements.lock" target sec dir
+    dir="$(host_env_dir "$NAME")"
+    if [[ ! -f "$lock" ]]; then
+        echo "$NAME: its Python packages are not installed, and this copy has no requirements.lock for them. Run this collector from a checkout." >&2
+        exit 2
+    fi
+    py="$(_host_base_python)"
+    target="$(_host_env_target "$py")" || {
+        echo "$NAME: $py does not start, so its Python packages cannot be fetched." >&2
+        exit 2
+    }
+    sec="$(_host_env_section "$lock" "$target")"
+    if [[ -z "$sec" ]]; then
+        echo "$NAME: its Python packages are locked for $(grep -o '^\[[^]]*\]' "$lock" | tr -d '[]' | paste -sd ' ' - | sed 's/ /, /g'), and this computer is $target. Run this collector from a checkout." >&2
+        exit 2
+    fi
+    if ! _host_env_ready "$dir" "$sec"; then
+        wealthdb_build_lock "$dir.lock" || exit 2
+        if ! _host_env_ready "$dir" "$sec"; then
+            echo "$NAME: fetching its Python packages ($(head -n 1 <<<"$sec" | cut -d' ' -f2-)), once." >&2
+            rm -rf "$dir"
+            mkdir -p "$(dirname "$dir")"
+            if ! "$py" -m venv "$dir" >&2; then
+                echo "$NAME: $py could not make an environment in $dir." >&2
+                exit 2
+            fi
+            tail -n +2 <<<"$sec" > "$dir/requirements.txt"
+            if ! "$dir/bin/python" -m pip install --quiet --disable-pip-version-check \
+                --no-deps --only-binary=:all: --require-hashes -r "$dir/requirements.txt" >&2; then
+                echo "$NAME: its Python packages could not be fetched. Check the network, then run this again." >&2
+                exit 2
+            fi
+            if ! "$dir/bin/python" -m pip check >&2; then
+                echo "$NAME: the packages of $lock do not fit together on $target." >&2
+                exit 2
+            fi
+            printf '%s\n' "$sec" > "$dir/.stamp"
+        fi
+        exec 9>&-
+    fi
+    HOST_ENV_PY="$dir/bin/python"
+}
+
+# host_env_status — print, for `wealthdb-collect status`, each collector
+# of an installed copy that fetches Python packages, and whether its
+# environment is made. A checkout builds its .venv with make and prints
+# nothing.
+host_env_status() {
+    local py target lock name sec state
+    [[ -f "$_HOST_ROOT/Makefile" ]] && return 0
+    set -- "$_HOST_ROOT"/collectors/*/requirements.lock
+    [[ -f "$1" ]] || return 0
+    py="$(_host_base_python)"
+    target="$(_host_env_target "$py" 2>/dev/null)" || target=
+    echo "Python packages, fetched once at a collector's first run:"
+    for lock; do
+        name="$(basename "$(dirname "$lock")")"
+        sec=
+        [[ -z "$target" ]] || sec="$(_host_env_section "$lock" "$target")"
+        if [[ -z "$sec" ]]; then
+            state="none for ${target:-this Python}"
+        elif _host_env_ready "$(host_env_dir "$name")" "$sec"; then
+            state=fetched
+        else
+            state="not yet"
+        fi
+        printf '  %-14s %s\n' "$name" "$state"
+    done
 }
 
 # host_resolve_dirs VERB [args...] — resolve the secrets / data / silver
@@ -150,8 +274,8 @@ host_begin() {
 host_run() {
     local py script="$1"
     shift
-    py="$(host_python)"
     host_without_venv
+    py="$(host_python)"
     export PYTHON_COLORS=0
     setup_exec "$py" "$HERE/$script" "$@" ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"}
 }

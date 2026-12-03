@@ -28,7 +28,8 @@
 #   list       list the available sources
 #   status     (top-level) the container engine this copy runs its
 #              collectors in, its state, and which of their images are
-#              fetched. It starts nothing.
+#              fetched; in an installed copy, which collectors' Python
+#              packages are. It starts nothing.
 #   describe   (top-level) print each named source's declaration, its
 #              collector.py, as one JSON object per line: what its download
 #              signs in with, whether it runs with no one there
@@ -121,6 +122,9 @@ case "${1:-}" in
         . "$REPO/shared/wrappers/engine-lib.sh"
         engine_resolve
         engine_status
+        # shellcheck disable=SC1091
+        . "$REPO/shared/wrappers/host-lib.sh"
+        host_env_status
         exit 0
         ;;
     describe)
