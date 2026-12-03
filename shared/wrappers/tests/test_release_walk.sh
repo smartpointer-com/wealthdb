@@ -2,8 +2,8 @@
 # Behaviour test of shared/release/release.sh and github.py, in a tree of
 # its own with a bare origin, a tap with a bare origin, a stand-in for
 # ssh-keygen's signer, a loopback stand-in for GitHub's API and stand-ins
-# for the scripts that build (release-deb.sh, release-formula.sh,
-# lock.py, ci-sums.py):
+# for the scripts that build (release-deb.sh, bottle.sh,
+# release-formula.sh, lock.py, ci-sums.py):
 #   - each run goes on from the first step not done, and stops at a step
 #     that needs a person with what to do: start the release check, run
 #     it again with the version, make an image public, publish the
@@ -26,6 +26,10 @@
 #     that is not this one, a tap without the formula, with changes or
 #     behind its main, a checkout with changes or off main, a version
 #     not past the last tag, no notes and no config each fail the run;
+#   - the bottle is built once the tag is pushed and before the
+#     release is published, is a file of the release, and reaches the
+#     formula; no guest to build it in stops the run with what to do,
+#     and RELEASE_BOTTLE=no builds none;
 #   - the tag and the tap's commit are signed, and each push waits for
 #     a yes;
 #   - a run over a release that is out changes nothing.
@@ -105,7 +109,22 @@ cat > "$T/shared/brew/release-formula.sh" <<'STUB'
 echo "release-formula $*" >> "$STUB_CALLS"
 echo "formula of $1"
 STUB
-chmod +x "$T/shared/deb/release-deb.sh" "$T/shared/brew/release-formula.sh"
+# The stand-in bottle.sh fails with STUB_BOTTLE_RC when it is set.
+cat > "$T/shared/brew/bottle.sh" <<'STUB'
+#!/bin/sh
+if [ "$1" = --go ]; then
+    echo "bottle --go $2" >> "$STUB_CALLS"
+    [ -z "${STUB_GO_RC:-}" ] || { echo "bottle.sh: the Go of the test" >&2; exit "$STUB_GO_RC"; }
+    echo "the guest's Homebrew builds with the tree's Go"
+    exit 0
+fi
+echo "bottle $1 lock=$3 out=$4 formula=$(cat "$2")" >> "$STUB_CALLS"
+[ -z "${STUB_BOTTLE_RC:-}" ] || { echo "bottle.sh: the reason of the test" >&2; exit "$STUB_BOTTLE_RC"; }
+printf 'a bottle' > "$4/wealthdb-$1.arm64_test.bottle.tar.gz"
+echo "bottle $4/wealthdb-$1.arm64_test.bottle.tar.gz"
+echo "tag arm64_test"
+STUB
+chmod +x "$T/shared/deb/release-deb.sh" "$T/shared/brew/release-formula.sh" "$T/shared/brew/bottle.sh"
 git init -q --bare "$TMP/origin.git"
 git -C "$T" init -q && git -C "$T" add -A && git -C "$T" commit -q -m one &&
     git -C "$T" tag -a -m v1.2.2 v1.2.2 && echo two > "$T/two" && git -C "$T" add two &&
@@ -122,7 +141,9 @@ git -C "$TAP" init -q && git -C "$TAP" add -A && git -C "$TAP" commit -q -m one 
 
 mkdir -p "$TMP/notes" "$TMP/api"
 printf 'The notes of v1.2.3.\n' > "$TMP/notes/v1.2.3.md"
-printf 'RELEASE_NOTES=%s\nRELEASE_OUT=%s\nRELEASE_TAP=%s\n' "$TMP/notes" "$TMP/out" "$TAP" > "$TMP/release.cfg"
+# Most of the walk is tested with no bottle; "the bottle:" below has one.
+printf 'RELEASE_NOTES=%s\nRELEASE_OUT=%s\nRELEASE_TAP=%s\nRELEASE_BOTTLE=no\n' "$TMP/notes" "$TMP/out" "$TAP" > "$TMP/release.cfg"
+grep -v RELEASE_BOTTLE "$TMP/release.cfg" > "$TMP/bottle.cfg"
 sum_of() { printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1; }
 export STUB_PACKAGE="$(sum_of 'a package')" STUB_LOCK="$(sum_of 'a lock')" STUB_CALLS="$TMP/calls"
 export WEALTHDB_RELEASE_CFG="$TMP/release.cfg" WEALTHDB_RELEASE_POLL_S=0
@@ -493,8 +514,24 @@ lacks "...and of no other" "wealthdb-alpha/settings" "$out"
 lacks "...before any tag" "Signing v1.2.3" "$out"
 lacks "each image is read without the GHCR_TOKEN of the environment" "GHCR_TOKEN" "$(cat "$STUB_CALLS")"
 
+echo "the Go, before the tag:"
+bwalk() { WEALTHDB_RELEASE_CFG="$TMP/bottle.cfg" walk "$@"; }
+: > "$STUB_CALLS"
+out="$(STUB_GO_RC=1 bwalk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a Go that Homebrew does not build with fails the walk" "no bottle could be built of v1.2.3" "$out" ||
+    bad "exit $rc: $out"
+has "...with bottle.sh's own words" "bottle.sh: the Go of the test" "$out"
+has "...asked for the commit to be tagged" "bottle --go $C" "$(cat "$STUB_CALLS")"
+lacks "...before any tag" "Signing v1.2.3" "$out"
+git -C "$T" rev-parse -q --verify refs/tags/v1.2.3 >/dev/null && bad "a tag was made" || ok "...and none is made"
+out="$(STUB_GO_RC=3 bwalk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 0 ] && has "no guest stops the walk before the tag too" "The bottle is built in a macOS guest, and none is there" "$out" ||
+    bad "exit $rc: $out"
+
 echo "the tag, the package and the push:"
+: > "$STUB_CALLS"
 out="$(walk 1.2.3 <<<"n")"; rc=$?
+lacks "with RELEASE_BOTTLE=no no Go is asked for" "bottle --go" "$(cat "$STUB_CALLS")"
 [ "$rc" = 0 ] && ok "a push declined stops the walk" || bad "exit $rc: $out"
 git -C "$T" cat-file tag v1.2.3 2>/dev/null | grep -q 'BEGIN SSH SIGNATURE' &&
     ok "the tag is signed" || bad "no signed tag v1.2.3"
@@ -508,7 +545,50 @@ lacks "the package of the release check is not built again" "release-deb" "$(cat
 [ "$rc" = 0 ] && ok "no release yet: the walk stops" || bad "exit $rc: $out"
 has "...saying where to publish it" "https://github.com/smartpointer-com/wealthdb/releases/new?tag=v1.2.3" "$out"
 has "...with the files to attach" "attach $TMP/out/v1.2.3/images.lock" "$out"
-has "...and the files before the publish" "wait until the page lists both files" "$out"
+has "...and the files before the publish" "wait until the page lists each of the 2 files with its size" "$out"
+has "with RELEASE_BOTTLE=no there is no bottle" "none (RELEASE_BOTTLE=no): Homebrew builds v1.2.3 from source" "$out"
+lacks "...and none is built" "bottle 1.2.3" "$(cat "$STUB_CALLS")"
+
+echo "the bottle:"
+B="$TMP/out/v1.2.3/wealthdb-1.2.3.arm64_test.bottle.tar.gz"
+: > "$STUB_CALLS"
+out="$(STUB_BOTTLE_RC=3 bwalk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 0 ] && has "no guest to build in stops the walk" "The bottle is built in a macOS guest, and none is there" "$out" ||
+    bad "exit $rc: $out"
+has "...with bottle.sh's own words" "bottle.sh: the reason of the test" "$out"
+has "...and the way to release without one" "Or set RELEASE_BOTTLE=no in $TMP/bottle.cfg" "$out"
+lacks "...before the release" "Publish it" "$out"
+out="$(STUB_BOTTLE_RC=1 bwalk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a bottle that fails fails the walk" "the bottle failed" "$out" || bad "exit $rc: $out"
+: > "$STUB_CALLS"
+out="$(bwalk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 0 ] && [ -f "$B" ] && ok "the bottle is built once the tag is pushed" || bad "exit $rc: $out"
+has "...from the release's formula without a bottle, and its lock" \
+    "bottle 1.2.3 lock=$TMP/out/v1.2.3/images.lock out=$TMP/out/v1.2.3 formula=formula of 1.2.3" "$(cat "$STUB_CALLS")"
+has "...which takes the lock that was built, and downloads the archive" \
+    "release-formula 1.2.3  $TMP/out/v1.2.3/images.lock" "$(cat "$STUB_CALLS")"
+has "the release then takes three files" "attach $B" "$out"
+has "...each to be listed before the publish" "wait until the page lists each of the 3 files with its size" "$out"
+: > "$STUB_CALLS"
+published "$STUB_PACKAGE"
+out="$(bwalk 1.2.3 </dev/null)"; rc=$?
+lacks "a bottle that is there is not built again" "bottle 1.2.3" "$(cat "$STUB_CALLS")"
+[ "$rc" = 1 ] && has "a release without the bottle fails the walk" \
+    "wealthdb-1.2.3.arm64_test.bottle.tar.gz is not on the release" "$out" || bad "exit $rc: $out"
+python3 -I - "$TMP/api/release-v1.2.3.json" "$STUB_PACKAGE" "$STUB_LOCK" "$(sum_of 'a bottle')" <<'PY'
+import json, sys
+names = ("wealthdb_1.2.3_amd64.deb", "images.lock", "wealthdb-1.2.3.arm64_test.bottle.tar.gz")
+json.dump({"draft": False, "body": "The notes of v1.2.3.", "assets": [
+    {"name": n, "digest": "sha256:" + d} for n, d in zip(names, sys.argv[2:])]}, open(sys.argv[1], "w"))
+PY
+: > "$STUB_CALLS"
+out="$(bwalk 1.2.3 <<<"n")"; rc=$?
+[ "$rc" = 0 ] && has "a release with the bottle: the walk goes on" "published with the notes and its 3 files" "$out" ||
+    bad "exit $rc: $out"
+has "the formula names the bottle, and downloads the archive and the lock" "release-formula 1.2.3   $B" "$(cat "$STUB_CALLS")"
+# The tap as it was, and no release, for the walk without a bottle below.
+git -C "$TAP" reset -q --hard origin/main
+rm -f "$TMP/api/release-v1.2.3.json"
 
 echo "the release:"
 published "$(sum_of 'another package')"
@@ -546,6 +626,8 @@ lacks "...not as a release to publish" "Publish it" "$out"
 published "$STUB_PACKAGE"
 out="$(walk 1.2.3 <<<"y")"; rc=$?
 [ "$rc" = 0 ] && ok "a release with the notes and both files: the walk goes on" || bad "exit $rc: $out"
+has "...with no bottle for the formula" "release-formula 1.2.3" "$(tail -n 1 "$STUB_CALLS")"
+lacks "...so none is named" "bottle.tar.gz" "$(tail -n 1 "$STUB_CALLS")"
 [ "$(cat "$TAP/Formula/wealthdb.rb")" = "formula of 1.2.3" ] && ok "the tap gets the release's formula" ||
     bad "the tap's formula: $(cat "$TAP/Formula/wealthdb.rb")"
 git -C "$TAP" cat-file commit HEAD | grep -q 'BEGIN SSH SIGNATURE' && ok "...in a signed commit" || bad "the tap's commit is not signed"

@@ -267,7 +267,8 @@ root, no `cd`-ing into subdirectories:
   done, and stops with what to do at a step a person takes (start the
   check, make a new image public on GHCR, publish the release). It
   signs the tag and the tap's commit, and asks before each push
-  (`--help`). With a token that may run the repository's Actions and
+  (`--help`). It builds the release's Homebrew bottle in a macOS guest
+  (`shared/brew/bottle.sh`), with the Go that `go.mod` names. With a token that may run the repository's Actions and
   cannot push, it starts the check itself after asking, and saves the
   log of a job that failed. Under `--wait` it runs a job that failed
   outside its tests again once by itself (`github.py check`).

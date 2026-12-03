@@ -66,6 +66,19 @@ if [ "$(grep -c 'sha256 "' <<<"$locked")" = 2 ] && [ "$(grep -c ' url "' <<<"$lo
     ok "every download of a release with a lock has a checksum"
 else bad "a download of a release with a lock has no checksum"; fi
 lacks "a release without a lock names none" "images.lock" "$rel"
+bsum="$(printf '%032d' 0 | tr 0 c)$(printf '%032d' 0)"
+bottled="$("$F" 1.2.3 "$sum" "$lsum" arm64_tahoe "$bsum")" || bad "formula.sh with a bottle failed"
+has "a release with a bottle names it by its macOS and its checksum" \
+    "sha256 cellar: :any_skip_relocation, arm64_tahoe: \"$bsum\"" "$bottled"
+has "...in the release's download folder" \
+    'root_url "https://github.com/smartpointer-com/wealthdb/releases/download/v1.2.3"' "$bottled"
+has "...and still builds from the archive where the bottle does not fit" 'depends_on "go" => :build' "$bottled"
+# The bottle adds its block of five lines, a blank one among them, and
+# takes no line away.
+changes="$(diff <(printf '%s\n' "$locked") <(printf '%s\n' "$bottled") | grep '^[<>]')"
+[ "$(grep -c '^>' <<<"$changes")" = 5 ] && ! grep -q '^<' <<<"$changes" &&
+    ok "...and is the formula without one otherwise" || bad "the bottle changes more than its block: $changes"
+lacks "a release without a bottle names none" "bottle do" "$locked"
 
 refused "a version with no checksum" "usage: formula.sh" 1.2.3
 refused "a version with an empty checksum" "not 64 hex digits" 1.2.3 ""
@@ -75,14 +88,19 @@ refused "a checksum with no version" "is no version" "" "$sum"
 refused "a version that is no number" "is no version" latest "$sum"
 refused "a version with its v" "the tag without its v" v1.2.3 "$sum"
 refused "a lock checksum that is too short" "the lock's checksum is not 64 hex digits" 1.2.3 "$sum" abc123
-refused "four arguments" "usage: formula.sh" 1.2.3 "$sum" "$lsum" more
+refused "four arguments" "usage: formula.sh" 1.2.3 "$sum" "$lsum" arm64_tahoe
+refused "six arguments" "usage: formula.sh" 1.2.3 "$sum" "$lsum" arm64_tahoe "$bsum" more
+refused "a bottle tag that is none" "is no bottle tag" 1.2.3 "$sum" "$lsum" "arm64 tahoe" "$bsum"
+refused "a bottle checksum that is too short" "the bottle's checksum is not 64 hex digits" 1.2.3 "$sum" "$lsum" arm64_tahoe abc
 
 if command -v ruby >/dev/null 2>&1; then
     printf '%s\n' "$head" > "$TMP/head.rb"
     printf '%s\n' "$rel" > "$TMP/rel.rb"
     printf '%s\n' "$locked" > "$TMP/locked.rb"
+    printf '%s\n' "$bottled" > "$TMP/bottled.rb"
     if ruby -c "$TMP/head.rb" >/dev/null 2>&1 && ruby -c "$TMP/rel.rb" >/dev/null 2>&1 &&
-        ruby -c "$TMP/locked.rb" >/dev/null 2>&1; then ok "all three forms parse as Ruby"
+        ruby -c "$TMP/locked.rb" >/dev/null 2>&1 && ruby -c "$TMP/bottled.rb" >/dev/null 2>&1; then
+        ok "all four forms parse as Ruby"
     else bad "the formula does not parse as Ruby"; fi
 fi
 
@@ -233,7 +251,18 @@ left_nothing "a refused archive leaves no file behind either"
 held_back "a version with no tag" "has no tag v9.9.9" 9.9.9 "$TMP/good.tar.gz"
 held_back "an archive that is no file" "is no file" 1.2.3 "$TMP/none.tar.gz"
 held_back "no version" "usage: release-formula.sh"
-held_back "four arguments" "usage: release-formula.sh" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock" more
+held_back "five arguments" "usage: release-formula.sh" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock" "" more
+held_back "a bottle that is no file" "is no file" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock" "$TMP/none.bottle.tar.gz"
+printf 'a bottle' > "$TMP/wealthdb-9.9.9.arm64_tahoe.bottle.tar.gz"
+held_back "a bottle of another version" "is not named wealthdb-1.2.3.TAG.bottle.tar.gz" \
+    1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock" "$TMP/wealthdb-9.9.9.arm64_tahoe.bottle.tar.gz"
+printf 'a bottle' > "$TMP/wealthdb-1.2.3.arm64_tahoe.bottle.tar.gz"
+out="$("$RF" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock" "$TMP/wealthdb-1.2.3.arm64_tahoe.bottle.tar.gz" 2>"$TMP/err")" ||
+    bad "a release's bottle is refused: $(cat "$TMP/err")"
+has "a release's bottle is named by the tag in its file name and by its own checksum" \
+    "sha256 cellar: :any_skip_relocation, arm64_tahoe: \"$(sha_of "$TMP/wealthdb-1.2.3.arm64_tahoe.bottle.tar.gz")\"" "$out"
+out="$("$RF" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock" "" 2>/dev/null)" || bad "an empty bottle is refused"
+lacks "an empty bottle gives the formula without one" "bottle do" "$out"
 held_back "a lock that is not the release check's" "is not the one the release check's package holds" \
     1.2.3 "$TMP/good.tar.gz" "$TMP/other.lock"
 held_back "a lock that is no file" "is no file" 1.2.3 "$TMP/good.tar.gz" "$TMP/none.lock"

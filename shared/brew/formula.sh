@@ -1,7 +1,7 @@
 #!/bin/sh
-# formula.sh [VERSION SHA256 [LOCK_SHA256]] — print the Homebrew formula
-# of this tree, for the tap smartpointer-com/homebrew-tap
-# (Formula/wealthdb.rb).
+# formula.sh [VERSION SHA256 [LOCK_SHA256 [BOTTLE_TAG BOTTLE_SHA256]]] —
+# print the Homebrew formula of this tree, for the tap
+# smartpointer-com/homebrew-tap (Formula/wealthdb.rb).
 #
 # VERSION is a release tag without its v, and SHA256 the checksum of that
 # release's source archive on GitHub, 64 hex digits. Both come together;
@@ -11,6 +11,11 @@
 # checksum of the release's images.lock (shared/release/lock.py), a file
 # on the release, which the formula installs at the copy's root: its
 # collectors that run in a container then run the release's images.
+# BOTTLE_TAG and BOTTLE_SHA256 name the release's bottle
+# (shared/brew/bottle.sh), another file on the release: the built
+# engine for the macOS BOTTLE_TAG names (arm64_tahoe) and newer ones,
+# which Homebrew installs with no build and no Go. Any other Mac builds
+# from the source archive.
 #
 # The formula builds the native engine (wealthdb/docs/NATIVE.md) with
 # ./configure, make and make install. It holds no Metabase: the
@@ -24,16 +29,16 @@
 # installed and downloads no other.
 set -eu
 
-usage() { echo "usage: formula.sh [VERSION SHA256 [LOCK_SHA256]]" >&2; exit 2; }
+usage() { echo "usage: formula.sh [VERSION SHA256 [LOCK_SHA256 [BOTTLE_TAG BOTTLE_SHA256]]]" >&2; exit 2; }
 
-VERSION="${1:-}" SHA256="${2:-}" LOCK_SHA256="${3:-}"
+VERSION="${1:-}" SHA256="${2:-}" LOCK_SHA256="${3:-}" BOTTLE_TAG="${4:-}" BOTTLE_SHA256="${5:-}"
 hex64() {
     case "$1" in *[!0-9a-f]* | '') return 1 ;; esac
     [ "${#1}" -eq 64 ]
 }
 case "$#" in
     0) ;;
-    2 | 3)
+    2 | 3 | 5)
         case "$VERSION" in
             v*) echo "formula.sh: the version is the tag without its v" >&2; exit 2 ;;
             *[!0-9A-Za-z.-]* | [!0-9]* | '') echo "formula.sh: '$VERSION' is no version" >&2; usage ;;
@@ -42,9 +47,18 @@ case "$#" in
             echo "formula.sh: the checksum is not 64 hex digits" >&2
             usage
         fi
-        if [ "$#" -eq 3 ] && ! hex64 "$LOCK_SHA256"; then
+        if [ "$#" -ge 3 ] && ! hex64 "$LOCK_SHA256"; then
             echo "formula.sh: the lock's checksum is not 64 hex digits" >&2
             usage
+        fi
+        if [ "$#" -eq 5 ]; then
+            case "$BOTTLE_TAG" in
+                *[!a-z0-9_]* | '') echo "formula.sh: '$BOTTLE_TAG' is no bottle tag such as arm64_tahoe" >&2; usage ;;
+            esac
+            if ! hex64 "$BOTTLE_SHA256"; then
+                echo "formula.sh: the bottle's checksum is not 64 hex digits" >&2
+                usage
+            fi
         fi
         ;;
     *) usage ;;
@@ -63,6 +77,15 @@ if [ -n "$VERSION" ]; then
   sha256 "$SHA256"
   license "MIT"
 RUBY
+    if [ -n "$BOTTLE_TAG" ]; then
+        cat <<RUBY
+
+  bottle do
+    root_url "https://github.com/smartpointer-com/wealthdb/releases/download/v$VERSION"
+    sha256 cellar: :any_skip_relocation, $BOTTLE_TAG: "$BOTTLE_SHA256"
+  end
+RUBY
+    fi
 else
     cat <<RUBY
   license "MIT"

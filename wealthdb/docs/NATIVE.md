@@ -357,6 +357,21 @@ sha256 sums of the second build from GitHub: of the package, of its
 engine and of its lock. It refuses a lock or a package that differs.
 Then it prints the lines for the release notes.
 
+A release's Homebrew bottle is the built engine for a Mac, so that
+`brew install` compiles nothing and needs no Go:
+
+- `shared/brew/bottle.sh VERSION FORMULA LOCK FOLDER` builds it in a
+  clean macOS guest, a Lima virtual machine that shares no folder with
+  the computer. `shared/brew/bottle-guest.yaml` makes the guest, once.
+- The bottle serves the guest's macOS and newer ones. An older macOS
+  builds from the source archive, as the formula says.
+- The bottle is taken only when its engine states the release, was
+  built with the Go that the tag's `go.mod` names (`toolchain`), and
+  names no home folder. The engine is built with `-trimpath`, so two
+  builds of one commit hold the same files.
+- The bottle is a file on the release, beside the package and the
+  lock. The formula names it with its checksum.
+
 ## Testing it
 
 `make test-native` tests the native engine without installing Go or

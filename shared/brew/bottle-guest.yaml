@@ -1,0 +1,46 @@
+# The macOS guest a release's Homebrew bottle is built in
+# (shared/brew/bottle.sh): a clean macOS with Homebrew and nothing else,
+# so the bottle holds what a new Mac's install would build. Made once:
+#
+#   limactl start --name=wealthdb-bottle --tty=false shared/brew/bottle-guest.yaml
+#
+# The first start downloads the macOS installer (about 18 GB) and takes a
+# few minutes. Homebrew pours a bottle on the macOS it was built on and
+# on newer ones, so this template names the oldest macOS the bottle
+# serves.
+minimumLimaVersion: 2.1.0
+
+base:
+- template:_images/macos-26
+
+# The macOS installer needs the display device to be present.
+video:
+  display: "default"
+
+cpus: 6
+memory: "12GiB"
+disk: "80GiB"
+
+# No folder of the host is mounted: files go in and out with limactl copy.
+mounts: []
+
+provision:
+- mode: data
+  path: /usr/local/bin/lima-sudo-askpass.sh
+  permissions: 755
+  content: |
+    #!/bin/sh
+    set -eu
+    cat "$HOME/password"
+- mode: user
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    [ -e /opt/homebrew ] && exit 0
+    curl -o homebrew-install.sh -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh
+    SUDO_ASKPASS=/usr/local/bin/lima-sudo-askpass.sh NONINTERACTIVE=1 /bin/bash homebrew-install.sh
+    rm -f homebrew-install.sh
+    echo >> ~/.zprofile
+    echo 'eval "$(/opt/homebrew/bin/brew shellenv zsh)"' >> ~/.zprofile
+    echo >> ~/.bash_profile
+    echo 'eval "$(/opt/homebrew/bin/brew shellenv bash)"' >> ~/.bash_profile

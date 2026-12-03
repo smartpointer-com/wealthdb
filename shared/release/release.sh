@@ -16,8 +16,11 @@
 #   5. the Debian package and images.lock, both the release check's own
 #      (shared/deb/release-deb.sh);
 #   6. the tag on GitHub;
-#   7. the release, published by a person with the notes and both files;
-#   8. the Homebrew formula (shared/brew/release-formula.sh), committed
+#   7. the Homebrew bottle, built in a macOS guest
+#      (shared/brew/bottle.sh);
+#   8. the release, published by a person with the notes and those
+#      files;
+#   9. the Homebrew formula (shared/brew/release-formula.sh), committed
 #      signed in the tap and pushed.
 #
 # --wait waits for a release check that is running, instead of stopping,
@@ -40,6 +43,8 @@
 #                       under the home folder, which Docker's VM shares
 #   RELEASE_TAP=DIR     a checkout of the tap, smartpointer-com/homebrew-tap
 #   RELEASE_TOKEN=FILE  the token, alone in a file of mode 0600; optional
+#   RELEASE_BOTTLE=no   build no bottle: Homebrew then builds the release
+#                       from source on every Mac; optional
 #
 # Exit status: 0 when the release is out, or the run stopped at a step
 # that needs a person; 1 when a step failed; 2 a usage error.
@@ -228,6 +233,18 @@ step "4. the tag"
 if g rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
     done_ "$TAG is there"
 else
+    # A bottle is built with the Go the tree names. Homebrew's may have
+    # moved since: better known now than once the tag is pushed.
+    if [[ "${RELEASE_BOTTLE:-}" != no ]]; then
+        rc=0
+        same="$("$ROOT/shared/brew/bottle.sh" --go "$commit")" || rc=$?
+        case "$rc" in
+            0) echo "    $same" ;;
+            3) stop "The bottle is built in a macOS guest, and none is there: the lines above say how to make it." \
+                    "Or set RELEASE_BOTTLE=no in $cfg: Homebrew then builds $TAG from source." ;;
+            *) fail "no bottle could be built of $TAG (RELEASE_BOTTLE=no in $cfg releases without one)" ;;
+        esac
+    fi
     echo "    Signing $TAG: touch your key when it asks."
     g tag -s "$TAG" -m "wealthdb $TAG" "$commit" || fail "the tag could not be signed"
     done_ "$TAG signed"
@@ -256,16 +273,44 @@ else
     stop "$TAG is not pushed."
 fi
 
-step "7. the release"
+step "7. the Homebrew bottle"
+# The bottle is built from the release's formula without one, whose
+# source is GitHub's archive of the tag: so after the tag's push. It is
+# a file of the release, so before the publish.
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+BOTTLE=
+bottles=("$OUT"/wealthdb-"$VERSION".*.bottle.tar.gz)
+if [[ "${RELEASE_BOTTLE:-}" == no ]]; then
+    done_ "none (RELEASE_BOTTLE=no): Homebrew builds $TAG from source"
+elif [[ ${#bottles[@]} -eq 1 && -f "${bottles[0]}" ]]; then
+    BOTTLE="${bottles[0]}"
+    done_ "$BOTTLE is there"
+else
+    "$ROOT/shared/brew/release-formula.sh" "$VERSION" "" "$LOCK" > "$tmp" || fail "no formula of $TAG to build the bottle from"
+    rc=0
+    built="$("$ROOT/shared/brew/bottle.sh" "$VERSION" "$tmp" "$LOCK" "$OUT")" || rc=$?
+    case "$rc" in
+        0) BOTTLE="$(sed -n 's/^bottle //p' <<<"$built")"
+            [[ -f "$BOTTLE" ]] || fail "bottle.sh named no bottle"
+            done_ "$BOTTLE built" ;;
+        3) stop "The bottle is built in a macOS guest, and none is there: the lines above say how to make it." \
+                "Or set RELEASE_BOTTLE=no in $cfg: Homebrew then builds $TAG from source." ;;
+        *) fail "the bottle failed" ;;
+    esac
+fi
+
+step "8. the release"
+files=("$DEB" "$LOCK")
+[[ -z "$BOTTLE" ]] || files+=("$BOTTLE")
 rc=0
-diffs="$(py "$ROOT/shared/release/github.py" release "$TAG" "$NOTES" "$DEB" "$LOCK")" || rc=$?
+diffs="$(py "$ROOT/shared/release/github.py" release "$TAG" "$NOTES" "${files[@]}")" || rc=$?
 case "$rc" in
-    0) done_ "published with the notes and both files" ;;
+    0) done_ "published with the notes and its ${#files[@]} files" ;;
     3) stop "Publish it: https://github.com/$REPO/releases/new?tag=$TAG" \
             "  - the notes: $NOTES (pbcopy < $NOTES copies them on a Mac)" \
-            "  - attach $DEB" \
-            "  - attach $LOCK" \
-            "  - wait until the page lists both files, each with its size" \
+            "${files[@]/#/  - attach }" \
+            "  - wait until the page lists each of the ${#files[@]} files with its size" \
             "  - publish: a published release takes no more files." ;;
     # GitHub keeps a published release's files as they are, and its tag.
     # Its notes stay open to an edit.
@@ -275,14 +320,16 @@ case "$rc" in
     *) fail "GitHub's API could not be read" ;;
 esac
 
-step "8. the Homebrew formula"
+step "9. the Homebrew formula"
 tap() { git -C "$RELEASE_TAP" "$@"; }
 [[ -f "$RELEASE_TAP/Formula/wealthdb.rb" ]] || fail "$RELEASE_TAP holds no Formula/wealthdb.rb"
 tap fetch -q origin main || fail "git could not fetch the tap"
 [[ -z "$(tap status --porcelain --untracked-files=no)" ]] || fail "the tap has changes"
-tmp="$(mktemp)"
-trap 'rm -f "$tmp"' EXIT
-"$ROOT/shared/brew/release-formula.sh" "$VERSION" > "$tmp" || fail "no formula of $TAG"
+# The archive and the lock are downloaded, as Homebrew will; the bottle
+# is the file step 8 held the release's to.
+formula_args=("$VERSION")
+[[ -z "$BOTTLE" ]] || formula_args+=("" "" "$BOTTLE")
+"$ROOT/shared/brew/release-formula.sh" "${formula_args[@]}" > "$tmp" || fail "no formula of $TAG"
 if ! cmp -s "$tmp" "$RELEASE_TAP/Formula/wealthdb.rb"; then
     [[ "$(tap rev-parse HEAD)" == "$(tap rev-parse origin/main)" ]] ||
         fail "the tap is not at main as GitHub has it"

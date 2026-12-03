@@ -1,8 +1,8 @@
 #!/bin/sh
-# release-formula.sh VERSION [ARCHIVE [LOCK]] — print the Homebrew
-# formula of the release vVERSION, for the tap, after holding the source
-# archive it will name to this checkout's own tag, and the release's
-# images.lock to the release check's.
+# release-formula.sh VERSION [ARCHIVE [LOCK [BOTTLE]]] — print the
+# Homebrew formula of the release vVERSION, for the tap, after holding
+# the source archive it will name to this checkout's own tag, and the
+# release's images.lock to the release check's.
 #
 # The formula tells Homebrew to download GitHub's archive of the tag and
 # gives its checksum. A checksum taken from a download vouches only for
@@ -19,9 +19,15 @@
 # package holds, whose sha256 the check shows (shared/deb/ci-sums.py):
 # Homebrew then installs the same images as the package.
 #
-# ARCHIVE and LOCK are files to check in place of the downloads. The
-# formula comes from shared/brew/, so that folder must be as the tag has
-# it, and so must ci-sums.py and the github.py it reads GitHub with.
+# ARCHIVE and LOCK are files to check in place of the downloads; an
+# empty one is downloaded. BOTTLE is the release's bottle as bottle.sh
+# wrote it, wealthdb-VERSION.TAG.bottle.tar.gz: the formula then names
+# it by that tag and its checksum. Without one, or with an empty one,
+# the formula has no bottle, and Homebrew builds from the archive: that
+# is the formula the bottle itself is built from.
+#
+# The formula comes from shared/brew/, so that folder must be as the tag
+# has it, and so must ci-sums.py and the github.py it reads GitHub with.
 #
 # Run it on a checkout whose tags are trusted: the tag is the reference.
 set -eu
@@ -29,10 +35,10 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 fail() { echo "release-formula.sh: $*" >&2; exit 1; }
 
-VERSION="${1:-}" ARCHIVE="${2:-}" LOCK="${3:-}"
+VERSION="${1:-}" ARCHIVE="${2:-}" LOCK="${3:-}" BOTTLE="${4:-}"
 case "$#" in
-    1 | 2 | 3) ;;
-    *) echo "usage: release-formula.sh VERSION [ARCHIVE [LOCK]]" >&2; exit 2 ;;
+    1 | 2 | 3 | 4) ;;
+    *) echo "usage: release-formula.sh VERSION [ARCHIVE [LOCK [BOTTLE]]]" >&2; exit 2 ;;
 esac
 case "$VERSION" in
     v*) echo "release-formula.sh: the version is the tag without its v" >&2; exit 2 ;;
@@ -86,5 +92,17 @@ lock="$(sha "$tmp/images.lock")"
 [ "$lock" = "$ci_lock" ] ||
     fail "the release's images.lock is not the one the release check's package holds (here $lock, there $ci_lock)"
 echo "release-formula.sh: the lock is the release check's; sha256 $lock" >&2
-# No exec: the trap above removes the archive when this shell ends.
-"$ROOT/shared/brew/formula.sh" "$VERSION" "$sum" "$lock"
+if [ -z "$BOTTLE" ]; then
+    # No exec: the trap above removes the archive when this shell ends.
+    "$ROOT/shared/brew/formula.sh" "$VERSION" "$sum" "$lock"
+    exit
+fi
+[ -f "$BOTTLE" ] || fail "$BOTTLE is no file"
+bottle_tag="$(basename "$BOTTLE")"
+case "$bottle_tag" in
+    "wealthdb-$VERSION".*.bottle.tar.gz) ;;
+    *) fail "$BOTTLE is not named wealthdb-$VERSION.TAG.bottle.tar.gz" ;;
+esac
+bottle_tag="${bottle_tag#"wealthdb-$VERSION".}"
+bottle_tag="${bottle_tag%.bottle.tar.gz}"
+"$ROOT/shared/brew/formula.sh" "$VERSION" "$sum" "$lock" "$bottle_tag" "$(sha "$BOTTLE")"
