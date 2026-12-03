@@ -2,8 +2,9 @@
 # all run in this image. See docs/DESIGN.md §12 for the rationale.
 # The tag names the Go release line, the digest one image of it, so
 # every machine builds the engine with the same Go. `make update` moves
-# the digest (shared/update/pin-go.py).
-FROM golang:1.26-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+# the digest (shared/update/pin-go.py) and writes the image's Go into
+# go.mod's toolchain line.
+FROM golang:1.27-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
 
 WORKDIR /src
 

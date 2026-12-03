@@ -62,10 +62,14 @@ fi
 
 ctx="${WEALTHDB_DEB_DOCKER_CONTEXT:-}"
 dock() { if [ -n "$ctx" ]; then docker --context "$ctx" "$@"; else docker "$@"; fi; }
-emulated=
+# Under emulation gcc crashes now and then, and nearly always when Go
+# runs several of it at once, as it does for a package's C files. So an
+# emulated build compiles one file at a time, which changes nothing in
+# the program, and the loop below tries again after a crash.
+emulated= goflags=-mod=readonly
 case "$(dock info --format '{{.Architecture}}' 2>/dev/null)" in
     x86_64 | amd64) ;;
-    *) emulated=", under emulation" ;;
+    *) emulated=", under emulation" goflags="$goflags -p=1" ;;
 esac
 # The tag names the build image, and a Dockerfile's FROM can hold it.
 wealthdb_export_image_tag "$ROOT" || exit 2
@@ -83,7 +87,7 @@ deb="wealthdb_${VERSION}_amd64.deb"
 echo "build.sh: building $deb from $(printf '%.12s' "$commit")"
 git -C "$ROOT" archive --format=tar --prefix=wealthdb/ "$commit" |
     dock run --rm -i --pull=never --platform linux/amd64 --user "$(id -u):$(id -g)" \
-        -e HOME=/work/home -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
+        -e HOME=/work/home -e GOFLAGS="$goflags" -e GOTOOLCHAIN=local \
         -e SOURCE_DATE_EPOCH="$epoch" \
         -e VERSION="$VERSION" -e DEB="$deb" \
         -v "$OUT:/out" ${LOCK:+-v "$LOCK:/images.lock:ro"} "$image" sh -euc '

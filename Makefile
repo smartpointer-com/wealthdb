@@ -1110,12 +1110,17 @@ update: update-venvs update-wheels update-wealthdb
 # GOTOOLCHAIN=local, so a dependency that needs a newer Go fails here
 # with "go.mod requires go >= X" instead of raising the `go` directive past
 # what wealthdb/Dockerfile pins — the fix for that is to bump the base
-# image's tag, which is the single place the toolchain version is declared.
+# image's tag, which is the single place the Go release line is chosen.
+# go.mod's toolchain line copies the image's exact Go: the release
+# check's Mac job installs that Go, and a release's Homebrew bottle is
+# held to it, so every build of a release uses one Go.
 update-wealthdb:
 	@echo "==> pin the engine's Go image to the newest of its tag"
 	@$(PYTHON) shared/update/pin-go.py
 	@echo "==> rebuild wealthdb image (its Go toolchain resolves the modules)"
 	@$(call LOCKED,wealthdb) $(WEALTHDB) build
+	@echo "==> go.mod's toolchain: the image's Go"
+	$(WEALTHDB_GO) mod edit -toolchain="$$($(WEALTHDB_GO) env GOVERSION)"
 	@echo "==> update wealthdb/ go modules inside the image"
 	$(WEALTHDB_GO) get -u ./...
 	$(WEALTHDB_GO) mod tidy

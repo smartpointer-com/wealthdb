@@ -295,8 +295,9 @@ Underneath, each component also builds directly:
   other Go command via `./wealthdb-go <subcommand>`. All three run the
   image's toolchain — no host Go, and `make update` resolves the
   module graph there too, so the Dockerfile's base-image tag is the
-  only place the Go version is declared. A digest pins the image, and
-  `make update` moves it. The one exception is a tree
+  only place the Go version is chosen. A digest pins the image, and
+  `make update` moves it and copies its exact Go into `go.mod`'s
+  `toolchain` line, which the release check's Mac job installs. The one exception is a tree
   configured for the native engine: there they run the Go that
   `./configure` recorded, and `make update` refuses the Go modules.
   Install no toolchain on a machine to test that path: `make

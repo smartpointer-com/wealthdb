@@ -193,10 +193,10 @@ func TestLoadRefdataYieldFacts(t *testing.T) {
 		t.Errorf("second window = %+v, want the re-served day alone", res.Window)
 	}
 	for q, want := range map[string]int{
-		`SELECT COUNT(*) FROM fund_lines`:            2,
-		`SELECT COUNT(*) FROM fund_risk`:             4,
-		`SELECT COUNT(*) FROM fund_characteristics`:  4,
-		`SELECT COUNT(*) FROM security_period_facts`: 1,
+		`SELECT COUNT(*) FROM fund_lines`:                                                               2,
+		`SELECT COUNT(*) FROM fund_risk`:                                                                4,
+		`SELECT COUNT(*) FROM fund_characteristics`:                                                     4,
+		`SELECT COUNT(*) FROM security_period_facts`:                                                    1,
 		`SELECT COUNT(*) FROM fund_characteristics WHERE field = 'effective_duration' AND value = 6.4`:  1,
 		`SELECT COUNT(*) FROM fund_characteristics WHERE field = 'effective_duration' AND value = 6.31`: 1,
 		`SELECT COUNT(*) FROM security_period_facts WHERE value = 1.25 AND filed = DATE '2026-03-20'`:   1,
