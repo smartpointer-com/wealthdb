@@ -97,9 +97,13 @@ case "${1:-}" in
         v=github.com/smartpointer-com/wealthdb/wealthdb/internal/version
         if [ "$MODE" = native ]; then
             # Go's own build cache makes an unchanged build a relink.
+            # -trimpath keeps the folders of the build out of the
+            # program: no home folder is written into it, and two builds
+            # of one commit in two folders (Homebrew builds in a new
+            # temporary one each time) give the same file.
             GO="$(wealthdb_tool "$ROOT" GO go)"
             cd "$REPO"
-            exec "$GO" build \
+            exec "$GO" build -trimpath \
                 -ldflags "-X $v.Tag=$tag -X $v.Base=$base -X $v.Commit=$commit" \
                 -o "$(wealthdb_native_engine "$ROOT")" "$@" ./cmd/wealthdb
         fi

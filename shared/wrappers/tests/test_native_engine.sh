@@ -4,8 +4,8 @@
 #     what make or the wrappers could not read back;
 #   - the launcher runs the program beside it, tells it the paths and its
 #     kind, starts no container, and says how to build a missing engine;
-#   - `wealthdb build` is a `go build` with the version stamp, which a
-#     source archive states in .archive-version;
+#   - `wealthdb build` is a `go build -trimpath` with the version stamp,
+#     which a source archive states in .archive-version;
 #   - `wealthdb collect` reaches the collectors' dispatcher in both kinds
 #     of tree;
 #   - wealthdb-go runs the recorded Go, and tells it the harness's gold
@@ -263,6 +263,7 @@ echo "build, collect and go:"
 out="$(run "$TREE/wealthdb/wealthdb" build)"
 has_item "build runs go" "go" "$out"
 has_item "go builds" "build" "$out"
+has_item "with no folder of the build in the program" "-trimpath" "$out"
 has_item "into the engine beside the launcher" "$TREE/wealthdb/wealthdb-engine" "$out"
 has_item "the engine's main package" "./cmd/wealthdb" "$out"
 lacks "build starts no docker build" "docker" "$out"
