@@ -201,6 +201,14 @@ wealthdb_build_unchanged() {
     printf 'build: %s unchanged\n' "$1"
 }
 
+# wealthdb_go_older HAVE WANT: true when the Go HAVE, as `go env
+# GOVERSION` names it (go1.26.11), is older than the one go.mod's `go`
+# line asks for (1.27.0): an image built before the tree moved to a
+# newer Go cannot build or lint the tree.
+wealthdb_go_older() {
+    [ "$(printf '%s\n%s\n' "${1#go}" "$2" | sort -V | head -n 1)" != "$2" ]
+}
+
 # wealthdb_build_lock PATH: wait for the lock file PATH, then hold it on
 # file descriptor 9 until this shell exits. Two builds of one image
 # never run at once. Every command the shell starts inherits the

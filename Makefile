@@ -584,6 +584,15 @@ lint-go:
 	@echo "==> lint wealthdb (gofmt, go vet)"
 ifeq ($(ENGINE),container)
 	@docker image inspect wealthdb:$(TAG) >/dev/null 2>&1 || { $(call LOCKED,wealthdb) $(WEALTHDB) build; }
+	@. shared/wrappers/image-tag.sh; \
+	have="$$($(WEALTHDB_GO) env GOVERSION)" || exit 1; \
+	want="$$(sed -n 's/^go //p' wealthdb/go.mod)"; \
+	if wealthdb_go_older "$$have" "$$want"; then \
+		echo "    the image wealthdb:$(TAG) has $$have, and go.mod asks for Go $$want: it was built before the tree moved." >&2; \
+		echo "    Build it again (make build-wealthdb), or lint on an image of its own, built on first use:" >&2; \
+		echo "      make lint WEALTHDB_IMAGE_TAG=lint    (for a commit: WEALTHDB_IMAGE_TAG=lint git commit ...)" >&2; \
+		exit 1; \
+	fi
 endif
 	@out="$$($(WEALTHDB_GO) run cmd/gofmt -l .)" || exit 1; \
 	if [ -n "$$out" ]; then \

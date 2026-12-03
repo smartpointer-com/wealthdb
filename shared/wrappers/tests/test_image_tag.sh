@@ -453,6 +453,13 @@ for site in "$ROOT/shared/wrappers/wrapper-lib.sh" "$ROOT/Makefile"; do
         bad "${site#"$ROOT"/} builds with no check"
 done
 
+# An engine image's Go against the one go.mod asks for.
+older() { (. "$ROOT/shared/wrappers/image-tag.sh"; wealthdb_go_older "$1" "$2"); }
+older go1.26.11 1.27.0 && ok "an image's Go of the release line before is older than go.mod's" || bad "go1.26.11 is not older than 1.27.0"
+older go1.9.9 1.10.0 && ok "...read as a version, not as text" || bad "go1.9.9 is not older than 1.10.0"
+older go1.27.4 1.27.0 && bad "go1.27.4 is older than 1.27.0" || ok "a later patch release is not older"
+older go1.27.0 1.27.0 && bad "go1.27.0 is older than itself" || ok "the same Go is not older"
+
 # Every `docker run` passes --pull=never: each argv starts `run -d` or
 # `run --rm`, or, in wrapper-lib.sh, on a line of its own with --rm.
 sites="$(grep -nE '(^|[^[:alnum:]_-])run[[:space:]]+(-d|--rm)|^[[:space:]]*--rm[[:space:]]' \
