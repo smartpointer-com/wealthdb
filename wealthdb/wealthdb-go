@@ -33,11 +33,14 @@ for var in WEALTHDB_GOLD_VERIFY WEALTHDB_GOLD_BEFORE; do
 done
 
 # A tree configured for the native engine runs the Go that ./configure
-# recorded, here, with Go's own caches.
+# recorded, here, with Go's own caches. GOTOOLCHAIN=local, as in the
+# image: that Go runs, and downloads no other Go that go.mod's toolchain
+# line names.
 MODE="$(wealthdb_engine_mode "$REPO/..")" || exit 2
 if [ "$MODE" = native ]; then
     GO="$(wealthdb_tool "$REPO/.." GO go)"
     cd "$REPO"
+    export GOTOOLCHAIN=local
     exec "$GO" "$@"
 fi
 

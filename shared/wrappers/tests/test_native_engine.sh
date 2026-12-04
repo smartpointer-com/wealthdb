@@ -5,11 +5,12 @@
 #   - the launcher runs the program beside it, tells it the paths and its
 #     kind, starts no container, and says how to build a missing engine;
 #   - `wealthdb build` is a `go build -trimpath` with the version stamp,
-#     which a source archive states in .archive-version;
+#     which a source archive states in .archive-version, under
+#     GOTOOLCHAIN=local;
 #   - `wealthdb collect` reaches the collectors' dispatcher in both kinds
 #     of tree;
-#   - wealthdb-go runs the recorded Go, and tells it the harness's gold
-#     paths as absolute ones;
+#   - wealthdb-go runs the recorded Go, under GOTOOLCHAIN=local, and
+#     tells it the harness's gold paths as absolute ones;
 #   - a collector's verb that writes its database runs through the
 #     engine's hold-lock, on the lock file beside that database;
 #   - prune and dedup run the recorded Python.
@@ -31,7 +32,7 @@ trap 'rm -rf "$TMP"' EXIT
 # make names for the wrapper tests, which is new enough for it.
 PY="$(command -v "${PYTHON:-python3}")"
 unset WEALTHDB_CONFIG WEALTHDB_ENGINE WEALTHDB_ENTRY WEALTHDB_IMAGE_TAG \
-      WEALTHDB_GOLD_VERIFY WEALTHDB_GOLD_BEFORE WEALTHDB_REPO GO PYTHON JAVA JAVA_HOME
+      WEALTHDB_GOLD_VERIFY WEALTHDB_GOLD_BEFORE WEALTHDB_REPO GO PYTHON JAVA JAVA_HOME GOTOOLCHAIN
 export HOME="$TMP/home"
 sandbox_env "$TMP"
 mkdir -p "$HOME" "$TMP/bin"
@@ -47,9 +48,11 @@ STUB
     chmod +x "$TMP/bin/$1"
 }
 stub docker
-# go also records a harness path it is told, when it is told one.
+# go also records a harness path it is told, and GOTOOLCHAIN, when it
+# is told them.
 stub go 'case "$1" in env) echo "go${STUB_GO_VERSION:-1.99.0}" ;; esac
-[ -z "${WEALTHDB_GOLD_VERIFY:-}" ] || echo "env:GOLD_VERIFY=$WEALTHDB_GOLD_VERIFY" >> "$STUB_LOG"'
+[ -z "${WEALTHDB_GOLD_VERIFY:-}" ] || echo "env:GOLD_VERIFY=$WEALTHDB_GOLD_VERIFY" >> "$STUB_LOG"
+[ -z "${GOTOOLCHAIN:-}" ] || echo "env:GOTOOLCHAIN=$GOTOOLCHAIN" >> "$STUB_LOG"'
 stub java 'case "$1" in -version) { [ -z "${STUB_JAVA_NOTE:-}" ] || echo "Picked up _JAVA_OPTIONS: $STUB_JAVA_NOTE"
     echo "openjdk version \"${STUB_JAVA_VERSION:-21.0.1}\" 2026-01-01"; } >&2 ;; esac'
 stub cc
@@ -267,8 +270,10 @@ has_item "with no folder of the build in the program" "-trimpath" "$out"
 has_item "into the engine beside the launcher" "$TREE/wealthdb/wealthdb-engine" "$out"
 has_item "the engine's main package" "./cmd/wealthdb" "$out"
 lacks "build starts no docker build" "docker" "$out"
+out="$(GOTOOLCHAIN=auto run "$TREE/wealthdb/wealthdb" build)"
+has_item "with the recorded Go alone, whatever toolchain go.mod names" "env:GOTOOLCHAIN=local" "$out"
 out="$(run "$TREE/wealthdb/wealthdb" build -tags x)"
-[ "$(printf '%s\n' "$out" | tail -n 4)" = "$TREE/wealthdb/wealthdb-engine
+[ "$(printf '%s\n' "$out" | grep -v '^env:' | tail -n 4)" = "$TREE/wealthdb/wealthdb-engine
 -tags
 x
 ./cmd/wealthdb" ] && ok "extra arguments go to go build, before the package" || bad "build -tags x: $(printf '%s ' $out)"
@@ -306,10 +311,11 @@ load
 -c
 y" ] && ok "collect behind global flags reaches the dispatcher, the flags dropped" || bad "-r -c FILE collect: $out"
 [ ! -e "$TMP/rel2" ] && ok "...and makes no config folder" || bad "-c FILE collect made $TMP/rel2"
-out="$(run "$TREE/wealthdb/wealthdb-go" vet ./...)"
+out="$(GOTOOLCHAIN=auto run "$TREE/wealthdb/wealthdb-go" vet ./...)"
 [ "$out" = "go
 vet
-./..." ] && ok "wealthdb-go runs the recorded Go" || bad "wealthdb-go: $out"
+./...
+env:GOTOOLCHAIN=local" ] && ok "wealthdb-go runs the recorded Go alone" || bad "wealthdb-go: $out"
 mkdir -p "$TMP/gold/a"
 out="$(cd "$TMP/gold" && WEALTHDB_GOLD_VERIFY=a/x.db run "$TREE/wealthdb/wealthdb-go" test ./internal/gold)"
 has_item "a harness's relative gold path reaches Go absolute" "env:GOLD_VERIFY=$TMP/gold/a/x.db" "$out"

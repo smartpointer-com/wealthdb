@@ -101,8 +101,11 @@ case "${1:-}" in
             # program: no home folder is written into it, and two builds
             # of one commit in two folders (Homebrew builds in a new
             # temporary one each time) give the same file.
+            # GOTOOLCHAIN=local: the recorded Go builds, and downloads no
+            # other Go that go.mod's toolchain line names.
             GO="$(wealthdb_tool "$ROOT" GO go)"
             cd "$REPO"
+            export GOTOOLCHAIN=local
             exec "$GO" build -trimpath \
                 -ldflags "-X $v.Tag=$tag -X $v.Base=$base -X $v.Commit=$commit" \
                 -o "$(wealthdb_native_engine "$ROOT")" "$@" ./cmd/wealthdb
