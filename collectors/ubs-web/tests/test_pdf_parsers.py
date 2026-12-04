@@ -549,22 +549,29 @@ class TestPortfolioExternalId:
         upstream label format shift, etc.), the parser must raise
         rather than silently inserting a bad row. Exercised through
         the text helper — the assembly happens there, before any PDF
-        content is consulted."""
-        # Synthesize a pathological label_meta where the
-        # portfolio_number is too long. We monkeypatch the label
-        # parser to return it, then assert the assembly raises.
+        content is consulted. The message names each part's length
+        and never its digits: it lands in the load log."""
+        # A label parser patched to return a portfolio_number one
+        # digit too long, which pushes the id to 17 chars. The digit
+        # 9 appears in no length the message prints, so any echo of
+        # the account or portfolio number shows up as a 9.
         bad_meta = {
             "as_of_date": 1735603200,
             "as_of_str": "2024-12-31",
-            "account_number_prefix": "BBB-AAAAAAAA",
-            "portfolio_number": "NNNNN",  # 5 digits, will push total to 17
+            "account_number_prefix": "999-99999999",
+            "portfolio_number": "99999",
         }
         monkeypatch.setattr(
             "soa_positions.parse_label_statement_of_assets",
             lambda label: bad_meta,
         )
-        with pytest.raises(ValueError, match=r"length != 16"):
+        with pytest.raises(ValueError, match=r"length != 16") as exc:
             parse_statement_of_assets_text("", "<doc-token>", "<label>")
+        message = str(exc.value)
+        assert "branch 3, base 8, portfolio 5 digits" in message
+        digits = set(bad_meta["account_number_prefix"]
+                     + bad_meta["portfolio_number"]) - {"-"}
+        assert not digits & set(message), message
 
 
 # ---- Statement-of-assets securities: listed + alternatives --------

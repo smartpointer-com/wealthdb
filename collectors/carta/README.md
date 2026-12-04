@@ -69,7 +69,7 @@ shared by every collector.
 
 | Verb | What it does |
 | --- | --- |
-| `login` | Signs in through the two-step web form and reads the 2FA code from stdin. The session lives in a persistent Camoufox profile. `--check` probes it without a 2FA push. |
+| `login` | Signs in through the two-step web form and reads the 2FA code from stdin. It types the credentials and the code only into a page on Carta's sign-in host. The session lives in a persistent Camoufox profile. `--check` probes it without a 2FA push. |
 | `download` | Walks the internal REST/JSON API with the stored session, GET only. Captures both holding families and the document archive into one bronze run dir. |
 | `load` | Parses bronze into the SQLite silver as event-dated change deltas ([DESIGN.md §5.1](DESIGN.md#51-event-driven-change-deltas-migration-0002)). Idempotent. |
 | `prune` | Reclaims `screenshots/` from complete dumps, whole non-complete dumps, and the `explore` debug dir. |

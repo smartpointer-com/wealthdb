@@ -126,6 +126,17 @@ LOGIN_USERNAME_INPUT = "input#usernameText"
 LOGIN_PASSWORD_INPUT = "input#passwordText"
 LOGIN_SUBMIT_BUTTON = "button#loginText"
 
+# Where F5 may print why it served the sign-in form again, tried in order:
+# login.py reads the first visible match that holds text. These are
+# generic error containers, not confirmed against the page F5 serves
+# after a refusal. The scrubbed DOM that a refusal dumps under
+# --screenshot-dir (`login_<ts>_04_signin_again.html`) confirms them or
+# names the real element.
+LOGIN_ERROR_SELECTORS = (
+    "[role=alert]",
+    '[class*="error" i]',
+)
+
 # ============================================================
 # MFA — Mobile Level 3 wait page
 # ============================================================

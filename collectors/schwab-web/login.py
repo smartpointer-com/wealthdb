@@ -411,10 +411,7 @@ def run_manual(profile_dir: Path,
     password_value = os.environ.get(PASSWORD_ENV) or ""
     will_prefill = bool(login_id_value and password_value)
     if will_prefill:
-        log.info(
-            "will pre-fill form: login_id len=%d, password len=%d",
-            len(login_id_value), len(password_value),
-        )
+        log.info("will pre-fill form: login_id and password set")
     else:
         log.info(
             "creds not in env (login_id=%s, password=%s); skipping pre-fill",
@@ -685,7 +682,7 @@ def _submit_login_form(page) -> str:
     then, ONLY when the form is demonstrably still sitting there
     un-submitted, a single Log In button click. Never more — a gesture
     that may have registered is never repeated blind (the defect class
-    behind schwab-api's lockout incident, DESIGN.md §3.1 there). A gesture
+    that can lock a login out: schwab-api DESIGN.md §3.1). A gesture
     that raised may still have gone out, so it counts as made: the wait
     for progress runs after it, and no further candidate is clicked. A
     button that fails a trial click (Playwright's actionability checks,

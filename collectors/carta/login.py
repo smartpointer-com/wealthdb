@@ -34,7 +34,9 @@ CLI surface (shared with the other carta subcommands):
 
 Auth discipline (root AGENTS.md §3): never weaken or skip 2FA, never add a
 --password flag, never lower the profile dir below 0700. The fix for a
-bot-challenge is a better Camoufox profile, never an auth bypass.
+bot-challenge is a better Camoufox profile, never an auth bypass. The
+email, password and 2FA code are typed only into a page on
+`login.app.carta.com`; a form anywhere else stops the sign-in.
 """
 from __future__ import annotations
 
@@ -44,14 +46,18 @@ import os
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 from collectorkit import cli, envfile, launch, redact
 
 log = logging.getLogger("carta.login")
 
 BASE = "https://app.carta.com"
+APP_HOST = "app.carta.com"
 # app.carta.com redirects: authenticated → /investors/individual/<id>/...;
-# unauthenticated → login.app.carta.com/credentials/login/.
+# unauthenticated → login.app.carta.com/credentials/login/. Both sign-in
+# steps and the 2FA challenge are served on that host, and the
+# credentials and the code are typed nowhere else.
 LOGIN_HOST = "login.app.carta.com"
 
 # Canonical login-id env first, the alias second: read CARTA_USERNAME,
@@ -122,6 +128,27 @@ def page_summary(page) -> str:
         return f"Current URL: {page.url} (page inspection failed: {exc!r})"
 
 
+def _host(url: str) -> str:
+    """The host of `url`, lower-cased; empty when it has none or does
+    not parse."""
+    try:
+        return urlparse(url).hostname or ""
+    except ValueError:
+        return ""
+
+
+def require_login_host(page, what: str) -> None:
+    """Raise RuntimeError unless `page` is on Carta's sign-in host itself,
+    matched exactly: a URL that only names the host in its path or query
+    is another site. The form is filled through the page's main frame,
+    whose URL is the page's, so `what` is typed into no form elsewhere."""
+    host = _host(page.url)
+    if host != LOGIN_HOST:
+        raise RuntimeError(
+            f"the sign-in form showed on {host or 'a page with no host'}, "
+            f"not on Carta's sign-in host {LOGIN_HOST}; no {what} typed")
+
+
 def on_signin(page) -> bool:
     """True if `page` shows Carta's sign-in: the Cloudflare-fronted login
     host, a login path, or a login form."""
@@ -133,11 +160,14 @@ def on_signin(page) -> bool:
 
 
 def is_authenticated(page) -> bool:
-    """True if `page` is currently on the authenticated app: an
-    app.carta.com URL that is not the sign-in. Carta sends app.carta.com →
-    login.app.carta.com when the session is missing, and →
-    /investors/individual/<id>/portfolio/ when it is valid."""
-    return "app.carta.com" in page.url and not on_signin(page)
+    """True if `page` is currently on the authenticated app: a URL whose
+    host is app.carta.com or one of its subdomains, and that is not the
+    sign-in. Carta sends app.carta.com → login.app.carta.com when the
+    session is missing, and → /investors/individual/<id>/portfolio/ when
+    it is valid."""
+    host = _host(page.url)
+    return ((host == APP_HOST or host.endswith("." + APP_HOST))
+            and not on_signin(page))
 
 
 def probe(page) -> bool | None:
@@ -189,7 +219,8 @@ def run_check(args: argparse.Namespace) -> int:
 def login(page, email: str, password: str) -> None:
     """Drive the headed (Xvfb) Camoufox browser through Carta's login.
     Mutates the persistent context (cookies + storage) in place. Raises
-    RuntimeError on any unrecoverable failure."""
+    RuntimeError on any unrecoverable failure, and before any fill when
+    the form is not on Carta's sign-in host (`require_login_host`)."""
     page.goto(BASE, wait_until="domcontentloaded", timeout=45_000)
 
     # Renewal short-circuit: a still-valid device-trust cookie lands the
@@ -213,6 +244,7 @@ def login(page, email: str, password: str) -> None:
     if page.locator(PWD_SELECTOR).count() == 0:
         # Two-step flow: the email screen precedes the password screen.
         log.info("submitting email (step 1 of 2)")
+        require_login_host(page, "email")
         page.locator(USER_SELECTOR).first.fill(email, timeout=10_000)
         page.locator(EMAIL_NEXT_SELECTOR).first.click(timeout=10_000)
         try:
@@ -225,9 +257,11 @@ def login(page, email: str, password: str) -> None:
             ) from exc
     elif page.locator(USER_SELECTOR).count() > 0:
         # Single-step form: both fields on one screen.
+        require_login_host(page, "email")
         page.locator(USER_SELECTOR).first.fill(email, timeout=10_000)
 
     log.info("filling password + submitting")
+    require_login_host(page, "password")
     page.locator(PWD_SELECTOR).first.fill(password, timeout=10_000)
     page.locator(LOGIN_BTN_SELECTOR).first.click(timeout=10_000)
 
@@ -253,6 +287,7 @@ def login(page, email: str, password: str) -> None:
         log.warning("2FA code is %d chars — expected 6 digits, "
                     "submitting anyway", len(code))
 
+    require_login_host(page, "2FA code")
     page.locator(CODE_2FA_SELECTOR).first.fill(code, timeout=10_000)
 
     # Tick "remember this device" (#enable-bypass) so future logins skip the
@@ -295,7 +330,7 @@ def login(page, email: str, password: str) -> None:
             f"code). {page_summary(page)}"
         ) from exc
 
-    log.info("login successful — landed on %s", page.url.split("?")[0])
+    log.info("login successful — landed on %s", _host(page.url))
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:

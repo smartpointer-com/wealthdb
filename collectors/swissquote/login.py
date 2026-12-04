@@ -26,6 +26,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import NoReturn
 
 import landmarks as sq  # local module: DOM landmarks + URL constants
 
@@ -218,6 +219,84 @@ def _mfa_page_shows(page) -> bool:
         return False
 
 
+def _time_origin(page) -> float | None:
+    """The current document's `performance.timeOrigin`. Each new document
+    sets its own; a hash or history change keeps it. A read; None when the
+    page cannot answer (it is navigating)."""
+    try:
+        return page.evaluate("performance.timeOrigin")
+    except Exception:  # noqa: BLE001 - the next tick looks again
+        return None
+
+
+def _sign_in_form_again(page, url: str, form_origin: float | None) -> bool:
+    """Whether F5 has served its sign-in form again. All of these hold:
+
+    - `url` holds F5_AUTH_PATH;
+    - the document is new: its time origin is not `form_origin`, the one
+      the credentials were submitted from;
+    - its password input shows, and it is empty.
+
+    The submitted document never counts, even when its own script empties
+    the password. Without `form_origin` nothing counts, and the wait runs
+    its course. count() and is_visible() do not wait; input_value() waits
+    half a second at most. A page that is navigating is not the form, and
+    the next tick looks again."""
+    if form_origin is None or sq.F5_AUTH_PATH not in url:
+        return False
+    origin = _time_origin(page)
+    if origin is None or origin == form_origin:
+        return False
+    try:
+        field = page.locator(sq.LOGIN_PASSWORD_INPUT)
+        return (field.count() > 0 and field.is_visible()
+                and field.input_value(timeout=500) == "")
+    except Exception:  # noqa: BLE001 - the next tick looks again
+        return False
+
+
+def _sign_in_error_text(page) -> str | None:
+    """F5's own words for why the sign-in form shows again: the text of
+    the first visible match of sq.LOGIN_ERROR_SELECTORS that holds any,
+    as shown. None when no match shows text."""
+    for selector in sq.LOGIN_ERROR_SELECTORS:
+        matches = page.locator(selector)
+        try:
+            n = matches.count()
+        except Exception:  # noqa: BLE001 - a navigating page shows none
+            continue
+        for i in range(n):
+            try:
+                match = matches.nth(i)
+                text = (match.inner_text(timeout=1000).strip()
+                        if match.is_visible() else "")
+            except Exception:  # noqa: BLE001 - an element that went away
+                continue
+            if text:
+                return text
+    return None
+
+
+def _stop_on_sign_in_form(page, args: argparse.Namespace, ts: str, *,
+                          secrets: tuple[str, ...]) -> NoReturn:
+    """Stop the run on a sign-in form F5 served again, with F5's own error
+    text when the page shows one. The screenshot and the scrubbed DOM
+    land in args.screenshot_dir when it is set."""
+    name = f"login_{ts}_04_signin_again"
+    screenshot(page, args.screenshot_dir, name)
+    _dump_html(page, args.screenshot_dir, name, secrets=secrets)
+    text = _sign_in_error_text(page)
+    if text:
+        text = debugcap.secret_redactor(*secrets)(text)
+        msg = f"Swissquote showed its sign-in form again: {text}"
+    else:
+        msg = ("Swissquote showed its sign-in form again (credentials "
+               "refused, or the sign-in expired).")
+    if args.screenshot_dir:
+        msg += f"\nScreenshot and page HTML: {args.screenshot_dir}"
+    raise SystemExit(msg)
+
+
 def new_context(p, *, storage_state: Path | None,
                 accept_downloads: bool = False):
     """Construct a Chromium browser + context with the standard knobs,
@@ -350,7 +429,8 @@ def _probe_session(args: argparse.Namespace) -> int:
 
 
 def _await_approval(page, args: argparse.Namespace, ts: str, *,
-                    announced: bool) -> None:
+                    announced: bool, secrets: tuple[str, ...],
+                    form_origin: float | None) -> None:
     """Wait for the push's approval, then for the post-auth landing URL,
     or stop the run when args.mfa_timeout passes first. `announced` says
     whether the first look found the MFA page and printed its operation
@@ -373,6 +453,12 @@ def _await_approval(page, args: argparse.Namespace, ts: str, *,
     No endpoint holds the request open until approval, so there is no
     long poll to ride; instant detection would mean reading the short
     poll's response body — see landmarks.py.
+
+    REFUSAL — F5 answers refused credentials, and a sign-in that expired
+    under the backstop's goto, by serving its sign-in form again in a new
+    document (`form_origin` is the submitted one's time origin). That
+    stops the run at once with F5's error text (`_stop_on_sign_in_form`);
+    `secrets` are masked in the DOM it dumps.
     """
     deadline = time.monotonic() + args.mfa_timeout
     last_logged_url = None
@@ -411,6 +497,8 @@ def _await_approval(page, args: argparse.Namespace, ts: str, *,
                 "answer the question, then re-run login.py.\n"
                 f"Stuck at: {url}"
             )
+        if _sign_in_form_again(page, url, form_origin):
+            _stop_on_sign_in_form(page, args, ts, secrets=secrets)
         if not sq.is_mfa_url(url):
             # A transient F5 redirect between the MFA page and the
             # post-auth URL; keep watching.
@@ -496,16 +584,19 @@ def login(args: argparse.Namespace) -> int:
             log.info("Filling credentials")
             page.locator(sq.LOGIN_USERNAME_INPUT).fill(username)
             page.locator(sq.LOGIN_PASSWORD_INPUT).fill(password)
+            # The submitted document's time origin: a form F5 serves again
+            # comes in a new document (`_sign_in_form_again`).
+            form_origin = _time_origin(page)
             page.locator(sq.LOGIN_SUBMIT_BUTTON).click()
 
             # After credentials are submitted, F5 either:
             #   (a) shows the MFA wait page (happy path, push to phone)
             #   (b) skips MFA on a recently-trusted device fingerprint
-            #   (c) shows an inline error (wrong password etc.)
+            #   (c) serves the sign-in form again (wrong password etc.)
             # Branches (a) and (b) both end at the post-auth landing
             # URL — THAT positive landmark is the awaited
-            # "logged in" signal. Branch (c) stays at /my.policy
-            # forever, and the wait times out cleanly.
+            # "logged in" signal. Branch (c) stays at /my.policy, and
+            # the wait stops on it with F5's error text.
             #
             # Print the operation code if the MFA page renders within
             # five seconds. A page that renders later has its code
@@ -531,7 +622,9 @@ def login(args: argparse.Namespace) -> int:
                     "No MFA page within 5s; waiting for the post-auth "
                     "landing URL (a later MFA page prints its code)."
                 )
-            _await_approval(page, args, ts, announced=announced)
+            _await_approval(page, args, ts, announced=announced,
+                            secrets=(username, password),
+                            form_origin=form_origin)
 
             # After the wait fires, give the SPA a beat to settle —
             # F5 may issue follow-up redirects and additional cookies

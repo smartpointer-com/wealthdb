@@ -3409,10 +3409,7 @@ def run_oneshot(args):
             USERNAME_ENVS[0], PASSWORD_ENVS[0],
         )
         return 2
-    log.info(
-        "creds loaded: %s (len=%d), %s (len=%d)",
-        USERNAME_ENVS[0], len(username), PASSWORD_ENVS[0], len(password),
-    )
+    log.info("creds loaded: %s and %s set", USERNAME_ENVS[0], PASSWORD_ENVS[0])
     with open_camoufox_context(args.profile_dir, args.trace) as context:
         try:
             page = open_page(context)

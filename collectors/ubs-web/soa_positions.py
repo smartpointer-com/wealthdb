@@ -119,17 +119,16 @@ def psn_portfolio_external_id(meta: dict, portfolio_no: str | None = None
     id joins to PSN's `portfolios.portfolio_external_id` directly. Gold
     joins on it, and an id of the wrong length would silently
     double-count every position, so a length drift raises here with the
-    printed parts in the message.
+    length of each part in the message.
     """
     branch, base = meta["account_number_prefix"].split("-", 1)
     portfolio_no = portfolio_no or meta["portfolio_number"]
     psn_portfolio = f"{branch.zfill(4)}{base.zfill(8)}{portfolio_no.zfill(4)}"
     if len(psn_portfolio) != 16:
         raise ValueError(
-            f"portfolio_external_id length != 16: {psn_portfolio!r} "
-            f"(from acct_no={meta['account_number_prefix']!r}, "
-            f"portfolio_no={portfolio_no!r})"
-        )
+            f"portfolio_external_id length != 16: {len(psn_portfolio)} "
+            f"(branch {len(branch)}, base {len(base)}, portfolio "
+            f"{len(portfolio_no)} digits; at most 4, 8 and 4)")
     return psn_portfolio
 
 

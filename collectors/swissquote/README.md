@@ -107,6 +107,11 @@ with echo off. Each script's `--help` lists every flag.
   up to `--mfa-timeout` seconds (default 300). Every 60 seconds it
   re-opens the eBanking root as a backstop. If approval has not landed,
   F5 re-issues the push, and `login` prints the new code.
+- **Refused sign-in.** When F5 serves its sign-in form again after the
+  submit, `login` stops at once. It prints F5's own error text when the
+  page shows one. The credentials may be wrong, or the sign-in expired.
+  With `--screenshot-dir`, the screenshot and the scrubbed page HTML go
+  there.
 - **Skipped push.** Swissquote sometimes skips the push for a recently
   seen device fingerprint. `login` then completes at once.
 - **Session state.** The browser context (cookies and localStorage) goes
