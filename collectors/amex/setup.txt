@@ -6,6 +6,6 @@ checks login download
 signin The sign-in is part of every download. On a new computer,
 signin American Express sends a one-time code. Type it in the
 signin terminal when asked. The computer is then remembered.
-then wealthdb-collect amex download --lookback all
-then wealthdb-collect amex load
+then wealthdb collect amex download --lookback all
+then wealthdb collect amex load
 then wealthdb load -a

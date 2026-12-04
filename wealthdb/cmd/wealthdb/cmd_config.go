@@ -152,15 +152,15 @@ func hostCollect(kind, path string, stdin io.Reader, stdout, stderr io.Writer) f
 		return nil
 	}
 	return func(args []string) error {
-		argv := []string{"wealthdb-collect"}
+		argv := []string{"collect"}
 		if ownConfig(path) {
-			argv = []string{"wealthdb", "-c", path, "collect"}
+			argv = []string{"-c", path, "collect"}
 		}
-		bin, err := exec.LookPath(argv[0])
+		bin, err := exec.LookPath("wealthdb")
 		if err != nil {
-			return fmt.Errorf("%s is not on the PATH", argv[0])
+			return fmt.Errorf("wealthdb is not on the PATH")
 		}
-		c := exec.Command(bin, append(argv[1:], args...)...)
+		c := exec.Command(bin, append(argv, args...)...)
 		c.Stdin, c.Stdout, c.Stderr = stdin, stdout, stderr
 		collecting.Store(true)
 		defer collecting.Store(false)

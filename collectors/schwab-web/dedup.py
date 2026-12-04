@@ -3,7 +3,7 @@
 
 Schwab re-renders a statement PDF on **every** download — the same logical
 statement comes back with fresh bytes each run (a new creation timestamp and
-object layout inside the PDF), so the byte-identical `wealthdb-collect dedup`
+object layout inside the PDF), so the byte-identical `wealthdb collect dedup`
 sweep can never collapse them and the `statements/` tree grows one full copy
 per run. This verb reclaims that bloat by collapsing copies that are *parse*-
 equivalent: it parses each statement PDF exactly as `load` does

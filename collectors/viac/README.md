@@ -76,14 +76,14 @@ benefits, a similar Airlock-shaped auth stack).
 
 ```sh
 make build-viac                                           # from the repo root: the image and its base images
-wealthdb-collect viac login --check                       # session alive? exit 0 yes, 1 no, 3 cannot tell; no SMS
-wealthdb-collect viac login                               # mint a session; sends an SMS mTAN
-wealthdb-collect viac download --dry-run                  # walk the JSON endpoints; write nothing
-wealthdb-collect viac download                            # bronze dump; documents from the last ~90 days
-wealthdb-collect viac download --lookback all             # every document in the archive
-wealthdb-collect viac download --no-transaction-documents # skip the per-event receipt PDFs
-wealthdb-collect viac load                                # parse bronze into silver
-wealthdb-collect viac prune --dry-run                     # print what prune would delete
+wealthdb collect viac login --check                       # session alive? exit 0 yes, 1 no, 3 cannot tell; no SMS
+wealthdb collect viac login                               # mint a session; sends an SMS mTAN
+wealthdb collect viac download --dry-run                  # walk the JSON endpoints; write nothing
+wealthdb collect viac download                            # bronze dump; documents from the last ~90 days
+wealthdb collect viac download --lookback all             # every document in the archive
+wealthdb collect viac download --no-transaction-documents # skip the per-event receipt PDFs
+wealthdb collect viac load                                # parse bronze into silver
+wealthdb collect viac prune --dry-run                     # print what prune would delete
 ```
 
 `--lookback` bounds the documents and the transactions. The documents walk

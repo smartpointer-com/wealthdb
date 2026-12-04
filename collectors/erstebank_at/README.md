@@ -93,15 +93,15 @@ ERSTEBANK_AT_USERNAME='...'   # the George user name (Verfügernummer or alias)
 ## Usage
 
 ```
-wealthdb-collect erstebank_at download                  # sign in if needed + REST fetch → bronze (default window ~90 days)
-wealthdb-collect erstebank_at download --lookback all   # full history (the initial backfill)
-wealthdb-collect erstebank_at download --dry-run        # read the rosters only
-wealthdb-collect erstebank_at login --check             # is a session alive? (no push)
-wealthdb-collect erstebank_at vnc-login                 # by-hand sign-in fallback over VNC
-wealthdb-collect erstebank_at load                      # bronze → silver SQLite
-wealthdb-collect erstebank_at load --force              # rebuild the silver from all bronze
+wealthdb collect erstebank_at download                  # sign in if needed + REST fetch → bronze (default window ~90 days)
+wealthdb collect erstebank_at download --lookback all   # full history (the initial backfill)
+wealthdb collect erstebank_at download --dry-run        # read the rosters only
+wealthdb collect erstebank_at login --check             # is a session alive? (no push)
+wealthdb collect erstebank_at vnc-login                 # by-hand sign-in fallback over VNC
+wealthdb collect erstebank_at load                      # bronze → silver SQLite
+wealthdb collect erstebank_at load --force              # rebuild the silver from all bronze
 
-wealthdb-collect erstebank_at explore                   # discovery harness over VNC
+wealthdb collect erstebank_at explore                   # discovery harness over VNC
 ```
 
 `download` types the user name from the env file. It then prints the
@@ -127,7 +127,7 @@ run asks again.
 account data. `prune` reclaims it once it is an hour old:
 
 ```
-wealthdb-collect erstebank_at prune --dry-run
+wealthdb collect erstebank_at prune --dry-run
 ```
 
 ## Output

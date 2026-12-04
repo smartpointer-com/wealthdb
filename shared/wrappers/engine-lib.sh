@@ -290,7 +290,7 @@ _engine_unlock() {
     trap - INT TERM HUP
 }
 
-# engine_status — print, for `wealthdb-collect status`, the container
+# engine_status — print, for `wealthdb collect status`, the container
 # engine this copy runs its collectors in and its state, then each
 # image of the copy's images.lock as fetched or not. It starts nothing:
 # an own engine that does not run lists no images.

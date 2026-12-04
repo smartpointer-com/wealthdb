@@ -6,6 +6,6 @@ session cointracking-profile
 checks login
 signin login asks for the 6-digit code of your authenticator app.
 signin Type it in the terminal. Later sign-ins need no code.
-then wealthdb-collect cointracking download
-then wealthdb-collect cointracking load
+then wealthdb collect cointracking download
+then wealthdb collect cointracking load
 then wealthdb load -a

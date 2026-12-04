@@ -13,7 +13,7 @@
 # The same rule reaches the collectors: their data folder
 # (paths-lib.sh), and through the dispatcher (bin/wealthdb-collect) the
 # words their printed commands start with. No collector prints a bare
-# `wealthdb-collect` command of its own. The launcher's part is in
+# `wealthdb collect` command of its own. The launcher's part is in
 # test_engine_mounts.sh, the setup texts' in test_setup_check.sh, and
 # the servers' in web/test_web.sh and mcp/test_mcp.sh.
 set -uo pipefail
@@ -240,13 +240,13 @@ program=wealthdb -c $TMP/try/wealthdb.cfg
 args=load" "$out"
 [ ! -e "$TMP/try" ] && ok "the dispatcher makes no folder" || bad "the dispatcher made $TMP/try"
 
-echo "no collector prints a bare wealthdb-collect command:"
+echo "no collector prints a bare wealthdb collect command:"
 # A text a collector prints names its command through WEALTHDB_COLLECT,
-# with wealthdb-collect as the fallback. A Python string that holds the
+# with wealthdb collect as the fallback. A Python string that holds the
 # bare word and more is such a text, unless it is a docstring. The
 # fallback itself is the word alone.
 out="$(python3 - "$ROOT/collectors" <<'PY'
-import ast, pathlib, sys
+import ast, pathlib, re, sys
 skip = {"tests", ".venv", "__pycache__"}
 for path in sorted(pathlib.Path(sys.argv[1]).rglob("*.py")):
     if skip & set(path.parts) or path.name.startswith("test_") or path.name == "conftest.py":
@@ -261,18 +261,18 @@ for path in sorted(pathlib.Path(sys.argv[1]).rglob("*.py")):
     for node in ast.walk(tree):
         if (isinstance(node, ast.Constant) and isinstance(node.value, str)
                 and id(node) not in docs
-                and "wealthdb-collect" in node.value and node.value != "wealthdb-collect"):
+                and re.search(r"wealthdb collect\b", node.value) and node.value != "wealthdb collect"):
             print(f"{path.relative_to(sys.argv[1])}:{node.lineno}")
 PY
 )"
 is "no Python text names it bare" "" "$out"
 # A wrapper's text: every line of code that names the command reads the
-# variable. The fleet sweep `wealthdb-collect dedup` is a name in a help
+# variable. The fleet sweep `wealthdb collect dedup` is a name in a help
 # text, never a command of one setup.
 out="$(for w in "$ROOT"/collectors/*/; do
         n="$(basename "$w")"
         [ -f "$w$n" ] || continue
-        grep -n 'wealthdb-collect' "$w$n" | grep -v -e '^[0-9]*:[[:space:]]*#' -e 'WEALTHDB_COLLECT' -e 'wealthdb-collect dedup' |
+        grep -n -E 'wealthdb collect([^a-z]|$)' "$w$n" | grep -v -e '^[0-9]*:[[:space:]]*#' -e 'WEALTHDB_COLLECT' -e 'wealthdb collect dedup' |
             sed "s|^|$n:|"
     done)"
 is "no wrapper text names it bare" "" "$out"

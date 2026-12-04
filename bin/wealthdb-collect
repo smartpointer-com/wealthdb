@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# wealthdb-collect — collect your account data from one bank or broker
+# wealthdb collect — collect your account data from one bank or broker
 #
 # usage:
-#   wealthdb-collect <source> <login|download|load|prune> [flags]
-#   wealthdb-collect dedup [--data-dir <root>] [--source <name>]
-#   wealthdb-collect list
-#   wealthdb-collect status
-#   wealthdb-collect describe <source>...
+#   wealthdb collect <source> <login|download|load|prune> [flags]
+#   wealthdb collect dedup [--data-dir <root>] [--source <name>]
+#   wealthdb collect list
+#   wealthdb collect status
+#   wealthdb collect describe <source>...
 #
 # subcommands:
 #   login      sign in to the source (prompts for 2FA)
@@ -64,7 +64,8 @@
 # to refresh. Widen a download with --lookback (a preset: 1w 4w 3m 6m 1y 2y 5y
 # all; or an ISO date; default ~90 days); reclaim disk afterward with prune
 # (--dry-run first). For a source's own options, run
-# `wealthdb-collect <source> --help`.
+# `wealthdb collect <source> --help`. `wealthdb-collect` is the same
+# command for the default config.
 set -euo pipefail
 
 # Find the repo this script lives in, following symlinks (macOS has no
@@ -117,7 +118,7 @@ case "${1:-}" in
     status)
         # The engine library reads the setting through the engine
         # launcher, as a wrapper does (engine_resolve).
-        _WRAPPER_ROOT="$REPO" NAME=wealthdb-collect
+        _WRAPPER_ROOT="$REPO" NAME="wealthdb collect"
         # shellcheck disable=SC1091
         . "$REPO/shared/wrappers/engine-lib.sh"
         engine_resolve
@@ -129,11 +130,11 @@ case "${1:-}" in
         ;;
     describe)
         shift
-        [[ $# -gt 0 ]] || { echo "usage: wealthdb-collect describe <source>..." >&2; exit 2; }
+        [[ $# -gt 0 ]] || { echo "usage: wealthdb collect describe <source>..." >&2; exit 2; }
         dirs=()
         for name in "$@"; do
             if [[ ! "$name" =~ ^[A-Za-z0-9_-]+$ || ! -f "$COLLECTORS_DIR/$name/collector.py" ]]; then
-                echo "wealthdb-collect: unknown source '$name'." >&2
+                echo "wealthdb collect: unknown source '$name'." >&2
                 exit 2
             fi
             dirs+=("$COLLECTORS_DIR/$name")
@@ -165,7 +166,7 @@ esac
 name="$1"; shift
 wrapper="$COLLECTORS_DIR/$name/$name"
 if [[ ! -x "$wrapper" ]]; then
-    echo "wealthdb-collect: unknown source '$name'." >&2
+    echo "wealthdb collect: unknown source '$name'." >&2
     echo "Available:" >&2
     list_collectors | sed 's/^/  /' >&2
     exit 2

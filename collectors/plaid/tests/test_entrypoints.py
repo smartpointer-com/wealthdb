@@ -84,7 +84,7 @@ def test_link_without_the_keys_says_what_to_set_up(tmp_path):
     result = _wrapper(tmp_path, "link", "--item", "bank")
     assert result.returncode == 78
     assert "PLAID_CLIENT_ID='<client-id>'" in result.stderr
-    assert "Then run: wealthdb-collect plaid link" in result.stderr
+    assert "Then run: wealthdb collect plaid link" in result.stderr
     assert not (tmp_path / "secrets").exists()
 
 
@@ -108,7 +108,7 @@ def test_a_new_production_link_with_no_terminal_ends_before_plaid(tmp_path):
 def test_login_with_no_item_names_link_first(tmp_path):
     result = _wrapper(tmp_path, "login")
     assert result.returncode == 0, result.stderr
-    assert "wealthdb-collect plaid link --item <name>" in result.stderr
+    assert "wealthdb collect plaid link --item <name>" in result.stderr
 
 
 def test_a_setup_of_its_own_names_its_config_in_the_first_step(tmp_path):
@@ -118,7 +118,7 @@ def test_a_setup_of_its_own_names_its_config_in_the_first_step(tmp_path):
     result = _wrapper(tmp_path, "login", WEALTHDB_COLLECT=words)
     assert result.returncode == 0, result.stderr
     assert f"{words} plaid link --item <name>" in result.stderr
-    assert "wealthdb-collect" not in result.stderr
+    assert "wealthdb collect" not in result.stderr
     result = _wrapper(tmp_path, "link", "--item", "bank",
                       WEALTHDB_COLLECT=words, WEALTHDB_PROGRAM="wealthdb -c /x/try/wealthdb.cfg")
     assert result.returncode == 78

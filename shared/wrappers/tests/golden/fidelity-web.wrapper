@@ -546,7 +546,7 @@ fidelity-web: 'login' folds into 'download' — nothing to persist.
 exit: 6
 --- stdout
 --- stderr
-fidelity-web: no session to check: its download signs in each time it runs. Run: wealthdb-collect fidelity-web download
+fidelity-web: no session to check: its download signs in each time it runs. Run: wealthdb collect fidelity-web download
 === download --dry-run --lookback 1w
 --- calls
 docker

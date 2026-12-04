@@ -540,7 +540,7 @@ def main(argv: list[str] | None = None) -> int:
     if not found:
         log.info("no Item tree under %s; nothing to load. Download first: "
                  "%s plaid download", args.bronze_dir,
-                 os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"))
+                 os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"))
         return 0
     status = 0
     for tree in found:

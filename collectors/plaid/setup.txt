@@ -19,9 +19,9 @@ signin through your own Plaid account. Plaid reads your bank and keeps
 signin a copy of the data. SmartPointer AG, which publishes wealthdb,
 signin receives none of it, and wealthdb has no cloud service.
 first No institution is linked yet. Link one first:
-first   wealthdb-collect plaid link --item <name>
-then wealthdb-collect plaid link --item <name>   # Run it once for each bank that is not linked yet.
-then wealthdb-collect plaid download [--item <name>] --lookback all
-then wealthdb-collect plaid load [--item <name>]
+first   wealthdb collect plaid link --item <name>
+then wealthdb collect plaid link --item <name>   # Run it once for each bank that is not linked yet.
+then wealthdb collect plaid download [--item <name>] --lookback all
+then wealthdb collect plaid load [--item <name>]
 then wealthdb config banks   # Adds the bank to the sources wealthdb reads, when it is not there yet.
 then wealthdb load -a

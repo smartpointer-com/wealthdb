@@ -145,7 +145,7 @@ func TestCommandForNamesTheConfig(t *testing.T) {
 	}
 }
 
-// A collect command a message names is `wealthdb-collect` for the
+// A collect command a message names is `wealthdb collect` for the
 // default config, as a bare one acts on the default setup, and
 // `wealthdb -c <config> collect` for any other, with the path quoted as
 // commandFor quotes it.
@@ -153,15 +153,15 @@ func TestCollectForNamesTheConfig(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "/x")
 	t.Setenv("WEALTHDB_CONFIG", "")
 	for _, tc := range []struct{ path, rest, want string }{
-		{"/x/wealthdb.cfg", "viac login", "wealthdb-collect viac login"},
-		{"/x/wealthdb.cfg", "", "wealthdb-collect"},
+		{"/x/wealthdb.cfg", "viac login", "wealthdb collect viac login"},
+		{"/x/wealthdb.cfg", "", "wealthdb collect"},
 		{"/x/try/wealthdb.cfg", "viac login", "wealthdb -c /x/try/wealthdb.cfg collect viac login"},
 		{"/x/try/wealthdb.cfg", "", "wealthdb -c /x/try/wealthdb.cfg collect"},
 		{"/x/my setup/wealthdb.cfg", "plaid link --item first",
 			`wealthdb -c "/x/my setup/wealthdb.cfg" collect plaid link --item first`},
 		{"/x/it's/try.cfg", "viac login", `wealthdb -c "/x/it's/try.cfg" collect viac login`},
 		// No path is the default config.
-		{"", "viac login", "wealthdb-collect viac login"},
+		{"", "viac login", "wealthdb collect viac login"},
 	} {
 		if got := collectFor(tc.path, tc.rest); got != tc.want {
 			t.Errorf("collectFor(%q, %q) = %q, want %q", tc.path, tc.rest, got, tc.want)

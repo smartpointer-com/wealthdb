@@ -756,13 +756,13 @@ their kind, as it hides the deposit accounts by theirs.
 
 - `make build-chase`, then `~/.secrets/chase.env` with `CHASE_USERNAME` /
   `CHASE_PASSWORD` (README, "Quick start").
-- `wealthdb-collect chase download` pre-fills and submits the form, drives
+- `wealthdb collect chase download` pre-fills and submits the form, drives
   2FA **from the terminal**, then scrapes.
-- `wealthdb-collect chase load` parses bronze → silver.
+- `wealthdb collect chase load` parses bronze → silver.
 
 **The challenge selectors are trace-derived** (§A, "Pinned UI controls").
 When Chase moves a control, the CLI drive fails with a message that names
-`vnc-login`. `wealthdb-collect chase vnc-login` is the by-hand fallback.
+`vnc-login`. `wealthdb collect chase vnc-login` is the by-hand fallback.
 `--debug` captures each chase.com frame's DOM and a screenshot at every
 login step into `--screenshot-dir` (the `/debug` mount), so a drifted
 selector can be re-pinned.

@@ -39,7 +39,7 @@ case "$VERB" in
         setup_print_first
         cat >&2 <<EOT
 ecb: no-op: there is no session to mint. To ask the portal for the
-newest rate of the US dollar, run: ${WEALTHDB_COLLECT:-wealthdb-collect} ecb login --check
+newest rate of the US dollar, run: ${WEALTHDB_COLLECT:-wealthdb collect} ecb login --check
 EOT
         ;;
     download) host_run download.py --bronze-dir "$DATA_DIR" ;;

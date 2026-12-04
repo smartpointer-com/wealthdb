@@ -140,7 +140,7 @@ def discover_portfolios(page) -> list[dict]:
     if not is_authenticated(page):
         raise RuntimeError(
             "session unauthenticated; run "
-            f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb-collect')} cointracking login` first"
+            f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb collect')} cointracking login` first"
         )
 
     # Wait for late-JS anchor injection to settle before scraping.

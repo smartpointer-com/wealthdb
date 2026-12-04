@@ -363,7 +363,7 @@ def main(argv: list[str]) -> int:
         capture(page, "10-portfolio")
         if not _authenticated(page):
             log.error("Not authenticated — run `%s equityzen login` first.",
-                      os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"))
+                      os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"))
             return cli.EXIT_NEEDS_PERSON
         stage_bodies: dict[str, dict] = {}
         deal_ids: list[str] = []
@@ -391,7 +391,7 @@ def main(argv: list[str]) -> int:
         if not stage_bodies:
             raise SystemExit(
                 "No getBuyerInvestments responses captured — re-run "
-                f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb-collect')} equityzen explore`.")
+                f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb collect')} equityzen explore`.")
         log.info("total: %d distinct investment(s)", len(deal_ids))
 
         if args.dry_run:

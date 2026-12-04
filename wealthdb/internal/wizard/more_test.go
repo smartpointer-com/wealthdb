@@ -532,7 +532,7 @@ func TestBanksOffersCollectedData(t *testing.T) {
 	h2 := newHarness(t)
 	h2.write(basics+"}\n", 0o600)
 	h2.section = "banks"
-	if out, _ = h2.run(num(t, "plaid"), "chase", ""); !strings.Contains(out, "A bank you linked already keeps its name. To see those names, run:\n\n      wealthdb-collect plaid banks\n\n") ||
+	if out, _ = h2.run(num(t, "plaid"), "chase", ""); !strings.Contains(out, "A bank you linked already keeps its name. To see those names, run:\n\n      wealthdb collect plaid banks\n\n") ||
 		!strings.Contains(out, "Added Plaid (linked banks): chase.\n") {
 		t.Errorf("output:\n%s", out)
 	}

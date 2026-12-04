@@ -20,7 +20,7 @@ Subcommands:
                         Schwab creates by re-rendering each statement
                         on every download: collapse copies that parse
                         identically onto the oldest. Distinct from the
-                        fleet `wealthdb-collect dedup` sweep (which only
+                        fleet `wealthdb collect dedup` sweep (which only
                         hardlinks byte-identical files). Runs in-container
                         (needs the PDF parser). --dry-run prints the
                         evidence report (per-group plan + any divergent
@@ -92,7 +92,7 @@ Subcommands:
                         Schwab creates by re-rendering each statement
                         on every download: collapse copies that parse
                         identically onto the oldest. Distinct from the
-                        fleet `wealthdb-collect dedup` sweep (which only
+                        fleet `wealthdb collect dedup` sweep (which only
                         hardlinks byte-identical files). Runs in-container
                         (needs the PDF parser). --dry-run prints the
                         evidence report (per-group plan + any divergent
@@ -536,7 +536,7 @@ schwab-web: 'login' folds into 'download' — nothing to persist.
 exit: 6
 --- stdout
 --- stderr
-schwab-web: no session to check: its download signs in each time it runs. Run: wealthdb-collect schwab-web download
+schwab-web: no session to check: its download signs in each time it runs. Run: wealthdb collect schwab-web download
 === download --dry-run --lookback 1w
 --- calls
 docker

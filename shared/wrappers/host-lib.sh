@@ -186,7 +186,7 @@ host_make_env() {
     HOST_ENV_PY="$dir/bin/python"
 }
 
-# host_env_status — print, for `wealthdb-collect status`, each collector
+# host_env_status — print, for `wealthdb collect status`, each collector
 # of an installed copy that fetches Python packages, and whether its
 # environment is made. A checkout builds its .venv with make and prints
 # nothing.

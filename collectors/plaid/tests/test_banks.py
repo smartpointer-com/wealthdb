@@ -12,7 +12,7 @@ from test_load import write_run
 @pytest.fixture(autouse=True)
 def default_setup(monkeypatch):
     """The default config: the launcher handed no words of a setup of
-    its own, so a command is printed as `wealthdb-collect`."""
+    its own, so a command is printed as `wealthdb collect`."""
     monkeypatch.delenv("WEALTHDB_COLLECT", raising=False)
 
 
@@ -25,7 +25,7 @@ def test_nothing_linked_names_the_first_link(secrets, tmp_path, capsys):
     assert run(secrets, tmp_path / "plaid", "--sandbox") == 0
     out = capsys.readouterr().out
     assert "No bank is linked through Plaid yet (sandbox)" in out
-    assert "    wealthdb-collect plaid link --item <name> --sandbox\n" in out
+    assert "    wealthdb collect plaid link --item <name> --sandbox\n" in out
 
 
 def test_each_bank_and_where_its_data_stands(secrets, tmp_path, capsys,
@@ -59,9 +59,9 @@ def test_each_bank_and_where_its_data_stands(secrets, tmp_path, capsys,
             "not downloaded yet") in lines
     assert "prod" not in out
     assert ("A sign-in for amex is left open, started 2026-01-02. "
-            "`wealthdb-collect plaid login --sandbox` settles it.") in lines
+            "`wealthdb collect plaid login --sandbox` settles it.") in lines
     assert "as in --item chase." in out
-    assert "    wealthdb-collect plaid login --check --sandbox" in lines
+    assert "    wealthdb collect plaid login --check --sandbox" in lines
     for n in range(1, 5):
         assert access_token(n=n) not in out
 
@@ -87,7 +87,7 @@ def test_a_setup_of_its_own_names_its_config_in_each_command(
             f"`{words} plaid login --sandbox` settles it.") in lines
     assert f"    {words} plaid link --item <name> --sandbox" in lines
     assert f"    {words} plaid login --check --sandbox" in lines
-    assert "wealthdb-collect" not in out
+    assert "wealthdb collect" not in out
 
 
 def test_the_listing_writes_nothing(secrets, tmp_path):

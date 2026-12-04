@@ -85,7 +85,7 @@ host_source_env_file
 
 # plaid_setup_usage — the flags of the verb setup, for its --help.
 plaid_setup_usage() {
-    local collect="${WEALTHDB_COLLECT:-wealthdb-collect}"
+    local collect="${WEALTHDB_COLLECT:-wealthdb collect}"
     cat <<USAGE
 usage: $collect plaid setup --item NAME [--sandbox] [--lookback WINDOW]
            [--sandbox-institution ID] [--require PRODUCT] [--new-link]
@@ -122,7 +122,7 @@ plaid_setup() {
             --lookback) lookback="${2:-}"; shift ;;
             --lookback=*) lookback="${1#*=}" ;;
             -h|--help) plaid_setup_usage; exit 0 ;;
-            *) echo "plaid setup: unknown argument $1 (see: ${WEALTHDB_COLLECT:-wealthdb-collect} plaid --help)" >&2
+            *) echo "plaid setup: unknown argument $1 (see: ${WEALTHDB_COLLECT:-wealthdb collect} plaid --help)" >&2
                exit 2 ;;
         esac
         shift

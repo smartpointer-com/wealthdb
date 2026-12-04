@@ -697,7 +697,7 @@ wrapper_login_folds() {
     setup_check docker "$(setup_secrets_dir "$HOST_SECRETS" "$@")" "$@"
     for a in "$@"; do
         if [[ "$a" == --check ]]; then
-            echo "${NAME}: no session to check: its download signs in each time it runs. Run: ${WEALTHDB_COLLECT:-wealthdb-collect} ${NAME} download" >&2
+            echo "${NAME}: no session to check: its download signs in each time it runs. Run: ${WEALTHDB_COLLECT:-wealthdb collect} ${NAME} download" >&2
             exit 6
         fi
     done
@@ -771,7 +771,7 @@ wrapper_main() {
     done
     # The words a command the collector prints starts with, which the
     # engine launcher sets for a setup of its own. Unset, nothing is
-    # passed, and the collector prints `wealthdb-collect` and `wealthdb`.
+    # passed, and the collector prints `wealthdb collect` and `wealthdb`.
     for v in WEALTHDB_COLLECT WEALTHDB_PROGRAM; do
         if [[ -n "${!v:-}" ]]; then docker_args+=(-e "$v"); fi
     done

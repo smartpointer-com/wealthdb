@@ -45,7 +45,7 @@ case "$VERB" in
 fred: nothing to sign in to. FRED takes an API key, read from FRED_API_KEY
 in the env file of the secrets folder. To test the key, run:
 
-  ${WEALTHDB_COLLECT:-wealthdb-collect} fred login --check
+  ${WEALTHDB_COLLECT:-wealthdb collect} fred login --check
 EOF
         ;;
     download) host_run download.py --bronze-dir "$DATA_DIR" ;;

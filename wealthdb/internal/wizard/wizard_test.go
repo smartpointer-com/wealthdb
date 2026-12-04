@@ -358,7 +358,7 @@ func TestWizardFromNothing(t *testing.T) {
 		"Currency [CHF]: ", // guessed from the locale
 		"Added VIAC.",
 		// The command of a pick stands on a line of its own, set apart.
-		"\n\nTo collect the data of VIAC, run this command when wealthdb config is done:\n\n      wealthdb-collect viac login\n\n" +
+		"\n\nTo collect the data of VIAC, run this command when wealthdb config is done:\n\n      wealthdb collect viac login\n\n" +
 			"wealthdb config lists it again at the end.\n",
 		// A blank line stands before every question, and a title begins a
 		// step, with what it asks below it.
@@ -372,7 +372,7 @@ func TestWizardFromNothing(t *testing.T) {
 	// The run ends with the to-do block, and nothing after it.
 	rule := strings.Repeat("-", 72)
 	block := "\n" + rule + "\nWhat to do now\n\nRun these commands in the terminal, in this order:\n" +
-		"\n  1.  wealthdb-collect viac login\n\n" +
+		"\n  1.  wealthdb collect viac login\n\n" +
 		"      Starts collecting the data of VIAC.\n" +
 		"      It says what it needs first, if anything, and the commands\n" +
 		"      that follow it.\n" +
@@ -558,12 +558,12 @@ func TestBanksIDsAndItems(t *testing.T) {
 		t.Errorf("sources = %v\nwant      %v", got, want)
 	}
 	// A per-item collector's command names the login it starts with.
-	if !strings.Contains(out, "\n      wealthdb-collect plaid setup --item broker\n") {
+	if !strings.Contains(out, "\n      wealthdb collect plaid setup --item broker\n") {
 		t.Errorf("the plaid command does not name the login:\n%s", out)
 	}
 	for _, w := range []string{"Use letters, digits, - and _ only.", "Plaid (linked banks) is in the list already.",
 		"\nPlaid (linked banks)\nIt links one bank at a time. Choose a short name for the bank you want\nto add",
-		"Under that name, this command links\nthe bank and collects its data:\n\n      wealthdb-collect plaid setup --item <name>\n\n",
+		"Under that name, this command links\nthe bank and collects its data:\n\n      wealthdb collect plaid setup --item <name>\n\n",
 		"\n\nName for the bank (Enter to go back): ",
 		"Type one of the numbers or letters on the list.", "Chase (plaid)", "Plaid (linked banks) (broker)",
 		"SVB statement archive (svb-mortgage)"} {
@@ -904,7 +904,7 @@ func TestFXAddedAfterAdd(t *testing.T) {
 // container engine) name the command instead, which goes on where a stop
 // left off.
 func TestGuidedCollect(t *testing.T) {
-	cmd := "\n      wealthdb-collect plaid setup --item first\n"
+	cmd := "\n      wealthdb collect plaid setup --item first\n"
 	offer := "Collect first now? [Y/n]: "
 
 	h := newHarness(t)
@@ -988,7 +988,7 @@ func TestGuidedCollect(t *testing.T) {
 	if out, err = h.run(num(t, "viac"), ""); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "now? [Y/n]") || len(h.collects) != 0 || !strings.Contains(out, "wealthdb-collect viac login") {
+	if strings.Contains(out, "now? [Y/n]") || len(h.collects) != 0 || !strings.Contains(out, "wealthdb collect viac login") {
 		t.Errorf("viac: an offer, or no login command:\n%s", out)
 	}
 }
@@ -1417,10 +1417,10 @@ func TestNextSteps(t *testing.T) {
 	})
 	rule := strings.Repeat("-", 72)
 	want := "\n" + rule + "\nWhat to do now\n\nRun these commands in the terminal, in this order:\n" +
-		"\n  1.  wealthdb-collect ubs-web login\n\n" +
+		"\n  1.  wealthdb collect ubs-web login\n\n" +
 		"      Starts collecting the data of UBS e-banking.\n" +
 		"      It says what it needs first, if anything, and the commands\n      that follow it.\n" +
-		"\n  2.  wealthdb-collect ubs-psn login\n\n" +
+		"\n  2.  wealthdb collect ubs-psn login\n\n" +
 		"      Starts collecting the data of UBS PSN (SFTP files).\n" +
 		"      It says what it needs first, if anything, and the commands\n      that follow it.\n" +
 		"\n  3.  wealthdb load -a\n\n" +
@@ -1455,7 +1455,7 @@ func TestNextSteps(t *testing.T) {
 			t.Errorf("the block lacks %q:\n%s", w, got)
 		}
 	}
-	if strings.Contains(got, "wealthdb-collect") {
+	if strings.Contains(got, "wealthdb collect") {
 		t.Errorf("a collect command names no config:\n%s", got)
 	}
 	if got := ToDo(Palette{}, nil); got != "" {
@@ -1488,7 +1488,7 @@ func TestTheRunEndsWithWhatToDo(t *testing.T) {
 		t.Errorf("leaving the menu is no stop:\n%s", out)
 	}
 	if !strings.Contains(out, "What to do now") || !strings.Contains(out, "\n  1.  wealthdb init\n\n      Creates the database.\n") ||
-		!strings.Contains(out, "\n  2.  wealthdb-collect viac login\n") || !strings.Contains(out, "\n  3.  wealthdb load -a\n") ||
+		!strings.Contains(out, "\n  2.  wealthdb collect viac login\n") || !strings.Contains(out, "\n  3.  wealthdb load -a\n") ||
 		!strings.HasSuffix(out, strings.Repeat("-", 72)+"\n") {
 		t.Errorf("leaving the menu does not end with the to-do block:\n%s", out)
 	}
@@ -1731,7 +1731,7 @@ func TestLoadedSourceTakesNoFeedWithoutData(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, w := range []string{"The ubs source is loaded already, and UBS PSN (SFTP files) has no data yet.",
-		"  wealthdb-collect ubs-psn login", "VIAC                               loaded; the data file of VIAC is missing"} {
+		"  wealthdb collect ubs-psn login", "VIAC                               loaded; the data file of VIAC is missing"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
@@ -1798,7 +1798,7 @@ func TestNoLineIsLabelledQ(t *testing.T) {
 // takes none.
 func TestCommandsNameTheConfig(t *testing.T) {
 	const prog = "wealthdb -c /x/try.cfg"
-	bare := regexp.MustCompile(`wealthdb-collect|wealthdb (init|load|web|mcp|resolve-symbols|categorize|config (is|goes|lists|validate|again))`)
+	bare := regexp.MustCompile(`wealthdb collect|wealthdb (init|load|web|mcp|resolve-symbols|categorize|config (is|goes|lists|validate|again))`)
 	// A sentence wraps where the window ends, so the check reads the
 	// output with every run of white space as one space.
 	check := func(t *testing.T, out string, wants ...string) {
@@ -1898,7 +1898,7 @@ func TestRegisteredFileIsTheOneLoaded(t *testing.T) {
 	if out, err = h.run("n", num(t, "plaid"), "n", "schwab", ""); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "\n      wealthdb-collect plaid setup --item schwab\n") || strings.Contains(out, "Its data is collected already") {
+	if !strings.Contains(out, "\n      wealthdb collect plaid setup --item schwab\n") || strings.Contains(out, "Its data is collected already") {
 		t.Errorf("the next step of the login just named:\n%s", out)
 	}
 }
@@ -2015,7 +2015,7 @@ func TestSetupOfItsOwn(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
 	}
-	if strings.Contains(out, "wealthdb-collect") || strings.Contains(out, "elsewhere") {
+	if strings.Contains(out, "wealthdb collect") || strings.Contains(out, "elsewhere") {
 		t.Errorf("the output names the default setup:\n%s", out)
 	}
 
@@ -2064,7 +2064,7 @@ func TestSetupOfItsOwn(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
 	}
-	if strings.Contains(out, "wealthdb-collect") {
+	if strings.Contains(out, "wealthdb collect") {
 		t.Errorf("a collect command names no config:\n%s", out)
 	}
 }

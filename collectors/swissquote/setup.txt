@@ -6,6 +6,6 @@ var SWISSQUOTE_PASSWORD optional secret <password> Your Swissquote password. Wit
 checks login
 signin login shows an operation number. Check that your phone shows
 signin the same number, then approve the request there.
-then wealthdb-collect swissquote download
-then wealthdb-collect swissquote load
+then wealthdb collect swissquote download
+then wealthdb collect swissquote load
 then wealthdb load -a

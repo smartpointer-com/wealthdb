@@ -394,13 +394,13 @@ wait "$job"; rc=$?
 # The start it left runs on: let it end before the next case.
 for _ in $(seq 50); do [[ -e "$STATE/running" ]] && break; sleep 0.1; done
 
-echo "wealthdb-collect status:"
+echo "wealthdb collect status:"
 mkdir -p "$INST/bin" "$CHK/bin"
 cp "$HERE/../../../bin/wealthdb-collect" "$INST/bin/"
 cp "$HERE/../../../bin/wealthdb-collect" "$CHK/bin/"
 mkdir -p "$NOLOCK/bin"
 cp "$HERE/../../../bin/wealthdb-collect" "$NOLOCK/bin/"
-status() {  # status [ENV...] -- [TREE]: wealthdb-collect status in TREE (the installed copy)
+status() {  # status [ENV...] -- [TREE]: wealthdb collect status in TREE (the installed copy)
     local -a env=()
     while [[ "$1" != -- ]]; do env+=("$1"); shift; done
     shift

@@ -6,6 +6,6 @@ checks login download
 signin login fills in the sign-in for you. Pick Text or Call in the
 signin terminal, then type the code you receive. The computer is
 signin then trusted, so download signs in with no code.
-then wealthdb-collect firstcitizens download --lookback all
-then wealthdb-collect firstcitizens load
+then wealthdb collect firstcitizens download --lookback all
+then wealthdb collect firstcitizens load
 then wealthdb load -a

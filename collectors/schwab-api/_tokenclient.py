@@ -91,6 +91,6 @@ def explain_token_failure(err: Exception) -> str:
             "tokens live 7 days from the last interactive login and cannot "
             "be renewed programmatically.",
             "Fix: mint a new one with "
-            f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb-collect')} schwab-api login`.",
+            f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb collect')} schwab-api login`.",
         ]
     return "\n".join(lines)

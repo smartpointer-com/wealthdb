@@ -153,7 +153,7 @@ def new_session_from_state(
     if state is None:
         raise FileNotFoundError(
             f"state file missing: {state_path}. Run "
-            f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb-collect')} relevate login` first.",
+            f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb collect')} relevate login` first.",
         )
     session = requests.Session()
     session.headers.update({
@@ -885,7 +885,7 @@ def do_download(args: argparse.Namespace) -> int:
         logger.error(
             "session probe failed — run `%s relevate login` "
             "to mint a fresh session.",
-            os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"),
+            os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"),
         )
         return cli.EXIT_NEEDS_PERSON
 

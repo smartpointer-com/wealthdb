@@ -80,7 +80,7 @@ After the sign-ins, the rest needs no one. Their downloads get no
 terminal, so nothing can ask for a code. Then come each downloaded
 collector's load and `wealthdb load -a`. Next, the collectors whose
 download reads gold (refdata, for the wanted list) download and load,
-and `wealthdb load -a` runs again. Then `wealthdb-collect dedup` shares
+and `wealthdb load -a` runs again. Then `wealthdb collect dedup` shares
 the identical files of each collector that loaded. Last, the dashboards
 refresh when they are on and something loaded. One collector's failure
 stops none of the others, and the summary says what happened to each.
@@ -116,7 +116,7 @@ A collector's runtime is set by whether it ships a Dockerfile (the
 | Runtime | Marker | Invocation |
 | --- | --- | --- |
 | **Host venv** | a `requirements.txt`, no Dockerfile — no browser and no container | A wrapper runs the collector's `.py` under its `.venv`. |
-| **Docker** | a Dockerfile + `entrypoint.sh`. The browser-based scrapers run headed inside the container | The wrapper drives `docker run`: `wealthdb-collect <name> {build,login,download,load}`. `prune` runs on the host. |
+| **Docker** | a Dockerfile + `entrypoint.sh`. The browser-based scrapers run headed inside the container | The wrapper drives `docker run`: `wealthdb collect <name> {build,login,download,load}`. `prune` runs on the host. |
 
 Two collectors are **hybrid**, and a `.host-venv` marker tells the
 Makefile to build both halves and to test on the host venv.
@@ -220,7 +220,7 @@ the adapter for the gold interpretation rather than restating it.
 
 A collector lives in `collectors/<name>/`. Its one hard requirement is
 an **executable `collectors/<name>/<name>`** — the wrapper that
-`wealthdb-collect` dispatches to; everything else (Python scripts,
+`wealthdb collect` dispatches to; everything else (Python scripts,
 migrations, Dockerfile, tests) is convention. The closest existing
 collector is usually the best starting point — pick it via the
 archetype table in
@@ -234,7 +234,7 @@ the wrapper, the env file, and the image name.
 
 ```
 collectors/<name>/
-├── <name>                 the wrapper — what wealthdb-collect dispatches to (executable)
+├── <name>                 the wrapper — what wealthdb collect dispatches to (executable)
 ├── setup.txt              what the first sign-in needs: credentials, steps, next commands
 ├── collector.py           the declaration: SPEC, a collectorkit.spec.Collector
 ├── login.py               mints/refreshes the session  (may be a no-op or absent)
@@ -273,7 +273,7 @@ reads it without the collector's own dependencies. This prints one JSON
 object per collector, as `wealthdb refresh` reads them:
 
 ```sh
-wealthdb-collect describe fred amex
+wealthdb collect describe fred amex
 ```
 
 The collectorkit suite checks each declaration against its wrapper's
@@ -282,11 +282,12 @@ checks that the default paths in its scripts are the ones `spec.paths()`
 derives from the name. A collector without a `collector.py` fails that
 suite.
 
-### The wrapper — the `wealthdb-collect` contract
+### The wrapper — the `wealthdb collect` contract
 
-`wealthdb-collect <name> <verb> [flags]` resolves the repo and execs
+`wealthdb collect <name> <verb> [flags]` resolves the repo and execs
 `collectors/<name>/<name> <verb> [flags]` unchanged; a source appears in
-`wealthdb-collect list` when `collectors/<name>/<name>` is executable.
+`wealthdb collect list` when `collectors/<name>/<name>` is executable.
+`wealthdb-collect` is the same command for the default config.
 The wrapper therefore:
 
 - accepts the verbs **`login`**, **`download`**, **`load`**, **`prune`**
@@ -379,7 +380,7 @@ first, before any folder is made or a credential is asked for:
 Every run passes `--pull=never`, so no registry is asked for an image
 of that name. The one fetch of an installed copy names a digest, so
 only the image the release locked can come back.
-`wealthdb-collect <name> build` refuses when a `wealthdb/` base image
+`wealthdb collect <name> build` refuses when a `wealthdb/` base image
 is not local, so no registry is asked for one either.
 
 In a tree of the native engine, a verb that writes silver runs its
@@ -438,8 +439,8 @@ var ACME_BANK_USERNAME required plain <email> The email you sign in with
 var ACME_BANK_PASSWORD required secret <password> Your password
 checks login
 signin Acme Bank sends a code by SMS. Type it in the terminal.
-then wealthdb-collect acme-bank download
-then wealthdb-collect acme-bank load
+then wealthdb collect acme-bank download
+then wealthdb collect acme-bank load
 then wealthdb load -a
 ```
 
@@ -480,7 +481,7 @@ runs before each verb of `checks`, in both wrapper families:
   collector uses 78 for anything else. The instructions give the
   provider steps, the commands that make the folder (`chmod 700`) and
   the file (`chmod 600`), a template of the lines to add, how the
-  sign-in runs, and `Then run: wealthdb-collect <name> <verb>`.
+  sign-in runs, and `Then run: wealthdb collect <name> <verb>`.
 - An env file that `bash -n` rejects is reported as not valid, with
   the fix and without its lines, and the verb stops with 78.
 - An env file that is missing while every variable is optional prints
@@ -499,7 +500,7 @@ runs before each verb of `checks`, in both wrapper families:
   off; `WEALTHDB_SETUP_COLOR=1` or `0` decides them.
 
 A message or a help text names a collector's command as
-`wealthdb-collect <name> <verb>`, never as `./<name>`: the reader's
+`wealthdb collect <name> <verb>`, never as `./<name>`: the reader's
 working directory is not known. A declaration writes its commands for
 the default setup. For a setup of its own they are printed with the
 config: `wealthdb -c <file> collect <name> <verb>`
@@ -521,7 +522,7 @@ collector's code must be declared.
 The same concept wears the same flag, default, and env var on every
 collector — the principle of least surprise, and the one precedent a new
 collector author copies. The **default no-optional-flags path always pulls
-everything**: `wealthdb-collect <source> download` (then `load`) fetches all
+everything**: `wealthdb collect <source> download` (then `load`) fetches all
 documents and all detail with nothing to remember; the `--no-*` flags below
 are the escape, not opt-ins. The canonical spelling per concept:
 
@@ -1073,12 +1074,12 @@ The engine guarantees, for every collector:
 - a whole-dir deletion **rechecks completeness + quiescence immediately
   before `rmtree`**, closing the window between planning and deletion.
 
-**`wealthdb-collect dedup`** (no source) reclaims disk another way. It
+**`wealthdb collect dedup`** (no source) reclaims disk another way. It
 makes byte-identical files share one copy, across the complete, quiescent
 dumps of every collector or of one `--source`, and previews with
 `--dry-run`. No content changes, but a sweep runs after `load`, never
 between `download` and `load`: a containerised load can read a stale
-file-share cache of a swept file. `wealthdb-collect help` describes it.
+file-share cache of a swept file. `wealthdb collect help` describes it.
 
 Load-only collectors have no `<UTC-ts>/` run-dir layout, and the two ship
 **different on-disk shapes** (both user-visible, do not move the data):
@@ -1219,7 +1220,7 @@ answers.
   line. The first start takes about a minute, a later one seconds.
 - **It leaves other Docker work alone.** The wrapper's Docker calls go
   to the engine's own socket. The active Docker context and the ssh
-  config stay as they are. `wealthdb-collect status` says whether it
+  config stay as they are. `wealthdb collect status` says whether it
   runs and which images it holds; `docker --context colima-wealthdb ps`
   shows its containers.
 - **It stops by itself.** A timer inside the machine powers it off

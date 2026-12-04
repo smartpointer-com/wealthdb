@@ -60,7 +60,7 @@ walks only timestamped run dirs, so it would always be empty-handed here.
 A sweeper for the root files is ruled out, because the CSVs are the only
 copy of the source of truth ([AGENTS.md](AGENTS.md) §1–2). So `prune` is
 a **documented no-op**. It explains why and exits 0, because the
-`wealthdb-collect` dispatcher forwards the verb and it must not fail. It
+`wealthdb collect` dispatcher forwards the verb and it must not fail. It
 never touches the CSVs or the silver DB.
 
 ## 2. Bronze: the CSV schema

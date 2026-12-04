@@ -136,21 +136,21 @@ AMEX_PASSWORD='...'
 ## Usage
 
 ```
-wealthdb-collect amex download                    # the whole run: sign in + REST fetch → bronze (~90 days)
-wealthdb-collect amex download --lookback all     # everything the source offers (the initial backfill)
-wealthdb-collect amex download --dry-run          # roster + activity counts; STILL SIGNS IN, exports nothing
-wealthdb-collect amex download --no-documents     # skip the statement PDFs
-wealthdb-collect amex download --fresh            # move device trust aside, forcing the untrusted flow
-wealthdb-collect amex download --format xls       # csv, xls, qfx, qbo (repeatable; default csv+qfx)
+wealthdb collect amex download                    # the whole run: sign in + REST fetch → bronze (~90 days)
+wealthdb collect amex download --lookback all     # everything the source offers (the initial backfill)
+wealthdb collect amex download --dry-run          # roster + activity counts; STILL SIGNS IN, exports nothing
+wealthdb collect amex download --no-documents     # skip the statement PDFs
+wealthdb collect amex download --fresh            # move device trust aside, forcing the untrusted flow
+wealthdb collect amex download --format xls       # csv, xls, qfx, qbo (repeatable; default csv+qfx)
 
-wealthdb-collect amex vnc-login              # the same walk, sign-in by hand over VNC (answers a captcha)
-wealthdb-collect amex login --check          # is this device registered? (profile cookie, no sign-in)
+wealthdb collect amex vnc-login              # the same walk, sign-in by hand over VNC (answers a captcha)
+wealthdb collect amex login --check          # is this device registered? (profile cookie, no sign-in)
 
-wealthdb-collect amex load                   # bronze → silver SQLite
-wealthdb-collect amex load --force           # rebuild silver from all bronze; the old one stays until the new one is complete
+wealthdb collect amex load                   # bronze → silver SQLite
+wealthdb collect amex load --force           # rebuild silver from all bronze; the old one stays until the new one is complete
 
-wealthdb-collect amex prune --dry-run        # preview what prune would reclaim
-wealthdb-collect amex explore                # discovery harness over VNC
+wealthdb collect amex prune --dry-run        # preview what prune would reclaim
+wealthdb collect amex explore                # discovery harness over VNC
 ```
 
 When a passcode does fire, `download` asks for it **in the terminal** and

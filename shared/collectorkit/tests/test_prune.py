@@ -904,7 +904,7 @@ def test_validate_debug_target_refuses_symlink(tmp_path):
 # -v / --verbose
 #
 # Every login/download/load surface takes -v; prune/recompress/dedup did not,
-# so `wealthdb-collect <source> prune -v` died at argparse. It is wired to a
+# so `wealthdb collect <source> prune -v` died at argparse. It is wired to a
 # real decision trace rather than accepted as a no-op: the plan prints only
 # what is deleted or explicitly skipped, so a COMPLETE dump is kept without a
 # word — -v is the only way to see the walk considered it at all.

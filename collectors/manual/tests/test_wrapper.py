@@ -2,7 +2,7 @@
 
 `manual` is load-only: no download.py, no timestamped bronze run-dirs, no
 debug artefacts. It still has to accept the fleet-wide `prune` verb — the
-`wealthdb-collect` dispatcher forwards it — without crashing, as a documented
+`wealthdb collect` dispatcher forwards it — without crashing, as a documented
 no-op, and its `help` must list every verb it accepts. These are pure
 subprocess checks against the bash wrapper; no venv, network, or CSVs are
 touched (`prune`/`help` exit before the wrapper ever reaches the loader).

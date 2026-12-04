@@ -238,7 +238,7 @@ def login(page, email: str, password: str) -> None:
             f"login form did not appear. {page_summary(page)}. Carta may "
             f"be showing a Cloudflare interactive challenge or the markup "
             f"changed — re-run "
-            f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb-collect')} carta explore` to re-map."
+            f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb collect')} carta explore` to re-map."
         ) from exc
 
     if page.locator(PWD_SELECTOR).count() == 0:

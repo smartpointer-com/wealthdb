@@ -55,7 +55,7 @@ in 2023. Two more files may sit in <data-dir>/bronze/: an optional
 signature.txt page-1 guard, and the derived-marks.xlsx performance
 workbook of month-end account values for the months the statements do
 not cover. load searches the folder and every folder below it.
-\`${WEALTHDB_COLLECT:-wealthdb-collect} svb load\` rebuilds the silver DBs from them.
+\`${WEALTHDB_COLLECT:-wealthdb collect} svb load\` rebuilds the silver DBs from them.
 EOF
         exit 0
         ;;

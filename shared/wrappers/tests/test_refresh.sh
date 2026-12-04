@@ -83,7 +83,7 @@ WEALTHDB_COLLECTOR='plaid' WEALTHDB_START='link --item {item}' WEALTHDB_ITEMS='f
 WEALTHDB_COLLECTOR='wanted' WEALTHDB_START='login' WEALTHDB_ITEMS=''
 EOF
 # name, unattended, window, reads_gold, trusted_device: as
-# `wealthdb-collect describe`.
+# `wealthdb collect describe`.
 SPECS="$TMP/specs"
 cat > "$SPECS" <<'EOF'
 ready true "bounded" false false
@@ -133,7 +133,7 @@ has "so is the one whose download signs in" "signs skipped its download signs in
 has "no verdict, with what the check said" "quiet skipped no verdict: quiet: login said its last line" "$out"
 has "the one with no download is loaded" "paper loaded" "$out"
 has "the login to renew is named with its command" \
-    "plaid loaded the login second needs renewing: plaid: login said its last line. Run: wealthdb-collect plaid link --item second" "$out"
+    "plaid loaded the login second needs renewing: plaid: login said its last line. Run: wealthdb collect plaid link --item second" "$out"
 has "the summary names gold, merged twice" "gold loaded (load -a, and again after the collectors that read gold)" "$out"
 has "...and the dashboards" "dashboards refreshed" "$out"
 has "...and dedup" "dedup done for 4 collector(s)" "$out"

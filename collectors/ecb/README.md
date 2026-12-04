@@ -36,12 +36,12 @@ bronze.
 ## Usage
 
 ```sh
-wealthdb-collect ecb login --check                  # ask for the dollar's newest rate
-wealthdb-collect ecb download                       # last ~90 days of every currency (default)
-wealthdb-collect ecb download --lookback all        # the whole history, from 1999
-wealthdb-collect ecb download --currency CHF,USD    # two currencies only
-wealthdb-collect ecb load
-wealthdb-collect ecb prune --dry-run
+wealthdb collect ecb login --check                  # ask for the dollar's newest rate
+wealthdb collect ecb download                       # last ~90 days of every currency (default)
+wealthdb collect ecb download --lookback all        # the whole history, from 1999
+wealthdb collect ecb download --currency CHF,USD    # two currencies only
+wealthdb collect ecb load
+wealthdb collect ecb prune --dry-run
 ```
 
 `download` honours the shared
@@ -90,8 +90,8 @@ and [DESIGN.md §13.2](../../wealthdb/docs/DESIGN.md#132-fx-rate-precedence-amon
 ### Reclaiming disk
 
 ```sh
-wealthdb-collect ecb prune --dry-run   # print the deletion plan, delete nothing
-wealthdb-collect ecb prune             # delete it
+wealthdb collect ecb prune --dry-run   # print the deletion plan, delete nothing
+wealthdb collect ecb prune             # delete it
 ```
 
 `prune` works within the

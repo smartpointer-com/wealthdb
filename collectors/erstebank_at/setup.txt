@@ -6,6 +6,6 @@ docs Setup
 signin The sign-in is part of every download that finds no live session.
 signin Approve the push in the George app or George ID. Check that it
 signin shows the same code as the terminal. There is nothing to type.
-then wealthdb-collect erstebank_at download --lookback all
-then wealthdb-collect erstebank_at load
+then wealthdb collect erstebank_at download --lookback all
+then wealthdb collect erstebank_at load
 then wealthdb load -a

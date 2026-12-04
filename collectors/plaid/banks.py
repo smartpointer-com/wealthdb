@@ -93,9 +93,9 @@ def state(data_dir: Path, name: str) -> str:
 def report(secrets_dir: Path, data_dir: Path, environment: str) -> int:
     linked = items.of_environment(secrets_dir, environment)
     sandbox = " --sandbox" if environment == "sandbox" else ""
-    # The words a command to run starts with: `wealthdb-collect`, or the
+    # The words a command to run starts with: `wealthdb collect`, or the
     # ones the launcher hands a setup of its own.
-    collect = os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect")
+    collect = os.environ.get("WEALTHDB_COLLECT", "wealthdb collect")
     if not linked:
         say(f"No bank is linked through Plaid yet ({environment}). Link one:")
         say()

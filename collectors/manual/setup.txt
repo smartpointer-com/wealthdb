@@ -4,5 +4,5 @@ first Nothing to sign in to. Put positions.csv and valuations.csv in
 first the data folder, $XDG_DATA_HOME/wealthdb/manual by default.
 first collectors/manual/examples holds a skeleton to copy.
 docs Layout
-then wealthdb-collect manual load
+then wealthdb collect manual load
 then wealthdb load -a

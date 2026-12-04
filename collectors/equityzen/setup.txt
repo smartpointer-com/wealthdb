@@ -7,6 +7,6 @@ checks login
 signin login fills in the EquityZen sign-in for you, then asks for
 signin the 6-digit code of your authenticator app. Type it in the
 signin terminal.
-then wealthdb-collect equityzen download
-then wealthdb-collect equityzen load
+then wealthdb collect equityzen download
+then wealthdb collect equityzen load
 then wealthdb load -a

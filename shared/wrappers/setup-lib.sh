@@ -26,7 +26,7 @@
 # value.
 #
 # A declaration writes each command for the default setup:
-# `wealthdb-collect <name> <verb>` and `wealthdb <command>`. A command is
+# `wealthdb collect <name> <verb>` and `wealthdb <command>`. A command is
 # printed with the words the engine launcher hands a setup of its own in
 # place of its first word: WEALTHDB_COLLECT (`wealthdb -c CFG collect`)
 # and WEALTHDB_PROGRAM (`wealthdb -c CFG`). With neither set, it is
@@ -584,7 +584,7 @@ _setup_then_after() {
     _S_REST=()
     local l
     for l in ${_S_THEN[@]+"${_S_THEN[@]}"}; do
-        if [[ "$l" == "wealthdb-collect $NAME $1" || "$l" == "wealthdb-collect $NAME $1 "* ]]; then
+        if [[ "$l" == "wealthdb collect $NAME $1" || "$l" == "wealthdb collect $NAME $1 "* ]]; then
             _S_REST=()
             continue
         fi
@@ -610,9 +610,9 @@ _setup_item_of() {
 # `then` line writes it, with the login's name in place of <name> when
 # the run named one, else the bare verb.
 _setup_verb_command() {
-    local l cmd="wealthdb-collect $NAME $1"
+    local l cmd="wealthdb collect $NAME $1"
     for l in ${_S_THEN[@]+"${_S_THEN[@]}"}; do
-        if [[ "$l" == "wealthdb-collect $NAME $1 "* ]]; then
+        if [[ "$l" == "wealthdb collect $NAME $1 "* ]]; then
             _setup_fill "${l%%   # *}"
             cmd="$_S_LINE"
             [[ -n "${_SETUP_ITEM:-}" ]] && cmd="${cmd//<name>/$_SETUP_ITEM}"
@@ -625,11 +625,11 @@ _setup_verb_command() {
 
 # _setup_command CMD — set _S_LINE to the command CMD of a declaration
 # as it is printed. Its first word gives way to the words of this setup:
-# `wealthdb-collect` to WEALTHDB_COLLECT, and `wealthdb` to
+# `wealthdb collect` to WEALTHDB_COLLECT, and `wealthdb` to
 # WEALTHDB_PROGRAM. Unset, the word stays.
 _setup_command() {
     case "$1" in
-        "wealthdb-collect "*) _S_LINE="${WEALTHDB_COLLECT:-wealthdb-collect} ${1#wealthdb-collect }" ;;
+        "wealthdb collect "*) _S_LINE="${WEALTHDB_COLLECT:-wealthdb collect} ${1#wealthdb collect }" ;;
         "wealthdb "*)         _S_LINE="${WEALTHDB_PROGRAM:-wealthdb} ${1#wealthdb }" ;;
         *)                    _S_LINE="$1" ;;
     esac
@@ -637,7 +637,7 @@ _setup_command() {
 
 # _setup_text LINE — set _S_LINE to the text LINE of a declaration as it
 # is printed. An indented line that is one command is printed as a
-# command (_setup_command). In any other line, each `wealthdb-collect`
+# command (_setup_command). In any other line, each `wealthdb collect`
 # before a source gives way to WEALTHDB_COLLECT, when that is set. For a
 # setup of its own, `$XDG_DATA_HOME/wealthdb`, the default data root as
 # a text names it, gives way to the setup's folder. The pieces are
@@ -646,15 +646,15 @@ _setup_command() {
 _setup_text() {
     local line="$1" lead out=""
     lead="${line%%[! ]*}"
-    if [[ -n "$lead" && ( "${line#"$lead"}" == "wealthdb "* || "${line#"$lead"}" == "wealthdb-collect "* ) ]]; then
+    if [[ -n "$lead" && "${line#"$lead"}" == "wealthdb "* ]]; then
         _setup_command "${line#"$lead"}"
         _S_LINE="$lead$_S_LINE"
         return 0
     fi
     if [[ -n "${WEALTHDB_COLLECT:-}" ]]; then
-        while [[ "$line" == *"wealthdb-collect "* ]]; do
-            out="$out${line%%wealthdb-collect *}$WEALTHDB_COLLECT "
-            line="${line#*wealthdb-collect }"
+        while [[ "$line" == *"wealthdb collect "* ]]; do
+            out="$out${line%%wealthdb collect *}$WEALTHDB_COLLECT "
+            line="${line#*wealthdb collect }"
         done
         line="$out$line"
     fi
@@ -718,15 +718,15 @@ _setup_step() {
         "wealthdb load"*)
             _S_DOES=("Brings the database of every source into the one database that"
                      "the reports read.") ;;
-        "wealthdb-collect $NAME download"*)
+        "wealthdb collect $NAME download"*)
             _S_DOES=("Fetches the data from the provider and saves the raw files on"
                      "this computer. It changes nothing at the provider.") ;;
-        "wealthdb-collect $NAME load"*)
+        "wealthdb collect $NAME load"*)
             _S_DOES=("Reads the saved files into this source's own database.") ;;
-        "wealthdb-collect $NAME link"*)
+        "wealthdb collect $NAME link"*)
             _S_DOES=("Links one bank: it prints the address of a sign-in page to open"
                      "in a browser.") ;;
-        "wealthdb-collect $NAME login"*)
+        "wealthdb collect $NAME login"*)
             _S_DOES=("Signs in and keeps the session for the downloads.") ;;
     esac
     if [[ "$line" == *"--lookback all"* ]]; then

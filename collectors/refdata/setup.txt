@@ -8,6 +8,6 @@ checks login
 docs finra
 signin There is no sign-in. Every source is public, apart from the
 signin optional finra provider, which takes a credential.
-then wealthdb-collect refdata download
-then wealthdb-collect refdata load
+then wealthdb collect refdata download
+then wealthdb collect refdata load
 then wealthdb load -a

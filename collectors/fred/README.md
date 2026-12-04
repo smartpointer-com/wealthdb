@@ -95,13 +95,13 @@ tenor and basis.
 ## Usage
 
 ```sh
-wealthdb-collect fred download                       # last ~90 days (default)
-wealthdb-collect fred download --lookback 1950-01-01 # each series' whole history
-wealthdb-collect fred download --lookback all        # the last 30 years
-wealthdb-collect fred download --lookback 2010-01-01 # explicit backfill start
-wealthdb-collect fred download --series DEXSZUS,DEXUSEU
-wealthdb-collect fred download --series DGS2,DGS10,DTB3
-wealthdb-collect fred load
+wealthdb collect fred download                       # last ~90 days (default)
+wealthdb collect fred download --lookback 1950-01-01 # each series' whole history
+wealthdb collect fred download --lookback all        # the last 30 years
+wealthdb collect fred download --lookback 2010-01-01 # explicit backfill start
+wealthdb collect fred download --series DEXSZUS,DEXUSEU
+wealthdb collect fred download --series DGS2,DGS10,DTB3
+wealthdb collect fred load
 ```
 
 `download` honours the shared
@@ -130,8 +130,8 @@ nothing.
 ### Reclaiming disk
 
 ```sh
-wealthdb-collect fred prune --dry-run   # print the deletion plan, delete nothing
-wealthdb-collect fred prune             # delete it
+wealthdb collect fred prune --dry-run   # print the deletion plan, delete nothing
+wealthdb collect fred prune             # delete it
 ```
 
 `prune` works within the

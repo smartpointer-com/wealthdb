@@ -67,8 +67,8 @@ skip --sandbox
 provider Ask the provider for access first.
 docs Setup
 signin A code arrives by SMS.
-then wealthdb-collect testcol download
-then wealthdb-collect testcol load
+then wealthdb collect testcol download
+then wealthdb collect testcol load
 EOF
 COMPLETE="TESTCOL_USERNAME='synthetic-user'
 TESTCOL_PASSWORD='$SECRET_MARK'"
@@ -149,8 +149,8 @@ has "no folder: the provider step" "Ask the provider for access first." "$out"
 has "no folder: the README section" "section \"Setup\"" "$out"
 has "no folder: the README, named as it is" "More: $TMP/run-" "$out"
 has "no folder: how the sign-in runs" "A code arrives by SMS." "$out"
-has "no folder: run login again" "Then run: wealthdb-collect testcol login" "$out"
-has "no folder: the next commands" "  1.  wealthdb-collect testcol download" "$out"
+has "no folder: run login again" "Then run: wealthdb collect testcol login" "$out"
+has "no folder: the next commands" "  1.  wealthdb collect testcol download" "$out"
 has "no folder: what a download does" "      Fetches the data from the provider and saves the raw files on" "$out"
 lacks "no folder: the old error is gone" "secrets dir does not exist" "$out"
 
@@ -170,9 +170,9 @@ lacks "the file exists: not made again" "touch " "$out"
 has "the file exists: open it" "open -e $SECRETS/testcol.env" "$out"
 
 out="$(docker_run docker "$DECL" download)"
-has "download is checked too" "Then run: wealthdb-collect testcol download" "$out"
-lacks "the next commands start after download" ".  wealthdb-collect testcol download" "$out"
-has "the next commands: load" "  1.  wealthdb-collect testcol load" "$out"
+has "download is checked too" "Then run: wealthdb collect testcol download" "$out"
+lacks "the next commands start after download" ".  wealthdb collect testcol download" "$out"
+has "the next commands: load" "  1.  wealthdb collect testcol load" "$out"
 
 printf '%s\n' "$COMPLETE" > "$SECRETS/testcol.env"
 out="$(docker_run docker none login)"
@@ -289,7 +289,7 @@ lacks "a folded login's pass flag: not checked" "rc=78" "$out"
 out="$(FOLD=1 docker_run docker "$DECL" login --check --secrets-dir "$TMP/alt2")"
 has "a folded login's --check: a person has to sign in (6), never alive" "rc=6" "$out"
 has "...saying why, and naming the download" \
-    "testcol: no session to check: its download signs in each time it runs. Run: wealthdb-collect testcol download" "$out"
+    "testcol: no session to check: its download signs in each time it runs. Run: wealthdb collect testcol download" "$out"
 lacks "...and no notice" "folded notice" "$out"
 out="$(FOLD=1 docker_run docker "$DECL" login --check)"
 has "a folded login's --check with no credential: the setup check passes a probe over, and it is 6" "rc=6" "$out"
@@ -401,12 +401,12 @@ NEXT_BLOCK="What to do now
 
 Run these commands in the terminal, in this order:
 
-  1.  wealthdb-collect testcol download
+  1.  wealthdb collect testcol download
 
       Fetches the data from the provider and saves the raw files on
       this computer. It changes nothing at the provider.
 
-  2.  wealthdb-collect testcol load
+  2.  wealthdb collect testcol load
 
       Reads the saved files into this source's own database.
 ------------------------------------------------------------------------"
@@ -430,13 +430,13 @@ has "host family: the verb runs" "host verb ran" "$out"
 has_text "host family: the block follows" "$NEXT_BLOCK" "$out"
 # A collector that links one login at a time: its `link` names what
 # follows too, from the commands after its own line.
-sed -e 's|^then wealthdb-collect testcol download$|then wealthdb-collect testcol link --item <name>   # once for each bank\
-then wealthdb-collect testcol download|' "$DECL" > "$TMP/link.txt"
+sed -e 's|^then wealthdb collect testcol download$|then wealthdb collect testcol link --item <name>   # once for each bank\
+then wealthdb collect testcol download|' "$DECL" > "$TMP/link.txt"
 out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$TMP/link.txt" link --item x)"
-has "link: the commands after it" "  1.  wealthdb-collect testcol download" "$out"
+has "link: the commands after it" "  1.  wealthdb collect testcol download" "$out"
 lacks "link: not its own line again" "testcol link --item <name>" "$out"
 out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$TMP/link.txt" login)"
-has_text "login before link: link comes first, its note below it" "  1.  wealthdb-collect testcol link --item <name>
+has_text "login before link: link comes first, its note below it" "  1.  wealthdb collect testcol link --item <name>
 
       Links one bank: it prints the address of a sign-in page to open
       in a browser.
@@ -444,23 +444,23 @@ has_text "login before link: link comes first, its note below it" "  1.  wealthd
 " "$out"
 # An optional part names the login the verb ran with, and goes when it
 # ran with none.
-sed -e 's|^then wealthdb-collect testcol download$|then wealthdb-collect testcol link --item <name>   # once for each bank\
-then wealthdb-collect testcol download [--item <name>] --lookback all|' \
-    -e 's|^then wealthdb-collect testcol load$|then wealthdb-collect testcol load [--item <name>]|' "$DECL" > "$TMP/item.txt"
+sed -e 's|^then wealthdb collect testcol download$|then wealthdb collect testcol link --item <name>   # once for each bank\
+then wealthdb collect testcol download [--item <name>] --lookback all|' \
+    -e 's|^then wealthdb collect testcol load$|then wealthdb collect testcol load [--item <name>]|' "$DECL" > "$TMP/item.txt"
 out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$TMP/item.txt" link --item schwab)"
-has "link --item: download names it" "  1.  wealthdb-collect testcol download --item schwab --lookback all" "$out"
-has "link --item: load names it" "  2.  wealthdb-collect testcol load --item schwab" "$out"
+has "link --item: download names it" "  1.  wealthdb collect testcol download --item schwab --lookback all" "$out"
+has "link --item: load names it" "  2.  wealthdb collect testcol load --item schwab" "$out"
 out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$TMP/item.txt" link --item=chase)"
-has "link --item=: the name too" "  2.  wealthdb-collect testcol load --item chase" "$out"
+has "link --item=: the name too" "  2.  wealthdb collect testcol load --item chase" "$out"
 out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$TMP/item.txt" login)"
-has "no --item: the part goes" "  2.  wealthdb-collect testcol download --lookback all" "$out"
-has "no --item: load alone" "  3.  wealthdb-collect testcol load
+has "no --item: the part goes" "  2.  wealthdb collect testcol download --lookback all" "$out"
+has "no --item: load alone" "  3.  wealthdb collect testcol load
 " "$out"
 lacks "no --item: no bracket is left" "[--item" "$out"
 # Colours, as wealthdb config shows them: only when asked for here, the
 # commands in cyan and what each does dimmed.
 out="$(WEALTHDB_SETUP_NEXT=1 WEALTHDB_SETUP_COLOR=1 docker_run docker "$DECL" login)"
-has "colours: a command in cyan" $'\033[36mwealthdb-collect testcol download\033[0m' "$out"
+has "colours: a command in cyan" $'\033[36mwealthdb collect testcol download\033[0m' "$out"
 has "colours: the title in bold" $'\033[1mWhat to do now\033[0m' "$out"
 lacks "no colours without a terminal" $'\033[' "$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" login)"
 lacks "NO_COLOR: no colours" $'\033[' "$(NO_COLOR= WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" login)"
@@ -471,16 +471,16 @@ rm -f "$SECRETS/testcol.env"
 # A verb that names a login is named back with it.
 sed -i.bak -e 's/^checks .*/checks link login/' "$TMP/item.txt"
 out="$(docker_run docker "$TMP/item.txt" link --item schwab)"
-has "a stopped link names itself with its login" "Then run: wealthdb-collect testcol link --item schwab" "$out"
+has "a stopped link names itself with its login" "Then run: wealthdb collect testcol link --item schwab" "$out"
 out="$(docker_run docker "$TMP/item.txt" link)"
-has "...and with the placeholder when it named none" "Then run: wealthdb-collect testcol link --item <name>" "$out"
+has "...and with the placeholder when it named none" "Then run: wealthdb collect testcol link --item <name>" "$out"
 out="$(docker_run docker "$TMP/item.txt" login)"
-has "a verb with no then line stays bare" "Then run: wealthdb-collect testcol login" "$out"
+has "a verb with no then line stays bare" "Then run: wealthdb collect testcol login" "$out"
 printf "TESTCOL_USERNAME=u\nTESTCOL_PASSWORD='%s\n" "$SECRET_MARK" > "$SECRETS/testcol.env"
 out="$(docker_run docker "$TMP/item.txt" link --item schwab)"
 has "a file that is not valid: exit 78" "rc=78" "$out"
 has "a file that is not valid names the stopped link with its login" \
-    "Then run: wealthdb-collect testcol link --item schwab" "$out"
+    "Then run: wealthdb collect testcol link --item schwab" "$out"
 rm -f "$SECRETS/testcol.env"
 out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" login)"
 has "a login the check stops: exit 78" "rc=78" "$out"
@@ -498,28 +498,28 @@ cat > "$TMP/own.txt" <<'EOF'
 var TESTCOL_USERNAME required plain <email> The email you sign in with
 checks login link
 provider On a new computer, sign in once by hand. Run
-provider   wealthdb-collect testcol vnc-login --mode none
+provider   wealthdb collect testcol vnc-login --mode none
 provider and wealthdb says the rest.
-signin To test the key, run: wealthdb-collect testcol login --check
+signin To test the key, run: wealthdb collect testcol login --check
 signin   wealthdb config banks
 first Put the files in $XDG_DATA_HOME/wealthdb/testcol by default.
-first   wealthdb-collect testcol link --item <name>
-then wealthdb-collect testcol link --item <name>   # wealthdb-collect runs it once for each bank.
-then wealthdb-collect testcol download [--item <name>] --lookback all
-then wealthdb-collect testcol load
+first   wealthdb collect testcol link --item <name>
+then wealthdb collect testcol link --item <name>   # wealthdb collect runs it once for each bank.
+then wealthdb collect testcol download [--item <name>] --lookback all
+then wealthdb collect testcol load
 then wealthdb config banks   # Adds the bank to the sources wealthdb reads.
 then wealthdb load -a
 EOF
 fresh_secrets
 out="$(own docker_run docker "$TMP/own.txt" login)"
 has "the stopped verb is named with the config" "Then run: $OWN collect testcol login" "$out"
-lacks "...and never as the default setup's command" "Then run: wealthdb-collect" "$out"
+lacks "...and never as the default setup's command" "Then run: wealthdb collect" "$out"
 has "a step of the collector carries it" "  1.  $OWN collect testcol link --item <name>" "$out"
 has "...with its flags" "  2.  $OWN collect testcol download --lookback all" "$out"
 has "an engine command carries it" "  4.  $OWN config banks" "$out"
 has "...the load into the one database too" "  5.  $OWN load -a" "$out"
 has "what a step does is still found by its verb" "Reads the saved files into this source's own database." "$out"
-has "a note is text, left as it is" "wealthdb-collect runs it once for each bank." "$out"
+has "a note is text, left as it is" "wealthdb collect runs it once for each bank." "$out"
 has "...the engine command's too" "Adds the bank to the sources wealthdb reads." "$out"
 has "a command indented in a text line carries it" "     $OWN collect testcol vnc-login --mode none" "$out"
 has "a command inside a sentence carries it" "To test the key, run: $OWN collect testcol login --check" "$out"
@@ -553,12 +553,12 @@ has "...and its command carries the config" "testcol:   $OWN collect testcol lin
 out="$(first_lines)"
 has "the default config: a first line as the declaration writes it" \
     'testcol: Put the files in $XDG_DATA_HOME/wealthdb/testcol by default.' "$out"
-has "...its command too" "testcol:   wealthdb-collect testcol link --item <name>" "$out"
+has "...its command too" "testcol:   wealthdb collect testcol link --item <name>" "$out"
 rm -f "$SECRETS/testcol.env"
 out="$(docker_run docker "$TMP/own.txt" login)"
-has "the default config: the stopped verb as the declaration writes it" "Then run: wealthdb-collect testcol login" "$out"
+has "the default config: the stopped verb as the declaration writes it" "Then run: wealthdb collect testcol login" "$out"
 has "...an engine command too" "  5.  wealthdb load -a" "$out"
-has "...and a text line" "To test the key, run: wealthdb-collect testcol login --check" "$out"
+has "...and a text line" "To test the key, run: wealthdb collect testcol login --check" "$out"
 lacks "...and no config anywhere" " -c " "$out"
 # Words with a quote, an & or a backslash reach the text as they are
 # given: a path the launcher puts in double quotes, and one it puts in
@@ -748,7 +748,7 @@ validate() {
                 [[ ${#rest} -le 66 ]] || echo "$kw line over 66 columns"
                 ;;
             then)
-                [[ "$rest" == "wealthdb-collect $name "* || "$rest" == "wealthdb "* ]] ||
+                [[ "$rest" == "wealthdb collect $name "* || "$rest" == "wealthdb "* ]] ||
                     echo "then '$rest' is no wealthdb command"
                 if [[ "$rest" == *"["* || "$rest" == *"]"* ]]; then
                     [[ "$rest" =~ ^[^][]*(\[[^][]*\<name\>[^][]*\][^][]*)+$ ]] ||
@@ -874,7 +874,7 @@ for d in "$REPO"/collectors/*/; do
         for v in $required; do
             has "$name: login names $v" "$v='" "$out"
         done
-        has "$name: login says to run it again" "Then run: wealthdb-collect $name login" "$out"
+        has "$name: login says to run it again" "Then run: wealthdb collect $name login" "$out"
         lacks "$name: no container starts" "  run" "$(cat "$root/stub.log" 2>/dev/null)"
         lacks "$name: no script runs" "python3 ran" "$out"
     else
@@ -891,7 +891,7 @@ for name in plaid manual svb; do
     has "$name: login exits 0" "rc=0" "$out"
     case $name in
         plaid)  has "plaid: login names link as the first step" \
-                    "wealthdb-collect plaid link --item <name>" "$out" ;;
+                    "wealthdb collect plaid link --item <name>" "$out" ;;
         manual) has "manual: login explains the CSVs" "positions.csv" "$out" ;;
         svb)    has "svb: login explains the statement folder" "bronze/" "$out" ;;
     esac
@@ -910,7 +910,7 @@ for name in manual svb curves; do
     has "$name: login prints the declaration's first step" "$name: $first" "$out"
     has "$name: ...to its last line" "$name: $last" "$out"
     has "$name: login ends with what to do now" "What to do now" "$out"
-    has "$name: ...its own load" "wealthdb-collect $name load" "$out"
+    has "$name: ...its own load" "wealthdb collect $name load" "$out"
     has "$name: ...and the load into the one database" "wealthdb load -a" "$out"
     lacks "$name: no script runs" "python3 ran" "$out"
     out="$(fleet_run "$name" "$root" login)"
@@ -946,7 +946,7 @@ for name in manual svb curves refdata fred ubs-psn; do
     out="$(FLEET_NEXT=1 fleet_run "$name" "$root" login)"
     has "$name: login exits 0" "rc=0" "$out"
     has "$name: its text names the command with the config" "wealthdb -c $FLEET_CFG collect $name $verb" "$out"
-    lacks "$name: ...and never the default setup's" "wealthdb-collect $name" "$out"
+    lacks "$name: ...and never the default setup's" "wealthdb collect $name" "$out"
     lacks "$name: no value printed" "$SECRET_MARK" "$out"
 done
 out="$(FLEET_NEXT=1 fleet_run manual "$TMP/own-manual" login)"

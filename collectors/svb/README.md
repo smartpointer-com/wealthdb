@@ -51,7 +51,7 @@ slower because of it; the parse cache replays it after that.
 
 ```sh
 make build-svb                      # create the host venv + the extraction stack
-wealthdb-collect svb load           # rebuild every svb*.db from the PDFs in the data dir
+wealthdb collect svb load           # rebuild every svb*.db from the PDFs in the data dir
 # …or invoke the wrapper directly:
 collectors/svb/svb load
 ```

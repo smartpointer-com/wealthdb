@@ -53,9 +53,9 @@ type Options struct {
 	// one (`wealthdb -c <file>`). Empty: `wealthdb`.
 	Program string
 	// Collect is how every collect command the setup names starts:
-	// `wealthdb-collect`, or `wealthdb -c <file> collect` for a config
+	// `wealthdb collect`, or `wealthdb -c <file> collect` for a config
 	// other than the default one, so that the collector writes into
-	// this setup's data folder. Empty: `wealthdb-collect`.
+	// this setup's data folder. Empty: `wealthdb collect`.
 	Collect string
 	// InContainer says the engine runs in a container, where localhost
 	// is the container itself and not this computer.
@@ -92,7 +92,7 @@ type Actions struct {
 	// A failure the server answered is a *ModelRefused.
 	TestModel func(m config.ModelConfig) (string, error)
 	// Collect runs a collect command on the computer, with the
-	// terminal: args are the words after `wealthdb-collect`. Nil where
+	// terminal: args are the words after `wealthdb collect`. Nil where
 	// the setup cannot run one (the container engine, which holds no
 	// collector): it names the command to run later instead.
 	Collect func(args []string) error
@@ -114,10 +114,10 @@ func (o Options) collect(args string) string {
 }
 
 // collectCommand is the collect command args after collect, how such a
-// command starts for the config a run reads: `wealthdb-collect` when
+// command starts for the config a run reads: `wealthdb collect` when
 // empty.
 func collectCommand(collect, args string) string {
-	return cmp.Or(collect, "wealthdb-collect") + " " + args
+	return cmp.Or(collect, "wealthdb collect") + " " + args
 }
 
 // setup is one run.

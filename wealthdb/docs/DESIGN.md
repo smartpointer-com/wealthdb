@@ -234,7 +234,7 @@ For a setup of its own:
   The path is quoted where a shell needs it.
 
 For the default config, a message names `wealthdb <command>` and
-`wealthdb-collect <collector> <verb>`. The examples in this document
+`wealthdb collect <collector> <verb>`. The examples in this document
 show that form.
 
 A start never takes over the server of another setup. When a server of
@@ -247,8 +247,8 @@ For the host-side commands of a setup of its own, the launcher also
 exports `WEALTHDB_DATA_ROOT` (the config's folder), `WEALTHDB_PROGRAM`
 (`wealthdb -c <file>`) and `WEALTHDB_COLLECT`
 (`wealthdb -c <file> collect`): the words a command they print starts
-with. `web`, `mcp` and `wealthdb-collect` resolve the same rule when
-they are run on their own with `WEALTHDB_CONFIG` set.
+with. The scripts behind `web`, `mcp` and `collect` resolve the same
+rule when they are run on their own with `WEALTHDB_CONFIG` set.
 
 ### 4.3 `wealthdb init`
 
@@ -257,7 +257,7 @@ the config file, applies the schema (§7), and ends with the to-do
 block (§4.9). A gold file that exists already is left as it is, and the
 command still exits 0. The block names `wealthdb config` when no source
 is configured. Otherwise it names the collect command of each source
-with no silver yet (`wealthdb-collect <collector> login`), then
+with no silver yet (`wealthdb collect <collector> login`), then
 `wealthdb load -a`. To start over, delete the file, or rebuild it from silver with
 `wealthdb reload -a` (§9).
 
@@ -279,7 +279,7 @@ empty. The load then prints one line that names them (§6.8).
 
 A source gold has never loaded, none of whose silver files exists, has
 **no data yet**. `load <id>` fails on it and names the collect command
-(`wealthdb-collect <collector> login`). `load -a` prints that line,
+(`wealthdb collect <collector> login`). `load -a` prints that line,
 skips the source and loads the others; it exits 0 when they load. A
 subsource of such a source whose file does not exist is left out of
 the source's first load with the same line.
@@ -737,7 +737,7 @@ once, and offers to drop an entry of the collector that never got
 data. For one more bank it asks the bank's name, the one the
 collector's `--item` flag takes, and offers no default. The entry is
 `${WEALTHDB_DATA_ROOT}/plaid/<item>/<item>.db`, and its collect command
-names the login: `wealthdb-collect plaid setup --item <item>`, the first
+names the login: `wealthdb collect plaid setup --item <item>`, the first
 collection the catalogue states for a collector that links one login at
 a time.
 An svb pick also writes an entry for each of svb's other silvers that
@@ -748,7 +748,7 @@ needs `relationships` (§5.1). A source gold has loaded takes no feed
 without data, since its load reads every feed or none (§4.4): the
 section names the collect command instead, and offers the feed once
 its data is there. After a pick the section prints the collect
-command, `wealthdb-collect <collector> login`, on a line of its own
+command, `wealthdb collect <collector> login`, on a line of its own
 with space around it, and says to run it after the setup; or it offers
 a load when the silver exists already. A collector that collects a
 login in one command, from its sign-in to its silver (Plaid's `setup

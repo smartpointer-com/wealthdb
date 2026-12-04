@@ -228,7 +228,7 @@ def download_documents(cookies, captures, docs_dir, dry_run):
                         "stale for the file endpoints (GraphQL still worked). Re-run "
                         "`%s angellist login` to refresh, then download again. "
                         "(%d written before this.)",
-                        os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"), written)
+                        os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"), written)
             return
         cd = resp.headers.get("content-disposition", "")
         m = re.search(r"filename\*?=(?:UTF-8'')?\"?([^\";]+)\"?", cd)
@@ -306,7 +306,7 @@ def main(argv: list[str]) -> int:
     if not args.cookies.is_file():
         log.error("cookie jar not found: %s — run `%s angellist login` "
                   "first to lift a session.", args.cookies,
-                  os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"))
+                  os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"))
         # --check reads a missing jar as a dead session (1); a download
         # that finds none needs a person to sign in first (6).
         return cli.EXIT_FAILED if args.check else cli.EXIT_NEEDS_PERSON
@@ -428,7 +428,7 @@ def main(argv: list[str]) -> int:
                         log.error("session stale — the portal turned the saved "
                                   "cookie away; re-run `%s angellist login`.",
                                   os.environ.get("WEALTHDB_COLLECT",
-                                                 "wealthdb-collect"))
+                                                 "wealthdb collect"))
                         return cli.EXIT_FAILED
                     log.warning("no verdict: neither an identity nor the login "
                                 "form appeared (landed on %s). No network, a "
@@ -438,7 +438,7 @@ def main(argv: list[str]) -> int:
                     log.error("could not establish identity (no ViewerQuery, "
                               "no slug URL — landed on %s). The session may be "
                               "stale; re-run `%s angellist login`.", page.url,
-                              os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"))
+                              os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"))
                     return cli.EXIT_NEEDS_PERSON
                 user_slug, accounts = m.group(1), [{"slugName": m.group(2)}]
             else:
@@ -570,7 +570,7 @@ def main(argv: list[str]) -> int:
     if not captures:
         log.error("nothing captured — session likely invalid. Re-run "
                   "`%s angellist login`.",
-                  os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"))
+                  os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"))
         return cli.EXIT_NEEDS_PERSON
 
     if args.no_documents:

@@ -4,6 +4,6 @@ checks login
 signin login opens a Firefox window that you see through Screen
 signin Sharing (VNC). Sign in there by hand, with your second step,
 signin then close Firefox. The tool types nothing for you.
-then wealthdb-collect angellist download
-then wealthdb-collect angellist load
+then wealthdb collect angellist download
+then wealthdb collect angellist load
 then wealthdb load -a

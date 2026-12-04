@@ -4,6 +4,6 @@ var RELEVATE_LOGIN required plain <email-or-OASI-number> Your Relevate portal lo
 var RELEVATE_PASSWORD required secret <password> Your Relevate portal password
 checks login
 signin login sends a code by SMS. Type it in the terminal when asked.
-then wealthdb-collect relevate download
-then wealthdb-collect relevate load
+then wealthdb collect relevate download
+then wealthdb collect relevate load
 then wealthdb load -a

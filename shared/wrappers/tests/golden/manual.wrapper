@@ -73,7 +73,7 @@ manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,
 and exits.csv what a position was sold for.
-`wealthdb-collect manual load` checks the files and rebuilds the silver.
+`wealthdb collect manual load` checks the files and rebuilds the silver.
 README.md has the columns and how to keep them.
 === login
 --- calls
@@ -87,7 +87,7 @@ manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,
 and exits.csv what a position was sold for.
-`wealthdb-collect manual load` checks the files and rebuilds the silver.
+`wealthdb collect manual load` checks the files and rebuilds the silver.
 README.md has the columns and how to keep them.
 === prune
 --- calls
@@ -115,7 +115,7 @@ manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,
 and exits.csv what a position was sold for.
-`wealthdb-collect manual load` checks the files and rebuilds the silver.
+`wealthdb collect manual load` checks the files and rebuilds the silver.
 README.md has the columns and how to keep them.
 === download --dry-run --lookback 1w
 --- calls
@@ -129,7 +129,7 @@ manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,
 and exits.csv what a position was sold for.
-`wealthdb-collect manual load` checks the files and rebuilds the silver.
+`wealthdb collect manual load` checks the files and rebuilds the silver.
 README.md has the columns and how to keep them.
 === load --silver-db <TMP>/w-manual/silver/x.db
 --- calls
@@ -187,7 +187,7 @@ manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,
 and exits.csv what a position was sold for.
-`wealthdb-collect manual load` checks the files and rebuilds the silver.
+`wealthdb collect manual load` checks the files and rebuilds the silver.
 README.md has the columns and how to keep them.
 === download --secrets-dir=<TMP>/w-manual/alt-secrets
 --- calls
@@ -201,7 +201,7 @@ manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,
 and exits.csv what a position was sold for.
-`wealthdb-collect manual load` checks the files and rebuilds the silver.
+`wealthdb collect manual load` checks the files and rebuilds the silver.
 README.md has the columns and how to keep them.
 === bogus-verb
 --- calls

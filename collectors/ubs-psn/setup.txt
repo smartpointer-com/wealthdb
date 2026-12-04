@@ -9,7 +9,7 @@ provider RSA key pair named ubs_psn_key in the secrets folder, and
 provider send UBS its .pub half to activate.
 docs Prerequisites
 signin There is no sign-in: the key is the credential. To test it,
-signin run: wealthdb-collect ubs-psn login --check
-then wealthdb-collect ubs-psn download
-then wealthdb-collect ubs-psn load
+signin run: wealthdb collect ubs-psn login --check
+then wealthdb collect ubs-psn download
+then wealthdb collect ubs-psn load
 then wealthdb load -a

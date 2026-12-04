@@ -7,6 +7,6 @@ session carta-profile
 checks login
 signin login fills in the Carta sign-in for you. Carta then asks
 signin for a code. Type it in the terminal when asked.
-then wealthdb-collect carta download
-then wealthdb-collect carta load
+then wealthdb collect carta download
+then wealthdb collect carta load
 then wealthdb load -a

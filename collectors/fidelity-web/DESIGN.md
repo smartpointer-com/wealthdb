@@ -259,7 +259,7 @@ the dump its loadability, and it is distinct from the credential (2)
 and login (3) codes so a nightly summary tells "the session died"
 apart from "a phase quietly died". The propagation chain carries it
 unchanged: `entrypoint.sh` execs python, the wrapper execs `docker
-run`, `wealthdb-collect` execs the wrapper.
+run`, `wealthdb collect` execs the wrapper.
 
 The loader adds guards of its own on the same reasoning. It skips a
 dump whose `status` says it never finished; a dump with no status is
@@ -788,10 +788,10 @@ process.** The sibling-tool "login mints `storageState.json`,
 download reuses it across runs" pattern (UBS, Swissquote) does
 not apply.
 
-`wealthdb-collect fidelity-web download` is a one-shot:
+`wealthdb collect fidelity-web download` is a one-shot:
 
 ```
-wealthdb-collect fidelity-web download [flags]
+wealthdb collect fidelity-web download [flags]
     → docker spawn → Camoufox launch
     → IUA accept (if non-US locale) → signin
     → MFA auto-skip via device-trust cookie, or stdin prompt
@@ -850,7 +850,7 @@ defaults to five minutes (`--mfa-timeout 300`).
 
 ## 7. Login + MFA flow
 
-Default flow (`wealthdb-collect fidelity-web download`), assuming a profile
+Default flow (`wealthdb collect fidelity-web download`), assuming a profile
 dir that already has Akamai trust + Fidelity device-trust
 cookies:
 

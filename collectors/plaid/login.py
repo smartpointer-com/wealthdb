@@ -170,7 +170,7 @@ def check(args: argparse.Namespace, client: plaidapi.Client) -> int:
         say(f"{pending.name}: a sign-in started {pending.created_at} is left "
             f"open; {items.command('login', environment)} settles it")
     if linked:
-        collect = os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect")
+        collect = os.environ.get("WEALTHDB_COLLECT", "wealthdb collect")
         say(f"{items.command(f'{collect} plaid banks', environment)} "
             f"lists the linked banks and where their data stands")
     if not linked or unreadable or any(v is False for v in verdicts):

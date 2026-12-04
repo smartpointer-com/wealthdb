@@ -211,7 +211,7 @@ def _settle_for_individual_id(page, url: str) -> str | None:
         if LOGIN_HOST in settled or "/accounts/login" in settled:
             raise NotSignedIn(
                 "session is not authenticated — run "
-                f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb-collect')} carta login` first")
+                f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb collect')} carta login` first")
         m = re.search(r"/investors/individual/(\d+)/", settled)
         if m:
             return m.group(1)
@@ -250,7 +250,7 @@ def land_and_get_individual_id(page, api: Api) -> str:
         f"could not read the individual id from the landing URL "
         f"({_short(landing)}) or the portfolio routes; the app routing may "
         f"have changed — re-run "
-        f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb-collect')} carta explore`")
+        f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb collect')} carta explore`")
 
 
 def discover_firm_id(api: Api, iid: str) -> tuple[str | None, dict, dict]:
@@ -657,7 +657,7 @@ def run(context, args, bronze_run: bronze.Run, snapshot_at: int,
         raise RuntimeError(
             "could not determine the firm/organization id from "
             "navigation-config or account-switcher; re-run "
-            f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb-collect')} carta explore`")
+            f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb collect')} carta explore`")
     investments = list_investments(api, firm_id, iid)
     log.info("found %d investment entit(ies)", len(investments))
 
@@ -797,7 +797,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
               # argparse reads a % in a help text as a format, so one in
               # the command's words is doubled.
               "from `"
-              + os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect").replace("%", "%%")
+              + os.environ.get("WEALTHDB_COLLECT", "wealthdb collect").replace("%", "%%")
               + " carta explore`, whose HAR / trace / click log land "
               "OUTSIDE bronze under /debug."),
     )

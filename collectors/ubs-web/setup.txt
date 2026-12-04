@@ -7,6 +7,6 @@ checks login
 provider Install the UBS Access App on your phone.
 signin login shows a QR code in the terminal. Scan it with the UBS
 signin Access App.
-then wealthdb-collect ubs-web download
-then wealthdb-collect ubs-web load
+then wealthdb collect ubs-web download
+then wealthdb collect ubs-web load
 then wealthdb load -a

@@ -75,17 +75,14 @@ func commandFor(path, rest string) string {
 }
 
 // collectFor is the collect command rest (a collector and its verb) as
-// it is typed for the config at path: `wealthdb-collect <rest>` for the
+// it is typed for the config at path: `wealthdb collect <rest>` for the
 // default config, else `wealthdb -c <path> collect <rest>`, so that the
 // collector writes into the data folder of the setup the run read
-// (config.DataRoot). A bare `wealthdb-collect` names no config, and
+// (config.DataRoot). A bare `wealthdb collect` names no config, and
 // acts on the default setup. An empty rest gives how every such command
 // starts.
 func collectFor(path, rest string) string {
-	cmd := "wealthdb-collect"
-	if ownConfig(path) {
-		cmd = commandFor(path, "collect")
-	}
+	cmd := commandFor(path, "collect")
 	if rest != "" {
 		cmd += " " + rest
 	}

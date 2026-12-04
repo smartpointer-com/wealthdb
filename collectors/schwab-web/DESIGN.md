@@ -300,7 +300,7 @@ needs no such pass (above).
 
 **Bronze-disk mitigation (`collapse-statements` verb)**: the per-download
 re-render also means the `statements/` tree grows one full PDF copy per
-run, and the byte-identical `wealthdb-collect dedup` sweep can never
+run, and the byte-identical `wealthdb collect dedup` sweep can never
 collapse them (the bytes differ). The `collapse-statements` verb
 hardlinks the copies of one logical statement that parse identically
 onto the oldest copy. It is silver-safe because `load` keys

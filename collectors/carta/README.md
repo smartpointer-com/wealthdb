@@ -92,21 +92,21 @@ make build-carta
 #      CARTA_PASSWORD=password
 
 # 3. Mint the session. Prompts once for the 2FA code on stdin.
-wealthdb-collect carta login
+wealthdb collect carta login
 
 # 4. Pull a bronze dump, then parse it into silver.
-wealthdb-collect carta download
-wealthdb-collect carta load
+wealthdb collect carta download
+wealthdb collect carta load
 ```
 
 Cheaper runs:
 
 ```sh
-wealthdb-collect carta login --check          # exit 0 if the session is valid, 1 if not, 3 if it cannot tell
-wealthdb-collect carta download --dry-run     # list the held entities; write nothing
-wealthdb-collect carta download --no-documents
-wealthdb-collect carta load --force           # rebuild silver from all bronze
-wealthdb-collect carta prune --dry-run        # print what prune would delete
+wealthdb collect carta login --check          # exit 0 if the session is valid, 1 if not, 3 if it cannot tell
+wealthdb collect carta download --dry-run     # list the held entities; write nothing
+wealthdb collect carta download --no-documents
+wealthdb collect carta load --force           # rebuild silver from all bronze
+wealthdb collect carta prune --dry-run        # print what prune would delete
 ```
 
 `download --dry-run` uses the stored session and never signs in.

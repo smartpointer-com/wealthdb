@@ -30,8 +30,7 @@ the template should read this whole file plus the docs it names.
    viewer for explore sessions (macOS Screen Sharing works; any VNC
    client on Linux). Commands below invoke the wrapper directly
    (`collectors/<name>/<name> <verb>`); after `make install`,
-   `wealthdb collect <name> <verb>` is equivalent, and so is
-   `wealthdb-collect <name> <verb>`. Credentials live
+   `wealthdb collect <name> <verb>` is equivalent. Credentials live
    in a file the user creates by hand — `~/.secrets/<name>.env`,
    chmod `0600` — when the agent states the exact variable names at
    the end of scaffolding (explore occasionally adds one later, such

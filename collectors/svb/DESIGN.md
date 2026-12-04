@@ -374,7 +374,7 @@ workbook that fills an interior gap and states each month's flows) into
 build searches it recursively, in relative-path order — then:
 
 ```sh
-wealthdb-collect svb load       # rebuild every svb*.db from <data-dir>/bronze/
+wealthdb collect svb load       # rebuild every svb*.db from <data-dir>/bronze/
 wealthdb reload svb             # re-project each into gold — all three, since
 wealthdb reload svb-deposit     # one build writes all three
 wealthdb reload svb-mortgage

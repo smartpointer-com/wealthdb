@@ -95,21 +95,21 @@ make build-equityzen
 #   EQUITYZEN_PASSWORD='...'
 
 # Mint the session. Prompts once for the TOTP code.
-wealthdb-collect equityzen login
+wealthdb collect equityzen login
 
 # Pull a bronze dump, documents included.
-wealthdb-collect equityzen download
+wealthdb collect equityzen download
 
 # Parse bronze into silver.
-wealthdb-collect equityzen load
+wealthdb collect equityzen load
 ```
 
 Checks that send no TOTP prompt and write no data:
 
 ```sh
-wealthdb-collect equityzen login --check          # exit 0 if the session is valid, 1 if not, 3 if it cannot tell
-wealthdb-collect equityzen download --dry-run     # read the offerings list, write nothing
-wealthdb-collect equityzen prune --dry-run        # print the deletion plan
+wealthdb collect equityzen login --check          # exit 0 if the session is valid, 1 if not, 3 if it cannot tell
+wealthdb collect equityzen download --dry-run     # read the offerings list, write nothing
+wealthdb collect equityzen prune --dry-run        # print the deletion plan
 ```
 
 Other useful flags:

@@ -177,7 +177,7 @@ exit: 0
 --- stdout
 --- stderr
 plaid: No institution is linked yet. Link one first:
-plaid:   wealthdb-collect plaid link --item <name>
+plaid:   wealthdb collect plaid link --item <name>
 === setup
 --- calls
 exit: 2

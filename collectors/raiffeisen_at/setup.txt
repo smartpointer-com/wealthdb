@@ -9,6 +9,6 @@ docs Setup
 signin The sign-in is part of every download. Approve the pushTAN in
 signin the Raiffeisen app. Check that it shows the same code as the
 signin terminal. There is nothing to type.
-then wealthdb-collect raiffeisen_at download --lookback all
-then wealthdb-collect raiffeisen_at load
+then wealthdb collect raiffeisen_at download --lookback all
+then wealthdb collect raiffeisen_at load
 then wealthdb load -a

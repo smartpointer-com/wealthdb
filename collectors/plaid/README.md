@@ -88,20 +88,20 @@ short name for it, such as `bank` or `broker`.
 ## Examples
 
 ```sh
-wealthdb-collect plaid setup --item bank                            # a new bank: link, all history, load
-wealthdb-collect plaid banks                                        # the linked banks, by name
-wealthdb-collect plaid login --check                                # keys and links, at Plaid
-wealthdb-collect plaid link --item bank                             # link a bank or a card
-wealthdb-collect plaid link --item broker --require investments     # link a broker
-wealthdb-collect plaid link --item bank                             # later: renew the link
-wealthdb-collect plaid login                                        # settle a stopped link
-wealthdb-collect plaid download --lookback all                      # first run: all history
-wealthdb-collect plaid download                                     # later: the last ~90 days
-wealthdb-collect plaid download --item broker --dry-run             # what a run would read
-wealthdb-collect plaid download --item broker --refresh             # fetch investments first (opt-in below)
-wealthdb-collect plaid load                                         # every Item into its silver
-wealthdb-collect plaid load --item broker                           # one Item
-wealthdb-collect plaid prune --dry-run                              # what prune would delete
+wealthdb collect plaid setup --item bank                            # a new bank: link, all history, load
+wealthdb collect plaid banks                                        # the linked banks, by name
+wealthdb collect plaid login --check                                # keys and links, at Plaid
+wealthdb collect plaid link --item bank                             # link a bank or a card
+wealthdb collect plaid link --item broker --require investments     # link a broker
+wealthdb collect plaid link --item bank                             # later: renew the link
+wealthdb collect plaid login                                        # settle a stopped link
+wealthdb collect plaid download --lookback all                      # first run: all history
+wealthdb collect plaid download                                     # later: the last ~90 days
+wealthdb collect plaid download --item broker --dry-run             # what a run would read
+wealthdb collect plaid download --item broker --refresh             # fetch investments first (opt-in below)
+wealthdb collect plaid load                                         # every Item into its silver
+wealthdb collect plaid load --item broker                           # one Item
+wealthdb collect plaid prune --dry-run                              # what prune would delete
 ```
 
 `setup` collects a bank for the first time, in one command: it asks for
@@ -123,14 +123,14 @@ needs no real login. Its runs belong in a data dir of their own, never in
 a deployment's:
 
 ```sh
-wealthdb-collect plaid link --item test-bank --sandbox              # sign in as user_good / pass_good
-wealthdb-collect plaid link --item test-platypus --sandbox-institution ins_109508   # no browser
-wealthdb-collect plaid setup --item test-platypus --sandbox --sandbox-institution ins_109508 --data-dir ~/plaid-sandbox
-wealthdb-collect plaid login --check --sandbox
-wealthdb-collect plaid download --sandbox --lookback 2y --data-dir ~/plaid-sandbox
+wealthdb collect plaid link --item test-bank --sandbox              # sign in as user_good / pass_good
+wealthdb collect plaid link --item test-platypus --sandbox-institution ins_109508   # no browser
+wealthdb collect plaid setup --item test-platypus --sandbox --sandbox-institution ins_109508 --data-dir ~/plaid-sandbox
+wealthdb collect plaid login --check --sandbox
+wealthdb collect plaid download --sandbox --lookback 2y --data-dir ~/plaid-sandbox
 ```
 
-`wealthdb-collect plaid <verb> --help` lists the flags of a verb.
+`wealthdb collect plaid <verb> --help` lists the flags of a verb.
 
 ## Set up a Plaid account
 
@@ -184,7 +184,7 @@ only Plaid's test institutions.
 ### 4. Check the keys
 
 ```sh
-wealthdb-collect plaid login --check
+wealthdb collect plaid login --check
 ```
 
 It prints `production: Plaid accepts the app keys` when the Trial plan is
@@ -365,7 +365,7 @@ Plaid has no account for is noted in `run.json` and skipped.
 Plaid fetches the history of a new link in steps, over minutes or hours.
 A run made before it is done notes what was missing and exits with
 status 1. Its log names the command that reads the same window again,
-such as `wealthdb-collect plaid download --item bank --lookback all`.
+such as `wealthdb collect plaid download --item bank --lookback all`.
 
 ## Silver
 
@@ -374,7 +374,7 @@ oldest first. A run older than the newest one loaded, such as one
 restored from a backup, stops its Item. That database stays as it was,
 the other Items load, and `load` exits with status 1. The log names the
 run and the command that rebuilds the Item from all its runs, such as
-`wealthdb-collect plaid load --force --item bank`.
+`wealthdb collect plaid load --force --item bank`.
 
 Its tables:
 

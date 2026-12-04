@@ -6,7 +6,7 @@ provider Ask FRED for a free API key at
 provider   https://fred.stlouisfed.org/docs/api/api_key.html
 docs Usage
 signin There is no sign-in: the key is the credential. To test the
-signin key, run: wealthdb-collect fred login --check
-then wealthdb-collect fred download
-then wealthdb-collect fred load
+signin key, run: wealthdb collect fred login --check
+then wealthdb collect fred download
+then wealthdb collect fred load
 then wealthdb load -a

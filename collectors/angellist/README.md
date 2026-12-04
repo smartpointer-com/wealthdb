@@ -97,23 +97,23 @@ make build-angellist
 #    cookie refreshed. Otherwise stock Firefox opens under VNC: connect,
 #    log in (+2FA), check that the portfolio loads, then CLOSE Firefox.
 #    The cookie is extracted on close. Repeat about monthly.
-wealthdb-collect angellist login
+wealthdb collect angellist login
 #   (already valid) login: existing AngelList session still valid — cookie lifted to
 #   (fresh login)   login: VNC ready on 127.0.0.1:<port>
 #                   login: password (single-use):  <password>
 
 # 3. Pull a fresh bronze dump (headless; ~15s; read-only GraphQL).
-wealthdb-collect angellist download
+wealthdb collect angellist download
 
 # 4. Ingest into the SQLite silver.
-wealthdb-collect angellist load
+wealthdb collect angellist load
 ```
 
 Iterate without a fresh login:
 
 ```sh
-wealthdb-collect angellist download --dry-run    # navigate + capture with the saved cookie, write no bronze
-wealthdb-collect angellist load --force          # rebuild silver from all bronze
+wealthdb collect angellist download --dry-run    # navigate + capture with the saved cookie, write no bronze
+wealthdb collect angellist load --force          # rebuild silver from all bronze
 ```
 
 `download --dry-run` uses the saved cookie and never signs in. It lists
@@ -138,8 +138,8 @@ Bronze lands under `$XDG_DATA_HOME/wealthdb/angellist/`:
 ### Reclaiming disk
 
 ```sh
-wealthdb-collect angellist prune --dry-run   # print the deletion plan, delete nothing
-wealthdb-collect angellist prune             # delete it
+wealthdb collect angellist prune --dry-run   # print the deletion plan, delete nothing
+wealthdb collect angellist prune             # delete it
 ```
 
 `prune` follows the

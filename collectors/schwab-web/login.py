@@ -365,7 +365,7 @@ def run_check(profile_dir: Path, screenshot_dir: Path | None,
                         "session DEAD: %s — run `%s schwab-web download` "
                         "(or `vnc-login`) to mint a new session",
                         url,
-                        os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"),
+                        os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"),
                     )
                     return cli.EXIT_FAILED
                 log.warning("no verdict: %s is neither the signed-in site "
@@ -453,7 +453,7 @@ def run_manual(profile_dir: Path,
                             "CLI-MFA could not complete; re-run download "
                             "for a fresh attempt, or drive the login "
                             "via %s schwab-web vnc-login",
-                            os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"),
+                            os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"),
                         )
                         return 8
                     if verdict == "manual":
@@ -461,7 +461,7 @@ def run_manual(profile_dir: Path,
                             "CLI-MFA path failed; falling back to manual "
                             "drive — open a VNC session (%s schwab-web "
                             "vnc-login) and complete the login by hand",
-                            os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"),
+                            os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"),
                         )
 
             if cli_mfa:
@@ -469,7 +469,7 @@ def run_manual(profile_dir: Path,
                     "waiting for the post-auth landing page (/app/...). "
                     "If anything stalls, open a VNC session "
                     "(%s schwab-web vnc-login) to recover.",
-                    os.environ.get("WEALTHDB_COLLECT", "wealthdb-collect"),
+                    os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"),
                 )
             else:
                 log.info(

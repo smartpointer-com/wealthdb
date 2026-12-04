@@ -4,7 +4,7 @@ load it, and refresh the dashboards.
 
 The collectors are those whose data the config reads, in config order
 (`wealthdb config-env refresh`), or the ones named. Each one's declaration
-(`wealthdb-collect describe`, its collector.py) says what a run of it
+(`wealthdb collect describe`, its collector.py) says what a run of it
 needs:
 
   - no download (svb, manual): it is only loaded;
@@ -26,7 +26,7 @@ can ask for a code. Then each downloaded collector is loaded and `wealthdb
 load -a` merges what changed. The collectors whose download reads gold
 (refdata's wanted list) run after that merge, with a second `load -a`.
 The dashboards refresh last, when they are on and something loaded. One
-collector's failure never stops the others. Then `wealthdb-collect dedup`
+collector's failure never stops the others. Then `wealthdb collect dedup`
 shares the identical files of each collector that loaded. The summary
 names every collector, what happened, and the command for each one
 skipped; a last list names each one that needs a person to sign in
@@ -88,7 +88,7 @@ def program() -> str:
 
 
 def collect_words() -> str:
-    return os.environ.get("WEALTHDB_COLLECT") or "wealthdb-collect"
+    return os.environ.get("WEALTHDB_COLLECT") or "wealthdb collect"
 
 
 # The checks run in sessions of their own, so a check that does not

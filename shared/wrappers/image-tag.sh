@@ -464,7 +464,7 @@ wealthdb_engine_paths() {
 # (`wealthdb -c CFG`) and WEALTHDB_COLLECT before a collector's source
 # and verb (`wealthdb -c CFG collect`). The default config sets neither
 # and removes one it inherited: a reader then prints `wealthdb` and
-# `wealthdb-collect`.
+# `wealthdb collect`.
 wealthdb_export_setup() {
     if [ "$OWN_SETUP" = 1 ]; then
         export WEALTHDB_DATA_ROOT="$DATA_ROOT" WEALTHDB_PROGRAM="$PROGRAM" WEALTHDB_COLLECT="$PROGRAM collect"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `wealthdb-collect describe`: each named collector's declaration
+# `wealthdb collect describe`: each named collector's declaration
 # (collectorkit.spec), one JSON object per line, read with the host's
 # Python and no venv; an unknown or malformed name is a usage error.
 set -uo pipefail

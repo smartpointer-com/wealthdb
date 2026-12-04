@@ -57,7 +57,7 @@ func (g Group) Currency() string {
 // package states its own (Source.Collectors).
 type Collector struct {
 	// Name is the collector's directory under collectors/, the word
-	// after `wealthdb-collect`.
+	// after `wealthdb collect`.
 	Name string
 	// Display is the name a person recognises: the bank's, and the
 	// channel where a bank has two.
@@ -81,12 +81,12 @@ type Collector struct {
 	// Logins is the verb that lists a per-item collector's logins, with
 	// the names its --item flag takes; empty when it has none.
 	Logins string
-	// Start is what follows `wealthdb-collect <name>` in the command
+	// Start is what follows `wealthdb collect <name>` in the command
 	// that starts collecting: the verb and its flags, `{item}` standing
 	// for a per-item login's name. Empty: `login` (StartArgs). A login
 	// whose sign-in lapsed starts there again (`wealthdb refresh`).
 	Start string
-	// Setup is what follows `wealthdb-collect <name>` in the command
+	// Setup is what follows `wealthdb collect <name>` in the command
 	// that collects a login for the first time, from its sign-in to its
 	// silver, and goes on where a stop left off; `{item}` as in Start.
 	// Where data is not collected yet, it is the command the setup names

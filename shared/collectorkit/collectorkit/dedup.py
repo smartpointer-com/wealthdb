@@ -537,7 +537,7 @@ def _collector_subtrees(data_dir: Path, source: str | None):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(
-        prog="wealthdb-collect dedup",
+        prog="wealthdb collect dedup",
         description="Reclaim local disk by sharing byte-identical bronze "
                     "files (hardlink by default; --strategy clone for "
                     "copy-on-write reflinks where the filesystem supports "

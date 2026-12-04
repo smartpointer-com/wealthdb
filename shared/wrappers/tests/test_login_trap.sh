@@ -70,7 +70,7 @@ for wrapper in "${WRAPPERS[@]}"; do
     out="$(run "$wrapper" login 2>&1)"; rc=$?
     [[ $rc -eq 78 ]] && ok "bare login with no credential exits 78" ||
         bad "bare login with no credential exit=$rc"
-    grep -q "Then run: wealthdb-collect $name login" <<<"$out" \
+    grep -q "Then run: wealthdb collect $name login" <<<"$out" \
         && ok "bare login with no credential says what to do" ||
         bad "bare login with no credential: $out"
     started && bad "bare login with no credential started a container" ||

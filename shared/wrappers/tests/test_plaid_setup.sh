@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of `wealthdb-collect plaid setup`, the first collection
+# Behaviour test of `wealthdb collect plaid setup`, the first collection
 # of one bank, with the collector's scripts stood in for:
 #   - a bank not linked yet: link, then download its whole history, then
 #     load it, each by the wrapper's own verb;
@@ -68,7 +68,7 @@ check "link, download, load, in that order" "$(scripts)" "link.py download.py lo
 has_item "link names the bank and the secrets folder" "link.py --secrets-dir $SECRETS --item bank1" "$(cat "$TMP/log")"
 has_item "the download reads the whole history" "download.py --bronze-dir $DATA --secrets-dir $SECRETS --item bank1 --lookback all" "$(cat "$TMP/log")"
 has_item "the load reads the bank's runs" "load.py --bronze-dir $DATA --item bank1" "$(cat "$TMP/log")"
-lacks "no step names the commands that follow it" "1.  wealthdb-collect plaid" "$out"
+lacks "no step names the commands that follow it" "1.  wealthdb collect plaid" "$out"
 
 echo "a bank linked already:"
 out="$(setup --item bank1)"
@@ -107,8 +107,8 @@ echo "help:"
 for flag in --help -h; do
     out="$(setup --item b "$flag")"
     has "$flag: exit 0" "rc=0" "$out"
-    has "...with the flags of setup" "usage: wealthdb-collect plaid setup --item NAME" "$out"
-    has "...and where link's flags are listed" "go to link: wealthdb-collect plaid link --help" "$out"
+    has "...with the flags of setup" "usage: wealthdb collect plaid setup --item NAME" "$out"
+    has "...and where link's flags are listed" "go to link: wealthdb collect plaid link --help" "$out"
     check "...and nothing ran" "$(scripts)" ""
 done
 

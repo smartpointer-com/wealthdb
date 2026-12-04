@@ -184,7 +184,7 @@ func TestConfigThenInitThenStatus(t *testing.T) {
 				named = nil
 			}
 			args := func(rest ...string) []string { return append(slices.Clone(named), rest...) }
-			prog, collect := "wealthdb", "wealthdb-collect"
+			prog, collect := "wealthdb", "wealthdb collect"
 			if tc.own {
 				prog = "wealthdb -c " + shellWord(cfg)
 				collect = prog + " collect"
@@ -239,7 +239,7 @@ func TestConfigThenInitThenStatus(t *testing.T) {
 			if _, errOut, code = run(t, args("load", "viac")...); code == 0 || !strings.Contains(errOut, "viac: "+noData) {
 				t.Errorf("load viac: exit %d, want %q\n%s", code, noData, errOut)
 			}
-			if tc.own == strings.Contains(so.String()+out+errOut, "wealthdb-collect") {
+			if tc.own == strings.Contains(so.String()+out+errOut, "wealthdb collect") {
 				t.Errorf("own setup %v, but the collect commands read:\n%s%s%s", tc.own, so.String(), out, errOut)
 			}
 			// The menu runs now, and leaves the file as it is.
@@ -655,7 +655,7 @@ func TestLoadNamesWhatTheConfigLeavesOut(t *testing.T) {
 				t.Fatalf("load -a: exit %d\n%s%s", code, so, se)
 			}
 			wants := []string{
-				"load: first: no data yet. Run: wealthdb-collect plaid setup --item first\n",
+				"load: first: no data yet. Run: wealthdb collect plaid setup --item first\n",
 				"load: collected, but not in the config, so not loaded: Plaid (linked banks): second, Plaid (linked banks): third\n",
 				"load: to add it, run: wealthdb config banks\n",
 			}

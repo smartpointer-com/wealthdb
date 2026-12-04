@@ -61,7 +61,7 @@ exit: 0
 --- stderr
 ecb: Nothing to set up: the exchange rates are public.
 ecb: no-op: there is no session to mint. To ask the portal for the
-newest rate of the US dollar, run: wealthdb-collect ecb login --check
+newest rate of the US dollar, run: wealthdb collect ecb login --check
 === download
 --- calls
 python3

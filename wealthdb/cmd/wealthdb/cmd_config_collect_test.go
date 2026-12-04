@@ -17,7 +17,7 @@ import (
 )
 
 // The setup's Collect action runs a collect command on the computer: the
-// native engine only, `wealthdb-collect` for the default config and
+// native engine only, `wealthdb collect` for the default config and
 // `wealthdb -c <config> collect` for a setup of its own, with the
 // terminal's streams; a command that fails, or is not on the PATH, is an
 // error.
@@ -28,10 +28,8 @@ func TestHostCollect(t *testing.T) {
 
 	bin := t.TempDir()
 	stub := "#!/bin/sh\necho \"${0##*/} $*\"\nread line && echo \"read $line\"\nexit ${STUB_RC:-0}\n"
-	for _, name := range []string{"wealthdb-collect", "wealthdb"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(stub), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(bin, "wealthdb"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
@@ -41,7 +39,7 @@ func TestHostCollect(t *testing.T) {
 	if err := run([]string{"plaid", "setup", "--item", "chase"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := out.String(); got != "wealthdb-collect plaid setup --item chase\nread typed\n" {
+	if got := out.String(); got != "wealthdb collect plaid setup --item chase\nread typed\n" {
 		t.Errorf("default config: %q", got)
 	}
 
@@ -50,7 +48,7 @@ func TestHostCollect(t *testing.T) {
 	if err := hostCollect(engineNative, config.DefaultPath(), strings.NewReader(""), &out, &out)([]string{"plaid", "setup"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := out.String(); got != "wealthdb-collect plaid setup\n" {
+	if got := out.String(); got != "wealthdb collect plaid setup\n" {
 		t.Errorf("the default config by its path: %q", got)
 	}
 
@@ -68,7 +66,7 @@ func TestHostCollect(t *testing.T) {
 		t.Errorf("a command that fails: %v", err)
 	}
 	t.Setenv("PATH", t.TempDir())
-	if err := run([]string{"plaid"}); err == nil || err.Error() != "wealthdb-collect is not on the PATH" {
+	if err := run([]string{"plaid"}); err == nil || err.Error() != "wealthdb is not on the PATH" {
 		t.Errorf("no collect program: %v", err)
 	}
 }
@@ -80,7 +78,7 @@ func TestHostCollect(t *testing.T) {
 const collectSignalEnv = "WEALTHDB_TEST_COLLECT_SIGNAL"
 
 // interruptDuringCollect watches signals as the setup does, runs the
-// wealthdb-collect on the PATH and prints how it ended, then interrupts
+// wealthdb on the PATH and prints how it ended, then interrupts
 // itself. It returns 0 only when that interrupt does not stop it.
 func interruptDuringCollect() int {
 	stop := stopOnSignal(int(os.Stdin.Fd()), os.Stdout, wizard.Palette{}, "wealthdb config")
@@ -102,7 +100,7 @@ func TestAnInterruptDuringACollectIsTheCommands(t *testing.T) {
 	// The command is interrupted with the setup, as a terminal's Ctrl+C
 	// does, and fails a moment later.
 	stub := "#!/bin/sh\nkill -INT $PPID\nsleep 1\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(bin, "wealthdb-collect"), []byte(stub), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "wealthdb"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^$")

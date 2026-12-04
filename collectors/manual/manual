@@ -52,7 +52,7 @@ manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,
 and exits.csv what a position was sold for.
-\`${WEALTHDB_COLLECT:-wealthdb-collect} manual load\` checks the files and rebuilds the silver.
+\`${WEALTHDB_COLLECT:-wealthdb collect} manual load\` checks the files and rebuilds the silver.
 README.md has the columns and how to keep them.
 EOF
         exit 0

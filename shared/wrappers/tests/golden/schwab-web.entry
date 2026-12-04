@@ -23,7 +23,7 @@ Subcommands:
   collapse-statements
               Collapse re-rendered statement PDFs that parse
               identically onto the oldest copy (reclaims the
-              per-download byte churn the fleet `wealthdb-collect
+              per-download byte churn the fleet `wealthdb collect
               dedup` byte-identical sweep can't). --dry-run prints
               the evidence report first.
   prune       Delete <run>/screenshots/ and stray
@@ -65,7 +65,7 @@ Subcommands:
   collapse-statements
               Collapse re-rendered statement PDFs that parse
               identically onto the oldest copy (reclaims the
-              per-download byte churn the fleet `wealthdb-collect
+              per-download byte churn the fleet `wealthdb collect
               dedup` byte-identical sweep can't). --dry-run prints
               the evidence report first.
   prune       Delete <run>/screenshots/ and stray

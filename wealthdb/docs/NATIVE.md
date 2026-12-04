@@ -251,8 +251,10 @@ DuckDB database. The same data gives the same figures in any time zone.
 
 ## Installing a copy
 
-`make install` links the checkout's two commands into `~/.local/bin`.
-With a prefix it makes a copy that runs without the checkout:
+`make install` links the checkout's `wealthdb` into `~/.local/bin`,
+and `wealthdb-collect` beside it, which is `wealthdb collect` for the
+default config. With a prefix it makes a copy that runs without the
+checkout:
 
 ```sh
 ./configure --engine=native --prefix=/opt/wealthdb
@@ -295,7 +297,7 @@ A collector that runs on the computer has no `.venv` in the copy:
 - The environment is made again when the lock's packages for this
   computer change, or the Python does. A new lock that keeps them keeps
   the environment.
-- `make update-wheels` writes the locks. `wealthdb-collect status`
+- `make update-wheels` writes the locks. `wealthdb collect status`
   lists which environments are made.
 
 On a Mac the copy runs the collectors' containers in an engine of its
@@ -304,7 +306,7 @@ own, which it starts when a collector needs it and which stops when idle
 On Linux it uses the system's Docker. The Debian package recommends
 one and does not require it.
 
-`make uninstall` removes the copy and the two links. In a tree of the
+`make uninstall` removes the copy and both links. In a tree of the
 native engine it first stops both servers, when the command in the bin
 directory is this tree's.
 
