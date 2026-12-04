@@ -33,6 +33,7 @@ module never needs them.
 from __future__ import annotations
 
 import ast
+import contextlib
 import functools
 import gzip
 import hashlib
@@ -438,7 +439,8 @@ def cached(extractor, path, sha256: str, cache_dir) -> Extracted:
         tmp.replace(entry)
     except OSError as exc:
         log.debug("extract-cache: could not write %s: %s", entry, exc)
-        tmp.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
     return extracted
 
 

@@ -39,7 +39,7 @@ class Counter:
 
 def test_put_then_get_from_memory_and_from_disk(tmp_path):
     cache = ParseCache(tmp_path)
-    cache.put(SHA, NS, {"rows": [1, 2]})
+    assert cache.put(SHA, NS, {"rows": [1, 2]}) is True
     assert cache.get(SHA, NS) == {"rows": [1, 2]}
     assert (tmp_path / f"{SHA}.{NS}.json").is_file()
     assert ParseCache(tmp_path).get(SHA, NS) == {"rows": [1, 2]}
@@ -48,14 +48,14 @@ def test_put_then_get_from_memory_and_from_disk(tmp_path):
 
 def test_an_error_result_is_never_stored(tmp_path):
     cache = ParseCache(tmp_path)
-    cache.put(SHA, NS, {"_error": "ValueError()"})
+    assert cache.put(SHA, NS, {"_error": "ValueError()"}) is False
     assert cache.get(SHA, NS) is None
     assert not list(tmp_path.iterdir())
 
 
 def test_no_directory_is_memory_only():
     cache = ParseCache()
-    cache.put(SHA, NS, [1])
+    assert cache.put(SHA, NS, [1]) is False
     assert cache.get(SHA, NS) == [1]
 
 
@@ -68,8 +68,29 @@ def test_unwritable_directory_leaves_memory_only(tmp_path):
     blocker = tmp_path / "file"
     blocker.write_text("x")
     cache = ParseCache(blocker / "cache")
-    cache.put(SHA, NS, [1])
+    assert cache.put(SHA, NS, [1]) is False
     assert cache.get(SHA, NS) == [1]
+
+
+def test_a_directory_that_is_a_file_leaves_memory_only(tmp_path):
+    # The write and the cleanup of its temporary file both fail; neither
+    # stops the load.
+    (tmp_path / "cache").write_text("x")
+    cache = ParseCache(tmp_path / "cache")
+    assert cache.put(SHA, NS, [1]) is False
+    assert cache.get(SHA, NS) == [1]
+
+
+def test_a_failed_write_is_reported_and_kept_in_memory(tmp_path):
+    cache = ParseCache(tmp_path / "cache")
+    assert cache.put(SHA, NS, [1]) is True
+    (tmp_path / "cache").chmod(0o500)
+    try:
+        assert cache.put(OTHER_SHA, NS, [2]) is False
+    finally:
+        (tmp_path / "cache").chmod(0o700)
+    assert cache.get(OTHER_SHA, NS) == [2]
+    assert not (tmp_path / "cache" / f"{OTHER_SHA}.{NS}.json").exists()
 
 
 def test_a_secrets_directory_is_refused(tmp_path, monkeypatch, caplog):

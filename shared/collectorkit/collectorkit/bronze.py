@@ -1,7 +1,7 @@
 """Bronze helpers shared by collectors.
 
-UTC-timestamped run directories and the one writer of a download's run
-dir and manifest (:func:`open_run`), the one classification of a run that
+UTC-timestamped run directories and the writer of a download's run dir
+and manifest (:func:`open_run`), the one classification of a run that
 loaders and prune share (:func:`classify_run`), atomic writes (tmp +
 rename so an interrupted run never leaves a half-written artifact), and
 the canonical-JSON form used for content-based dedup.
@@ -344,18 +344,22 @@ class Run:
 
 def open_run(bronze_dir: Path, slug: str | None = None, *,
              dry_run: bool = False, dry_policy: str = "none",
-             meta: dict | None = None) -> Run:
+             meta: dict | None = None, exist_ok: bool = True) -> Run:
     """Open a download's run dir `<bronze_dir>/<slug>` (a fresh UTC slug
     by default) and write `meta` as its IN_PROGRESS manifest.
 
     A load skips the run and prune reclaims it until :meth:`Run.finish`
     writes the terminal status. `dry_policy` says what a dry run leaves
-    (:data:`DRY_POLICIES`).
+    (:data:`DRY_POLICIES`). With `exist_ok` false, a run dir that already
+    exists raises :class:`FileExistsError` before anything is written, so
+    two runs given one slug never share a dir.
     """
     if dry_policy not in DRY_POLICIES:
         raise ValueError(f"dry_policy must be one of {DRY_POLICIES}, not {dry_policy!r}")
     slug = slug or ts_slug()
     path = run_dir(bronze_dir, slug) if not dry_run or dry_policy == "stamp" else None
+    if path is not None and not exist_ok:
+        path.mkdir(parents=True)
     run = Run(path, slug, dry_run=dry_run, meta=meta)
     run._write_manifest(IN_PROGRESS)
     return run

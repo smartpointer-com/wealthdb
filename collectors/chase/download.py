@@ -612,17 +612,17 @@ def walk(page, bronze_dir: Path, *, since: date | None = None,
     `bronze_dir`. Returns a stats dict. On `dry_run`, walks and reports what
     it would fetch but writes no exports and stamps the manifest 'dry-run'."""
     until = until or date.today()
-    slug = bronze.ts_slug()
-    run_dir = bronze.run_dir(bronze_dir, slug)
+    # in-progress marker up front, so a crash leaves a prunable dump.
+    run = bronze.open_run(bronze_dir, dry_run=dry_run, dry_policy="stamp",
+                          meta=build_manifest(
+                              bronze.IN_PROGRESS, accounts=[], counts={},
+                              since=since, until=until, dry_run=dry_run,
+                              documents=documents))
+    run_dir = run.dir
     (run_dir / "raw").mkdir(parents=True, exist_ok=True)
     (run_dir / "transactions").mkdir(exist_ok=True)
     if documents:
         (run_dir / "statements").mkdir(exist_ok=True)
-
-    # in-progress marker up front, so a crash leaves a prunable dump.
-    bronze.atomic_write_json(run_dir / "run.json", build_manifest(
-        "in-progress", accounts=[], counts={}, since=since, until=until,
-        dry_run=dry_run, documents=documents))
 
     # Capture the account-bearing /svc/ JSON responses (roster + provenance).
     # A list, not a URL-keyed dict: `account/detail/dda/list` fires once per
@@ -706,7 +706,7 @@ def walk(page, bronze_dir: Path, *, since: date | None = None,
 
     # The walk finished, so the run is loadable; a product that fell short is
     # flagged in `coverage`, never by failing the run (see `score_coverage`).
-    status = "dry-run" if dry_run else "complete"
+    status = bronze.DRY_RUN if dry_run else bronze.COMPLETE_STATUS
     coverage = score_coverage(coverage, documents=documents)
     if not dry_run:
         for product, scored in sorted(coverage.items()):
@@ -714,7 +714,7 @@ def walk(page, bronze_dir: Path, *, since: date | None = None,
                 log.warning("%s coverage incomplete — run.json flags the "
                             "product, the run stays loadable: %s",
                             product, scored)
-    bronze.atomic_write_json(run_dir / "run.json", build_manifest(
+    run.finish(build_manifest(
         status, accounts=accounts, counts=counts, since=since, until=until,
         dry_run=dry_run, documents=documents, coverage=coverage))
     log.info("scrape %s: %s", status, counts)

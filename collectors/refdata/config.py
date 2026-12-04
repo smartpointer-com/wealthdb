@@ -11,12 +11,13 @@ comes from --client-id and the environment, never from the file
 
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-FILE_NAME = "refdata.cfg"
+from collectorkit import cli
+from collectorkit.cli import ConfigError
+
 # The environment variables of FINRA's API credential (providers/finra.py),
 # which the wrapper sources from <secrets-dir>/finra.env.
 FINRA_CLIENT_ID = "FINRA_CLIENT_ID"
@@ -26,10 +27,6 @@ DEFAULT_MAX_AGE_DAYS = 30
 DEFAULT_CONSTITUENT_FLOOR_PCT = 0.0001
 SETTINGS = ("providers", "contact", "max_age_days", "engine", "constituents", "constituent_floor_pct",
             "fidelity_529_plans")
-
-
-class ConfigError(Exception):
-    """refdata.cfg exists and cannot be used. `str()` names the file."""
 
 
 @dataclass(frozen=True)
@@ -51,31 +48,16 @@ class Config:
 
 def path() -> Path:
     """Where refdata.cfg lives: in $XDG_CONFIG_HOME, else in ~/.config."""
-    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    base = Path(xdg) if xdg else Path.home() / ".config"
-    return base / FILE_NAME
+    return cli.config_path("refdata")
 
 
 def load(known_providers, where: Path | None = None) -> Config:
     """Read refdata.cfg; `known_providers` are the names the registry
     serves."""
     where = where or path()
-    try:
-        raw = where.read_bytes()
-    except FileNotFoundError:
+    doc = cli.read_config_object(where, SETTINGS)
+    if doc is None:
         return Config(path=where)
-    except OSError as e:
-        raise ConfigError(f"{where} cannot be read: {e}") from e
-    try:
-        doc = json.loads(raw)
-    except ValueError as e:
-        raise ConfigError(f"{where} is not valid JSON: {e}") from e
-    if not isinstance(doc, dict):
-        raise ConfigError(f"{where} must hold a JSON object.")
-    unknown = sorted(set(doc) - set(SETTINGS))
-    if unknown:
-        raise ConfigError(f"{where} names settings this collector does not know: "
-                          f"{', '.join(unknown)}. It knows: {', '.join(SETTINGS)}.")
     providers = doc.get("providers", list(DEFAULT_PROVIDERS))
     if not isinstance(providers, list) or not all(isinstance(p, str) for p in providers):
         raise ConfigError(f"{where}: providers is a list of names, such as [\"inbox\", \"sec-nport\"].")

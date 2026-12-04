@@ -1,7 +1,8 @@
 """Shared CLI helpers: logging format, the guard that keeps a credential
 out of what the process prints, common flags, the unified date-window
-contract every collector exposes, and the second-factor dialog a sign-in
-reads from the person at the terminal.
+contract every collector exposes, the second-factor dialog a sign-in
+reads from the person at the terminal, and where a collector's own
+settings file lives and how it is read.
 
 There is exactly ONE window flag, `--lookback`, and it takes either a
 named preset (`4w`, `1y`, `all`, …) or an ISO date (`2020-01-01`). It
@@ -15,6 +16,7 @@ turns it into a concrete `(since, until)` pair."""
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import sys
@@ -58,6 +60,48 @@ def default_data_root() -> Path:
     xdg = os.environ.get("XDG_DATA_HOME", "").strip()
     base = Path(xdg) if xdg else Path.home() / ".local" / "share"
     return base / "wealthdb"
+
+
+class ConfigError(Exception):
+    """A collector's settings file exists and cannot be used. `str()`
+    names the file."""
+
+
+def config_path(name: str) -> Path:
+    """Where the collector `name` keeps its own settings: `<name>.cfg` in
+    $XDG_CONFIG_HOME, else in ~/.config. The file holds settings, never a
+    credential."""
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    base = Path(xdg) if xdg else Path.home() / ".config"
+    return base / f"{name}.cfg"
+
+
+def read_config_object(path: Path, known_keys) -> dict | None:
+    """The JSON object a settings file holds, or None when there is no
+    file. The file is read as data, so nothing in it runs. A file that
+    cannot be read, does not parse, is not an object, or names a key
+    outside `known_keys` raises ConfigError: a typo must not pass for a
+    setting that is off. `known_keys` are listed in the error in the
+    order given. The values are the caller's to check."""
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise ConfigError(f"{path} cannot be read: {e}") from e
+    try:
+        # From bytes, so a file in no Unicode encoding is a JSON error too.
+        doc = json.loads(raw)
+    except ValueError as e:
+        raise ConfigError(f"{path} is not valid JSON: {e}") from e
+    if not isinstance(doc, dict):
+        raise ConfigError(f"{path} must hold a JSON object.")
+    unknown = sorted(set(doc) - set(known_keys))
+    if unknown:
+        raise ConfigError(f"{path} names settings this collector does not "
+                          f"know: {', '.join(unknown)}. It knows: "
+                          f"{', '.join(known_keys)}.")
+    return doc
 
 # The convention for "fetch the recent N days" everywhere. 90 days is
 # narrow enough that a forgotten flag doesn't silently trigger a

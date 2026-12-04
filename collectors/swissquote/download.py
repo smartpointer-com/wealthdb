@@ -704,7 +704,6 @@ def run(args: argparse.Namespace) -> int:
                 log.info("Dry run complete; no artefacts written.")
                 return 0
 
-            run_dir.mkdir(parents=True, exist_ok=False)
             # Drop an in-progress marker the moment the run dir exists,
             # overwritten atomically with the terminal manifest at the
             # end. A crashed walk therefore leaves run.json with
@@ -712,8 +711,8 @@ def run(args: argparse.Namespace) -> int:
             # which the crash-cleanup trap and `prune` both key on to
             # tell a partial dump from a finished one. Written atomically
             # so a concurrent `prune` never reads a half-written file.
-            bronze.atomic_write_json(
-                run_dir / "run.json", {"status": "in-progress"})
+            bronze_run = bronze.open_run(args.bronze_dir, run_ts_str,
+                                         exist_ok=False)
             log.info("Writing artefacts to %s", run_dir)
 
             # --- Accounts list (informal type per account) -----------
@@ -803,7 +802,6 @@ def run(args: argparse.Namespace) -> int:
 
             # --- run.json --------------------------------------------
             run_meta = {
-                "status": "complete",
                 "timestamp": run_ts_str,
                 "customer_id": customer_id,
                 "accounts": {"file": "accounts.json", "entries": accounts},
@@ -822,9 +820,10 @@ def run(args: argparse.Namespace) -> int:
                 "account_overview": {"file": "account_overview.pdf"},
             }
             # Atomic (tmp + rename) so the in-progress marker is
-            # replaced in a single step and a `prune` racing the
-            # finalisation never reads a half-written manifest.
-            bronze.atomic_write_json(run_dir / "run.json", run_meta)
+            # replaced in a single step by status="complete", and a
+            # `prune` racing the finalisation never reads a half-written
+            # manifest.
+            bronze_run.finish(run_meta)
             log.info(
                 "Done. %d transaction window(s); %d new document(s).",
                 len(txn_entries), len(doc_entries),

@@ -626,7 +626,7 @@ def capture_documents(api: Api, iid: str, docs_dir: Path, *,
 # Driver
 # --------------------------------------------------------------------------
 
-def run(context, args, run_dir: Path, snapshot_at: int,
+def run(context, args, bronze_run: bronze.Run, snapshot_at: int,
         debug_dir: Path | None = None) -> int:
     page = context.new_page()
     api = Api(context)
@@ -669,6 +669,7 @@ def run(context, args, run_dir: Path, snapshot_at: int,
                  "Skipping holdings, fund, documents.")
         return 0
 
+    run_dir = bronze_run.dir
     boot = run_dir / "bootstrap"
     bronze.atomic_write_json(boot / "navigation-config.json", nav)
     bronze.atomic_write_json(boot / "account-switcher.json", acct)
@@ -714,15 +715,14 @@ def run(context, args, run_dir: Path, snapshot_at: int,
             api, iid, run_dir / "documents",
             skip=skip, force=args.documents_force)
 
-    bronze.atomic_write_json(run_dir / "run.json", {
+    # The terminal status="complete" the prune/load lifecycle keys on. This
+    # atomic write (tmp + rename) overwrites the in-progress marker main()
+    # dropped at run-dir creation in one step. Reached only on a successful
+    # walk; a crash leaves status="in-progress".
+    bronze_run.finish({
         "schema": 1,
         "snapshot_at": snapshot_at,
         "utc": run_dir.name,
-        # Terminal status the prune/load lifecycle keys on. This atomic
-        # write (tmp + rename) overwrites the in-progress marker main()
-        # dropped at run-dir creation in one step. Reached only on a
-        # successful walk; a crash leaves status="in-progress".
-        "status": "complete",
         "dry_run": args.dry_run,
         "individual_id": iid,
         "firm_id": firm_id,
@@ -811,17 +811,14 @@ def main(argv: list[str]) -> int:
     cli.warn_lookback_ignored(args.lookback, log,
                               what="the full holdings snapshot")
 
-    run_dir = bronze.run_dir(args.bronze_dir)
-    if not args.dry_run:
-        run_dir.mkdir(parents=True, exist_ok=True)
-        # Stamp the run dir in-progress from birth so its lifecycle is
-        # legible while the walk runs: a crash (a RuntimeError from
-        # land_and_get_individual_id / discover_firm_id, caught below)
-        # leaves status="in-progress", which `prune` reclaims once the dir
-        # goes quiescent and `load` skips. run() atomically overwrites this
-        # marker with the terminal status="complete" manifest when the walk
-        # finishes. --dry-run creates no run dir, so it leaves no marker.
-        bronze.atomic_write_json(run_dir / "run.json", {"status": "in-progress"})
+    # Stamp the run dir in-progress from birth so its lifecycle is
+    # legible while the walk runs: a crash (a RuntimeError from
+    # land_and_get_individual_id / discover_firm_id, caught below)
+    # leaves status="in-progress", which `prune` reclaims once the dir
+    # goes quiescent and `load` skips. run() atomically overwrites this
+    # marker with the terminal status="complete" manifest when the walk
+    # finishes. --dry-run creates no run dir, so it leaves no marker.
+    bronze_run = bronze.open_run(args.bronze_dir, dry_run=args.dry_run)
     snapshot_at = int(time.time())
 
     # Captures live inside the run dir, and --dry-run deliberately creates
@@ -829,7 +826,7 @@ def main(argv: list[str]) -> int:
     # materialise a dir for diagnostics alone, --debug --dry-run degrades to
     # a warning — the landing page is reachable, but there is nowhere it
     # belongs.
-    debug_dir: Path | None = run_dir if args.debug else None
+    debug_dir: Path | None = bronze_run.dir if args.debug else None
     if args.debug and args.dry_run:
         log.warning("--debug: --dry-run creates no run dir; "
                     "no captures will be written")
@@ -843,7 +840,7 @@ def main(argv: list[str]) -> int:
     # Headed under the entrypoint's Xvfb: that is what clears Cloudflare.
     with launch.headed_camoufox(args.profile_dir) as context:
         try:
-            return run(context, args, run_dir, snapshot_at, debug_dir)
+            return run(context, args, bronze_run, snapshot_at, debug_dir)
         except NotSignedIn as exc:
             log.error("%s", exc)
             return cli.EXIT_NEEDS_PERSON

@@ -9,33 +9,21 @@ when the three drift apart.
 
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
+
+from collectorkit import silver
+from collectorkit.testing import table_shapes
 
 HERE = Path(__file__).resolve().parent
 COLLECTOR = HERE.parent
 REPO = COLLECTOR.parent.parent
-MIGRATIONS = sorted((COLLECTOR / "migrations").glob("[0-9][0-9][0-9][0-9]_*.sql"))
+MIGRATIONS = [path for _, path in silver.migration_files(COLLECTOR / "migrations")]
 GO_COPY = REPO / "wealthdb" / "internal" / "silver" / "fred" / "testdata" / "silver_schema.sql"
 SYNTHETIC = REPO / "wealthdb" / "internal" / "silver" / "synthetic" / "testdata" / "silver_schema.sql"
 
 
-def shape(*scripts: Path) -> dict[str, list[tuple]]:
-    """Every table's columns (name, type, not-null, default, key) after
-    running the scripts in order."""
-    con = sqlite3.connect(":memory:")
-    try:
-        for script in scripts:
-            con.executescript(script.read_text())
-        tables = [r[0] for r in con.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
-        return {t: [tuple(c[1:]) for c in con.execute(f"PRAGMA table_info({t})")] for t in tables}
-    finally:
-        con.close()
-
-
 def test_the_go_fixture_mirrors_every_migrated_table():
-    migrated, fixture = shape(*MIGRATIONS), shape(GO_COPY)
+    migrated, fixture = table_shapes(*MIGRATIONS), table_shapes(GO_COPY)
     assert fixture
     assert set(migrated) - {"schema_meta"} == set(fixture)
     for table, columns in fixture.items():
@@ -43,4 +31,4 @@ def test_the_go_fixture_mirrors_every_migrated_table():
 
 
 def test_the_synthetic_kind_repeats_the_rates_table():
-    assert shape(SYNTHETIC)["rates"] == shape(*MIGRATIONS)["rates"]
+    assert table_shapes(SYNTHETIC)["rates"] == table_shapes(*MIGRATIONS)["rates"]

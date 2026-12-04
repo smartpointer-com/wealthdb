@@ -88,7 +88,7 @@ from pathlib import Path
 import httpx
 
 from collectorkit import bronze, cli, debugcap, docdedup, parse
-from login import HEARTBEAT_REFUSED
+from collectorkit.session import SESSION_REFUSED
 from viac_client import BASE_URL, ViacClient
 
 log = logging.getLogger("viac.download")
@@ -479,8 +479,10 @@ def walk(client: ViacClient, dest_root: Path, *,
          with_tx_docs: bool, dry_run: bool, documents_force: bool = False,
          debug: bool = False,
          since: date, until: date,
-         documents_since: date, documents_until: date) -> dict:
-    """Run the full bronze fetch. Returns the manifest.
+         documents_since: date,
+         documents_until: date) -> tuple[bronze.Run, dict]:
+    """Run the full bronze fetch. Returns the run and its manifest, which
+    the caller finishes.
 
     The four window bounds are recorded into run.json's `windows`
     block so the silver loader can re-apply them at insert time
@@ -500,20 +502,8 @@ def walk(client: ViacClient, dest_root: Path, *,
     that was never created."""
     ts = bronze.ts_slug()
     bronze_dir = dest_root / ts
-    if dry_run:
-        # Export-nothing dry-run (root AGENTS.md §2): still walk every
-        # endpoint (verify the session, enumerate the surfaces, log the
-        # plan) but persist nothing under --bronze-dir — no run dir, no
-        # in-progress marker, no JSON. A dry-run therefore leaves NO
-        # bronze dump for load/prune to pick up.
-        log.info("dry-run: walking endpoints, nothing written to bronze")
-    else:
-        bronze_dir.mkdir(parents=True)
-        log.info("bronze: %s", bronze_dir)
-
     manifest: dict = {
         "timestamp": ts,
-        "status": "in-progress",
         "dry_run": dry_run,
         "with_transaction_documents": with_tx_docs,
         "windows": {
@@ -526,15 +516,24 @@ def walk(client: ViacClient, dest_root: Path, *,
         "portfolios": [],
         "documents": _empty_doc_counts(),
     }
-    # Drop an "in-progress" manifest up front; main() overwrites it with
-    # the terminal status once the walk returns. A crash mid-walk leaves
-    # status="in-progress", which load skips (only "complete" and
-    # statusless dumps load) and prune reclaims once quiescent. Keying on
-    # the status rather than on run.json's mere presence is what makes a
-    # partial manifest write legible. Skipped on a dry-run: that path
-    # writes nothing at all.
-    if not dry_run:
-        bronze.atomic_write_json(bronze_dir / "run.json", manifest)
+    # Create the run dir with an "in-progress" manifest up front; main()
+    # overwrites it with the terminal status once the walk returns. A
+    # crash mid-walk leaves status="in-progress", which load skips (only
+    # "complete" and statusless dumps load) and prune reclaims once
+    # quiescent. Keying on the status rather than on run.json's mere
+    # presence is what makes a partial manifest write legible.
+    #
+    # Export-nothing dry-run (root AGENTS.md §2): still walk every
+    # endpoint (verify the session, enumerate the surfaces, log the
+    # plan) but persist nothing under --bronze-dir — no run dir, no
+    # in-progress marker, no JSON. A dry-run therefore leaves NO
+    # bronze dump for load/prune to pick up.
+    run = bronze.open_run(dest_root, ts, dry_run=dry_run, meta=manifest,
+                          exist_ok=False)
+    if dry_run:
+        log.info("dry-run: walking endpoints, nothing written to bronze")
+    else:
+        log.info("bronze: %s", bronze_dir)
 
     # One trace for the whole walk; see the docstring on the dry-run case.
     trace = debugcap.HttpTrace(None if dry_run else bronze_dir, log=log,
@@ -622,7 +621,7 @@ def walk(client: ViacClient, dest_root: Path, *,
             log.warning("doc %s: %s", docid, e)
             manifest["documents"]["errors"] += 1
 
-    return manifest
+    return run, manifest
 
 
 def main(argv: list[str]) -> int:
@@ -658,10 +657,10 @@ def main(argv: list[str]) -> int:
                     "re-run login.py.", resp.status_code)
                 # A session VIAC has ended needs a person; any other
                 # answer (a 5xx in an outage) is a failed run.
-                if resp.status_code in HEARTBEAT_REFUSED:
+                if resp.status_code in SESSION_REFUSED:
                     return cli.EXIT_NEEDS_PERSON
                 return 1
-            manifest = walk(
+            run, manifest = walk(
                 client, args.bronze_dir,
                 with_tx_docs=args.with_transaction_documents,
                 dry_run=args.dry_run,
@@ -688,9 +687,7 @@ def main(argv: list[str]) -> int:
         log.info("dry-run complete: nothing written to bronze under %s",
                  args.bronze_dir)
         return 0
-    manifest["status"] = "complete"
-    run_dir = args.bronze_dir / manifest["timestamp"]
-    bronze.atomic_write_json(run_dir / "run.json", manifest)
+    run.finish(manifest)
     log.info("done. documents: %s",
              docdedup.audit_summary(manifest["documents"]))
     return 0

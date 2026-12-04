@@ -584,18 +584,16 @@ def main(argv: list[str]) -> int:
         return 0
 
     # run_dir's slug was fixed before the walk (--debug may already have
-    # created it and written captures into it), so this only ensures it
-    # exists.
-    run_dir.mkdir(parents=True, exist_ok=True)
-    # Drop an "in-progress" marker before serialising artefacts, to be
-    # atomically overwritten with the terminal manifest below. All GraphQL
+    # created it and written captures into it), so opening the run only
+    # ensures it exists. The run starts with an "in-progress" manifest, to
+    # be atomically overwritten with the terminal one below. All GraphQL
     # capture completes in-memory (the `captures` list) before this point,
     # so the in-progress window is brief — it guards a crash during the
     # captures.jsonl write loop: such a dir carries status="in-progress",
     # which `prune` reclaims once quiescent instead of `load` re-ingesting
     # a partial dump. (--dry-run returned above, so it never reaches here
     # and leaves no prunable shell — no status="dry-run" is needed.)
-    bronze.atomic_write_json(run_dir / "run.json", {"status": "in-progress"})
+    run = bronze.open_run(args.bronze_dir, run_dir.name)
     # viewer.json for identity convenience
     if VIEWER_OP in latest_by_op:
         bronze.atomic_write_json(run_dir / "viewer.json",
@@ -609,8 +607,7 @@ def main(argv: list[str]) -> int:
     # forward signal `prune` keys on. `had_errors` does NOT gate
     # completeness — a dump with GraphQL errors still finished capturing
     # and is a complete dump.
-    bronze.atomic_write_json(run_dir / "run.json", {
-        "status": "complete",
+    run.finish({
         "source": "angellist",
         "venture_host": VENTURE,
         "captured_at": run_dir.name,

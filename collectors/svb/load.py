@@ -42,10 +42,10 @@ workbook reader pinned in requirements.txt. Idempotent and
 reproducible-from-bronze: re-running against the same bronze dir converges.
 
 Parsing the statement PDFs dominates the run and is CPU-bound, so it is fanned
-out across a process pool and memoised in a persistent sidecar cache; DESIGN.md
-gives its key and what invalidates it. Since the bronze is a static,
-closed-account archive, a warm run replays every parse from the sidecar and
-re-emits byte-identical silver. See :func:`parse_statements`.
+out across a process pool and memoised in collectorkit's parse cache; DESIGN.md
+gives its key and what invalidates it. Since the bronze is a static
+archive, a warm run replays every parse from the cache and re-emits
+byte-identical silver. See :func:`parse_statements`.
 """
 from __future__ import annotations
 
@@ -58,13 +58,12 @@ import re
 import sqlite3
 import sys
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
 from datetime import date, datetime, timezone
-from itertools import repeat
 from pathlib import Path
 from typing import NamedTuple
 
 from collectorkit import bronze, cli, extract, series, silver, srcfp
+from collectorkit.parsecache import ParseCache, ParsePool
 
 import derived_marks
 import instrument_links
@@ -82,8 +81,15 @@ _SYNTHETIC_KIND = "other"  # gold default → taxable_personal; config sets the 
 _ZERO_DESC = "NO POSITIONS"
 _SIGNATURE_SIDECAR = "signature.txt"
 _DERIVED_MARKS_FILE = "derived-marks.xlsx"
-_PARSE_CACHE_FILE = "parse-cache.json"
-_PARSE_CACHE_SCHEMA = 1  # bump whenever the sidecar's on-disk layout changes
+# The parse cache's directory under --parse-cache-dir, as
+# collectorkit.parsecache.default_dir lays it out.
+_PARSE_CACHE_DIR = "parse-cache"
+# A parse cache in the single-file layout, beside that directory: one JSON
+# object {"schema": 1, "entries": {key: parsed}}, keyed as _legacy_entry
+# reads it. A load moves its entries into the parse cache
+# (_import_legacy_cache).
+_LEGACY_CACHE_FILE = "parse-cache.json"
+_LEGACY_CACHE_SCHEMA = 1
 
 
 def read_signatures(bronze_dir: Path,
@@ -916,8 +922,9 @@ def mark_dump_run(conn: sqlite3.Connection) -> None:
 # warm run therefore never spawns a pool.
 
 
-def _parse_statement(path: str, signatures: tuple[str, ...]) -> dict:
-    """Parse one statement PDF into the parser's structured dict.
+def _parse_statement(job: tuple[str, tuple[str, ...]]) -> dict:
+    """Parse one statement PDF, ``job = (path, signatures)``, into the
+    parser's structured dict.
 
     The text layer decides which parser reads it: a brokerage statement has
     one, and the deposit and mortgage families have none at all, so a document
@@ -925,10 +932,10 @@ def _parse_statement(path: str, signatures: tuple[str, ...]) -> dict:
     for a text layer costs a cheap open and saves a whole OCR pass on every
     document that has one.
 
-    Module-level (not a closure) so it pickles for
-    :class:`~concurrent.futures.ProcessPoolExecutor` under the ``spawn`` start
-    method used on macOS.
+    Module-level (not a closure) and of one argument, so it pickles for the
+    process pool under the ``spawn`` start method used on macOS.
     """
+    path, signatures = job
     parsed = pdf_parsers_svbwa.parse_svbwa_statement_pdf(
         path, expected_signatures=signatures)
     if parsed.get("family") == pdf_parsers_svbwa.FAMILY_IMAGE_ONLY:
@@ -960,39 +967,88 @@ def _parser_logic_fingerprint() -> str:
         [pdf_parsers_svbwa, pdf_parsers_svbdep], _EXTRACTOR_DISTS)
 
 
-def _cache_key(file_sha: str, logic_fp: str,
-               signatures: tuple[str, ...]) -> str:
-    # Opaque key; the statement sha and logic fingerprint are hex (no ':'), and
-    # the signature set is last and order-normalised, so the join stays
-    # unambiguous and reordering the sidecar's lines does not evict the cache.
-    return f"{file_sha}:{logic_fp}:" + "\x00".join(sorted(signatures))
+def _cache_namespace(logic_fp: str, signatures) -> str:
+    """The parse cache's namespace for a run: the parsers' fingerprint and a
+    digest of the signature set, which changes what a parse returns. The set
+    is sorted, so reordering signature.txt keeps the cache. The signatures
+    themselves (registrations) never name a file, only their digest."""
+    joined = "\x00".join(sorted(signatures))
+    digest = hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
+    return f"svb.{logic_fp}.{digest}"
 
 
-def _load_parse_cache(cache_dir: Path | None) -> dict[str, dict]:
-    """Load the sidecar's parsed-dict entries, or ``{}`` when caching is off
-    (``cache_dir is None``), the sidecar is absent/corrupt, or its schema is
-    from an older layout (in which case it is ignored and rebuilt)."""
-    if cache_dir is None:
-        return {}
+def _legacy_entry(key: str) -> tuple[str, str]:
+    """``(sha, namespace)`` of a key of the single-file cache,
+    ``<sha>:<fingerprint>:<the sorted signatures joined by NUL>``. The sha
+    and the fingerprint are hex, so the first two colons split it."""
+    sha, logic_fp, joined = key.split(":", 2)
+    return sha, _cache_namespace(logic_fp, joined.split("\x00"))
+
+
+def _remove_legacy_cache(legacy: Path) -> bool:
+    """Remove the single-file cache. False, with a warning, when it cannot
+    go: the cache never stops a load, and the next load tries again."""
     try:
-        blob = json.loads(
-            (cache_dir / _PARSE_CACHE_FILE).read_text(encoding="utf-8"))
-    except (FileNotFoundError, ValueError):
-        return {}
-    if blob.get("schema") != _PARSE_CACHE_SCHEMA:
-        return {}
-    return blob.get("entries", {})
+        legacy.unlink(missing_ok=True)
+    except OSError as e:
+        log.warning("parse cache: could not remove %s (%s); the next load "
+                    "tries again", legacy, e)
+        return False
+    return True
 
 
-def _save_parse_cache(cache_dir: Path | None, entries: dict[str, dict]) -> None:
-    """Persist the parsed-dict entries to the sidecar (atomic rename). No-op
-    when caching is off (``cache_dir is None``)."""
-    if cache_dir is None:
+def _import_legacy_cache(cache_dir: Path, cache: ParseCache) -> None:
+    """Move the entries of the single-file cache under ``cache_dir`` into
+    ``cache``, each under the namespace its key names, so no statement it
+    holds is parsed again. The file is removed once every entry is in the
+    cache's own files. While one is not (a directory that cannot be written,
+    a key that does not read), the file stays, and the next load moves it
+    again. A file this load cannot read, or in another layout, is removed,
+    and its statements are parsed."""
+    legacy = cache_dir / _LEGACY_CACHE_FILE
+    try:
+        blob = json.loads(legacy.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return
-    bronze.atomic_write_bytes(
-        cache_dir / _PARSE_CACHE_FILE,
-        json.dumps({"schema": _PARSE_CACHE_SCHEMA, "entries": entries},
-                   separators=(",", ":")).encode("utf-8"))
+    except (OSError, ValueError) as e:
+        if _remove_legacy_cache(legacy):
+            log.info("parse cache: removed %s, which this load cannot "
+                     "read (%s)", legacy, e)
+        return
+    if not (isinstance(blob, dict)
+            and blob.get("schema") == _LEGACY_CACHE_SCHEMA
+            and isinstance(blob.get("entries"), dict)):
+        if _remove_legacy_cache(legacy):
+            log.info("parse cache: removed %s, which is in a layout this "
+                     "load does not read", legacy)
+        return
+    entries = blob["entries"]
+    stored = 0
+    for key, parsed in entries.items():
+        try:
+            sha, namespace = _legacy_entry(key)
+            if cache.put(sha, namespace, parsed):
+                stored += 1
+        except ValueError as e:
+            log.debug("parse cache: an entry of %s did not move: %s",
+                      legacy, e)
+    if stored < len(entries):
+        log.warning("parse cache: %d of %d entries of %s moved; it stays "
+                    "for the next load", stored, len(entries), legacy)
+        return
+    if _remove_legacy_cache(legacy):
+        log.info("parse cache: moved %d entries of %s", stored, legacy)
+
+
+def _parse_cache(cache_dir: Path | None) -> ParseCache:
+    """The parse cache under ``cache_dir``, with the single-file cache's
+    entries moved in; memory-only for the run when caching is off
+    (``cache_dir is None``)."""
+    if cache_dir is None:
+        return ParseCache()
+    cache = ParseCache(cache_dir / _PARSE_CACHE_DIR)
+    _import_legacy_cache(cache_dir, cache)
+    return cache
 
 
 def parse_statements(pdfs: list[Path], shas: list[str], *,
@@ -1000,47 +1056,27 @@ def parse_statements(pdfs: list[Path], shas: list[str], *,
                      max_workers: int | None) -> list[dict]:
     """Return the parsed dict for each PDF in ``pdfs`` order.
 
-    Cache hits (matched against the sidecar's pre-run state only, so that two
-    statements with identical content are still each parsed rather than one
-    shadowing the other) are replayed directly; misses are parsed — in a process
-    pool when more than one needs parsing and ``max_workers`` allows it, else in
-    process — and the sidecar is rewritten to hold this run's entries only, so
-    entries keyed by an older fingerprint or a statement that left the archive
-    do not accumulate.
+    Each statement is looked up in the parse cache by its sha256, under the
+    run's namespace (:func:`_cache_namespace`). A hit is replayed. The misses
+    are parsed once per distinct statement: in a process pool when more than
+    one needs parsing and ``max_workers`` allows it, else in process
+    (collectorkit.parsecache.ParsePool, which also parses in process when the
+    pool loses a worker). An error result is returned and never cached. After
+    the run the entries of every other namespace are swept, so an older
+    fingerprint's do not accumulate.
     """
-    logic_fp = _parser_logic_fingerprint()
-    cached = _load_parse_cache(cache_dir)
-
-    parsed: list[dict | None] = [None] * len(pdfs)
-    misses: list[int] = []
-    fresh: dict[str, dict] = {}
-    for i, sha in enumerate(shas):
-        key = _cache_key(sha, logic_fp, signatures)
-        hit = cached.get(key)
-        if hit is not None:
-            parsed[i] = hit
-            fresh[key] = hit
-        else:
-            misses.append(i)
-
-    if misses:
-        paths = [str(pdfs[i]) for i in misses]
-        workers = (max_workers if max_workers is not None
-                   else min(len(paths), os.cpu_count() or 1))
-        if workers > 1 and len(paths) > 1:
-            with ProcessPoolExecutor(max_workers=workers) as pool:
-                outputs = list(pool.map(_parse_statement, paths,
-                                        repeat(signatures)))
-        else:
-            outputs = [_parse_statement(p, signatures) for p in paths]
-        for i, out in zip(misses, outputs, strict=True):
-            parsed[i] = out
-            if not out.get("_error"):
-                fresh[_cache_key(shas[i], logic_fp, signatures)] = out
-    if fresh.keys() != cached.keys():
-        _save_parse_cache(cache_dir, fresh)
-
-    return parsed  # type: ignore[return-value]
+    namespace = _cache_namespace(_parser_logic_fingerprint(), signatures)
+    cache = _parse_cache(cache_dir)
+    jobs = [(str(pdf), signatures) for pdf in pdfs]
+    workers = max_workers if max_workers is not None else os.cpu_count() or 1
+    with ParsePool(cache, workers) as pool:
+        for sha, job in zip(shas, jobs, strict=True):
+            pool.enqueue(sha, namespace, _parse_statement, job)
+        pool.dispatch()
+        parsed = [pool.resolve(sha, namespace, _parse_statement, job)
+                  for sha, job in zip(shas, jobs, strict=True)]
+    cache.sweep({namespace})
+    return parsed
 
 
 def discover_statements(bronze_dir: Path) -> list[Path]:
@@ -1229,9 +1265,9 @@ def main(argv=None) -> int:
                    default=Path(__file__).parent / "migrations")
     p.add_argument("--parse-cache-dir", type=Path,
                    default=extract.cache_root("svb"),
-                   help="directory for the persistent parse cache sidecar "
-                        "(default: the collector's cache root, "
-                        "$WEALTHDB_CACHE_DIR when set, else "
+                   help="directory the persistent parse cache lives under, "
+                        "in parse-cache/ (default: the collector's cache "
+                        "root, $WEALTHDB_CACHE_DIR when set, else "
                         "${XDG_CACHE_HOME:-~/.cache}/wealthdb/svb). A parser "
                         "edit or an extraction-stack upgrade invalidates its "
                         "entries. It holds parsed statement data, so a "

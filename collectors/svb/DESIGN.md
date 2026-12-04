@@ -384,13 +384,14 @@ A bronze dir with no PDFs fails the load without touching the existing silver â€
 a mis-pointed dir must never replace a good one with an empty rebuild.
 
 PDF parsing dominates a rebuild and is CPU-bound. So `load.py` fans it out
-across a process pool and memoises each parse in a persistent sidecar cache,
-`parse-cache.json`. The sidecar sits in the cache root that
-`collectorkit.extract.cache_root` names, or in the dir `--parse-cache-dir`
-names.
+across collectorkit's process pool and keeps each parse in collectorkit's
+parse cache (`collectorkit.parsecache`). The cache is the folder
+`parse-cache/` in the cache root that `collectorkit.extract.cache_root`
+names, or in the dir `--parse-cache-dir` names.
 
-- **Key.** An entry is keyed by `(statement sha256, parser-logic fingerprint,
-  signature set)`. A new or changed statement misses and is parsed again.
+- **Key.** An entry is keyed by the statement's sha256 and a namespace:
+  `svb.<parser-logic fingerprint>.<digest of the signature set>`. A new or
+  changed statement misses and is parsed again.
 - **Invalidation.** The fingerprint (`collectorkit.srcfp`) covers both
   parsers' import closures and the installed pdfplumber, pdfminer.six,
   pypdfium2, ocrmac and rapidocr versions. An edit to either parser or to
@@ -398,19 +399,24 @@ names.
   either extraction stack. A comment, formatting or docstring edit does not.
 - **Platform.** A recogniser that is not installed is recorded as
   unavailable, not skipped. So a macOS key and a Linux key differ, and a
-  sidecar moved between them parses again.
-- **Signatures.** The signature part is the sorted set, so reordering
+  cache moved between them parses again.
+- **Signatures.** The digest is of the sorted set, so reordering
   `signature.txt` keeps the cache.
-- **One run's entries.** Each run rewrites the sidecar to hold only its own
-  entries. A key from an older fingerprint or a statement that left the
-  archive does not accumulate.
-- **Privacy.** The sidecar holds parsed statement data. Like the silver DBs,
+- **Sweep.** After each load, the entries of every other namespace go.
+  A statement that left the archive keeps its entry until the namespace
+  moves: a parser edit, an extraction-stack upgrade or another signature
+  set.
+- **Single-file cache.** A `parse-cache.json` beside `parse-cache/` holds
+  a cache in one file. A load moves its entries into `parse-cache/` and
+  then removes the file. While an entry cannot be written, the file stays
+  and the next load tries again. A file the load cannot read is removed.
+- **Privacy.** The cache holds parsed statement data. Like the silver DBs,
   it lives outside the repo. A cache dir inside a secrets dir is refused
-  (`collectorkit.extract.usable_cache_dir`). The build then runs without a
-  cache and logs one warning.
+  (`collectorkit.extract.usable_cache_dir`). The build then keeps its
+  parses in memory for that run only, and logs one warning.
 
 Against this static archive a warm rebuild replays every parse from the
-sidecar (sub-second) and emits byte-identical silver.
+cache (sub-second) and emits byte-identical silver.
 
 A brokerage statement carrying none of the configured registrations is refused
 and counted as a `signature-mismatch` in the build census rather than ingested;

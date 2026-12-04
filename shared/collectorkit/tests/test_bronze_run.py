@@ -101,6 +101,37 @@ def test_a_stamped_dry_run_keeps_its_dir_and_ends_dry_run(tmp_path):
     assert not bronze.run_is_loadable(run.dir)
 
 
+def test_exist_ok_false_refuses_a_dir_that_exists(tmp_path):
+    first = bronze.open_run(tmp_path, SLUG, meta=META, exist_ok=False)
+    assert json.loads(_bytes(first))["status"] == "in-progress"
+    first.finish()
+    with pytest.raises(FileExistsError):
+        bronze.open_run(tmp_path, SLUG, exist_ok=False)
+    # The first run's manifest is untouched.
+    assert json.loads(_bytes(first)) == {**META, "status": "complete"}
+
+
+def test_exist_ok_false_creates_the_bronze_dir(tmp_path):
+    run = bronze.open_run(tmp_path / "a" / "b", SLUG, exist_ok=False)
+    assert run.dir == tmp_path / "a" / "b" / SLUG
+    assert json.loads(_bytes(run)) == {"status": "in-progress"}
+
+
+def test_a_dry_run_without_a_dir_ignores_exist_ok(tmp_path):
+    (tmp_path / SLUG).mkdir()
+    run = bronze.open_run(tmp_path, SLUG, dry_run=True, exist_ok=False)
+    assert run.dir is None
+    assert list((tmp_path / SLUG).iterdir()) == []
+
+
+def test_exist_ok_by_default_reuses_a_dir(tmp_path):
+    (tmp_path / SLUG).mkdir()
+    (tmp_path / SLUG / "capture.html").write_text("<html></html>")
+    run = bronze.open_run(tmp_path, SLUG)
+    assert json.loads(_bytes(run)) == {"status": "in-progress"}
+    assert (run.dir / "capture.html").is_file()
+
+
 @pytest.mark.parametrize("policy", ["keep", "scratch"])
 def test_an_unknown_policy_is_refused(tmp_path, policy):
     with pytest.raises(ValueError):

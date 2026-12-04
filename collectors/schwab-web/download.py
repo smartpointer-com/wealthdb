@@ -1646,7 +1646,7 @@ def walk(page, dest_root: Path, *, mode: str = "all",
             # `"in-progress"` until the terminal write below flips it.
             # A crash before that flip leaves this marker in place, so a
             # non-complete dump is legible to both `prune` and `load`.
-            "status": "in-progress",
+            "status": bronze.IN_PROGRESS,
             "doc_types_wanted": sorted(schwab.DOC_TYPES_WANTED),
             "doc_types_unwanted": [
                 label for label, _ in schwab.DOC_TYPES
@@ -1660,7 +1660,8 @@ def walk(page, dest_root: Path, *, mode: str = "all",
         # incremental manifest write below — still leaves a status
         # marker rather than a run dir with no run.json at all. On a
         # dry-run this (and every write below) lands in the scratch dir.
-        _write_manifest(run_dir, run_summary)
+        run = bronze.open_run(run_dir.parent, run_ts, dry_run=dry_run,
+                              dry_policy="stamp", meta=run_summary)
 
         # Enumerate accounts via the Statements page — the selector
         # is global to the SPA so navigating away later doesn't lose
@@ -1679,7 +1680,7 @@ def walk(page, dest_root: Path, *, mode: str = "all",
         if not accounts:
             log.error("no accounts enumerated")
             maybe_screenshot(page, screenshot_dir, "no-accounts")
-            _write_manifest(run_dir, run_summary)
+            run.update(**run_summary)
             return run_summary
 
         if mode in ("statements", "all"):
@@ -1704,7 +1705,7 @@ def walk(page, dest_root: Path, *, mode: str = "all",
                         "error": str(e),
                     }
                 run_summary["statements"].append(per_acct)
-                _write_manifest(run_dir, run_summary)
+                run.update(**run_summary)
 
         if mode in ("transactions", "all"):
             tx_entries = run_transactions(
@@ -1713,19 +1714,17 @@ def walk(page, dest_root: Path, *, mode: str = "all",
                 exact_window=exact_window,
             )
             run_summary["transactions"] = tx_entries
-            _write_manifest(run_dir, run_summary)
+            run.update(**run_summary)
 
-        # Terminal status flip: `_write_manifest` writes a tmp file and
-        # renames it, so this atomically overwrites the in-progress
-        # marker. A
-        # `--dry-run` is recorded as `"dry-run"` (a non-complete shell);
-        # everything else is `"complete"`. On a dry-run the whole
-        # manifest lives in scratch, so `load`/`prune` never meet it.
-        run_summary["status"] = "dry-run" if dry_run else "complete"
-        _write_manifest(run_dir, run_summary)
+        # Terminal status flip: the manifest is written to a tmp file
+        # and renamed, so this atomically overwrites the in-progress
+        # marker. A `--dry-run` is recorded as `"dry-run"` (a
+        # non-complete shell); everything else is `"complete"`. On a
+        # dry-run the whole manifest lives in scratch, so `load`/`prune`
+        # never meet it.
+        run_summary["status"] = (bronze.DRY_RUN if dry_run
+                                 else bronze.COMPLETE_STATUS)
+        run.finish(run_summary)
 
         log.info("scrape complete; manifest at %s/run.json", run_dir)
         return run_summary
-
-def _write_manifest(run_dir: Path, summary: dict) -> None:
-    bronze.atomic_write_json(run_dir / "run.json", summary)

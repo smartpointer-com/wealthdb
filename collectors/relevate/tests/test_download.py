@@ -7,7 +7,7 @@ document index) but must persist NOTHING under the bronze root
 (`--bronze-dir`). A dry-run that left a run dir — even a run.json-only shell —
 could be picked up by `load` and land as a dry-run snapshot in silver. These
 tests mock the session (no real Relevate calls, no state file) and assert the
-invariant.
+invariant. It also pins the run.json status lifecycle `Manifest` writes.
 
 Part 2 — the document download-avoidance walk (`collectorkit.docdedup`), with
 no network. Exercises the per-document class mapping, the disk-driven extract
@@ -164,6 +164,46 @@ def test_session_from_state_carries_the_dashboard_headers(tmp_path):
     assert sess.headers["Referer"] == download.DASHBOARD_REFERER
     assert sess.headers["Sec-Fetch-Site"] == "same-origin"
     assert sess.cookies.get("AL_SESS-S") == "synthetic"
+
+
+def _manifest_on_disk(run_dir: Path) -> dict:
+    return json.loads((run_dir / "run.json").read_text())
+
+
+def test_manifest_is_in_progress_from_construction(tmp_path):
+    run_dir = tmp_path / "20260101T000000Z"
+    manifest = download.Manifest(run_dir, mode="all", dry_run=False)
+    on_disk = _manifest_on_disk(run_dir)
+    assert on_disk["status"] == "in-progress"
+    assert on_disk["mode"] == "all" and on_disk["dry_run"] is False
+    assert on_disk["ended_at"] is None
+    manifest.add_file("accounts/overview.json")
+    manifest.add_error(endpoint="/x", status=500, message="synthetic")
+    on_disk = _manifest_on_disk(run_dir)
+    assert on_disk["status"] == "in-progress"
+    assert on_disk["files"] == ["accounts/overview.json"]
+    assert on_disk["errors"] == [
+        {"endpoint": "/x", "status": 500, "message": "synthetic"}]
+    assert not bronze.run_is_loadable(run_dir)
+
+
+def test_manifest_finishes_with_its_terminal_status(tmp_path):
+    for status in ("complete", "incomplete"):
+        run_dir = tmp_path / status
+        manifest = download.Manifest(run_dir, mode="all", dry_run=False)
+        manifest.finish(status=status)
+        on_disk = _manifest_on_disk(run_dir)
+        assert on_disk["status"] == status
+        assert on_disk["ended_at"] is not None
+        assert bronze.run_is_loadable(run_dir) is (status == "complete")
+
+
+def test_a_dry_run_manifest_ends_dry_run(tmp_path):
+    run_dir = tmp_path / "20260101T000000Z"
+    download.Manifest(run_dir, mode="all", dry_run=True).finish(
+        status="dry-run")
+    on_disk = _manifest_on_disk(run_dir)
+    assert on_disk["status"] == "dry-run" and on_disk["dry_run"] is True
 
 
 # ============================================================

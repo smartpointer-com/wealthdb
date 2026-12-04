@@ -1,10 +1,11 @@
-"""Unit tests for cointracking download.py's argument parsing.
+"""Unit tests for cointracking download.py's argument parsing and manifest.
 
-The browser/export paths are exercised live, not here. This covers only the
+The browser/export paths are exercised live, not here. This covers the
 shared-flag surface: cointracking always exports the complete trade history
 (its holdings replay needs every row), so it accepts --lookback purely for
 fleet uniformity and treats it as a no-op (logs a warning); and
---debug, which gates the bronze-resident DOM/screenshot captures.
+--debug, which gates the bronze-resident DOM/screenshot captures. It also
+covers the terminal run.json write.
 """
 from __future__ import annotations
 
@@ -36,3 +37,27 @@ def test_debug_flag():
     assert download.parse_args(["--debug"]).debug is True
     assert download.parse_args([]).debug is False
 
+
+
+def test_write_manifest_finishes_the_run(tmp_path):
+    # The terminal manifest overwrites the in-progress marker and lists
+    # the files each downloaded portfolio left on disk.
+    from collectorkit import bronze
+    run = bronze.open_run(tmp_path, "20260101T000000Z")
+    assert bronze.read_manifest(run.dir / "run.json") == {"status": "in-progress"}
+    for kind in ("trades", "balance", "overview"):
+        path = run.dir / "cu_7" / f"{kind}.csv"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("a,b\n")
+    download.write_manifest(run, [{"id": 7, "name": "Example"}],
+                            "20260101T000000Z", 1767225600,
+                            failures=[{"id": "8", "name": "Other",
+                                       "error": "boom"}])
+    meta = bronze.read_manifest(run.dir / "run.json")
+    assert meta["status"] == "complete"
+    assert meta["utc"] == "20260101T000000Z"
+    assert meta["snapshot_at"] == 1767225600
+    assert meta["files"] == {"cu_7": {"trades": "cu_7/trades.csv",
+                                      "balance": "cu_7/balance.csv",
+                                      "overview": "cu_7/overview.csv"}}
+    assert meta["failures"] == [{"id": "8", "name": "Other", "error": "boom"}]

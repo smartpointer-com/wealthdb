@@ -21,7 +21,7 @@ import pytest
 
 import download
 import load
-from conftest import FakeResponse
+from collectorkit.testing import UrlopenResponse
 
 API_KEY = "SYNTHETIC_KEY"
 
@@ -53,7 +53,7 @@ class _FakeFred:
                 url="https://api.example.invalid/fred/series/observations",
                 code=500, msg="Internal Server Error", hdrs=None,
                 fp=io.BytesIO(b'{"error_message":"synthetic"}'))
-        return FakeResponse(json.dumps(OBSERVATIONS).encode())
+        return UrlopenResponse(json.dumps(OBSERVATIONS).encode())
 
 
 @pytest.fixture

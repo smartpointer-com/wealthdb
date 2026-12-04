@@ -38,7 +38,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import download  # noqa: E402
-from collectorkit import docdedup  # noqa: E402
+from collectorkit import bronze, docdedup  # noqa: E402
 
 # Synthetic surrogate document ids (Carta's numeric/uuid `id`, stringified).
 STMT_ID = "1000001"
@@ -543,10 +543,9 @@ def _run(tmp_path, page, *flags, debug_dir=None):
     --no-documents keeps the walk to bootstrap + the (empty) entity list."""
     args = download.parse_args(
         ["--bronze-dir", str(tmp_path), "--no-documents", *flags])
-    run_dir = tmp_path / "20260101T010000Z"
-    run_dir.mkdir()
+    out = bronze.open_run(tmp_path, "20260101T010000Z")
     ctx = _FakeContext(page, _ROUTES)
-    return download.run(ctx, args, run_dir, 0, debug_dir), run_dir
+    return download.run(ctx, args, out, 0, debug_dir), out.dir
 
 
 def _captures(run_dir: Path) -> set[str]:
@@ -578,6 +577,27 @@ def test_debug_off_writes_no_captures(tmp_path):
     assert not (run_dir / "screenshots").exists()
 
 
+def test_run_finishes_the_manifest(tmp_path):
+    # A finished walk overwrites the in-progress marker with the terminal
+    # manifest.
+    rc, run_dir = _run(tmp_path, _FakePage(LANDING_URL))
+    assert rc == 0
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta["status"] == "complete"
+    assert meta["utc"] == "20260101T010000Z"
+    assert meta["dry_run"] is False
+    assert meta["entities"] == []
+
+
+def test_run_that_raises_stays_in_progress(tmp_path):
+    # A walk that never resolves the individual id leaves the marker, so
+    # load skips the run and prune reclaims it.
+    with pytest.raises(RuntimeError):
+        _run(tmp_path, _FakePage("https://app.carta.com/somewhere-unexpected/"))
+    meta = json.loads((tmp_path / "20260101T010000Z" / "run.json").read_text())
+    assert meta == {"status": "in-progress"}
+
+
 def test_debug_on_captures_landing(tmp_path):
     # The landing is carta's only rendered surface, so it is the whole
     # browser-side diagnostic: DOM + screenshot, inside the run dir.
@@ -590,11 +610,11 @@ def test_debug_on_captures_landing(tmp_path):
 
 def test_debug_dir_captures_landing(tmp_path):
     page = _FakePage(LANDING_URL)
-    run_dir = tmp_path / "20260101T010000Z"
-    run_dir.mkdir()
+    out = bronze.open_run(tmp_path, "20260101T010000Z")
+    run_dir = out.dir
     args = download.parse_args(
         ["--bronze-dir", str(tmp_path), "--no-documents", "--debug"])
-    rc = download.run(_FakeContext(page, _ROUTES), args, run_dir, 0, run_dir)
+    rc = download.run(_FakeContext(page, _ROUTES), args, out, 0, run_dir)
     assert rc == 0
     assert _captures(run_dir) == {"10-landing.html", "10-landing.png"}
     assert (run_dir / "screenshots" / "10-landing.html").read_text() == \
@@ -606,12 +626,12 @@ def test_debug_captures_landing_even_when_id_unresolved(tmp_path):
     # individual id is precisely the failure the capture explains, so it
     # must survive land_and_get_individual_id giving up.
     page = _FakePage("https://app.carta.com/somewhere-unexpected/")
-    run_dir = tmp_path / "20260101T010000Z"
-    run_dir.mkdir()
+    out = bronze.open_run(tmp_path, "20260101T010000Z")
+    run_dir = out.dir
     args = download.parse_args(
         ["--bronze-dir", str(tmp_path), "--no-documents", "--debug"])
     with pytest.raises(RuntimeError):
-        download.run(_FakeContext(page, _ROUTES), args, run_dir, 0, run_dir)
+        download.run(_FakeContext(page, _ROUTES), args, out, 0, run_dir)
     assert _captures(run_dir) == {"10-landing.html", "10-landing.png"}
 
 

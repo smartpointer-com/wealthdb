@@ -84,7 +84,7 @@ single-family archive leaves none empty beside its own; one already built is
 still rebuilt after its family leaves the archive, so it empties rather than
 going stale. Every input sits under `--bronze-dir`: the statement
 PDFs, the `signature.txt` page-1 guard, and the optional `derived-marks.xlsx`
-workbook. It writes those SQLite DBs and a parse-cache sidecar
+workbook. It writes those SQLite DBs and a parse cache in `parse-cache/`
 under `--parse-cache-dir`; there is no network call and no credential, and it
 never writes back into the input PDFs.
 

@@ -437,6 +437,19 @@ def test_a_cache_dir_that_exists_keeps_its_mode(tmp_path, counted):
     assert (tmp_path / "extract").stat().st_mode & 0o777 == 0o750
 
 
+def test_a_cache_dir_that_is_a_file_leaves_the_result_unstored(tmp_path,
+                                                               counted):
+    # The write and the cleanup of its temporary file both fail; neither
+    # stops the extraction, and the next call extracts again.
+    (tmp_path / "cache").write_text("x")
+    first = extract.cached(extract.pdfium, "a.pdf", SHA, tmp_path / "cache")
+    second = extract.cached(extract.pdfium, "a.pdf", SHA, tmp_path / "cache")
+    assert first.pages[0].text == "text é"
+    assert second == first
+    assert counted == ["a.pdf", "a.pdf"]
+    assert (tmp_path / "cache").read_text() == "x"
+
+
 def test_sweep_keeps_the_named_keys_and_what_is_no_entry(tmp_path, counted):
     cache = tmp_path / "extract"
     extract.cached(extract.pdfium, "a.pdf", SHA, cache)

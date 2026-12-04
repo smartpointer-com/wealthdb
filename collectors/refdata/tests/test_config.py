@@ -33,9 +33,11 @@ def test_settings_read(tmp_path):
     assert config.load(KNOWN, write(tmp_path, {"constituent_floor_pct": 0})).constituent_floor_pct == 0
 
 
+# The file is read by collectorkit's cli.read_config_object, whose own tests
+# cover every way a file can fail to be an object; one of them here shows
+# that its error reaches the caller.
 @pytest.mark.parametrize("doc,msg", [
     ("{", "not valid JSON"),
-    ([], "JSON object"),
     ({"provider": []}, "does not know: provider"),
     ({"providers": ["nope"]}, "names nope"),
     ({"providers": ["inbox", "inbox"]}, "twice"),
@@ -91,12 +93,6 @@ def test_engine_precedence(monkeypatch, tmp_path):
     assert config.engine_command(config.Config(engine="/x/wealthdb")) == "/x/wealthdb"
     monkeypatch.setenv("REFDATA_WEALTHDB", "/y/wealthdb")
     assert config.engine_command(config.Config(engine="/x/wealthdb")) == "/y/wealthdb"
-
-
-def test_a_file_that_cannot_be_read_is_refused(tmp_path):
-    (tmp_path / "refdata.cfg").mkdir()
-    with pytest.raises(config.ConfigError, match="cannot be read"):
-        config.load(KNOWN, tmp_path / "refdata.cfg")
 
 
 def test_the_file_lives_in_the_config_home(monkeypatch, tmp_path):

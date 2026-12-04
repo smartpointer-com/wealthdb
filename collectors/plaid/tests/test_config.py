@@ -35,9 +35,11 @@ def test_the_refresh_opt_in(tmp_path):
     assert config.load(cfg).billed_reads == {"/investments/refresh"}
 
 
+# The file is read by collectorkit's cli.read_config_object, whose own tests
+# cover every way a file can fail to be an object; one of them here shows
+# that its error reaches the caller.
 @pytest.mark.parametrize("text,message", [
     ("{", "is not valid JSON"),
-    ("[]", "must hold a JSON object"),
     ('{"billed_read": []}', "does not know: billed_read"),
     ('{"billed_reads": "/investments/refresh"}', "is a list of routes"),
     ('{"billed_reads": [1]}', "is a list of routes"),
@@ -50,17 +52,3 @@ def test_a_file_that_cannot_be_used_is_an_error(tmp_path, text, message):
         config.load(cfg)
     assert str(cfg) in str(caught.value)
     assert message in str(caught.value)
-
-
-def test_a_file_in_no_unicode_encoding_is_an_error(tmp_path):
-    cfg = tmp_path / "plaid.cfg"
-    cfg.write_bytes(b'{"billed_reads": ["\xff"]}')
-    with pytest.raises(config.ConfigError, match="is not valid JSON"):
-        config.load(cfg)
-
-
-def test_a_file_that_cannot_be_read_is_an_error(tmp_path):
-    cfg = tmp_path / "plaid.cfg"
-    cfg.mkdir()
-    with pytest.raises(config.ConfigError, match="cannot be read"):
-        config.load(cfg)

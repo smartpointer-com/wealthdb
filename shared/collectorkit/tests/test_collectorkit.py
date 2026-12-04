@@ -753,6 +753,13 @@ class SessionTest(unittest.TestCase):
             self.assertTrue(session.secure_file(p))
             self.assertEqual(p.stat().st_mode & 0o777, 0o600)
 
+    def test_a_refused_session_is_a_redirect_401_or_403(self):
+        # relevate's and viac's session probes read these as a dead
+        # session; a live one answers 200 or 204, a 5xx gives no verdict.
+        self.assertEqual(session.SESSION_REFUSED,
+                         {301, 302, 303, 307, 308, 401, 403})
+        self.assertFalse({200, 204, 500, 503} & session.SESSION_REFUSED)
+
     def test_iso_now_format(self):
         s = session.iso_now()
         self.assertRegex(

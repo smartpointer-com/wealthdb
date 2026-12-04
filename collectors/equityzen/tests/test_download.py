@@ -15,12 +15,20 @@ Camoufox). Asserts each document class behaves per the class mapping:
     error); a real fetch failure → an error;
   * --documents-force bypasses the index.
 
+main() itself runs against a stub page: a dead session stops at the auth
+gate, a walk ends its run dir with a complete run.json (a crash leaves it
+in progress), and a dry run writes nothing.
+
 Synthetic slugs / ids / bytes only — no real deal ids, company names, document
 ids, or figures.
 """
 from __future__ import annotations
 
+import base64
+import contextlib
+import json
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -57,7 +65,6 @@ def _prior_run(root: Path, doc_slug: str, body: bytes,
     blob = d / "documents" / DEAL_SLUG / f"{doc_slug}.pdf"
     blob.parent.mkdir(parents=True)
     blob.write_bytes(body)
-    import json
     (d / "run.json").write_text(json.dumps({"status": status}))
     return d
 
@@ -441,11 +448,9 @@ class _SignedOutPage:
         pass
 
 
-def test_a_dead_session_needs_a_person(monkeypatch, tmp_path):
-    import contextlib
-    import types
-
-    page = _SignedOutPage()
+def _wire(monkeypatch, page, *, authenticated: bool) -> None:
+    """Hand main() `page` in place of the browser's, behind an auth gate
+    that answers `authenticated`."""
 
     @contextlib.contextmanager
     def headed_camoufox(profile_dir):
@@ -454,12 +459,133 @@ def test_a_dead_session_needs_a_person(monkeypatch, tmp_path):
     monkeypatch.setattr(download, "launch", types.SimpleNamespace(
         prepare_profile_dir=lambda profile_dir: None,
         headed_camoufox=headed_camoufox))
-    monkeypatch.setattr(download, "_authenticated", lambda page: False)
+    monkeypatch.setattr(download, "_authenticated",
+                        lambda page: authenticated)
+
+
+def _download(tmp_path, *extra) -> tuple[int, Path]:
+    """main()'s exit status, and the bronze dir it was handed."""
     bronze_dir = tmp_path / "bronze"
     bronze_dir.mkdir()
     rc = download.main(["--bronze-dir", str(bronze_dir),
-                        "--profile-dir", str(tmp_path / "profile")])
+                        "--profile-dir", str(tmp_path / "profile"), *extra])
+    return rc, bronze_dir
+
+
+def test_a_dead_session_needs_a_person(monkeypatch, tmp_path):
+    page = _SignedOutPage()
+    _wire(monkeypatch, page, authenticated=False)
+    rc, bronze_dir = _download(tmp_path)
     assert rc == download.cli.EXIT_NEEDS_PERSON == 6
     # The gate stops the walk at the portfolio list, before any run dir.
+    assert page.visited == [download.PORTFOLIO_URL]
+    assert list(bronze_dir.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# A signed-in walk: the run dir and its manifest
+# ---------------------------------------------------------------------------
+
+# A deal id the walk decodes to its portfolio page, /portfolio/1234/.
+WALK_DID = base64.b64encode(b"DealNode:1234").decode()
+WALK_SLUG = bronze.short_token(WALK_DID)
+STAGE_OF_TAB = {"Ongoing": "ONGOING", "Closed": "CLOSED", "Exited": "EXITED"}
+
+
+def _deals(*dids) -> dict:
+    """A getBuyerInvestments or getMyInvestmentDetails body naming `dids`."""
+    return {"data": {"buyer": {"buyerDeals": {"edges": [
+        {"node": {"deal": {"id": did}}} for did in dids]}}}}
+
+
+class _Answer:
+    """The response to one GraphQL request."""
+
+    def __init__(self, op: str, variables: dict, body: dict):
+        self.url = f"{download.BASE}{download.GRAPHQL_PATH}/"
+        self.request = types.SimpleNamespace(post_data=json.dumps(
+            {"operationName": op, "variables": variables}))
+        self._body = body
+
+    def json(self):
+        return self._body
+
+
+class _SignedInPage(_SignedOutPage):
+    """The portfolio list of one ONGOING investment. Each stage tab's click
+    answers that stage's getBuyerInvestments, and the offering's page its
+    getMyInvestmentDetails, or an error when `broken`."""
+
+    def __init__(self, *, broken: bool = False):
+        super().__init__()
+        self._handler = None
+        self._broken = broken
+
+    def on(self, event, handler):
+        self._handler = handler
+
+    def goto(self, url, **kw):
+        super().goto(url, **kw)
+        if url == f"{download.BASE}/portfolio/1234/":
+            if self._broken:
+                raise RuntimeError("synthetic page crash")
+            self._handler(_Answer("getMyInvestmentDetails",
+                                  {"dealId": WALK_DID}, _deals(WALK_DID)))
+
+    def locator(self, selector):
+        stage = STAGE_OF_TAB[selector.split("'")[1]]
+        body = _deals(WALK_DID) if stage == "ONGOING" else _deals()
+
+        def click():
+            self._handler(_Answer("getBuyerInvestments", {"stage": stage},
+                                  body))
+
+        tab = types.SimpleNamespace(count=lambda: 1, is_visible=lambda: True,
+                                    click=click)
+        return types.SimpleNamespace(first=tab)
+
+
+def test_a_walk_ends_with_a_complete_manifest(monkeypatch, tmp_path):
+    page = _SignedInPage()
+    _wire(monkeypatch, page, authenticated=True)
+    rc, bronze_dir = _download(tmp_path, "--no-documents")
+    assert rc == 0
+    assert page.visited == [download.PORTFOLIO_URL,
+                            f"{download.BASE}/portfolio/1234/"]
+    (run_dir,) = bronze_dir.iterdir()
+    manifest = json.loads((run_dir / "run.json").read_text())
+    assert isinstance(manifest.pop("snapshot_at"), int)
+    no_documents = docdedup.empty_audit(docdedup.NO_BLOB_BUCKET)
+    assert manifest == {
+        "status": "complete", "source": "equityzen",
+        "scope": "offerings+positions+cash_flows",
+        "stage_counts": {"ONGOING": 1, "CLOSED": 0, "EXITED": 0},
+        "investments": 1,
+        "offerings": [{"slug": WALK_SLUG, "detail": True,
+                       "documents": no_documents}],
+        "document_blobs": no_documents,
+    }
+    assert json.loads((run_dir / "investments.json").read_text()) == {
+        "ONGOING": _deals(WALK_DID), "CLOSED": _deals(), "EXITED": _deals()}
+    assert json.loads((run_dir / "offerings" / WALK_SLUG / "detail.json")
+                      .read_text()) == _deals(WALK_DID)
+
+
+def test_a_crash_mid_walk_leaves_the_run_in_progress(monkeypatch, tmp_path):
+    _wire(monkeypatch, _SignedInPage(broken=True), authenticated=True)
+    with pytest.raises(RuntimeError, match="synthetic page crash"):
+        _download(tmp_path, "--no-documents")
+    (run_dir,) = (tmp_path / "bronze").iterdir()
+    assert json.loads((run_dir / "run.json").read_text()) == {
+        "status": "in-progress"}
+    assert (run_dir / "investments.json").is_file()
+
+
+def test_a_dry_run_reads_the_list_and_writes_nothing(monkeypatch, tmp_path):
+    page = _SignedInPage()
+    _wire(monkeypatch, page, authenticated=True)
+    rc, bronze_dir = _download(tmp_path, "--dry-run")
+    assert rc == 0
+    # No offering page is visited, and no run dir is made.
     assert page.visited == [download.PORTFOLIO_URL]
     assert list(bronze_dir.iterdir()) == []

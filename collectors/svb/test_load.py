@@ -113,13 +113,14 @@ _CANNED = {
 _OCR_FAMILIES = {D.FAMILY_DEPOSIT, D.FAMILY_MORTGAGE, D.FAMILY_ANNUAL_LOAN}
 
 
-def _write_bronze(tmp_path, stems=_CANNED, distinct_bytes=False):
+def _write_bronze(tmp_path, stems=_CANNED):
+    """One PDF per stem, its bytes its own: the parse cache is content-keyed,
+    so two statements that shared bytes would share one parse."""
     bronze = tmp_path / "bronze"
     for stem in stems:
         pdf = bronze / f"{stem}.pdf"
         pdf.parent.mkdir(parents=True, exist_ok=True)
-        pdf.write_bytes(f"%PDF-{stem}".encode() if distinct_bytes
-                        else b"%PDF-fake\n")
+        pdf.write_bytes(f"%PDF-{stem}".encode())
     return bronze
 
 
@@ -155,11 +156,9 @@ def _build_all(tmp_path, monkeypatch):
     bronze = _write_bronze(tmp_path)
     _patch_parsers(monkeypatch, bronze)
     db = tmp_path / "svb.db"
-    # cache_dir=None + max_workers=1: parse the mocked parser in-process, per
-    # file. These fixtures deliberately give distinct logical statements the
-    # SAME bytes, which the content-keyed cache would (correctly, for real
-    # bronze) collapse; the modelling tests therefore run cache-off, and
-    # test_parse_cache_reuse covers the cache with distinct content.
+    # cache_dir=None + max_workers=1: parse the mocked parser in-process, with
+    # a cache that lives for the build alone; test_parse_cache_reuse covers
+    # the cache across builds.
     B.build(db, bronze, signatures=(), migrations_dir=MIGRATIONS,
             cache_dir=None, max_workers=1)
     return {family: sqlite3.connect(str(path))
@@ -272,11 +271,13 @@ def test_signatures_read_from_sidecar_lines(tmp_path):
     assert B.read_signatures(tmp_path / "nope", None) == ()
 
 
-def test_cache_key_is_insensitive_to_signature_order():
-    a = B._cache_key("sha", "fp", ("one", "two"))
-    b = B._cache_key("sha", "fp", ("two", "one"))
-    assert a == b
-    assert B._cache_key("sha", "fp", ("one",)) != a
+def test_cache_namespace_is_insensitive_to_signature_order():
+    a = B._cache_namespace("fp", ("one", "two"))
+    assert a == B._cache_namespace("fp", ("two", "one"))
+    assert B._cache_namespace("fp", ("one",)) != a
+    assert B._cache_namespace("other", ("one", "two")) != a
+    # A registration never names a file; only its digest does.
+    assert "one" not in a and a.startswith("svb.fp.")
 
 
 # ============================================================
@@ -602,7 +603,9 @@ def test_linking_leaves_the_activity_ids_alone(tmp_path, monkeypatch):
     import hashlib
 
     conn = _linking_archive(tmp_path, monkeypatch)
-    sha = hashlib.sha256(b"%PDF-fake\n").hexdigest()
+    sha = hashlib.sha256(
+        (tmp_path / "bronze" / "SVM-000000" / "2099-01.pdf").read_bytes()
+    ).hexdigest()
     row = _activity_row(date="2099-01-05", section=P.SECTION_TRADES,
                         verb="YOU BOUGHT", quantity=10.0,
                         description="EXAMPLE COMPANY CL A @ 100.00",
@@ -627,7 +630,7 @@ def test_the_build_reports_its_links_per_pass(tmp_path, monkeypatch, caplog):
 def _built(tmp_path, monkeypatch, canned):
     """Build a canned archive whose statements are distinct documents, and
     return the brokerage silver."""
-    bronze = _write_bronze(tmp_path, canned, distinct_bytes=True)
+    bronze = _write_bronze(tmp_path, canned)
     _patch_parsers(monkeypatch, bronze, canned)
     db = tmp_path / "svb.db"
     B.build(db, bronze, signatures=(), migrations_dir=MIGRATIONS,
@@ -1116,7 +1119,7 @@ def _loan_and_ledger(tmp_path, monkeypatch, ledger_descriptions,
             "family": D.FAMILY_MORTGAGE,
             "period_start": "2099-02-14", "period_end": "2099-02-14",
             "accounts": [account]}
-    bronze = _write_bronze(tmp_path, canned, distinct_bytes=True)
+    bronze = _write_bronze(tmp_path, canned)
     _patch_parsers(monkeypatch, bronze, canned)
     db = tmp_path / "svb.db"
     B.build(db, bronze, signatures=(), migrations_dir=MIGRATIONS,
@@ -1470,13 +1473,12 @@ def test_force_is_accepted_noop_rebuild(tmp_path, monkeypatch):
     assert _snapshot_rows(db) == plain
 
 
-# Distinct bytes per statement (unlike the shared-bytes fixtures above) so each
-# maps to its own content-keyed cache entry.
+# Two statements, each its own cache entry.
 _DISTINCT_STEMS = ("SVM-000000/2021-12-31", "SVM-000001/2023-01-31")
 
 
 def _distinct_bronze(tmp_path, monkeypatch):
-    bronze = _write_bronze(tmp_path, _DISTINCT_STEMS, distinct_bytes=True)
+    bronze = _write_bronze(tmp_path, _DISTINCT_STEMS)
     calls = []
 
     def fake(path, expected_signatures=()):
@@ -1486,6 +1488,11 @@ def _distinct_bronze(tmp_path, monkeypatch):
 
     monkeypatch.setattr(B.pdf_parsers_svbwa, "parse_svbwa_statement_pdf", fake)
     return bronze, calls
+
+
+def _sidecars(cache_dir):
+    """The parse cache's entry files, by name."""
+    return sorted(f.name for f in (cache_dir / "parse-cache").glob("*.json"))
 
 
 def test_parse_cache_dir_is_the_collectors_cache_root(tmp_path, monkeypatch):
@@ -1517,7 +1524,7 @@ def test_a_parse_cache_dir_inside_a_secrets_dir_is_not_written(
 
 
 def test_parse_cache_reuse(tmp_path, monkeypatch):
-    """A warm run replays every parse from the sidecar (no parser call) and
+    """A warm run replays every parse from the cache (no parser call) and
     re-emits byte-identical silver, transactions included."""
     bronze, calls = _distinct_bronze(tmp_path, monkeypatch)
     cache_dir = tmp_path / "cache"
@@ -1526,7 +1533,7 @@ def test_parse_cache_reuse(tmp_path, monkeypatch):
     B.build(cold, bronze, signatures=(), migrations_dir=MIGRATIONS,
             cache_dir=cache_dir, max_workers=1)
     assert sorted(calls) == sorted(_DISTINCT_STEMS)  # cold: each parsed once
-    assert (cache_dir / B._PARSE_CACHE_FILE).is_file()
+    assert len(_sidecars(cache_dir)) == len(_DISTINCT_STEMS)
 
     calls.clear()
     warm = tmp_path / "warm.db"
@@ -1556,29 +1563,166 @@ def test_parser_logic_change_invalidates_cache(tmp_path, monkeypatch):
     assert sorted(calls) == sorted(_DISTINCT_STEMS), "changed fingerprint must re-parse"
 
 
-def test_parse_cache_keeps_only_the_current_runs_entries(tmp_path, monkeypatch):
-    """Entries keyed by an older fingerprint, or by a statement that left the
-    archive, are dropped when the sidecar is rewritten instead of piling up
-    with every parser edit."""
+def test_parse_cache_keeps_only_the_current_namespace(tmp_path, monkeypatch):
+    """Entries under an older fingerprint are swept after the run instead of
+    piling up with every parser edit."""
     bronze, _calls = _distinct_bronze(tmp_path, monkeypatch)
     cache_dir = tmp_path / "cache"
     B.build(tmp_path / "a.db", bronze, signatures=(), migrations_dir=MIGRATIONS,
             cache_dir=cache_dir, max_workers=1)
-    assert len(B._load_parse_cache(cache_dir)) == len(_DISTINCT_STEMS)
+    assert len(_sidecars(cache_dir)) == len(_DISTINCT_STEMS)
 
     monkeypatch.setattr(B, "_parser_logic_fingerprint", lambda: "different-fingerprint")
     B.build(tmp_path / "b.db", bronze, signatures=(), migrations_dir=MIGRATIONS,
             cache_dir=cache_dir, max_workers=1)
-    entries = B._load_parse_cache(cache_dir)
-    assert len(entries) == len(_DISTINCT_STEMS)
-    assert all(":different-fingerprint:" in k for k in entries)
+    names = _sidecars(cache_dir)
+    assert len(names) == len(_DISTINCT_STEMS)
+    assert all(".svb.different-fingerprint." in n for n in names)
 
-    # A warm run over a smaller archive drops the departed statement's entry.
-    pdfs = B.discover_statements(bronze)
-    pdfs[0].unlink()
-    B.build(tmp_path / "c.db", bronze, signatures=(), migrations_dir=MIGRATIONS,
+
+# A parse-cache.json in the single-file layout beside the parse cache: a
+# load replays its entries and moves them into the cache, so no statement
+# it holds is parsed or OCRed again.
+
+_SIGNATURES = ("EXAMPLE REGISTRATION B", "EXAMPLE REGISTRATION A")
+
+
+def _legacy_cache(cache_dir, bronze, signatures=_SIGNATURES,
+                  fingerprint=None):
+    """parse-cache.json as that cache wrote it: one JSON object, schema 1,
+    an entry per statement keyed `<sha256>:<parser fingerprint>:<the sorted
+    signatures joined by NUL>`, the parser's dict as the value."""
+    import hashlib
+
+    fingerprint = fingerprint or B._parser_logic_fingerprint()
+    entries = {}
+    for pdf in B.discover_statements(bronze):
+        sha = hashlib.sha256(pdf.read_bytes()).hexdigest()
+        key = f"{sha}:{fingerprint}:" + "\x00".join(sorted(signatures))
+        entries[key] = dict(_CANNED[_stem(pdf, bronze)])
+    path = cache_dir / "parse-cache.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(json.dumps({"schema": 1, "entries": entries},
+                                separators=(",", ":")).encode("utf-8"))
+    return path
+
+
+def _reference_rows(tmp_path, bronze):
+    """The silver the parser itself builds from `bronze`, cache off."""
+    db = tmp_path / "reference.db"
+    B.build(db, bronze, signatures=_SIGNATURES, migrations_dir=MIGRATIONS,
+            cache_dir=None, max_workers=1)
+    return _snapshot_rows(db)
+
+
+def test_a_legacy_cache_file_is_replayed_and_moved(tmp_path, monkeypatch):
+    bronze, calls = _distinct_bronze(tmp_path, monkeypatch)
+    reference = _reference_rows(tmp_path, bronze)
+    calls.clear()
+    cache_dir = tmp_path / "cache"
+    legacy = _legacy_cache(cache_dir, bronze)
+
+    db = tmp_path / "svb.db"
+    # The signatures in another order than the file's keys hold them.
+    B.build(db, bronze, signatures=tuple(reversed(_SIGNATURES)),
+            migrations_dir=MIGRATIONS, cache_dir=cache_dir, max_workers=1)
+    assert calls == [], "a statement the legacy cache holds is parsed again"
+    assert _snapshot_rows(db) == reference
+    assert not legacy.exists()
+    assert len(_sidecars(cache_dir)) == len(_DISTINCT_STEMS)
+
+    # The next load reads the moved entries.
+    B.build(db, bronze, signatures=_SIGNATURES, migrations_dir=MIGRATIONS,
             cache_dir=cache_dir, max_workers=1)
-    assert len(B._load_parse_cache(cache_dir)) == len(_DISTINCT_STEMS) - 1
+    assert calls == []
+    assert _snapshot_rows(db) == reference
+
+
+def test_a_legacy_cache_file_stays_until_every_entry_moved(tmp_path,
+                                                           monkeypatch):
+    bronze, calls = _distinct_bronze(tmp_path, monkeypatch)
+    cache_dir = tmp_path / "cache"
+    legacy = _legacy_cache(cache_dir, bronze)
+    held = legacy.read_bytes()
+    # The parse cache's directory cannot be made: its entries stay in
+    # memory for the run, and the file stays for the next load.
+    (cache_dir / "parse-cache").write_text("in the way")
+
+    B.build(tmp_path / "a.db", bronze, signatures=_SIGNATURES,
+            migrations_dir=MIGRATIONS, cache_dir=cache_dir, max_workers=1)
+    assert calls == []
+    assert legacy.read_bytes() == held
+
+    (cache_dir / "parse-cache").unlink()
+    B.build(tmp_path / "b.db", bronze, signatures=_SIGNATURES,
+            migrations_dir=MIGRATIONS, cache_dir=cache_dir, max_workers=1)
+    assert calls == []
+    assert not legacy.exists()
+    assert len(_sidecars(cache_dir)) == len(_DISTINCT_STEMS)
+
+
+def test_a_legacy_entry_of_an_older_parser_is_not_replayed(tmp_path,
+                                                           monkeypatch):
+    """The fingerprint in a legacy key still decides: an entry of an older
+    parser misses, as it did in the single-file cache, and is swept."""
+    bronze, calls = _distinct_bronze(tmp_path, monkeypatch)
+    cache_dir = tmp_path / "cache"
+    legacy = _legacy_cache(cache_dir, bronze, fingerprint="0" * 32)
+    B.build(tmp_path / "svb.db", bronze, signatures=_SIGNATURES,
+            migrations_dir=MIGRATIONS, cache_dir=cache_dir, max_workers=1)
+    assert sorted(calls) == sorted(_DISTINCT_STEMS)
+    assert not legacy.exists()
+    assert not any(f".svb.{'0' * 32}." in n for n in _sidecars(cache_dir))
+
+
+@pytest.mark.parametrize("content", [
+    b"{not json",
+    b"[]",
+    json.dumps({"schema": 2, "entries": {}}).encode(),
+])
+def test_a_legacy_cache_file_in_another_layout_is_removed(
+        tmp_path, monkeypatch, content):
+    bronze, calls = _distinct_bronze(tmp_path, monkeypatch)
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    (cache_dir / "parse-cache.json").write_bytes(content)
+    B.build(tmp_path / "svb.db", bronze, signatures=(),
+            migrations_dir=MIGRATIONS, cache_dir=cache_dir, max_workers=1)
+    assert sorted(calls) == sorted(_DISTINCT_STEMS)
+    assert not (cache_dir / "parse-cache.json").exists()
+
+
+def test_a_legacy_cache_file_that_cannot_go_stops_no_load(tmp_path,
+                                                          monkeypatch):
+    bronze, calls = _distinct_bronze(tmp_path, monkeypatch)
+    reference = _reference_rows(tmp_path, bronze)
+    calls.clear()
+    cache_dir = tmp_path / "cache"
+    legacy = _legacy_cache(cache_dir, bronze)
+    unlink = Path.unlink
+
+    def refuse(self, *args, **kwargs):
+        if self == legacy:
+            raise PermissionError("read-only")
+        return unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    db = tmp_path / "svb.db"
+    B.build(db, bronze, signatures=_SIGNATURES, migrations_dir=MIGRATIONS,
+            cache_dir=cache_dir, max_workers=1)
+    assert calls == []
+    assert _snapshot_rows(db) == reference
+    assert legacy.exists()
+
+
+def test_a_legacy_key_names_its_namespace():
+    """A signature may hold a colon: the key splits at its first two."""
+    signatures = ("A: ONE", "B")
+    key = "ab" * 32 + ":fp:" + "\x00".join(sorted(signatures))
+    assert B._legacy_entry(key) == (
+        "ab" * 32, B._cache_namespace("fp", signatures))
+    assert B._legacy_entry("ab" * 32 + ":fp:") == (
+        "ab" * 32, B._cache_namespace("fp", ()))
 
 
 def test_parse_worker_is_picklable():

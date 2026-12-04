@@ -16,6 +16,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import download  # noqa: E402
+from collectorkit.testing import UrlopenResponse  # noqa: E402
 
 
 def test_is_incomplete():
@@ -173,30 +174,14 @@ def test_exchanges_batched_request_pairs_each_operation_with_its_result():
 # download_documents over a stubbed urlopen
 # ============================================================
 
-class _Resp:
-    """The parts of an http.client response download_documents reads."""
-
-    def __init__(self, body: bytes, headers: dict):
-        self._body = body
-        self.headers = headers
-
-    def read(self) -> bytes:
-        return self._body
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
-def _file(name: str, body: bytes, ctype: str = "text/csv") -> _Resp:
-    return _Resp(body, {"content-type": ctype,
-                        "content-disposition": f'attachment; filename="{name}"'})
+def _file(name: str, body: bytes, ctype: str = "text/csv") -> UrlopenResponse:
+    return UrlopenResponse(body, headers={
+        "content-type": ctype,
+        "content-disposition": f'attachment; filename="{name}"'})
 
 
 def _stub_urlopen(monkeypatch, answers: dict) -> list[str]:
-    """Answer each GET from `answers` (absolute url -> _Resp) and return the
+    """Answer each GET from `answers` (absolute url -> response) and return the
     list of urls requested, in order."""
     import urllib.request
     calls: list[str] = []
@@ -261,8 +246,8 @@ def test_documents_stop_at_the_login_wall(tmp_path, monkeypatch, caplog):
     docs = tmp_path / "angellist-documents"
     calls = _stub_urlopen(monkeypatch, {
         f"{_VENTURE}/k1_packets/1/csv": _file("2097 K-1 Package.csv", b"k1\n"),
-        f"{_VENTURE}/k1_packets/1/download": _Resp(
-            b"<html>sign in</html>", {"content-type": "text/html"}),
+        f"{_VENTURE}/k1_packets/1/download": UrlopenResponse(
+            b"<html>sign in</html>", headers={"content-type": "text/html"}),
         f"{_VENTURE}/k1_packets/2/csv": _file("2098 K-1 Package.csv", b"k1\n"),
     })
     captures = _documents_capture(

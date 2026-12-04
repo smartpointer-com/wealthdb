@@ -16,6 +16,7 @@ import itertools
 import json
 import sys
 import types
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -25,26 +26,50 @@ import login
 
 
 # --------------------------------------------------------------------
-# _prepare_run_dir: the run-dir-target decision in isolation
+# _open_run: the run-dir-target decision in isolation
 # --------------------------------------------------------------------
 
-def test_prepare_run_dir_dry_run_creates_nothing(tmp_path):
+def test_open_run_dry_run_creates_nothing(tmp_path):
     dest = tmp_path / "bronze"
-    run_dir = download._prepare_run_dir(dest, dry_run=True)
-    assert run_dir is None
+    run = download._open_run(dest, dry_run=True)
+    assert run.dir is None
+    run.finish({"dry_run": True})
     # --bronze-dir must be left entirely untouched (not even created).
     assert not dest.exists()
 
 
-def test_prepare_run_dir_real_run_writes_in_progress_marker(tmp_path):
+def test_open_run_real_run_writes_in_progress_marker(tmp_path):
     dest = tmp_path / "bronze"
-    run_dir = download._prepare_run_dir(dest, dry_run=False)
-    assert run_dir is not None
-    assert run_dir.parent == dest
-    run_json = run_dir / "run.json"
+    run = download._open_run(dest, dry_run=False)
+    assert run.dir is not None
+    assert run.dir.parent == dest
+    run_json = run.dir / "run.json"
     assert run_json.is_file()
-    import json
-    assert json.loads(run_json.read_text())["status"] == "in-progress"
+    assert json.loads(run_json.read_text()) == {"status": "in-progress"}
+
+
+def test_open_run_refuses_a_run_dir_that_exists(tmp_path, monkeypatch):
+    # Two runs minted in the same second never share a dir.
+    dest = tmp_path / "bronze"
+    monkeypatch.setattr(download.bronze, "ts_slug",
+                        lambda now=None: "20260101T000000Z")
+    download._open_run(dest, dry_run=False)
+    with pytest.raises(FileExistsError):
+        download._open_run(dest, dry_run=False)
+
+
+def test_write_run_json_finishes_complete_or_partial(tmp_path):
+    for only, status in ((None, "complete"), ("rates", "partial")):
+        run = download._open_run(tmp_path / str(only), dry_run=False)
+        download.write_run_json(run, date(2026, 1, 1), date(2026, 2, 1),
+                                {"documents": [{"filename": "a.pdf"}]}, only)
+        meta = json.loads((run.dir / "run.json").read_text())
+        assert meta["status"] == status
+        assert meta["dry_run"] is False
+        assert meta["window"] == {"since": "2026-01-01",
+                                  "until": "2026-02-01"}
+        assert meta["documents"]["count"] == 1
+        assert ("partial_pass" in meta) is (only is not None)
 
 
 # --------------------------------------------------------------------
@@ -453,7 +478,7 @@ def test_an_unreachable_card_surface_leaves_the_rest_of_the_dump(tmp_path,
 # nothing, reproducibly, for as long as the account stays that busy.
 # --------------------------------------------------------------------
 
-from datetime import date, timedelta  # noqa: E402
+from datetime import timedelta  # noqa: E402
 
 
 class _FakeTxnPage:

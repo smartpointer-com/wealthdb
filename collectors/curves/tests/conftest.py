@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from collectorkit.testing import UrlopenResponse
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import download  # noqa: E402
@@ -48,24 +50,6 @@ def snb_csv(rows, published: str = "2026-01-06 08:30",
         cell = f'"{value}"' if value else ""
         lines.append(f'"{day}";"{item}";"A1100";"P1D_L";"ZZ";{cell}')
     return "\r\n".join(lines) + "\r\n"
-
-
-class FakeResponse:
-    """The slice of http.client.HTTPResponse fetch touches."""
-
-    def __init__(self, body: bytes, status: int = 200, headers=None):
-        self._body = body
-        self.status = status
-        self.headers = headers or {"Content-Type": "text/csv"}
-
-    def read(self) -> bytes:
-        return self._body
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
 
 
 class FakePortals:
@@ -106,23 +90,23 @@ class FakePortals:
             if not url.path.startswith(self.ECB_PATH):
                 raise self._error(req.full_url, 404)
             if "ecb" in self.bodies:
-                return FakeResponse(self.bodies["ecb"])
+                return UrlopenResponse(self.bodies["ecb"])
             items = url.path[len(self.ECB_PATH):].split("+")
             prefix = f"{download.ECB_FLOW}.{download.ECB_KEY}"
-            return FakeResponse(ecb_csv(
+            return UrlopenResponse(ecb_csv(
                 (f"{prefix}.{item}", day, "2.5")
                 for item in items for day in self.DAYS).encode())
         if not url.path.startswith(self.SNB_PATH):
             raise self._error(req.full_url, 404)
         if url.path.endswith("/lastUpdate"):
-            return FakeResponse(json.dumps({
+            return UrlopenResponse(json.dumps({
                 "editionDate": self.published,
                 "publicSinceDate": self.published}).encode())
         if "snb" in self.bodies:
-            return FakeResponse(self.bodies["snb"])
+            return UrlopenResponse(self.bodies["snb"])
         dims = urllib.parse.parse_qs(url.query)["dimSel"][0]
         items = dims[len("LAUFZEIT("):dims.index(")")].split(",")
-        return FakeResponse(snb_csv(
+        return UrlopenResponse(snb_csv(
             (item, day, "0.5") for item in items for day in self.DAYS
         ).encode())
 

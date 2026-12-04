@@ -58,12 +58,6 @@ ARTIFACT_TRANSACTIONS_TEMPLATE = "transactions_{n:03d}.json"
 ARTIFACT_OPEN_ORDERS = "open_orders.json"
 ARTIFACT_INSTRUMENTS = "instruments.json"
 
-# Per-run manifest carrying the normalized status lifecycle
-# ("in-progress" at run-dir creation, atomically overwritten with
-# "complete" at the end). It is the completeness signal `prune` and
-# `load` key on: a dump whose status is not "complete" is never loaded.
-RUN_MANIFEST = "run.json"
-
 # Schwab caps the transactions endpoint window at 1 year per request.
 # Longer ranges are chunked into successive sub-ranges to stay within it.
 TRANSACTION_WINDOW_DAYS = 365
@@ -218,10 +212,10 @@ def write_data_artefact(path: Path, payload) -> Path:
     """Write a bronze DATA artefact as JSON, then zstd-compress it in
     place (best-effort). Returns the on-disk path.
 
-    Deliberately distinct from `write_json`: the `run.json` manifest is
-    written via `write_json` directly and so is never compressed, while
-    every data artefact goes through here — the separation makes the
-    run.json exclusion self-evident rather than a per-call omission."""
+    The `run.json` manifest is written by the run itself
+    (`bronze.open_run`) and so is never compressed, while every data
+    artefact goes through here — the separation makes the run.json
+    exclusion self-evident rather than a per-call omission."""
     write_json(path, payload)
     return compress.compress_best_effort(path, log)
 
@@ -504,9 +498,8 @@ def run(args: argparse.Namespace) -> int:
     # manifest. A --dry-run mints no run dir, so its trace has nowhere to
     # land: HttpTrace(None) makes that an explicit no-op. Without --debug
     # the trace is inert and creates nothing.
-    run_dir = None if args.dry_run else bronze.run_dir(args.bronze_dir)
-    if run_dir is not None:
-        write_json(run_dir / RUN_MANIFEST, {"status": "in-progress"})
+    bronze_run = bronze.open_run(args.bronze_dir, dry_run=args.dry_run)
+    run_dir = bronze_run.dir
     trace = debugcap.HttpTrace(run_dir, log=log, enabled=args.debug)
 
     # Both building the client and the first request can force a token
@@ -609,8 +602,7 @@ def run(args: argparse.Namespace) -> int:
     # finished status + a few counts (no account identifiers). This
     # atomic overwrite is what `prune` reads to classify the dump
     # COMPLETE and keep its load inputs.
-    write_json(run_dir / RUN_MANIFEST, {
-        "status": "complete",
+    bronze_run.finish({
         "accounts": len(account_numbers),
         "transaction_windows": n,
         "open_orders": len(open_orders),

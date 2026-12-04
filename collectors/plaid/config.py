@@ -18,19 +18,15 @@ error: a typo must not pass for a setting that is off.
 
 from __future__ import annotations
 
-import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from collectorkit import cli
+from collectorkit.cli import ConfigError
+
 import plaidapi
 
-FILE_NAME = "plaid.cfg"
 BILLED_READS = "billed_reads"
-
-
-class ConfigError(Exception):
-    """plaid.cfg exists and cannot be used. `str()` names the file."""
 
 
 @dataclass(frozen=True)
@@ -40,31 +36,14 @@ class Config:
 
 def path() -> Path:
     """Where plaid.cfg lives: in $XDG_CONFIG_HOME, else in ~/.config."""
-    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    base = Path(xdg) if xdg else Path.home() / ".config"
-    return base / FILE_NAME
+    return cli.config_path("plaid")
 
 
 def load(where: Path | None = None) -> Config:
     where = where or path()
-    try:
-        raw = where.read_bytes()
-    except FileNotFoundError:
+    doc = cli.read_config_object(where, (BILLED_READS,))
+    if doc is None:
         return Config()
-    except OSError as e:
-        raise ConfigError(f"{where} cannot be read: {e}") from e
-    try:
-        # From bytes, so a file in no Unicode encoding is a JSON error too.
-        doc = json.loads(raw)
-    except ValueError as e:
-        raise ConfigError(f"{where} is not valid JSON: {e}") from e
-    if not isinstance(doc, dict):
-        raise ConfigError(f"{where} must hold a JSON object.")
-    unknown = sorted(set(doc) - {BILLED_READS})
-    if unknown:
-        raise ConfigError(f"{where} names settings this collector does not "
-                          f"know: {', '.join(unknown)}. It knows: "
-                          f"{BILLED_READS}.")
     reads = doc.get(BILLED_READS, [])
     if not isinstance(reads, list) or not all(isinstance(r, str)
                                               for r in reads):

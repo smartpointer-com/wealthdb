@@ -61,10 +61,6 @@ PASSWORD_CHECK = f"{BASE}/auth/rest/public/authentication/password/check"
 MTAN_CHECK = f"{BASE}/auth/rest/public/authentication/mtan/otp/check"
 PROBE = f"{BASE}/auth/rest/protected/self-service/ui/configuration/portal"
 
-# The landmark's answers to a session Airlock has ended: a redirect back
-# to the sign-in, or a 401 or 403. A live session gets 200.
-PROBE_REFUSED = frozenset({301, 302, 303, 307, 308, 401, 403})
-
 DEFAULT_STATE_PATH = Path("/secrets/relevate-state.json")
 
 # Realistic Chrome-on-macOS UA + matching client-hint headers.
@@ -309,7 +305,7 @@ def step_probe(session: requests.Session) -> bool | None:
         return None
     if resp.status_code == 200:
         return True
-    if resp.status_code in PROBE_REFUSED:
+    if resp.status_code in ck_session.SESSION_REFUSED:
         return False
     logger.warning("probe returned HTTP %d", resp.status_code)
     return None

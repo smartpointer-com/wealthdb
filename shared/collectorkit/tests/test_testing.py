@@ -1,4 +1,5 @@
-"""Tests for collectorkit.testing: the recording page and the fake clock."""
+"""Tests for collectorkit.testing: the recording page, the fake clock,
+the urlopen response and the table shapes."""
 from __future__ import annotations
 
 import sys
@@ -187,3 +188,25 @@ def test_assert_trace_writes_the_fixture_when_recording(
     assert path.read_text() == "page.goto('b')\n"
     monkeypatch.delenv(testing.RECORD_ENV)
     testing.assert_trace(path, ["page.goto('b')"])
+
+
+def test_an_urlopen_response_reads_its_body_as_a_context_manager():
+    with testing.UrlopenResponse(b"body") as resp:
+        assert (resp.status, resp.headers, resp.read()) == (200, {}, b"body")
+    resp = testing.UrlopenResponse(b"", status=404, headers={"A": "b"})
+    assert (resp.status, resp.headers) == (404, {"A": "b"})
+
+
+def test_table_shapes_runs_the_scripts_in_order(tmp_path):
+    first, second = tmp_path / "0001.sql", tmp_path / "0002.sql"
+    first.write_text("CREATE TABLE b (id INTEGER PRIMARY KEY, name TEXT "
+                     "NOT NULL DEFAULT 'x');")
+    second.write_text("ALTER TABLE b ADD COLUMN at INTEGER; "
+                      "CREATE TABLE a (v REAL);")
+    assert testing.table_shapes(first, second) == {
+        "a": [("v", "REAL", 0, None, 0)],
+        "b": [("id", "INTEGER", 0, None, 1),
+              ("name", "TEXT", 1, "'x'", 0),
+              ("at", "INTEGER", 0, None, 0)],
+    }
+    assert testing.table_shapes() == {}

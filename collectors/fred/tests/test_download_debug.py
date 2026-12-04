@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 
 import download
-from conftest import FakeResponse
+from collectorkit.testing import UrlopenResponse
 
 SECRET = "SYNTHETIC_KEY_NOT_A_REAL_ONE"
 
@@ -37,7 +37,7 @@ def _fake_urlopen(resp_or_exc):
 def _run(monkeypatch, tmp_path, *extra, resp=None):
     monkeypatch.setattr(
         urllib.request, "urlopen",
-        _fake_urlopen(FakeResponse(_obs_doc()) if resp is None else resp))
+        _fake_urlopen(UrlopenResponse(_obs_doc()) if resp is None else resp))
     monkeypatch.setenv("FRED_API_KEY", SECRET)
     return download.main([
         "--bronze-dir", str(tmp_path), "--series", "DEXSZUS", *extra,

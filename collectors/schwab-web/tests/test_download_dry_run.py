@@ -7,10 +7,13 @@ Two layers:
   - `walk(..., dry_run=True)`: the full dry-run download path with a
     MagicMock Playwright page (same session-mock style as the other
     tests), asserting the bronze dest stays empty afterwards.
+
+A real-run walk over the same stubs pins the run.json status lifecycle.
 """
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -80,3 +83,43 @@ def test_walk_dry_run_writes_nothing_to_bronze(tmp_path):
     assert summary["dry_run"] is True
     # The invariant: a dry-run leaves no run dir / no file under --bronze-dir.
     assert list(dest.iterdir()) == []
+
+
+# ============================================================
+# walk() on a real run: the run.json status lifecycle
+# ============================================================
+
+def test_walk_without_accounts_leaves_the_in_progress_manifest(tmp_path):
+    # No account enumerated: the dump stays in-progress, and so does the
+    # summary the caller reads as a failed run.
+    dest = tmp_path / "bronze"
+    dest.mkdir()
+    summary = download.walk(_mock_page_no_accounts(), dest, mode="all",
+                            screenshot_dir=None)
+    assert summary["status"] == "in-progress"
+    (run_dir,) = dest.iterdir()
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta["status"] == "in-progress"
+    assert meta["dest"] == str(run_dir)
+    assert meta["dry_run"] is False
+
+
+def test_walk_finishes_the_manifest_complete(tmp_path, monkeypatch):
+    dest = tmp_path / "bronze"
+    dest.mkdir()
+    acct = {"label": "Brokerage", "suffix": "000", "entry_id": "e0"}
+    monkeypatch.setattr(download, "enumerate_accounts", lambda page: [acct])
+    monkeypatch.setattr(download, "download_account",
+                        lambda *a, **k: {"label": "Brokerage",
+                                         "suffix": "000", "files": []})
+    monkeypatch.setattr(download, "run_transactions",
+                        lambda *a, **k: [{"label": "Brokerage",
+                                          "suffix": "000", "exports": []}])
+    summary = download.walk(MagicMock(), dest, mode="all",
+                            screenshot_dir=None)
+    assert summary["status"] == "complete"
+    (run_dir,) = dest.iterdir()
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta == summary
+    assert meta["statements"][0]["suffix"] == "000"
+    assert meta["transactions"][0]["suffix"] == "000"

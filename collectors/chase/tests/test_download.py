@@ -14,6 +14,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import download  # noqa: E402
@@ -1009,6 +1011,32 @@ def test_walk_marks_a_fully_covered_run_complete_per_product(monkeypatch,
     assert run["status"] == "complete"
     assert run["coverage"]["card"]["complete"] is True
     assert run["counts"]["statements"] == 7
+
+
+def test_walk_dry_run_stamps_the_manifest(monkeypatch, tmp_path):
+    # A dry run keeps its run dir and ends with status 'dry-run'.
+    roster = [{"account_external_id": "900003", "product": "card",
+               "mask": "…9012"}]
+    monkeypatch.setattr(download, "_discover_accounts", lambda *_a, **_k: roster)
+    stats = download.walk(_StubPage(), tmp_path, until=date(2026, 8, 11),
+                          dry_run=True)
+    run = json.loads((Path(stats["run_dir"]) / "run.json").read_text())
+    assert run["status"] == "dry-run"
+    assert run["dry_run"] is True
+    assert run["account_external_ids"] == ["900003"]
+
+
+def test_walk_that_raises_leaves_the_in_progress_manifest(monkeypatch,
+                                                          tmp_path):
+    def boom(*_a, **_k):
+        raise RuntimeError("roster never arrived")
+    monkeypatch.setattr(download, "_discover_accounts", boom)
+    with pytest.raises(RuntimeError):
+        download.walk(_StubPage(), tmp_path, until=date(2026, 8, 11))
+    (run_dir,) = tmp_path.iterdir()
+    run = json.loads((run_dir / "run.json").read_text())
+    assert run["status"] == "in-progress"
+    assert run["account_external_ids"] == []
 
 
 def test_build_manifest_lifecycle():

@@ -1,6 +1,7 @@
 """Session-state persistence shared by collectors that keep a JSON state
 file (cookies, tokens, CSRF metadata). Provides atomic write + chmod
-0o600 + an ISO-UTC timestamp helper.
+0o600 + an ISO-UTC timestamp helper, and the HTTP statuses that tell a
+session probe the server has ended the session.
 
 The state file is the keys-to-the-kingdom (it lets the next run skip
 MFA); mode is never wider than 0o600.
@@ -17,6 +18,12 @@ log = logging.getLogger(__name__)
 
 # Owner-only read/write. Never widen for state files.
 STATE_FILE_MODE = 0o600
+
+# The answers of a server that has ended a session, to a probe of a page
+# only a session reaches: a redirect back to the sign-in, or a 401 or 403.
+# A probe reads one of them as a dead session, and any answer that is
+# neither this nor the page's own as no verdict.
+SESSION_REFUSED = frozenset({301, 302, 303, 307, 308, 401, 403})
 
 
 def iso_now() -> str:

@@ -31,6 +31,7 @@ This module is the loaders'. No parser imports it.
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import logging
@@ -102,14 +103,16 @@ class ParseCache:
         self._mem[key] = data
         return data
 
-    def put(self, sha: str, namespace: str, result) -> None:
-        """Store a result. An error result is refused, never stored."""
+    def put(self, sha: str, namespace: str, result) -> bool:
+        """Store a result, and say whether its sidecar holds it. An error
+        result is refused, never stored; a memory-only cache, or a write
+        that fails, keeps it for the run alone."""
         if is_error(result):
-            return
+            return False
         path = self._sidecar(sha, namespace)
         self._mem[(sha, namespace)] = result
         if path is None or not self._ensure_dir():
-            return
+            return False
         tmp = path.with_name(path.name + ".tmp")
         try:
             tmp.write_text(json.dumps(result, ensure_ascii=False),
@@ -117,7 +120,10 @@ class ParseCache:
             tmp.replace(path)
         except OSError as e:
             log.debug("parse-cache: could not write %s: %s", path, e)
-            tmp.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+            return False
+        return True
 
     def sweep(self, keep_namespaces) -> int:
         """Delete every sidecar whose namespace is not in

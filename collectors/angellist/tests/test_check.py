@@ -3,8 +3,10 @@ portal names the signed-in user, 1 when it turns the cookie away (a
 Viewer answer with no user, or the login form), and 3 when it cannot
 tell: a navigation that fails, a page that is neither, or a probe that
 breaks off. A download that finds no session (no cookie jar, no
-identity, nothing captured) exits 6: a person has to sign in first.
-A fake browser, an invented cookie and invented slugs only.
+identity, nothing captured) exits 6: a person has to sign in first. One
+that captures ends its run dir with a complete run.json; a dry run
+writes nothing. A fake browser, an invented cookie and invented slugs
+only.
 """
 from __future__ import annotations
 
@@ -161,10 +163,10 @@ def test_signed_out_reads_the_viewer_answer_and_the_page():
 
 # ---- a download that finds no session --------------------------------------
 
-def _download(jar, bronze):
+def _download(jar, bronze, *extra):
     # --settle=-14 leaves every wait no time, so the walk ends at once.
     return download.main(["--cookies", str(jar), "--bronze-dir", str(bronze),
-                          "--no-documents", "--settle=-14"])
+                          "--no-documents", "--settle=-14", *extra])
 
 
 def test_no_cookie_jar_needs_a_person_for_a_download(tmp_path):
@@ -190,4 +192,49 @@ def test_a_download_that_captures_nothing_needs_a_person(monkeypatch, jar,
     bronze = tmp_path / "bronze"
     assert _download(jar, bronze) == cli.EXIT_NEEDS_PERSON
     assert "nothing captured" in caplog.text
+    assert not bronze.exists()
+
+
+# ---- a download that captures ----------------------------------------------
+#
+# The fake page answers every navigation with the Viewer: the bootstrap and
+# the four routes of USER's one invest account.
+
+def test_a_download_ends_with_a_complete_manifest(monkeypatch, jar,
+                                                   tmp_path):
+    _wire(monkeypatch, viewer={"currentUser": USER})
+    bronze = tmp_path / "bronze"
+    assert _download(jar, bronze) == cli.EXIT_OK
+    (run_dir,) = bronze.iterdir()
+    assert json.loads((run_dir / "run.json").read_text()) == {
+        "status": "complete", "source": "angellist",
+        "venture_host": download.VENTURE, "captured_at": run_dir.name,
+        "ops": {"ViewerQuery": 5}, "had_errors": False}
+    assert json.loads((run_dir / "viewer.json").read_text()) == {
+        "currentUser": USER}
+    captures = (run_dir / "captures.jsonl").read_text().splitlines()
+    assert [json.loads(line)["op"] for line in captures] == ["ViewerQuery"] * 5
+
+
+def test_a_crash_while_writing_leaves_the_run_in_progress(monkeypatch, jar,
+                                                          tmp_path):
+    # The in-progress manifest lands before the first capture is written.
+    _wire(monkeypatch, viewer={"currentUser": USER})
+
+    def disk_full(obj):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(download.bronze, "canonical_json", disk_full)
+    bronze = tmp_path / "bronze"
+    with pytest.raises(OSError, match="disk full"):
+        _download(jar, bronze)
+    (run_dir,) = bronze.iterdir()
+    assert json.loads((run_dir / "run.json").read_text()) == {
+        "status": "in-progress"}
+
+
+def test_a_dry_run_writes_nothing(monkeypatch, jar, tmp_path):
+    _wire(monkeypatch, viewer={"currentUser": USER})
+    bronze = tmp_path / "bronze"
+    assert _download(jar, bronze, "--dry-run") == cli.EXIT_OK
     assert not bronze.exists()

@@ -205,11 +205,12 @@ def _empty_doc_counts() -> dict[str, Any]:
 
 class Manifest:
     """
-    Incremental run.json writer. Flush after every successful fetch
-    so a Ctrl-C run still leaves an inspectable manifest.
+    Incremental run.json writer over the run's :class:`bronze.Run`.
+    Flush after every successful fetch so a Ctrl-C run still leaves an
+    inspectable manifest.
 
     Carries the fleet-uniform ``status`` lifecycle: the manifest is
-    born ``"in-progress"`` (flushed at construction, so the marker
+    born ``"in-progress"`` (written at construction, so the marker
     exists from the moment the run dir is created), and ``finish()``
     overwrites it with the terminal ``"complete"`` / ``"dry-run"`` /
     ``"incomplete"`` at the end. ``prune`` keys on that field to tell
@@ -220,12 +221,10 @@ class Manifest:
     """
 
     def __init__(self, run_dir: Path, mode: str, dry_run: bool) -> None:
-        self.path = run_dir / "run.json"
         self.data: dict[str, Any] = {
             "tool": "relevate.download",
             "schema_version": 1,
             "started_at": ck_session.iso_now(),
-            "status": "in-progress",
             "ended_at": None,
             "mode": mode,
             "dry_run": dry_run,
@@ -238,8 +237,11 @@ class Manifest:
         }
         # Persist the "in-progress" marker immediately, so a run dir
         # that crashes before any fetch still carries a status prune
-        # can classify (and load can skip) — not an empty dir.
-        self.flush()
+        # can classify (and load can skip) — not an empty dir. A dry
+        # run keeps its (scratch) run dir and ends "dry-run".
+        self._run = bronze.open_run(run_dir.parent, run_dir.name,
+                                    dry_run=dry_run, dry_policy="stamp",
+                                    meta=self.data)
 
     def set_state_minted_at(self, ts: str | None) -> None:
         self.data["state_minted_at"] = ts
@@ -278,20 +280,20 @@ class Manifest:
     def documents(self) -> dict[str, Any]:
         return self.data["documents"]
 
-    def finish(self, status: str = "complete") -> None:
-        """Stamp the terminal ``status`` + ``ended_at`` and flush,
-        overwriting the ``"in-progress"`` marker set at construction.
-        ``status`` is ``"complete"`` for a finished real walk (set even
-        when some endpoints errored — the walk still ran and load
-        ingests dumps-with-errors), ``"dry-run"`` for a ``--dry-run``
-        shell, ``"incomplete"`` when the walk aborted early."""
-        self.data["status"] = status
+    def finish(self, status: str = bronze.COMPLETE_STATUS) -> None:
+        """Stamp the terminal ``status`` + ``ended_at`` and write the
+        manifest, overwriting the ``"in-progress"`` marker set at
+        construction. ``status`` is ``"complete"`` for a finished real
+        walk (set even when some endpoints errored — the walk still ran
+        and load ingests dumps-with-errors), ``"dry-run"`` for a
+        ``--dry-run`` shell, ``"incomplete"`` when the walk aborted
+        early."""
         self.data["ended_at"] = ck_session.iso_now()
-        self.flush()
+        self._run.finish(self.data, status=status)
 
     def flush(self) -> None:
-        bronze.atomic_write_bytes(
-            self.path, json.dumps(self.data, indent=2).encode("utf-8"))
+        """Rewrite the manifest from ``data``, still ``"in-progress"``."""
+        self._run.update(**self.data)
 
 
 # ----------------------------------------------------------------------

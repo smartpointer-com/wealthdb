@@ -13,6 +13,7 @@ import urllib.request
 import pytest
 
 from collectorkit import debugcap, ecbdata, series
+from collectorkit.testing import UrlopenResponse
 
 log = logging.getLogger("demo.load")
 
@@ -29,22 +30,6 @@ def _csv(rows) -> str:
     return "\r\n".join(lines) + "\r\n"
 
 
-class _Response:
-    def __init__(self, body: bytes):
-        self.body = body
-        self.status = 200
-        self.headers = {"Content-Type": "text/csv"}
-
-    def read(self) -> bytes:
-        return self.body
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
 def _portal(monkeypatch, *, code=None, body=b""):
     """Stub urlopen: every request answers HTTP `code`, or `body`."""
     asked = []
@@ -54,7 +39,7 @@ def _portal(monkeypatch, *, code=None, body=b""):
         if code:
             raise urllib.error.HTTPError(req.full_url, code, "synthetic",
                                          None, io.BytesIO(b"synthetic"))
-        return _Response(body)
+        return UrlopenResponse(body)
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     return asked

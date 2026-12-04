@@ -42,6 +42,7 @@ from pathlib import Path
 import httpx
 
 from collectorkit import cli, envfile
+from collectorkit.session import SESSION_REFUSED
 
 from viac_client import ViacClient
 
@@ -56,10 +57,10 @@ DEFAULT_STATE_PATH = Path("/secrets/viac-state.json")
 LOGIN_ENV = "VIAC_LOGIN"
 PASSWORD_ENV = "VIAC_PASSWORD"
 
+# The heartbeat answers a session VIAC has ended with one of
+# SESSION_REFUSED (a redirect to the sign-in, or a 401 or 403), and a live
+# session with 204.
 HEARTBEAT = "/rest/web/heartbeat"
-# The heartbeat's answers to a session VIAC has ended: a redirect to the
-# sign-in, or a 401 or 403. A live session gets 204.
-HEARTBEAT_REFUSED = frozenset({301, 302, 303, 307, 308, 401, 403})
 
 
 def normalize_login(raw: str) -> str:
@@ -151,7 +152,7 @@ def check_session(state_path: Path) -> int:
     if resp.status_code == 204:
         print("ALIVE")
         return cli.EXIT_OK
-    if resp.status_code in HEARTBEAT_REFUSED:
+    if resp.status_code in SESSION_REFUSED:
         log.warning("heartbeat returned %d: VIAC refused the session",
                     resp.status_code)
         print("DEAD")

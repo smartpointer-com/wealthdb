@@ -2624,29 +2624,25 @@ def walk(context, page, config):
     dry_run = config.get("dry_run", "false").lower() == "true"
     debug = config.get("debug", "false").lower() == "true"
     slug = bronze.ts_slug()
+    # A real run drops an "in-progress" manifest up front and overwrites
+    # it with the terminal status at the end. This makes the run's state
+    # legible to `prune` while the walk is still running (a crashed walk
+    # leaves status="in-progress" — a non-complete dump prune can reclaim
+    # once it goes quiescent). A dry run has no run dir (`run.dir` is
+    # None) and writes nothing.
+    run = bronze.open_run(dest_root, slug, dry_run=dry_run)
+    bronze_dir = run.dir
     if dry_run:
         # A dry-run is a read-only walk: reach the export surfaces,
         # enumerate account_dimensions, and log the plan. It persists
         # nothing under the bronze dest, not even run.json (root
         # AGENTS.md §2 "export nothing"). No dir means `load` and
         # `prune` never see one.
-        bronze_dir = None
         capture_dir = None
         log.info(
             "walk: dry-run — read-only enumeration only; nothing will "
             "be written to bronze under %s", dest_root)
     else:
-        bronze_dir = dest_root / slug
-        bronze_dir.mkdir(parents=True, exist_ok=True)
-        # Drop an "in-progress" manifest up front and overwrite it with
-        # the terminal status at the end. This makes the run's state
-        # legible to `prune` while the walk is still running (a crashed
-        # walk leaves status="in-progress" — a non-complete dump prune
-        # can reclaim once it goes quiescent). Until it lands, the run
-        # dir has no run.json, which `load` skips as still being
-        # written.
-        bronze.atomic_write_json(
-            bronze_dir / "run.json", {"status": "in-progress"})
         # Debug captures (HTML DOM dump + PNG per landmark, plus the
         # --explore DOM inventories) are opt-in: they are never read by
         # `load`, and at every-landmark granularity they dwarf the
@@ -2815,14 +2811,12 @@ def walk(context, page, config):
     # the positions load besides. Phase completeness and DUMP
     # completeness are different axes; this one is the dump's, and
     # `coverage` above plus the process exit code carry the other.
-    run_json["status"] = "complete"
-
+    #
     # Atomic (tmp + rename) so a prune racing the finalisation never
     # reads a half-written manifest, and the in-progress marker is
     # replaced in one step.
-    run_path = bronze_dir / "run.json"
-    bronze.atomic_write_json(run_path, run_json)
-    log.info("walk: wrote %s", run_path)
+    run.finish(run_json)
+    log.info("walk: wrote %s", bronze_dir / "run.json")
     return run_json["coverage"]
 
 

@@ -273,6 +273,33 @@ def test_an_http_error_during_the_walk_is_a_failure(tmp_path, monkeypatch):
     assert rc == download.cli.EXIT_FAILED
 
 
+def test_a_walk_that_fails_midway_leaves_the_in_progress_manifest(
+        tmp_path, monkeypatch):
+    # The run dir and its in-progress manifest land before the first
+    # endpoint; a walk that dies after that is a dump load skips.
+    import httpx
+
+    class _FailingClient(FakeClient):
+        def get(self, path, **kwargs):
+            if "heartbeat" in path:
+                return FakeResponse(204, None)
+            # Not a transient error, so the walk fails without a retry.
+            raise httpx.DecodingError("synthetic undecodable body")
+
+    monkeypatch.setattr(download.ViacClient, "from_state",
+                        staticmethod(lambda path: _FailingClient()))
+    dest = tmp_path / "bronze"
+    rc = download.main(["--bronze-dir", str(dest),
+                        "--state-path", str(_state_file(tmp_path))])
+    assert rc == download.cli.EXIT_FAILED
+    (d,) = bronze.iter_run_dirs(dest)
+    manifest = json.loads((d / "run.json").read_text())
+    assert manifest["status"] == "in-progress"
+    assert manifest["timestamp"] == d.name
+    assert manifest["dry_run"] is False
+    assert not bronze.run_is_loadable(d)
+
+
 # ============================================================
 # no session: a person has to sign in first
 # ============================================================

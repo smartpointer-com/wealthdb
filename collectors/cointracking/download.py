@@ -366,7 +366,7 @@ def _saved_name(run_dir: Path, cu_id: str, kind: str) -> str:
     return str(actual.relative_to(run_dir))
 
 
-def write_manifest(run_dir: Path, portfolios: list[dict], ts: str,
+def write_manifest(run: bronze.Run, portfolios: list[dict], ts: str,
                    snapshot_at: int,
                    failures: list[dict] | None = None) -> None:
     """Write run.json — the manifest the silver loader reads to
@@ -374,13 +374,14 @@ def write_manifest(run_dir: Path, portfolios: list[dict], ts: str,
     list of successfully-downloaded portfolios; only these appear
     in the `files` block. `failures`, when non-empty, records the
     portfolios that were attempted but didn't complete (for
-    visibility; the silver loader ignores this block)."""
+    visibility; the silver loader ignores this block).
+
+    Its status="complete" is the terminal completeness signal: the walk
+    reached the end and finalised. Written atomically, overwriting the
+    "in-progress" marker dropped at run-dir creation. `load` skips a run
+    dir whose status is not "complete"; `prune` reclaims one."""
+    run_dir = run.dir
     manifest = {
-        # Terminal completeness signal: the walk reached the end and
-        # finalised. Written atomically, overwriting the "in-progress"
-        # marker dropped at run-dir creation. `load` skips a run dir
-        # whose status is not "complete"; `prune` reclaims one.
-        "status": "complete",
         "snapshot_at": snapshot_at,
         "utc": ts,
         "schema": 1,
@@ -395,7 +396,7 @@ def write_manifest(run_dir: Path, portfolios: list[dict], ts: str,
     }
     if failures:
         manifest["failures"] = failures
-    bronze.atomic_write_json(run_dir / "run.json", manifest)
+    run.finish(manifest)
     log.info("wrote run.json (%d portfolios)%s",
              len(portfolios),
              f"; {len(failures)} failure(s)" if failures else "")
@@ -449,15 +450,13 @@ def main(argv: list[str]) -> int:
         what="the complete trade history its holdings replay requires")
     run_dir = bronze.run_dir(args.bronze_dir)
     ts = run_dir.name
-    if not args.dry_run:
-        run_dir.mkdir(parents=True, exist_ok=True)
-        # In-progress marker: a crash before write_manifest leaves a
-        # run.json carrying status="in-progress", which `load` skips
-        # (so a partial dump never reaches silver) and `prune`
-        # reclaims once quiescent. write_manifest atomically
-        # overwrites it with status="complete" at the end.
-        bronze.atomic_write_json(run_dir / "run.json",
-                                 {"status": "in-progress"})
+    # In-progress marker: a crash before write_manifest leaves a
+    # run.json carrying status="in-progress", which `load` skips
+    # (so a partial dump never reaches silver) and `prune`
+    # reclaims once quiescent. write_manifest atomically
+    # overwrites it with status="complete" at the end. A dry run
+    # creates no run dir.
+    run = bronze.open_run(args.bronze_dir, ts, dry_run=args.dry_run)
     snapshot_at = int(time.time())
 
     # Captures live in the run dir, and --dry-run deliberately materialises
@@ -547,7 +546,7 @@ def main(argv: list[str]) -> int:
                     })
 
             if not args.dry_run:
-                write_manifest(run_dir, successes, ts, snapshot_at,
+                write_manifest(run, successes, ts, snapshot_at,
                                failures=failures)
                 log.info(
                     "done: %d/%d portfolios → %s%s",

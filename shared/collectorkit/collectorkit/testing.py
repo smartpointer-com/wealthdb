@@ -1,4 +1,6 @@
-"""Test doubles for the browser walks: a page that records, a clock that fakes.
+"""Test doubles for the browser walks (a page that records, a clock that
+fakes), for an HTTP fetch (a urlopen response), and the table shapes a
+silver schema test compares. Only tests import this module.
 
 A walk talks to a provider through a Playwright page. A test of the walk
 cannot reach the provider, so it hands the walk a `Recorder`'s page
@@ -32,6 +34,11 @@ to send something else gets its fixture written anew: run the test with
 `COLLECTORKIT_RECORD_TRACES=1` set, then read the diff of the fixture.
 `freeze_collector` pins what a trace would otherwise take from the real
 clock: today's date in a collector's modules and the run slug.
+
+`UrlopenResponse` is what a stubbed `urllib.request.urlopen` hands back.
+`table_shapes` reads every table's columns after a set of SQL scripts,
+so a test can hold a collector's migrations, the Go adapter's fixture
+and another collector's tables to one shape.
 """
 
 from __future__ import annotations
@@ -39,6 +46,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import os
+import sqlite3
 import sys
 import time as _time
 from dataclasses import dataclass
@@ -460,3 +468,39 @@ def assert_trace(path, trace: list[str]) -> None:
         raise AssertionError(
             f"the trace differs from {path.name}; with {RECORD_ENV}=1 set the "
             f"test writes it anew\n{shown}{more}")
+
+
+class UrlopenResponse:
+    """What `urllib.request.urlopen` hands back, as far as a fetch reads
+    it: a context manager with a status, headers and a body."""
+
+    def __init__(self, body: bytes, status: int = 200, headers=None):
+        self._body = body
+        self.status = status
+        self.headers = headers or {}
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def table_shapes(*scripts) -> dict[str, list[tuple]]:
+    """Every table's columns as (name, type, not-null, default, key),
+    by table name, after running the SQL `scripts` (paths) in order on
+    an empty database."""
+    con = sqlite3.connect(":memory:")
+    try:
+        for script in scripts:
+            con.executescript(Path(script).read_text())
+        tables = [r[0] for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "ORDER BY name")]
+        return {t: [tuple(c[1:]) for c in con.execute(
+                    f"PRAGMA table_info({t})")] for t in tables}
+    finally:
+        con.close()

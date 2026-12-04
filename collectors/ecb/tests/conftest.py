@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from collectorkit.testing import UrlopenResponse
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 HEADER = ("KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,"
@@ -34,24 +36,6 @@ def exr_csv(rows) -> str:
     for currency, day, value in rows:
         lines.append(f"{key(currency)},D,{currency},EUR,SP00,A,{day},{value}")
     return "\r\n".join(lines) + "\r\n"
-
-
-class FakeResponse:
-    """The slice of http.client.HTTPResponse fetch touches."""
-
-    def __init__(self, body: bytes, status: int = 200, headers=None):
-        self._body = body
-        self.status = status
-        self.headers = headers or {"Content-Type": "text/csv"}
-
-    def read(self) -> bytes:
-        return self._body
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
 
 
 class FakePortal:
@@ -83,10 +67,10 @@ class FakePortal:
         if not url.path.startswith(self.PATH) or not url.path.endswith(".EUR.SP00.A"):
             raise self._error(req.full_url, 404)
         if self.body is not None:
-            return FakeResponse(self.body)
+            return UrlopenResponse(self.body)
         named = url.path[len(self.PATH):-len(".EUR.SP00.A")]
         currencies = named.split("+") if named else list(self.RATES)
-        return FakeResponse(exr_csv(
+        return UrlopenResponse(exr_csv(
             (c, day, self.RATES.get(c, "1.5")) for c in currencies
             for day in self.DAYS).encode())
 

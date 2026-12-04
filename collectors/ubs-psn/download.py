@@ -539,15 +539,14 @@ def main() -> int:
             return 0
 
         mode = "recover" if args.recover else "download"
-        run_dir = bronze.run_dir(args.bronze_dir)
-        run_dir.mkdir(parents=True, exist_ok=False)
         # Forward status marker (fleet convention): "in-progress" at run-dir
         # creation, atomically overwritten with a terminal status once the
         # pull finishes. This is additive metadata only — it never gates the
         # sftp.get data path, and prune's has-zip guard, not this field, is
         # what protects a crashed-but-non-empty dump from deletion.
-        bronze.atomic_write_json(run_dir / "run.json",
-                                 {"status": "in-progress", "mode": mode})
+        run = bronze.open_run(args.bronze_dir, meta={"mode": mode},
+                              exist_ok=False)
+        run_dir = run.dir
 
         # The pre-pull listing both drives the fetch and is recorded first,
         # so listing.json shows every zip while it still exists server-side
@@ -576,11 +575,8 @@ def main() -> int:
         # the shell — listing.json and all — once quiescent, while the
         # listing stays inspectable in the meantime: it is the record that
         # explains a pull that brought back nothing.
-        bronze.atomic_write_json(
-            run_dir / "run.json",
-            {"status": "complete" if downloaded else "empty",
-             "mode": mode, "downloaded": downloaded, "empty": empty},
-        )
+        run.finish({"mode": mode, "downloaded": downloaded, "empty": empty},
+                   status=bronze.COMPLETE_STATUS if downloaded else "empty")
         return 0
     finally:
         client.close()

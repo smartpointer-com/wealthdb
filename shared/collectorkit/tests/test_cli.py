@@ -1,5 +1,6 @@
 """Unit tests for collectorkit.cli: the shared date-window contract and
-the second-factor dialog a sign-in reads from the person at the terminal.
+the second-factor dialog a sign-in reads from the person at the terminal,
+and a collector's own settings file.
 
 The window tests focus on the full-download escape hatch — the accept-only
 ``--lookback`` that collectors which always fetch their complete history
@@ -9,7 +10,9 @@ the collectorkit suite."""
 import argparse
 import io
 import logging
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from collectorkit import cli
@@ -242,6 +245,57 @@ class ExitVocabularyTest(unittest.TestCase):
                 self.assertRaises(SystemExit) as raised:
             p.parse_args(["--unknown"])
         self.assertEqual(raised.exception.code, cli.EXIT_USAGE)
+
+
+class ConfigFileTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.cfg = self.dir / "demo.cfg"
+
+    def test_config_path_is_in_xdg_config_home(self):
+        with mock.patch.dict("os.environ", {"XDG_CONFIG_HOME": str(self.dir)}):
+            self.assertEqual(cli.config_path("demo"), self.cfg)
+
+    def test_config_path_falls_back_to_dot_config(self):
+        for xdg in ("", "  "):
+            with mock.patch.dict("os.environ", {"XDG_CONFIG_HOME": xdg}), \
+                    mock.patch.object(Path, "home", return_value=self.dir):
+                self.assertEqual(cli.config_path("demo"),
+                                 self.dir / ".config" / "demo.cfg")
+
+    def test_a_missing_file_holds_no_object(self):
+        self.assertIsNone(cli.read_config_object(self.cfg, ("a",)))
+
+    def test_reads_the_object(self):
+        self.cfg.write_text('{"a": [1], "b": "x"}')
+        self.assertEqual(cli.read_config_object(self.cfg, ("a", "b", "c")),
+                         {"a": [1], "b": "x"})
+
+    def _refused(self, text, known=("a",)) -> str:
+        self.cfg.write_bytes(text)
+        with self.assertRaises(cli.ConfigError) as caught:
+            cli.read_config_object(self.cfg, known)
+        self.assertIn(str(self.cfg), str(caught.exception))
+        return str(caught.exception)
+
+    def test_refuses_what_does_not_parse(self):
+        self.assertIn("is not valid JSON", self._refused(b"{not json"))
+        self.assertIn("is not valid JSON", self._refused(b"\xff\xfe{"))
+
+    def test_refuses_a_value_that_is_not_an_object(self):
+        self.assertIn("must hold a JSON object", self._refused(b"[]"))
+
+    def test_refuses_an_unknown_key_and_lists_the_known_in_order(self):
+        message = self._refused(b'{"zz": 1, "b": 2, "a": 3}', ("b", "a"))
+        self.assertIn("does not know: zz. It knows: b, a.", message)
+
+    def test_refuses_a_file_it_cannot_read(self):
+        self.cfg.mkdir()
+        with self.assertRaises(cli.ConfigError) as caught:
+            cli.read_config_object(self.cfg, ("a",))
+        self.assertIn("cannot be read", str(caught.exception))
 
 
 if __name__ == "__main__":

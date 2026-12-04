@@ -29,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from collectorkit import debugcap, redact  # noqa: E402
+from collectorkit.testing import UrlopenResponse  # noqa: E402
 
 log = logging.getLogger("test.debugcap")
 
@@ -662,23 +663,6 @@ class HttpTraceTest(unittest.TestCase):
             path.parent.chmod(0o700)
 
 
-class _UrlopenResp:
-    """What urlopen hands back: a context manager with a status, headers
-    and a body."""
-
-    def __init__(self, body: bytes, headers=None):
-        self.status, self.headers, self._body = 200, headers or {}, body
-
-    def read(self):
-        return self._body
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
 class TracedGetTest(unittest.TestCase):
     """The urllib GET a REST collector makes: every exchange traced, every
     error re-raised. urlopen is stubbed; nothing leaves the machine."""
@@ -710,7 +694,7 @@ class TracedGetTest(unittest.TestCase):
                                        timeout=7, trace=self.trace)
 
     def test_a_200_returns_its_body_and_is_traced(self):
-        body = self._get(_UrlopenResp(b'{"ok": 1}', headers={
+        body = self._get(UrlopenResponse(b'{"ok": 1}', headers={
             "Content-Type": "application/json"}))
         self.assertEqual(body, b'{"ok": 1}')
         ((req, timeout),) = self.asked
@@ -751,7 +735,7 @@ class TracedGetTest(unittest.TestCase):
 
     def test_a_disabled_trace_still_gets(self):
         self.trace = debugcap.HttpTrace(None, log=log)
-        self.assertEqual(self._get(_UrlopenResp(b"x")), b"x")
+        self.assertEqual(self._get(UrlopenResponse(b"x")), b"x")
         self.assertEqual(self._lines(), [])
 
 

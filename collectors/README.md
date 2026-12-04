@@ -1002,11 +1002,11 @@ uniform convention:
   atomically overwrites `run.json` with the terminal manifest carrying
   `"status": "complete"` (or `"dry-run"`) at the end. A run of fred,
   curves or ecb whose fetch read nothing ends `"failed"`.
-  `collectorkit.bronze.open_run` writes both manifests, and a new
-  download uses it. So a run dir is a **complete** dump
-  (`status == "complete"`) or a **non-complete** one (an `in-progress`
-  marker from a crashed walk, a `dry-run` shell, a `failed` run, or no
-  `run.json` at all). A manifest with no `status` field is classified
+  `collectorkit.bronze.open_run` writes both manifests; plaid writes
+  the `run.json` of each Item's run itself. So a run dir is a
+  **complete** dump (`status == "complete"`) or a **non-complete** one
+  (an `in-progress` marker from a crashed walk, a `dry-run` shell, a
+  `failed` run, or no `run.json` at all). A manifest with no `status` field is classified
   by each collector from its own terminal signal: the manifest itself,
   or a terminal artefact where the collector writes no `run.json`. `load`
   takes a run whose status is `complete` or absent and skips every other

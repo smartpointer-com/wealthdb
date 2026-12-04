@@ -1146,13 +1146,21 @@ def open_legacy_rates(page):
 # run.json writing
 # ============================================================
 
-def write_run_json(run_dir: Path, since: date, until: date,
+def write_run_json(run: bronze.Run, since: date, until: date,
                    results: dict, only: str | None = None) -> None:
     """Write the terminal manifest from each pass's result, keyed by the
     pass's run.json key (`Pass.key`). A pass that did not run, or failed
     in isolation, leaves its key out of `results`, and its list reads as
     empty. The card and rate blocks are written only when their pass
-    returned one."""
+    returned one.
+
+    The terminal status: this function is only reached at the end of a
+    real walk (--dry-run writes no bronze at all — see _open_run). The
+    atomic write overwrites the "in-progress" marker dropped at run-dir
+    creation. A walk that ran one pass covers one surface, and saying
+    "complete" of it would tell every reader the others were looked at
+    and found empty, so it finalises as "partial"; `load` reads it and
+    `prune` keeps it (load.PARTIAL_STATUS)."""
     accounts = results.get("transactions", [])
     documents = results.get("documents", [])
     positions = results.get("positions", [])
@@ -1161,18 +1169,9 @@ def write_run_json(run_dir: Path, since: date, until: date,
     rates_meta = results.get("rates")
     payload = {
         "dump_started_at": bronze.ts_slug(),
-        # Terminal status for the run.json lifecycle: this function is
-        # only reached at the end of a real walk (--dry-run writes no
-        # bronze at all — see _prepare_run_dir). The atomic write below
-        # overwrites the "in-progress" marker dropped at run-dir
-        # creation. A walk that ran one pass covers one surface, and
-        # saying "complete" of it would tell every reader the others
-        # were looked at and found empty, so it finalises as "partial";
-        # `load` reads it and `prune` keeps it (load.PARTIAL_STATUS).
+        **({"partial_pass": only} if only is not None else {}),
         # The `dry_run` bool is kept because the statusless-manifest
         # fallback classifies on it (load.legacy_manifest_is_complete).
-        "status": "complete" if only is None else "partial",
-        **({"partial_pass": only} if only is not None else {}),
         "dry_run": False,
         # One window for the whole run: transactions, documents and
         # positions are all fetched over it. (Dumps predating the single
@@ -1210,33 +1209,31 @@ def write_run_json(run_dir: Path, since: date, until: date,
         # covered. Absent when the pass did not run.
         **({"rates": rates_meta} if rates_meta is not None else {}),
     }
-    bronze.atomic_write_json(run_dir / "run.json", payload)
+    run.finish(payload,
+               status=bronze.COMPLETE_STATUS if only is None else "partial")
 
 
-def _prepare_run_dir(bronze_dir: Path, dry_run: bool) -> Path | None:
-    """Create the bronze run dir and drop the "in-progress" marker.
+def _open_run(bronze_dir: Path, dry_run: bool) -> bronze.Run:
+    """Open the bronze run and drop the "in-progress" marker.
 
-    Real run: make `bronze_dir`, create a fresh UTC-timestamped run dir
-    under it, and atomically write ``run.json`` with
+    Real run: create a fresh UTC-timestamped run dir under `bronze_dir`
+    (made if missing), and atomically write ``run.json`` with
     ``status="in-progress"`` up front — so a walk that crashes before
     ``write_run_json`` leaves a non-complete dump that `load` skips and
     `prune` reclaims.
 
-    Dry-run: create NOTHING under `bronze_dir` and return ``None``. A
-    dry-run is the read-only walk (AGENTS.md §2) and must persist nothing
-    to bronze, not even a `run.json` shell.
+    Dry-run: create NOTHING under `bronze_dir`; the run's ``dir`` is
+    ``None``. A dry-run is the read-only walk (AGENTS.md §2) and must
+    persist nothing to bronze, not even a `run.json` shell.
     """
     if dry_run:
         log.info(
             "dry-run: nothing written to bronze (--bronze-dir %s untouched)",
             bronze_dir)
-        return None
-    bronze_dir.mkdir(parents=True, exist_ok=True)
-    run_dir = bronze_dir / bronze.ts_slug()
-    run_dir.mkdir(parents=True, exist_ok=False)
-    log.info("bronze dir: %s", run_dir)
-    bronze.atomic_write_json(run_dir / "run.json", {"status": "in-progress"})
-    return run_dir
+        return bronze.open_run(bronze_dir, dry_run=True)
+    run = bronze.open_run(bronze_dir, exist_ok=False)
+    log.info("bronze dir: %s", run.dir)
+    return run
 
 
 # ============================================================
@@ -1819,10 +1816,11 @@ def main(argv: list[str]) -> int:
     # dir, and closes the window where a run dir carries no run.json at
     # all. A --dry-run persists nothing to bronze, so run_dir is None and
     # every export (and write_run_json) is skipped below.
-    run_dir = _prepare_run_dir(args.bronze_dir, args.dry_run)
+    run = _open_run(args.bronze_dir, args.dry_run)
+    run_dir = run.dir
 
     # Captures live inside the run dir, so a --dry-run (run_dir is None,
-    # by design — see _prepare_run_dir) has nowhere to put them and the
+    # by design — see _open_run) has nowhere to put them and the
     # gate degrades to a warning rather than materialising a dir the walk
     # promised not to write.
     debug_dir = run_dir if args.debug else None
@@ -1872,7 +1870,7 @@ def main(argv: list[str]) -> int:
                         run_dir=run_dir, since=since, until=until,
                         accounts=accounts, apikey_holder=apikey_holder,
                         capture=capture))
-                    write_run_json(run_dir, since, until, results, args.only)
+                    write_run_json(run, since, until, results, args.only)
             finally:
                 debugcap.stop_trace_if_active(context, args.trace,
                                               args.screenshot_dir,

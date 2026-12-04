@@ -407,7 +407,7 @@ def main(argv: list[str]) -> int:
         # write below atomically overwrites it with status="complete".
         # --dry-run returned above without ever creating the run dir, so there
         # is no shell to mark.
-        bronze.atomic_write_json(run / "run.json", {"status": "in-progress"})
+        bronze_run = bronze.open_run(args.bronze_dir, run.name)
         bronze.atomic_write_json(run / "investments.json", stage_bodies)
 
         # Download-avoidance index (documents only): rebuilt statelessly from
@@ -492,18 +492,17 @@ def main(argv: list[str]) -> int:
             offerings_meta.append({"slug": slug, "detail": True,
                                    "documents": doc_counts})
 
-        # 3) Manifest — slugs + counts only. `status` is the completeness
-        # signal prune keys on: this terminal write atomically overwrites the
-        # in-progress marker dropped at run-dir creation.
+        # 3) Manifest — slugs + counts only. Its status="complete" is the
+        # completeness signal prune keys on: this terminal write atomically
+        # overwrites the in-progress marker dropped at run-dir creation.
         manifest = {
-            "status": "complete",
             "source": "equityzen", "snapshot_at": snapshot_at,
             "scope": "offerings+positions+cash_flows" + ("+documents" if args.documents else ""),
             "stage_counts": {s: len(_deal_ids_from(b)) for s, b in stage_bodies.items()},
             "investments": len(deal_ids), "offerings": offerings_meta,
             "document_blobs": document_blobs,
         }
-        bronze.atomic_write_json(run / "run.json", manifest)
+        bronze_run.finish(manifest)
         log.info("wrote bronze to %s (%d/%d offerings with detail)",
                  run, sum(1 for o in offerings_meta if o["detail"]), len(offerings_meta))
         if args.documents:
