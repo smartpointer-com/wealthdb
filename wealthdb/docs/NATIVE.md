@@ -35,8 +35,8 @@ make all                        # build the engine, download Metabase, build the
 make install                    # put wealthdb on PATH
 ```
 
-- The native engine needs Go, at least the version in `wealthdb/go.mod`,
-  a C compiler, and Python 3.10 or later.
+- The native engine needs Go, at least the version of the `go` line in
+  `wealthdb/go.mod`, a C compiler, and Python 3.10 or later.
 - The dashboards also need Java 21 or later. Without it `./configure`
   says so and goes on: everything else works.
 - `./configure` alone, or no `./configure` at all, means the container
@@ -54,9 +54,10 @@ other kind may still run after the change: `wealthdb mcp stop` and
 `wealthdb web stop` end a server of either kind.
 
 The native program is `wealthdb/wealthdb-engine`, built by
-`wealthdb build` with the Go that `./configure` recorded. The launcher
-`wealthdb/wealthdb` runs it directly: nothing is mounted, and a path
-means what it says.
+`wealthdb build` with the Go that `./configure` recorded. The build
+downloads no other Go, also when the `toolchain` line of `go.mod`
+names a newer one. The launcher `wealthdb/wealthdb` runs the program
+directly: nothing is mounted, and a path means what it says.
 
 ## One kind of engine per database
 
@@ -267,29 +268,38 @@ version built from a source archive of a release states that release:
 git writes it into `wealthdb/.archive-version` when it makes the
 archive.
 
-The copy runs the engine, both servers and the collectors in plain
-Python that need no package. It builds nothing. A collector that runs
-in a container runs the release's image of it, which holds its code,
-when the copy has a release's `images.lock` (the Debian package and
-the Homebrew formula install one). The first run fetches that image
-once, by the digest the lock names. Without a lock it uses the image
-built in the checkout, under the same tag. A second install replaces
-the copy as a whole.
+The copy runs the engine, both servers and every collector. It
+compiles nothing. A collector that runs in a container runs the
+release's image of it, which holds its code, when the copy has a
+release's `images.lock` (the Debian package and the Homebrew formula
+install one). The first run fetches that image once, by the digest the
+lock names. Without a lock it uses the image built in the checkout,
+under the same tag. A second install replaces the copy as a whole.
 
-A collector that needs Python packages runs on the computer in an
-environment of its own: refdata, svb, ubs-psn, and the verbs of
-schwab-api and fidelity-web that run outside a container. Its first
-run makes that environment under `~/.cache/wealthdb/venv/`, and says
-how much it fetches. The packages are the ones the collector's
-`requirements.lock` lists for the computer's platform and Python, each
-held to its SHA-256, and nothing is compiled. The lock covers macOS on
-Apple silicon and Ubuntu on x86-64, with the Python of each. A new
-release's lock, or another Python, makes the environment again.
-`make update-wheels` writes the locks. `wealthdb-collect status` lists
-which environments are made.
+A collector that runs on the computer has no `.venv` in the copy:
 
-On a Mac the copy runs those containers in an engine of its own, which
-it starts when a collector needs it and which stops when idle
+- One that needs no Python package runs on the Python that
+  `./configure` recorded.
+- One whose `requirements.txt` names packages runs in an environment of
+  its own. These are refdata, svb, ubs-psn, and the verbs of schwab-api
+  and fidelity-web that run outside a container.
+- Its first run makes that environment under
+  `~/.cache/wealthdb/venv/<name>/`, and says how much it fetches.
+  `$XDG_CACHE_HOME` moves that folder.
+- The packages are the wheels that the collector's `requirements.lock`
+  pins for the computer's platform and Python. Each is held to its
+  SHA-256, and nothing is compiled.
+- The lock covers macOS on Apple silicon and Ubuntu on x86-64, with the
+  Python of each. On a computer or a Python it does not cover, the
+  collector stops and says so.
+- The environment is made again when the lock's packages for this
+  computer change, or the Python does. A new lock that keeps them keeps
+  the environment.
+- `make update-wheels` writes the locks. `wealthdb-collect status`
+  lists which environments are made.
+
+On a Mac the copy runs the collectors' containers in an engine of its
+own, which it starts when a collector needs it and which stops when idle
 ([collectors/README.md](../../collectors/README.md#the-container-engine-of-an-installed-copy)).
 On Linux it uses the system's Docker. The Debian package recommends
 one and does not require it.
@@ -365,10 +375,14 @@ A release's Homebrew bottle is the built engine for a Mac, so that
   the computer. `shared/brew/bottle-guest.yaml` makes the guest, once.
 - The bottle serves the guest's macOS and newer ones. An older macOS
   builds from the source archive, as the formula says.
-- The bottle is taken only when its engine states the release, was
-  built with the Go that the tag's `go.mod` names (`toolchain`), and
-  names no home folder. The engine is built with `-trimpath`, so two
-  builds of one commit hold the same files.
+- The bottle is taken only when:
+  - its engine states the release;
+  - its engine was built with the Go that the tag's `go.mod` names: its
+    `toolchain` line, or else its `go` line;
+  - Homebrew calls it relocatable, so it pours into any prefix;
+  - no file in it names a home folder.
+- The engine is built with `-trimpath`, so two builds of one commit
+  give the same engine.
 - The bottle is a file on the release, beside the package and the
   lock. The formula names it with its checksum.
 

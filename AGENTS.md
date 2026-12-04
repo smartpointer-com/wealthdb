@@ -267,11 +267,13 @@ root, no `cd`-ing into subdirectories:
   done, and stops with what to do at a step a person takes (start the
   check, make a new image public on GHCR, publish the release). It
   signs the tag and the tap's commit, and asks before each push
-  (`--help`). It builds the release's Homebrew bottle in a macOS guest
-  (`shared/brew/bottle.sh`), with the Go that `go.mod` names. With a token that may run the repository's Actions and
-  cannot push, it starts the check itself after asking, and saves the
-  log of a job that failed. Under `--wait` it runs a job that failed
-  outside its tests again once by itself (`github.py check`).
+  (`--help`). It builds the release's Homebrew bottle in a macOS
+  guest (`shared/brew/bottle.sh`), with the Go that `go.mod` names.
+  With a token that may run the repository's Actions and cannot
+  push, it starts the check itself after asking, and saves the log of
+  a job that failed. Under `--wait`, with that token, it runs the
+  failed jobs of a first attempt again once without asking, when each
+  failed outside its tests (`github.py check` tells).
 - `make build-<name>` / `make test-<name>` — one component (the
   gold engine is `wealthdb`; e.g. `make test-wealthdb`).
 - `make update` — bring deps forward (host venvs, the host
@@ -298,11 +300,11 @@ Underneath, each component also builds directly:
   module graph there too, so the Dockerfile's base-image tag is the
   only place the Go version is chosen. A digest pins the image, and
   `make update` moves it and copies its exact Go into `go.mod`'s
-  `toolchain` line, which the release check's Mac job installs. The one exception is a tree
-  configured for the native engine: there they run the Go that
-  `./configure` recorded, and `make update` refuses the Go modules.
-  Install no toolchain on a machine to test that path: `make
-  test-native` brings its own.
+  `toolchain` line, which the release check's Mac job installs. The
+  one exception is a tree configured for the native engine: there
+  they run the Go that `./configure` recorded, and `make update`
+  refuses the Go modules. Install no toolchain on a machine to test
+  that path: `make test-native` brings its own.
   Gold's schema is SQL under `wealthdb/internal/gold/`. The tables
   and data moves are migrations in `migrations/`. Every macro and
   view lives once in `derived/`, and a change to one is an edit

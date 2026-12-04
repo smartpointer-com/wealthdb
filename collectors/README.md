@@ -129,12 +129,9 @@ the profile dir, while the file-only verbs run on the host.
 
 An installed copy (a Homebrew or Debian install) has no `.venv`. A
 host-venv collector that needs only the standard library runs on the
-computer's Python. One whose `requirements.txt` names a package makes
-an environment of its own at its first run, under
-`~/.cache/wealthdb/venv/<name>/`. It installs the wheels its
-`requirements.lock` pins for the computer's platform and Python, each
-held to its SHA-256, and builds nothing. That covers refdata, svb and
-ubs-psn, and the host-side verbs of schwab-api and fidelity-web.
+computer's Python. One that needs packages makes an environment of its
+own at its first run, from the wheels its `requirements.lock` pins
+([NATIVE.md](../wealthdb/docs/NATIVE.md#installing-a-copy)).
 
 ## Conventions shared across collectors
 
@@ -245,7 +242,7 @@ collectors/<name>/
 ├── load.py                parses bronze → silver
 ├── migrations/            0001_initial.sql, 0002_*.sql … (silver schema)
 ├── requirements.txt       Python deps (host venv) OR pip layer (Docker)
-├── requirements.lock      host venv only: the wheels an installed copy fetches
+├── requirements.lock      host venv and hybrid: the wheels an installed copy fetches
 ├── Dockerfile             Docker collectors only
 ├── entrypoint.sh          Docker collectors only — maps subcommand → script
 ├── tests/                 pytest / unittest (bronze→silver at minimum)
@@ -1123,10 +1120,11 @@ of `collectors/`); **the presence of a Dockerfile decides the runtime.**
   always builds.
 - A **host-venv** collector has only `requirements.txt` (no Dockerfile).
   `make build-<name>` creates `.venv` and installs `requirements.txt`
-  plus `-e shared/collectorkit`. When `requirements.txt` names a package
-  beyond pytest, `make update-wheels` writes `requirements.lock` from it
-  for an installed copy, and the wrapper tests fail on a lock older
-  than its `requirements.txt`.
+  plus `-e shared/collectorkit`. When the `requirements.txt` of a
+  host-venv or hybrid collector names a package beyond pytest,
+  `make update-wheels` writes `requirements.lock` from it for an
+  installed copy. The lock records the SHA-256 of that
+  `requirements.txt`, and the wrapper tests fail when the two differ.
 
 `make build-collectors` / `make all` builds everything.
 
