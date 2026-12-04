@@ -206,6 +206,18 @@ def _announce_operation_code(page, *, waiting_note: str = "") -> None:
     print(msg, flush=True)
 
 
+def _mfa_page_shows(page) -> bool:
+    """Whether the MFA page has rendered: its operation code or its text
+    landmark is in the DOM. Locator.count() does not wait, and a page that
+    is navigating counts as not shown yet."""
+    try:
+        return any(page.locator(selector).count()
+                   for selector in (sq.MFA_OPERATION_CODE_SELECTOR,
+                                    sq.MFA_PAGE_TEXT_SELECTOR))
+    except Exception:  # noqa: BLE001 - the next tick looks again
+        return False
+
+
 def new_context(p, *, storage_state: Path | None,
                 accept_downloads: bool = False):
     """Construct a Chromium browser + context with the standard knobs,
@@ -342,9 +354,10 @@ def _await_approval(page, args: argparse.Namespace, ts: str, *,
     """Wait for the push's approval, then for the post-auth landing URL,
     or stop the run when args.mfa_timeout passes first. `announced` says
     whether the first look found the MFA page and printed its operation
-    code. A page that renders later has its code printed once, when the
-    wait first sees it, so it is on screen before the backstop below
-    re-issues the push; each re-issued push prints its code again.
+    code. Otherwise the code is printed once the MFA page shows (its code
+    or its text landmark is in the DOM), not as soon as the URL is the
+    page's: the URL can change before the page renders. The code of each
+    push the backstop below re-issues is printed the same way.
 
     DETECTOR — watch the URL. When the phone approves, the MFA SPA
     short-polls its own status endpoint
@@ -398,24 +411,19 @@ def _await_approval(page, args: argparse.Namespace, ts: str, *,
                 "answer the question, then re-run login.py.\n"
                 f"Stuck at: {url}"
             )
-        if "sq-thirdlevel-plugin" not in url:
+        if not sq.is_mfa_url(url):
             # A transient F5 redirect between the MFA page and the
             # post-auth URL; keep watching.
             time.sleep(0.25)
             continue
-        if not announced:
+        if not announced and _mfa_page_shows(page):
             _announce_operation_code(
                 page,
                 waiting_note=f"Waiting up to {int(deadline - time.monotonic())}s ...",
             )
             announced = True
 
-        # Backstop: re-navigate to the trigger URL on a fixed
-        # interval, so approval is never missed when the MFA page
-        # does not navigate itself. If approval has landed this
-        # routes to the post-auth URL; otherwise F5 re-issues the
-        # push, so the fresh code is re-printed to keep the terminal
-        # in sync with the phone.
+        # Backstop (see the docstring); a re-issued push is announced again.
         if time.monotonic() - last_repoke > MFA_APPROVAL_PROBE_SECONDS:
             log.info("probing for approval (re-navigating to the "
                      "trigger URL)")
@@ -423,8 +431,7 @@ def _await_approval(page, args: argparse.Namespace, ts: str, *,
                 page.goto(
                     sq.LOGIN_TRIGGER_URL, wait_until="domcontentloaded",
                 )
-                if "sq-thirdlevel-plugin" in page.url:
-                    _announce_operation_code(page)
+                announced = False
             except Exception as e:  # noqa: BLE001 - best effort
                 log.warning("re-poke navigation failed: %s", e)
             last_repoke = time.monotonic()
@@ -500,14 +507,15 @@ def login(args: argparse.Namespace) -> int:
             # "logged in" signal. Branch (c) stays at /my.policy
             # forever, and the wait times out cleanly.
             #
-            # Along the way, opportunistically scrape the TAN if the
-            # MFA page renders. Brief (5s) wait — if no MFA page,
-            # F5 trusted the fingerprint and skipped the push, and
-            # the post-auth wait below will resolve nearly instantly.
+            # Print the operation code if the MFA page renders within
+            # five seconds. A page that renders later has its code
+            # printed by the wait below. With no MFA page at all, F5
+            # trusted the fingerprint, and the wait resolves almost at
+            # once.
             announced = False
             try:
                 page.wait_for_selector(
-                    f'text="{sq.MFA_PAGE_TEXT_LANDMARK}"',
+                    sq.MFA_PAGE_TEXT_SELECTOR,
                     timeout=5000,
                 )
                 screenshot(page, args.screenshot_dir, f"login_{ts}_03_mfa")
@@ -520,8 +528,8 @@ def login(args: argparse.Namespace) -> int:
                 announced = True
             except Exception:
                 log.info(
-                    "No MFA page detected — device fingerprint likely "
-                    "trusted; waiting for post-auth landing URL."
+                    "No MFA page within 5s; waiting for the post-auth "
+                    "landing URL (a later MFA page prints its code)."
                 )
             _await_approval(page, args, ts, announced=announced)
 

@@ -12,12 +12,11 @@ the client keeps under it:
 - JPX asks for no high-frequency access; the client sends one request
   every five seconds.
 
-The client sends GET, and a POST only for a lookup whose API has no GET
-form (OpenFIGI's mapping, Amundi's product API), a read either way. It
-keeps no cookie and signs in to no account. For finra it sends a POST
-of the client credential to FINRA's token endpoint, which answers a
-bearer token for the run. It also sends finra's read-only POST of the
-OTC Daily List filter, which has no GET form, with that token.
+The client sends GET, and a read-only POST only for a lookup whose API
+has no GET form: OpenFIGI's mapping, Amundi's product API and finra's
+OTC Daily List filter. For finra it also sends a POST of the client
+credential to FINRA's token endpoint, which answers a bearer token for
+the run. It keeps no cookie and signs in to no account.
 
 A redirect is a request of its own: it keeps the pace and the refusals
 of the host it leads to, and that host's User-Agent, so the SEC contact

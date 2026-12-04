@@ -5,7 +5,8 @@ Run from the repo root inside the container:
     python3 -m unittest discover tests
 
 Pure stdlib. Covers the post-auth URL predicate login.py and download.py
-both rely on to tell an authenticated landing from the F5 auth form.
+both rely on to tell an authenticated landing from the F5 auth form, and
+the MFA page's URL predicate the login's wait keys on.
 """
 
 from __future__ import annotations
@@ -71,6 +72,22 @@ class IsPostAuthUrlTests(unittest.TestCase):
                 "?url=/sqc-web-client-portal/"
             )
         )
+
+
+class IsMfaUrlTests(unittest.TestCase):
+    def test_only_the_mfa_page_is_the_mfa_url(self):
+        self.assertTrue(
+            sq.is_mfa_url(
+                "https://trade.swissquote.ch/sq-thirdlevel-plugin/"
+                "#thirdlevel/urlId=abc"
+            )
+        )
+        for url in (
+            "https://trade.swissquote.ch/my.policy",
+            sq.LOGIN_TRIGGER_URL,
+            "https://trade.swissquote.ch/sq-profile-validation-plugin/",
+        ):
+            self.assertFalse(sq.is_mfa_url(url), url)
 
 
 if __name__ == "__main__":

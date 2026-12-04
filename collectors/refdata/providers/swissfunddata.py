@@ -49,11 +49,15 @@ def share_class(found, isin: str) -> str | None:
 def newest_reports(details: dict) -> tuple:
     """The share class's name as the site states it, and its newest
     annual and semi-annual reports as (kind, URL), each in a language
-    that is read."""
-    static = details.get("staticData") or {}
-    name = static.get("fullShareClassName") or static.get("legalFundNameOnly")
+    that is read. A part of another shape names nothing."""
+    static = details.get("staticData")
+    static = static if isinstance(static, dict) else {}
+    names = (static.get("fullShareClassName"), static.get("legalFundNameOnly"))
+    name = next((n for n in names if isinstance(n, str) and n), None)
+    data = details.get("documentData")
+    documents = data.get("documents") if isinstance(data, dict) else None
     newest = {}
-    for doc in (details.get("documentData") or {}).get("documents") or []:
+    for doc in documents if isinstance(documents, list) else []:
         if not isinstance(doc, dict):
             continue
         kind, language, url = KINDS.get(doc.get("type")), doc.get("language"), doc.get("url")

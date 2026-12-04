@@ -252,7 +252,11 @@ def test_swissfunddata_claims_no_restricted_share_class_and_none_without_a_repor
     fund = Fund(ref="isin:LU0000000101", isin="LU0000000101", name="Q")
     for details in ({**DETAILS, "isAccessRestricted": True},
                     {**DETAILS, "documentData": {"documents": [sfd_doc("AR", "2026-06-12", "FR", 2)]}},
-                    {**DETAILS, "documentData": {}}, {**DETAILS, "staticData": {}}, []):
+                    {**DETAILS, "documentData": {}}, {**DETAILS, "staticData": {}}, [],
+                    # Nested parts of another shape.
+                    {**DETAILS, "staticData": ["Q"]}, {**DETAILS, "documentData": "Q"},
+                    {**DETAILS, "documentData": {"documents": 7}},
+                    {**DETAILS, "staticData": {"fullShareClassName": 7}}):
         assert SwissFundData().claim(fund, Context(client=swissfunddata(details=details))) is None
     # A document whose URL is no document of the API is not asked for.
     odd = {"type": "AR", "url": "https://example.org/a.pdf", "date": "2026-06-12", "language": "EN"}
@@ -392,6 +396,11 @@ def test_the_report_probes():
     pytest.param(Swisscanto(), {"/funds/": 404}, None, id="swisscanto-neither-segment-knows-it"),
     pytest.param(Swisscanto(), {"/funds/": 503}, "503", id="swisscanto-fails"),
     pytest.param(SwissFundData(), {"/funds/suggestions": 503}, "503", id="swissfunddata-fails"),
+    pytest.param(SwissFundData(), {"/funds/suggestions": sfd_found("CH0000000118"), "/details": 503}, "503",
+                 id="swissfunddata-details-fail"),
+    # The suggestions named the share class: details it lacks are a failure, not "not claimed".
+    pytest.param(SwissFundData(), {"/funds/suggestions": sfd_found("CH0000000118"), "/details": 404}, "404",
+                 id="swissfunddata-details-missing"),
 ])
 def test_a_source_that_does_not_know_the_fund_claims_none_and_one_that_fails_says_so(provider, routes, failed):
     fund = Fund(ref="isin:CH0000000118", isin="CH0000000118", name="Swisscanto Qland")

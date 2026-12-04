@@ -162,19 +162,16 @@ def test_an_answer_that_is_not_json_fails_the_request():
     assert fetcher.Response("https://example.org/a", 200, b'\xef\xbb\xbf{"a": 1}').json() == {"a": 1}
 
 
-ENTRY = "https://www.example.org/entry"
-MOVED = "https://www.example.org/moved"
-
-
 def test_a_same_host_redirect_is_followed_at_the_pace_with_no_cookie():
-    # The answer sets a cookie and redirects to a page the site does not
-    # have. The cookie goes nowhere.
-    c, sleeps, seen = make_client({ENTRY: (302, b"", {"Location": MOVED, "Set-Cookie": "JSESSIONID=s1; Path=/"}),
-                                   MOVED: (404, b"", {})})
+    # A same-host redirect that also sets a cookie: the client follows it
+    # at the host's pace and never sends the cookie back.
+    start, moved = "https://www.example.org/a", "https://www.example.org/b"
+    c, sleeps, seen = make_client({start: (302, b"", {"Location": moved, "Set-Cookie": "JSESSIONID=s1; Path=/"}),
+                                   moved: (404, b"", {})})
     with pytest.raises(fetcher.FetchError, match="404") as e:
-        c.get(ENTRY)
-    assert e.value.url == MOVED
-    assert [(r.get_method(), r.full_url) for r in seen] == [("GET", ENTRY), ("GET", MOVED)]
+        c.get(start)
+    assert e.value.url == moved
+    assert [(r.get_method(), r.full_url) for r in seen] == [("GET", start), ("GET", moved)]
     assert not seen[1].has_header("Cookie") and sleeps == [1.0]
     # A 404 is no refusal: the site is asked again.
     assert c.refused == {}

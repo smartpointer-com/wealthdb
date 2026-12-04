@@ -24,8 +24,9 @@ HOST = "trade.swissquote.ch"
 
 # Swissquote uses F5 BIG-IP APM as its auth gateway. F5 intercepts any
 # request to a protected resource that lacks a valid session cookie
-# and serves the login + MFA pages at /my.policy, then redirects back
-# to the originally-requested URL once authenticated.
+# and serves the login form at /my.policy. The MFA page follows under
+# /sq-thirdlevel-plugin/. Once authenticated, F5 redirects back to the
+# URL first asked for.
 #
 # The two authenticated SPAs. eBanking is the trigger URL's own; the
 # Trading Platform is the other app the same session opens.
@@ -85,6 +86,16 @@ def is_profile_validation_url(url: str) -> bool:
     return "sq-profile-validation-plugin" in url
 
 
+def is_mfa_url(url: str) -> bool:
+    """URL is the Mobile Level 3 wait page's (the sq-thirdlevel-plugin SPA).
+
+    The URL can change before the page renders, so this says where F5
+    is, not that the page shows. Its text landmark or its operation code
+    in the DOM tells that (both below).
+    """
+    return "sq-thirdlevel-plugin" in url
+
+
 # Trading Platform — hash-routed SPA. Append a route fragment to land
 # on a specific page. Reachable once F5 has issued a session cookie;
 # unlike LOGIN_TRIGGER_URL this URL does NOT trigger login interception
@@ -124,6 +135,7 @@ LOGIN_SUBMIT_BUTTON = "button#loginText"
 # this page is detected by a text landmark, and departure by
 # *navigation away* from it (URL change), not by DOM mutation.
 MFA_PAGE_TEXT_LANDMARK = "Mobile Level 3 Authentication"
+MFA_PAGE_TEXT_SELECTOR = f'text="{MFA_PAGE_TEXT_LANDMARK}"'
 
 # Operation No. — the 6-character TAN code the phone app shows
 # alongside the approval prompt. The two are meant to match
