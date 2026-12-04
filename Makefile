@@ -196,13 +196,13 @@ list-collectors:
 #     and the engine of a native tree. No Metabase: the dashboards
 #     download theirs on first start;
 #   - no test, venv or source of the engine (INSTALL_SKIP).
-# The copy runs the engine, both servers and the collectors in plain
-# Python that need no package. It builds nothing. A collector in a
-# container runs the release's image its images.lock pins, fetched on
-# first use, with the code inside (shared/wrappers/wrapper-lib.sh); with
-# no lock, the image the checkout built, under the same tag. A collector
-# that needs Python packages makes its environment at its first run, from
-# the wheels its requirements.lock pins (shared/wrappers/host-lib.sh).
+# The copy runs the engine, both servers and every collector. It
+# compiles nothing. A collector in a container runs the release's image
+# its images.lock pins, fetched on first use, with the code inside
+# (shared/wrappers/wrapper-lib.sh); with no lock, the image the checkout
+# built, under the same tag. A collector that needs Python packages
+# makes its environment at its first run, from the wheels its
+# requirements.lock pins (shared/wrappers/host-lib.sh).
 # An install extracts beside the copy that is there, then takes its
 # place as a whole, so a file the tree dropped is gone from the copy.
 # uninstall removes the copy. In a native tree it first stops both
@@ -1044,6 +1044,9 @@ $(foreach c,$(COLLECTORS),$(eval $(call COLLECTOR_RULES,$(c))))
 #
 #   - pip + project deps in every host venv: the collectors' own
 #     (schwab-api, ubs-psn, …) and the tool venvs below
+#   - The wheels an installed copy fetches for each host collector,
+#     locked per platform and Python in its requirements.lock (see
+#     update-wheels)
 #   - The engine's Go image, pinned to the newest digest of its tag, and
 #     the Go modules in wealthdb/ (go get -u + go mod tidy, run by the
 #     image's own toolchain — see update-wealthdb)
@@ -1083,9 +1086,10 @@ update-venvs:
 
 # The wheels an installed copy fetches for a host collector, locked per
 # platform and Python (shared/update/lock-wheels.py) in the Python base
-# image, whose pip resolves them. The image is fetched first, as an
-# update does, and the run fetches nothing. A collector that needs no
-# package has no lock.
+# image, whose pip resolves them. The image is pulled first, as an
+# update does, so `docker run` pulls none (--pull=never). lock-wheels.py
+# downloads the wheels from PyPI to hash them. A collector that needs
+# no package has no lock.
 update-wheels:
 	@echo "==> lock the wheels of the host collectors for an installed copy"
 	@. shared/wrappers/image-tag.sh; \
@@ -1122,7 +1126,8 @@ update: update-venvs update-wheels update-wealthdb
 # image's tag, which is the single place the Go release line is chosen.
 # go.mod's toolchain line copies the image's exact Go: the release
 # check's Mac job installs that Go, and a release's Homebrew bottle is
-# held to it, so every build of a release uses one Go.
+# held to it, so every build of a release uses one Go. Go drops a
+# toolchain line that equals the go line; the go line then names it.
 update-wealthdb:
 	@echo "==> pin the engine's Go image to the newest of its tag"
 	@$(PYTHON) shared/update/pin-go.py

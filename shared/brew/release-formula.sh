@@ -45,6 +45,17 @@ case "$VERSION" in
     *[!0-9A-Za-z.-]* | [!0-9]* | '') echo "release-formula.sh: '$VERSION' is no version" >&2; exit 2 ;;
 esac
 TAG="v$VERSION" REF="refs/tags/v$VERSION"
+# The bottle needs no download, so it is checked before any.
+if [ -n "$BOTTLE" ]; then
+    [ -f "$BOTTLE" ] || fail "$BOTTLE is no file"
+    bottle_tag="$(basename "$BOTTLE")"
+    case "$bottle_tag" in
+        "wealthdb-$VERSION".*.bottle.tar.gz) ;;
+        *) fail "$BOTTLE is not named wealthdb-$VERSION.TAG.bottle.tar.gz" ;;
+    esac
+    bottle_tag="${bottle_tag#"wealthdb-$VERSION".}"
+    bottle_tag="${bottle_tag%.bottle.tar.gz}"
+fi
 command -v python3 >/dev/null 2>&1 || fail "python3 is needed to compare the archive"
 
 commit="$(git -C "$ROOT" rev-parse -q --verify "$REF^{commit}")" ||
@@ -97,12 +108,4 @@ if [ -z "$BOTTLE" ]; then
     "$ROOT/shared/brew/formula.sh" "$VERSION" "$sum" "$lock"
     exit
 fi
-[ -f "$BOTTLE" ] || fail "$BOTTLE is no file"
-bottle_tag="$(basename "$BOTTLE")"
-case "$bottle_tag" in
-    "wealthdb-$VERSION".*.bottle.tar.gz) ;;
-    *) fail "$BOTTLE is not named wealthdb-$VERSION.TAG.bottle.tar.gz" ;;
-esac
-bottle_tag="${bottle_tag#"wealthdb-$VERSION".}"
-bottle_tag="${bottle_tag%.bottle.tar.gz}"
 "$ROOT/shared/brew/formula.sh" "$VERSION" "$sum" "$lock" "$bottle_tag" "$(sha "$BOTTLE")"

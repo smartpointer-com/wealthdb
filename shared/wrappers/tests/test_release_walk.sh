@@ -29,7 +29,8 @@
 #   - the bottle is built once the tag is pushed and before the
 #     release is published, is a file of the release, and reaches the
 #     formula; no guest to build it in stops the run with what to do,
-#     and RELEASE_BOTTLE=no builds none;
+#     two bottles of the release fail it, and RELEASE_BOTTLE=no builds
+#     none;
 #   - the tag and the tap's commit are signed, and each push waits for
 #     a yes;
 #   - a run over a release that is out changes nothing.
@@ -454,6 +455,13 @@ ATTEMPT=2 runs native=success "deb=failure:Build"
 out="$(waitwalk)"; rc=$?
 [ "$rc" = 1 ] && lacks "a second attempt is not run again by itself" "running them again, once" "$out" ||
     bad "exit $rc: $out"
+runs native=success "deb=failure:Build" "images (arm64, ubuntu-24.04-arm)=failure:Test"
+: > "$TMP/api/requests"
+out="$(waitwalk)"; rc=$?
+[ "$rc" = 1 ] && has "one job failed outside its tests, one in them: the walk asks about both" \
+    "Run the failed jobs again? [y/N]" "$out" || bad "exit $rc: $out"
+lacks "...and runs none again by itself" "running them again, once" "$out"
+[ -z "$(requests POST)" ] && ok "...nor asks GitHub to" || bad "it asked: $(requests POST)"
 runs native=success "deb=failure:Build"
 out="$(twalk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 1 ] && lacks "without --wait nothing runs again by itself" "running them again, once" "$out" ||
@@ -569,6 +577,12 @@ has "...which takes the lock that was built, and downloads the archive" \
     "release-formula 1.2.3  $TMP/out/v1.2.3/images.lock" "$(cat "$STUB_CALLS")"
 has "the release then takes three files" "attach $B" "$out"
 has "...each to be listed before the publish" "wait until the page lists each of the 3 files with its size" "$out"
+cp "$B" "$TMP/out/v1.2.3/wealthdb-1.2.3.arm64_other.bottle.tar.gz"
+: > "$STUB_CALLS"
+out="$(bwalk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "two bottles of the release fail the walk" "holds 2 bottles of v1.2.3" "$out" || bad "exit $rc: $out"
+lacks "...which builds none again" "bottle 1.2.3" "$(cat "$STUB_CALLS")"
+rm "$TMP/out/v1.2.3/wealthdb-1.2.3.arm64_other.bottle.tar.gz"
 : > "$STUB_CALLS"
 published "$STUB_PACKAGE"
 out="$(bwalk 1.2.3 </dev/null)"; rc=$?

@@ -11,7 +11,9 @@
 #
 # RETRY_TRIES is the number of tries (3). RETRY_S is the first pause in
 # seconds (30); the n-th is n times it. RETRY_NAME starts each line this
-# prints (retry). The exit status is the last try's.
+# prints (retry). Each line names the whole command, so a command run
+# under retry.sh takes no secret as an argument. The exit status is the
+# last try's.
 #
 # Sourced, the file defines the function `retry` and runs nothing: a
 # step that retries a shell function of its own sources it
@@ -24,7 +26,7 @@ retry() {
         "$@" || rc=$?
         [ "$rc" -ne 0 ] || return 0
         [ "$n" -lt "$tries" ] || return "$rc"
-        echo "${RETRY_NAME:-retry}: $1 failed (try $n of $tries); again in $((n * pause)) s" >&2
+        echo "${RETRY_NAME:-retry}: $* failed (try $n of $tries); again in $((n * pause)) s" >&2
         sleep $((n * pause))
         n=$((n + 1))
     done

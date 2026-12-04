@@ -253,6 +253,10 @@ held_back "an archive that is no file" "is no file" 1.2.3 "$TMP/none.tar.gz"
 held_back "no version" "usage: release-formula.sh"
 held_back "five arguments" "usage: release-formula.sh" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock" "" more
 held_back "a bottle that is no file" "is no file" 1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock" "$TMP/none.bottle.tar.gz"
+: > "$TMP/curl-args"
+PATH="$TMP/bin:$PATH" held_back "a bottle that is no file, with the archive and the lock to download" "is no file" \
+    1.2.3 "" "" "$TMP/none.bottle.tar.gz"
+[ ! -s "$TMP/curl-args" ] && ok "...before any download" || bad "a download before the bottle's check: $(cat "$TMP/curl-args")"
 printf 'a bottle' > "$TMP/wealthdb-9.9.9.arm64_tahoe.bottle.tar.gz"
 held_back "a bottle of another version" "is not named wealthdb-1.2.3.TAG.bottle.tar.gz" \
     1.2.3 "$TMP/good.tar.gz" "$TMP/images.lock" "$TMP/wealthdb-9.9.9.arm64_tahoe.bottle.tar.gz"

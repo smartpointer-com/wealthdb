@@ -4,13 +4,16 @@
 #   - a host collector whose requirements name a package beyond pytest
 #     has a lock, made from its requirements.txt as it is now; one that
 #     needs none has no lock, nor has one that runs in a container;
+#     host-lib.sh, which reads a lock, and lock-wheels.py, which writes
+#     it, agree on which collectors need packages;
 #   - each lock has one section per target lock-wheels.py names, a
 #     size on each, and every line pins a version and SHA-256 hashes;
 #   - lock-wheels.py: a requirement's markers are read for the target,
 #     not for the Python that runs the lock; a wheel's hash is kept when
 #     the target takes one of its tags; a dependency the target's own
-#     markers add, and that pip left out, is found missing; a version a
-#     requirement excludes fails the lock.
+#     markers add, and that pip left out, is found missing; a wheel the
+#     target's markers do not reach is left out; a version a requirement
+#     excludes fails the lock.
 # It reads the tree and writes only under a temporary folder; nothing
 # is fetched.
 set -uo pipefail
@@ -24,6 +27,9 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 sha() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d' ' -f1; }
+sandbox_env "$TMP"
+# shellcheck disable=SC1091
+source "$ROOT/shared/wrappers/host-lib.sh"
 
 echo "the locks of the tree:"
 locked=0
@@ -36,10 +42,14 @@ for req in "$ROOT"/collectors/*/requirements.txt; do
         [[ -e "$lock" ]] && bad "$name runs in a container, and has a lock"
         continue
     fi
-    if [[ -z "$(grep -vE '^[[:space:]]*(#|$)' "$req" | grep -vE '^[[:space:]]*pytest([^A-Za-z0-9_.-]|$)')" ]]; then
+    # The rule an installed copy reads, which lock-wheels.py is held to
+    # below.
+    if ! HERE="$dir" host_needs_packages; then
+        printf '%s\t0\n' "$req" >> "$TMP/needs"
         [[ -e "$lock" ]] && bad "$name needs no package, and has a lock" || ok "$name needs no package, and has no lock"
         continue
     fi
+    printf '%s\t1\n' "$req" >> "$TMP/needs"
     locked=$((locked + 1))
     if [[ ! -f "$lock" ]]; then
         bad "$name needs packages and has no requirements.lock: run make update-wheels"
@@ -80,6 +90,11 @@ with open(os.path.join(tmp, "sections")) as f:
     for line in f:
         name, *have = line.split()
         check(f"{name}'s lock has a section for each target", have, names)
+with open(os.path.join(tmp, "needs")) as f:
+    rows = [line.rstrip("\n").rsplit("\t", 1) for line in f]
+differ = [os.path.basename(os.path.dirname(req)) for req, need in rows
+          if bool(lw.requirements(req)) != (need == "1")]
+check("lock-wheels.py and host-lib.sh agree on which collectors need packages", differ, [])
 
 mac, lin = lw.environment("macos", (3, 13)), lw.environment("linux", (3, 10))
 darwin = Requirement('ocrmac>=1; sys_platform == "darwin"')
@@ -124,14 +139,23 @@ b = wheel("b", "2.1", "d[fast]")
 d = wheel("d", "1.0", 'e; extra == "fast"')
 e = wheel("e", "1.0")
 top = [Requirement("a")]
-check("on 3.10, a dependency only 3.10 needs is missing",
-      [r.name for r in lw.missing([a, b, d, e], top, lin)], ["c"])
-check("on 3.12 nothing is",
-      lw.missing([a, b, d, e], top, lw.environment("linux", (3, 12))), [])
-check("an extra a dependency names brings in what it adds",
-      [r.name for r in lw.missing([a, b, d], top, lw.environment("linux", (3, 12)))], ["e"])
+lin12 = lw.environment("linux", (3, 12))
+def missing(wheels, env): return [r.name for r in lw.closure(wheels, top, env)[0]]
+check("on 3.10, a dependency only 3.10 needs is missing", missing([a, b, d, e], lin), ["c"])
+check("on 3.12 nothing is", missing([a, b, d, e], lin12), [])
+check("an extra a dependency names brings in what it adds", missing([a, b, d], lin12), ["e"])
+c = wheel("c", "1.0")
+check("every wheel the closure reaches is kept, in its order",
+      lw.closure([a, b, c, d, e], top, lin)[1], [a, b, c, d, e])
+check("...and one the target's markers do not reach is left out",
+      lw.closure([a, b, c, d, e], top, lin12)[1], [a, b, d, e])
+x = wheel("x", "1.0")
+check("...as is one no requirement names", lw.closure([a, b, d, e, x], top, lin12)[1], [a, b, d, e])
+k = wheel("k", "1.0", 'x; sys_platform == "linux"')
+check("a dependency the computer's markers add, and the target's do not, is left out",
+      lw.closure([k, x], [Requirement("k")], mac), ([], [k]))
 try:
-    lw.missing([a, wheel("b", "1.0"), d, e], top, lw.environment("linux", (3, 12)))
+    lw.closure([a, wheel("b", "1.0"), d, e], top, lin12)
     bad("a version a requirement excludes passes")
 except lw.Failure as err:
     check("a version a requirement excludes fails the lock", "b>=2 is needed, and 1.0 is resolved" in str(err), True)

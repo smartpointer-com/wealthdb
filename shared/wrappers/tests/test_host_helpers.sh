@@ -121,9 +121,10 @@ check "one with no requirements file runs" "$out" "$TMP/col/load.py"
 echo "an installed copy of a collector that needs packages:"
 # The same wrapper on helpers in a tree with no Makefile. Its Python is
 # a stub: -c prints the target STUB_TARGET names, -m venv DIR makes DIR
-# with a Python whose pip logs its arguments and fails on STUB_PIP_FAIL
-# or STUB_CHECK_FAIL, and which prints its PYTHONPATH and argv when it
-# runs a script. Nothing is fetched.
+# with a Python whose pip logs its arguments, takes a second to install
+# on STUB_PIP_SLOW and fails on STUB_PIP_FAIL or STUB_CHECK_FAIL, and
+# which prints its PYTHONPATH and argv when it runs a script. Nothing is
+# fetched.
 mkdir -p "$TMP/copy/shared/wrappers" "$TMP/copy/collectors/col"
 cp "$HERE"/../*.sh "$TMP/copy/shared/wrappers/"
 cp "$TMP/col/load.py" "$TMP/copy/collectors/col/" 2>/dev/null || : > "$TMP/copy/collectors/col/load.py"
@@ -137,7 +138,7 @@ if [ "$1" = -m ] && [ "$2" = pip ]; then
     shift 2
     echo "pip $*" >> "$STUB_LOG"
     case "$1" in
-        install) [ -z "${STUB_PIP_FAIL:-}" ] ;;
+        install) [ -z "${STUB_PIP_SLOW:-}" ] || sleep 1; [ -z "${STUB_PIP_FAIL:-}" ] ;;
         check) [ -z "${STUB_CHECK_FAIL:-}" ] ;;
     esac
     exit $?
@@ -195,8 +196,32 @@ check "...nor makes anything" "$(wc -l < "$LOG" | tr -d ' ')" 3
 : > "$LOG"
 lock "$G"
 err="$(copy load --data-dir "$TMP/d" 2>&1 >/dev/null)"
-check "another lock makes the environment again" "$err" "col: fetching its Python packages (3 MB), once."
+check "a lock whose section for this computer changed makes the environment again" "$err" \
+    "col: fetching its Python packages (3 MB), once."
 check "...from the start" "$(head -n 1 "$LOG")" "venv $ENV"
+
+: > "$LOG"
+printf '\n[linux-arm64-cp312] 4 MB\nparamiko==4.0.0 --hash=%s\n' "$H" >> "$TMP/copy/collectors/col/requirements.lock"
+err="$(copy load --data-dir "$TMP/d" 2>&1 >/dev/null)"
+check "a lock that changed only elsewhere keeps the environment" "$err$(cat "$LOG")" ""
+
+: > "$LOG"
+printf '#!/bin/sh\nexit 1\n' > "$ENV/bin/python"
+err="$(copy load --data-dir "$TMP/d" 2>&1 >/dev/null)"
+check "an environment whose Python no longer starts is made again" "$err" \
+    "col: fetching its Python packages (3 MB), once."
+check "...from the start" "$(head -n 1 "$LOG")" "venv $ENV"
+
+rm -rf "$ENV"; : > "$LOG"
+STUB_PIP_SLOW=1 copy load --data-dir "$TMP/d" > "$TMP/run1" 2>&1 &
+p1=$!
+STUB_PIP_SLOW=1 copy load --data-dir "$TMP/d" > "$TMP/run2" 2>&1 &
+p2=$!
+wait "$p1"; rc1=$?
+wait "$p2"; rc2=$?
+check "two runs at once both run" "$rc1 $rc2" "0 0"
+check "...and make the environment once: the second waits for the first" \
+    "$(grep -c '^venv ' "$LOG") $(cat "$TMP/run1" "$TMP/run2" | grep -c 'fetching')" "1 1"
 
 rm -rf "$ENV"; : > "$LOG"
 lock "$H"

@@ -3,9 +3,9 @@
 
 A copy installed with Homebrew or the Debian package has no Python
 environment of its own. A collector whose scripts run on the computer
-and import packages (refdata, svb, the host verbs of schwab-api) gets
-one at its first run, made from collectors/<name>/requirements.lock
-(shared/wrappers/host-lib.sh). This script writes that file.
+and import packages gets one at its first run, made from
+collectors/<name>/requirements.lock (shared/wrappers/host-lib.sh).
+This script writes that file.
 
     lock-wheels.py [--root DIR] NAME...   lock each NAME that needs packages
 
@@ -17,9 +17,12 @@ version that fits the target: pip on a newer macOS or glibc picks
 another file of the same version than the one resolved here. pytest
 is left out; it runs the tests alone.
 
-pip evaluates a dependency's markers against the Python it runs on,
-not the target. So the closure is checked again here against each
-target's own markers, and a missing package fails the lock.
+pip evaluates a dependency's markers against the Python and the
+machine it runs on, not the target. So the closure is read again here
+with each target's own markers. What the target needs and pip left out
+is fetched as well, and what pip took and the target does not need is
+left out of its section. The lock then depends only on
+requirements.txt and PyPI, not on the computer that writes it.
 
 A NAME whose requirements name no package beyond pytest has no lock,
 and one it had is removed. A failed lock changes no file. It runs in
@@ -145,9 +148,10 @@ def wheel_requires(path):
     return out
 
 
-def missing(wheels, top, env):
-    """The requirements the target needs that no wheel among wheels
-    meets. A requirement's extras decide which of its own dependencies
+def closure(wheels, top, env):
+    """The target's closure of top over wheels: the requirements it
+    needs that no wheel meets, and the wheels it reaches, in their
+    order. A requirement's extras decide which of its own dependencies
     count. A wheel of a version a requirement excludes fails the lock."""
     have = {}
     for w in wheels:
@@ -171,7 +175,8 @@ def missing(wheels, top, env):
             continue
         seen.add(key)
         want += [d for d in wheel_requires(w) if applies(d, env, tuple(req.extras))]
-    return out
+    reached = {have[name][0] for name, _ in seen}
+    return out, [w for w in wheels if w in reached]
 
 
 def pypi_files(name, version):
@@ -211,15 +216,17 @@ def section(target, platform, py, reqs, tmp):
     for p in resolve_platforms(platform):
         cmd += ["--platform", p]
     # What pip left out by its own markers is fetched on its own, then
-    # the closure is read again, until nothing is missing.
+    # the closure is read again, until nothing is missing. Only the
+    # wheels the closure reaches are pinned.
     fetch, extra = top, []
     for _ in range(10):
         res = subprocess.run(cmd + extra + [without_marker(r) for r in fetch],
                              capture_output=True, text=True)
         if res.returncode != 0:
             raise Failure(f"{target}: pip could not resolve: {res.stderr.strip()[-600:]}")
-        wheels = sorted(os.path.join(dest, w) for w in os.listdir(dest))
-        fetch, extra = missing(wheels, top, env), ["--no-deps"]
+        fetched = sorted(os.path.join(dest, w) for w in os.listdir(dest))
+        fetch, wheels = closure(fetched, top, env)
+        extra = ["--no-deps"]
         if not fetch:
             break
     else:

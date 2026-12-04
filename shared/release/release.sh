@@ -12,7 +12,9 @@
 #      (.github/workflows/release-check.yml), started by a person, or by
 #      this walk when it has a token;
 #   3. each collector's image of the release is public on GHCR;
-#   4. the signed tag vVERSION;
+#   4. the signed tag vVERSION; before it, bottle.sh --go checks that
+#      the guest's Homebrew builds with the tree's Go (skipped with
+#      RELEASE_BOTTLE=no);
 #   5. the Debian package and images.lock, both the release check's own
 #      (shared/deb/release-deb.sh);
 #   6. the tag on GitHub;
@@ -69,6 +71,11 @@ stop() {
     printf '    %s\n' "$@"
     echo "    Then run this again: shared/release/release.sh $VERSION"
     exit 0
+}
+# no_guest: bottle.sh found no guest to build in (status 3).
+no_guest() {
+    stop "The bottle is built in a macOS guest, and none is there: the lines above say how to make it." \
+        "Or set RELEASE_BOTTLE=no in $cfg: Homebrew then builds $TAG from source."
 }
 # ask QUESTION: yes when the answer is y or yes.
 ask() {
@@ -240,8 +247,7 @@ else
         same="$("$ROOT/shared/brew/bottle.sh" --go "$commit")" || rc=$?
         case "$rc" in
             0) echo "    $same" ;;
-            3) stop "The bottle is built in a macOS guest, and none is there: the lines above say how to make it." \
-                    "Or set RELEASE_BOTTLE=no in $cfg: Homebrew then builds $TAG from source." ;;
+            3) no_guest ;;
             *) fail "no bottle could be built of $TAG (RELEASE_BOTTLE=no in $cfg releases without one)" ;;
         esac
     fi
@@ -286,6 +292,9 @@ if [[ "${RELEASE_BOTTLE:-}" == no ]]; then
 elif [[ ${#bottles[@]} -eq 1 && -f "${bottles[0]}" ]]; then
     BOTTLE="${bottles[0]}"
     done_ "$BOTTLE is there"
+elif [[ ${#bottles[@]} -gt 1 ]]; then
+    # A new build need not be the bottle a release already has.
+    fail "$OUT holds ${#bottles[@]} bottles of $TAG. Keep the one the release has, or else the newest."
 else
     "$ROOT/shared/brew/release-formula.sh" "$VERSION" "" "$LOCK" > "$tmp" || fail "no formula of $TAG to build the bottle from"
     rc=0
@@ -294,8 +303,7 @@ else
         0) BOTTLE="$(sed -n 's/^bottle //p' <<<"$built")"
             [[ -f "$BOTTLE" ]] || fail "bottle.sh named no bottle"
             done_ "$BOTTLE built" ;;
-        3) stop "The bottle is built in a macOS guest, and none is there: the lines above say how to make it." \
-                "Or set RELEASE_BOTTLE=no in $cfg: Homebrew then builds $TAG from source." ;;
+        3) no_guest ;;
         *) fail "the bottle failed" ;;
     esac
 fi

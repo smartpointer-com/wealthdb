@@ -239,7 +239,7 @@ jobs:
           for _ in $(seq 300); do [ -e "$m" ] && break; sleep 2; done
           [ -e "$m" ] || { echo "freeing disk space did not finish in 10 minutes" >&2; exit 1; }
           [ "$(cat "$m")" = 0 ] || { echo "freeing disk space failed" >&2; exit 1; }
-          .github/retry.sh make -j "$(nproc)" build-collectors
+          .github/retry.sh make -j "$(nproc)" build-collectors CAMOUFOX_BROWSER=none
       - name: Test
         run: |
           split=$(.github/ci-suites.sh)

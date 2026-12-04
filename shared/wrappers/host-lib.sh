@@ -40,7 +40,8 @@
 
 _HOST_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # image-tag.sh for its path helpers (wealthdb_abs_path, wealthdb_shell_word,
-# wealthdb_engine_paths): a host wrapper runs no image.
+# wealthdb_engine_paths) and the lock host_make_env waits on
+# (wealthdb_build_lock): a host wrapper runs no image.
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/image-tag.sh"
 # shellcheck disable=SC1091
@@ -130,15 +131,17 @@ _host_env_ready() {
 }
 
 # host_make_env — in an installed copy, set HOST_ENV_PY to the Python
-# of this collector's environment, made first when it is missing or was
-# made from another section of the lock. The wheels are the ones its
-# requirements.lock pins for this platform and Python: pip takes no
-# other file, builds nothing and resolves nothing, and each file is
-# held to its SHA-256. A new lock or another Python (an upgrade) makes
-# the environment again. Two runs that find it missing make it once:
-# the second waits for the first. One line says what is fetched, and
-# how much. A computer the lock has no section for stops the verb with
-# status 2, and so does a failed fetch.
+# of this collector's environment, made first when it is missing, was
+# made from another section of the lock, or its Python no longer
+# starts. The wheels are the ones its requirements.lock pins for this
+# platform and Python: pip takes no other file, builds nothing and
+# resolves nothing, and each file is held to its SHA-256. A lock whose
+# section for this computer changed, or another Python (an upgrade),
+# makes the environment again. A lock that changed elsewhere keeps it.
+# Two runs that find it missing make it once: the second waits for the
+# first. One line says what is fetched, and how much. A computer the
+# lock has no section for stops the verb with status 2, and so does a
+# failed fetch.
 host_make_env() {
     local py lock="$HERE/requirements.lock" target sec dir
     dir="$(host_env_dir "$NAME")"

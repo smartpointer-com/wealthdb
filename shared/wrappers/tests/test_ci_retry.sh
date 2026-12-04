@@ -42,13 +42,13 @@ out="$(run 0 -- a "b c")"; rc=$?
 [[ "$(cat "$ARGS")" == "a|b c|" ]] && ok "...with its arguments whole" || bad "arguments: $(cat "$ARGS")"
 out="$(run 2 -- x)"; rc=$?
 [[ "$rc" == 0 && "$(cat "$COUNT")" == 3 ]] && ok "one that fails twice is run a third time" || bad "exit $rc after $(cat "$COUNT") runs: $out"
-has "...saying so each time" "retry: $TMP/flaky failed (try 2 of 3); again in 0 s" "$out"
+has "...saying so each time, with the whole command" "retry: $TMP/flaky x failed (try 2 of 3); again in 0 s" "$out"
 out="$(run 9 STATUS=7 -- x)"; rc=$?
 [[ "$rc" == 7 && "$(cat "$COUNT")" == 3 ]] && ok "one that keeps failing stops after three runs, with its own status" ||
     bad "exit $rc after $(cat "$COUNT") runs: $out"
 out="$(run 9 RETRY_TRIES=5 RETRY_NAME=fetch -- x)"; rc=$?
 [[ "$(cat "$COUNT")" == 5 ]] && ok "RETRY_TRIES names another number of tries" || bad "$(cat "$COUNT") runs"
-has "...and RETRY_NAME the word its lines start with" "fetch: $TMP/flaky failed (try 4 of 5)" "$out"
+has "...and RETRY_NAME the word its lines start with" "fetch: $TMP/flaky x failed (try 4 of 5)" "$out"
 out="$("$R" 2>&1)"; rc=$?
 [[ "$rc" == 2 ]] && has "no command is a usage error" "usage: retry.sh CMD..." "$out" || bad "exit $rc: $out"
 # The pause grows with the try: RETRY_S, then twice it.
@@ -64,8 +64,10 @@ echo "the workflows:"
 # A test never runs under retry.sh: only steps that build or fetch do.
 bad_lines="$(grep -nE 'retry\.sh .*( test( |$)| test-[a-z]|go test|pytest|wealthdb-test)' "$ROOT"/.github/workflows/*.yml || true)"
 [[ -z "$bad_lines" ]] && ok "no workflow retries a test" || bad "a test under retry.sh: $bad_lines"
-grep -q 'retry\.sh' "$ROOT/.github/workflows/ci.yml" "$ROOT/.github/workflows/release-check.yml" &&
-    ok "both workflows fetch under retry.sh" || bad "a workflow without retry.sh"
+for wf in ci.yml release-check.yml; do
+    grep -q 'retry\.sh' "$ROOT/.github/workflows/$wf" &&
+        ok "$wf fetches under retry.sh" || bad "$wf runs no step under retry.sh"
+done
 
 echo
 summary "ci retry tests"

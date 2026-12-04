@@ -8,6 +8,9 @@
 # brought up to date, is the one REV's go.mod names. A release asks
 # before it signs its tag, while the tree's Go can still move.
 #
+# The Go a go.mod names is its toolchain line, or else its go line, as
+# Go itself reads it: Go drops a toolchain line that equals the go line.
+#
 # FORMULA is the release's formula without a bottle
 # (release-formula.sh), LOCK its images.lock. The guest is a Lima
 # virtual machine with macOS and Homebrew alone, named wealthdb-bottle
@@ -24,8 +27,8 @@
 #
 # The bottle is taken only when
 #   - `wealthdb version` in the guest names the release;
-#   - its engine was built with the Go that the tag's go.mod names
-#     (toolchain), the one the release check tested with;
+#   - its engine was built with the Go that the tag's go.mod names, the
+#     one the release check tested with;
 #   - Homebrew calls it relocatable (cellar :any_skip_relocation), so it
 #     pours into any prefix with no rewriting;
 #   - no file in it names this account's home folder, or the guest's.
@@ -54,11 +57,15 @@ else
     rev="refs/tags/v$VERSION"
 fi
 GUEST="${WEALTHDB_BOTTLE_GUEST:-wealthdb-bottle}"
-go="$(git -C "$ROOT" show "$rev:wealthdb/go.mod" 2>/dev/null | sed -n 's/^toolchain //p')" || true
-[[ -n "$go" ]] || fail "the go.mod of ${VERSION:+v}${VERSION:-$rev} names no toolchain"
+git -C "$ROOT" rev-parse -q --verify "$rev^{commit}" > /dev/null ||
+    fail "this checkout has no ${VERSION:+tag v$VERSION}${VERSION:-commit $rev}"
+gomod="$(git -C "$ROOT" show "$rev:wealthdb/go.mod" 2> /dev/null)" || true
+go="$(sed -n 's/^toolchain //p' <<<"$gomod")"
+[[ -n "$go" ]] || go="$(sed -n 's/^go /go/p' <<<"$gomod")"
+[[ -n "$go" ]] || fail "the go.mod of ${VERSION:+v}${VERSION:-$rev} names no Go"
 # differs GO: what to do when the guest's Go is GO and not the tree's.
 differs() {
-    echo "Homebrew's Go is $1, and the tree's is $go: a release's bottle is built with the Go its tests ran on. make update moves the tree to the Go of its image; when that is not Homebrew's yet, wait for it"
+    echo "Homebrew's Go is $1, and the tree's is $go: a release's bottle is built with the Go its tests ran on. make update moves the tree to the Go of its image; when that is not Homebrew's yet, wait for it. A newer release line in Homebrew (1.28, the tree on 1.27) needs an edit of wealthdb/Dockerfile's tag first, then make update"
 }
 
 no_guest() {
@@ -70,20 +77,24 @@ no_guest() {
     exit 3
 }
 command -v limactl > /dev/null 2>&1 || no_guest "no limactl here (brew install lima)"
-state="$(limactl list --format '{{.Name}} {{.Status}}' 2> /dev/null | sed -n "s/^$GUEST //p")"
+state="$(limactl list --format '{{.Name}} {{.Status}}' 2> /dev/null | sed -n "s/^$GUEST //p")" ||
+    fail "limactl list failed; run it to see why"
 [[ -n "$state" ]] || no_guest "no Lima guest named $GUEST"
 
 tmp="$(mktemp -d)"
-started=
+started= part=
 cleanup() {
     rm -rf "$tmp"
+    [[ -z "$part" ]] || rm -f "$part"
     [[ -z "$started" ]] || limactl stop "$GUEST" > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
 if [[ "$state" != Running ]]; then
     echo "bottle.sh: starting the guest $GUEST"
-    limactl start "$GUEST" > "$tmp/start.log" 2>&1 || { tail -n 5 "$tmp/start.log" >&2; fail "the guest did not start"; }
+    # Marked before the start: a start that fails can leave the guest
+    # running, and the stop at the end is harmless when it is not.
     started=1
+    limactl start "$GUEST" > "$tmp/start.log" 2>&1 || { tail -n 5 "$tmp/start.log" >&2; fail "the guest did not start"; }
 fi
 guest() { limactl shell --workdir / "$GUEST" bash -lc "$1"; }
 
@@ -126,13 +137,22 @@ PY
 mkdir "$tmp/files"
 tar -xzf "$bottle" -C "$tmp/files" || fail "the bottle does not unpack"
 # The guest's account is this one's name with a suffix, so one prefix
-# finds both home folders.
-if named="$(grep -rlaF -e "/Users/$(id -un)" -e "$HOME" "$tmp/files" | head -n 3)" && [[ -n "$named" ]]; then
-    fail "the bottle names a home folder in: ${named//$tmp\/files\//}"
-fi
+# finds both home folders. grep's own status tells a match from a file
+# it could not read.
+rc=0
+named="$(grep -rlaF -e "/Users/$(id -un)" -e "$HOME" "$tmp/files")" || rc=$?
+case "$rc" in
+    0) named="$(head -n 3 <<<"$named")"
+       fail "the bottle names a home folder in: ${named//$tmp\/files\//}" ;;
+    1) ;;
+    *) fail "the bottle's files could not all be read" ;;
+esac
 
+# Copied under a temporary name, then renamed: a copy cut short leaves
+# no file under the bottle's name.
 mkdir -p "$OUT"
-cp "$bottle" "$OUT/"
+part="$OUT/.${bottle##*/}.part"
+cp "$bottle" "$part" && mv "$part" "$OUT/${bottle##*/}" || fail "the bottle could not be put in $OUT"
 echo "bottle $OUT/${bottle##*/}"
 echo "tag $tag"
 echo "sha256 $({ sha256sum "$bottle" 2> /dev/null || shasum -a 256 "$bottle"; } | cut -d' ' -f1)"

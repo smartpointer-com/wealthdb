@@ -68,7 +68,7 @@ out="$(ghcr 0 ghcr_login)"; rc=$?
 out="$(ghcr 2 ghcr_login)"; rc=$?
 [ "$rc" = 0 ] && [ "$(cat "$STUB_COUNT")" = 3 ] && ok "a sign-in that fails twice is run a third time" ||
     bad "exit $rc after $(cat "$STUB_COUNT") calls: $out"
-has "...saying so each time" "failed (try 2 of 5); again in 0 s" "$out"
+has "...saying so each time" "ghcr: ghcr_login_once failed (try 2 of 5); again in 0 s" "$out"
 lacks "...and never the token" "s3cret" "$out"
 out="$(ghcr 9 ghcr_login)"; rc=$?
 [ "$rc" = 1 ] && [ "$(cat "$STUB_COUNT")" = 5 ] && ok "one that keeps failing fails after five runs" ||
@@ -76,6 +76,7 @@ out="$(ghcr 9 ghcr_login)"; rc=$?
 out="$(ghcr 1 ghcr_retry docker push --quiet "an image")"; rc=$?
 [ "$rc" = 0 ] && [ "$(grep -c '^docker push --quiet an image ' "$STUB_LOG")" = 2 ] &&
     ok "any command runs again the same way, its arguments whole" || bad "exit $rc: $(cat "$STUB_LOG")"
+has "...and a failed try names it whole" "ghcr: docker push --quiet an image failed (try 1 of 5)" "$out"
 out="$(ghcr 0 ghcr_retry sh -c 'exit 7')"; rc=$?
 [ "$rc" = 7 ] && ok "the status is the command's last" || bad "exit $rc: $out"
 

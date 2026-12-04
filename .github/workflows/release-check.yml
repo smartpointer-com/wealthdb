@@ -99,11 +99,13 @@ jobs:
           distribution: temurin
           java-version: "21"
       # PYTHON names the interpreter the job set up: ./configure would
-      # otherwise prefer a newer python3.X of the runner's own.
+      # otherwise prefer a newer python3.X of the runner's own. The build
+      # downloads the Go modules, Metabase and its driver, so it may run
+      # again (.github/retry.sh).
       - name: Build
         run: |
           ./configure --engine=native --prefix="$RUNNER_TEMP/prefix" PYTHON="$(command -v python3)"
-          make build-wealthdb build-web
+          .github/retry.sh make build-wealthdb build-web
       # A day that follows the computer's time zone fails here.
       - name: Go tests
         env:
@@ -247,14 +249,19 @@ jobs:
         run: |
           git -c user.name="release check" -c user.email=check@example.invalid \
               tag -a -m "v$VERSION" "v$VERSION" HEAD
+      # The build pulls its images and downloads Ubuntu's packages and
+      # the Go modules, so it may run again (.github/retry.sh). Each try
+      # writes the log afresh: the sums below are the last try's.
       - name: Build
         env:
           VERSION: ${{ inputs.version || '0.0.0' }}
         run: |
           set -o pipefail
+          . .github/retry.sh
           lock=
           if [ -f "$HOME/images.lock" ]; then lock="$HOME/images.lock"; fi
-          shared/deb/build.sh "$VERSION" "$HOME/deb" HEAD ${lock:+"$lock"} | tee "$RUNNER_TEMP/build.log"
+          build() { shared/deb/build.sh "$VERSION" "$HOME/deb" HEAD ${lock:+"$lock"} | tee "$RUNNER_TEMP/build.log"; }
+          retry build
           sed -n -e "s/^build.sh: engine sha256 \([0-9a-f]*\)$/::notice title=deb v$VERSION engine::\1/p" \
               -e "s/^build.sh: lock sha256 \([0-9a-f]*\)$/::notice title=deb v$VERSION lock::\1/p" \
               -e "s/^build.sh: sha256 \([0-9a-f]*\)  .*/::notice title=deb v$VERSION package::\1/p" \

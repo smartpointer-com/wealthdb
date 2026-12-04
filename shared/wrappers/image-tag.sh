@@ -1,11 +1,14 @@
 # image-tag.sh — the tag of every image a checkout builds, runs and
 # removes, and how a build decides to skip and waits its turn: the
 # inputs hash and its label (wealthdb_inputs_hash,
-# wealthdb_build_unchanged) and the build lock (wealthdb_build_lock).
-# It also holds the engine's host paths and the rule of a setup of its
-# own (wealthdb_engine_paths), which the engine wrapper, mcp, web and the
-# collectors' path helper resolve alike. POSIX sh; sourced by the engine
-# wrappers, the collector wrappers, mcp and web, and by the Makefile.
+# wealthdb_build_unchanged) and the lock (wealthdb_build_lock), which
+# also guards the environment an installed copy makes for a host
+# collector. It tells whether an engine image's Go is older than
+# go.mod's (wealthdb_go_older). It also holds the engine's host paths
+# and the rule of a setup of its own (wealthdb_engine_paths), which the
+# engine wrapper, mcp, web and the collectors' path helper resolve
+# alike. POSIX sh; sourced by the engine wrappers, the collector
+# wrappers, mcp and web, and by the Makefile.
 #
 # WEALTHDB_IMAGE_TAG wins when it is set. Otherwise the first line of
 # .image-tag at the repository root names the tag: the file is

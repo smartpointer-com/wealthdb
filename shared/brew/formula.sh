@@ -23,10 +23,10 @@
 # and checksums web/Dockerfile pins (web/web).
 #
 # Everything a release's formula installs is held to a checksum: the
-# source archive and the lock by the formula, the Go modules by go.sum,
-# which the build may not add to. So a release's formula has no `head`:
-# nothing installs it from a branch. The build uses the Go that Homebrew
-# installed and downloads no other.
+# source archive, the lock and the bottle by the formula, the Go modules
+# by go.sum, which the build may not add to. So a release's formula has
+# no `head`: nothing installs it from a branch. The build uses the Go
+# that Homebrew installed and downloads no other.
 set -eu
 
 usage() { echo "usage: formula.sh [VERSION SHA256 [LOCK_SHA256 [BOTTLE_TAG BOTTLE_SHA256]]]" >&2; exit 2; }

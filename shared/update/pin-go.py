@@ -2,11 +2,13 @@
 """Pin the engine's Go image to the image its tag names today.
 
 wealthdb/Dockerfile builds FROM golang:TAG@sha256:DIGEST. The tag names
-a Go release line (1.26-bookworm) and moves with each patch release of
+a Go release line (1.27-bookworm) and moves with each patch release of
 Go; the digest holds one image. So every machine that builds the engine
 builds it with the same Go, and two builds of one commit are the same
 file: a release's Debian package is checked that way
-(shared/deb/build.sh).
+(shared/deb/build.sh). `make update` then copies the image's Go into
+go.mod's toolchain line. The builds outside the image take that Go:
+the release check's Mac job and the Homebrew bottle.
 
     pin-go.py [--root DIR]                      pin the digest the tag names today
     pin-go.py --digest sha256:HEX [--root DIR]  pin the digest given

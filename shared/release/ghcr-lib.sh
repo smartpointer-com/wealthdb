@@ -18,5 +18,7 @@
 
 ghcr_retry() { RETRY_TRIES=5 RETRY_S="${GHCR_RETRY_S:-10}" RETRY_NAME=ghcr retry "$@"; }
 
-_ghcr_login_once() { docker login ghcr.io -u "$ACTOR" --password-stdin <<<"$GHCR_TOKEN"; }
-ghcr_login() { ghcr_retry _ghcr_login_once; }
+# One sign-in. A failed one is logged by this name alone: the token
+# goes on stdin.
+ghcr_login_once() { docker login ghcr.io -u "$ACTOR" --password-stdin <<<"$GHCR_TOKEN"; }
+ghcr_login() { ghcr_retry ghcr_login_once; }

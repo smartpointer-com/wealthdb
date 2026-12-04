@@ -27,8 +27,10 @@
 # Where Docker runs arm64 (a Mac with Apple silicon), the image runs
 # under emulation (QEMU, which Colima's VM registers by default), all
 # but its Go: the arm64 build of the pinned Go image, which runs
-# natively and builds for x86-64. There the C compiler crashes in about
-# one compile of six, so a failed engine build is tried again, up to ten
+# natively and builds for x86-64. There the C compiler crashes now and
+# then, nearly always when several run at once. So an emulated build
+# compiles one file at a time (GOFLAGS -p=1), which changes nothing in
+# the program, and a failed engine build is tried again, up to ten
 # times; Go keeps what built and compiles the rest.
 #
 # It prints the Go and the C toolchain, the sha256 of the engine and of
@@ -62,10 +64,7 @@ fi
 
 ctx="${WEALTHDB_DEB_DOCKER_CONTEXT:-}"
 dock() { if [ -n "$ctx" ]; then docker --context "$ctx" "$@"; else docker "$@"; fi; }
-# Under emulation gcc crashes now and then, and nearly always when Go
-# runs several of it at once, as it does for a package's C files. So an
-# emulated build compiles one file at a time, which changes nothing in
-# the program, and the loop below tries again after a crash.
+# Under emulation, one compile at a time (see the header).
 emulated= goflags=-mod=readonly
 case "$(dock info --format '{{.Architecture}}' 2>/dev/null)" in
     x86_64 | amd64) ;;
