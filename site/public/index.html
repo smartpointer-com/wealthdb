@@ -600,6 +600,9 @@
         color: var(--accent-hover);
         border-color: var(--accent-hover);
       }
+      .install-line + .install-note {
+        margin-top: 14px;
+      }
       .install-after {
         margin-top: 10px;
         font-size: 13px;
@@ -1481,22 +1484,29 @@
                 <div class="install-pane is-on" data-pane="agent" role="tabpanel">
                   <p class="install-note">Paste this into your coding agent</p>
                   <div class="install-line">
-                    <code><span class="p">&gt; </span>Help me set up wealthdb for my accounts. Read https://github.com/smartpointer-com/wealthdb/blob/main/README.md and follow it. Never ask me for a password; I will type credentials and MFA codes myself.</code>
-                    <button class="install-copy" type="button" aria-label="Copy prompt" data-copy="Help me set up wealthdb for my accounts. Read https://github.com/smartpointer-com/wealthdb/blob/main/README.md and follow it. Never ask me for a password; I will type credentials and MFA codes myself.">
+                    <code><span class="p">&gt; </span>Help me set up wealthdb for my accounts. Read https://github.com/smartpointer-com/wealthdb/blob/main/INSTALL.md and follow it. Never ask me for a password; I will type credentials and MFA codes myself.</code>
+                    <button class="install-copy" type="button" aria-label="Copy prompt" data-copy="Help me set up wealthdb for my accounts. Read https://github.com/smartpointer-com/wealthdb/blob/main/INSTALL.md and follow it. Never ask me for a password; I will type credentials and MFA codes myself.">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
                     </button>
                   </div>
                   <p class="install-after">The AI agent builds and configures. You sign in to each source and answer its MFA prompt yourself. No AI agent ever logs into your bank.</p>
                 </div>
                 <div class="install-pane" data-pane="manual" role="tabpanel">
-                  <p class="install-note">Run this in a terminal on macOS or Linux. Needs git, make, Docker and Python 3.10+.</p>
+                  <p class="install-note">On a Mac with Apple silicon, with Homebrew</p>
                   <div class="install-line">
-                    <code><span class="p">❯ </span>git clone https://github.com/smartpointer-com/wealthdb.git &amp;&amp; cd wealthdb &amp;&amp; make all &amp;&amp; make install</code>
-                    <button class="install-copy" type="button" aria-label="Copy command" data-copy="git clone https://github.com/smartpointer-com/wealthdb.git && cd wealthdb && make all && make install">
+                    <code><span class="p">❯ </span>brew install smartpointer-com/tap/wealthdb</code>
+                    <button class="install-copy" type="button" aria-label="Copy command" data-copy="brew install smartpointer-com/tap/wealthdb">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
                     </button>
                   </div>
-                  <p class="install-after">Then <code>wealthdb config</code> and <code>wealthdb init</code>. The setup names the commands that collect each source's data: <code>wealthdb-collect &lt;source&gt; login</code>, <code>download</code> and <code>load</code>. Then <code>wealthdb load -a</code>. No Go toolchain: the engine builds inside its container.</p>
+                  <p class="install-note">On Ubuntu 22.04, 24.04 or 26.04, with the package of the <a href="https://github.com/smartpointer-com/wealthdb/releases/latest">latest release</a></p>
+                  <div class="install-line">
+                    <code><span class="p">❯ </span>sudo apt install ./wealthdb_*_amd64.deb</code>
+                    <button class="install-copy" type="button" aria-label="Copy command" data-copy="sudo apt install ./wealthdb_*_amd64.deb">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                    </button>
+                  </div>
+                  <p class="install-after">Then <code>wealthdb config</code> and <code>wealthdb init</code>. The setup names the commands that collect each source&#39;s data. <a href="https://github.com/smartpointer-com/wealthdb/blob/main/INSTALL.md">INSTALL.md</a> has what each way needs, the install from a checkout, and how to upgrade or remove it.</p>
                 </div>
                 <div class="install-pane" data-pane="demo" role="tabpanel">
                   <p class="install-note">No bank needed. An invented household with every report and dashboard.</p>

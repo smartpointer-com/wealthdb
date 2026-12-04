@@ -317,9 +317,11 @@ case "$rc" in
     0) done_ "published with the notes and its ${#files[@]} files" ;;
     3) stop "Publish it: https://github.com/$REPO/releases/new?tag=$TAG" \
             "  - the notes: $NOTES (pbcopy < $NOTES copies them on a Mac)" \
-            "${files[@]/#/  - attach }" \
+            "  - upload each file on the same page, in the box below the notes:" \
+            "${files[@]/#/      }" \
             "  - wait until the page lists each of the ${#files[@]} files with its size" \
-            "  - publish: a published release takes no more files." ;;
+            "  - publish: a published release takes no more files, and its tag is" \
+            "    never used again. One without its files is replaced by the next version." ;;
     # GitHub keeps a published release's files as they are, and its tag.
     # Its notes stay open to an edit.
     1) printf '    %s\n' "$diffs"

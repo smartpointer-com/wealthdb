@@ -302,8 +302,8 @@ bronze → silver → gold model.
 
 ## Getting started
 
-There are three ways to install wealthdb. Each one gives the two
-commands, `wealthdb` and `wealthdb-collect`.
+There are three ways to install wealthdb. Each one gives the same
+command, `wealthdb`.
 
 **On a Mac with Apple silicon**, with [Homebrew](https://brew.sh):
 
@@ -315,40 +315,27 @@ brew install smartpointer-com/tap/wealthdb
 [latest release](https://github.com/smartpointer-com/wealthdb/releases/latest):
 
 ```sh
-sudo apt install ./wealthdb_<version>_amd64.deb
+sudo apt install ./wealthdb_*_amd64.deb
 ```
 
-Both run the engine, the dashboards and the MCP server as programs on
-the computer, with no Docker. Most collectors that sign in to a bank
-run in a container. On a Mac, wealthdb starts a small container engine
-of its own for them. When Colima or Docker is missing, it asks before
-it installs them. On Ubuntu, such a collector needs Docker
-(`sudo apt install docker.io`, and this account in the `docker`
-group).
-
-A collector that needs Python packages fetches them once, at its
-first run. Nothing is compiled.
-
-**From a checkout**, to develop or to run the newest code. Needs
-`git`, `make`, Docker and Python 3.10 or newer, on macOS or Linux. No
-Go toolchain: the engine builds inside its container. The engine, the
-dashboards and the MCP server can run as programs on the computer here
-too: [wealthdb/docs/NATIVE.md](wealthdb/docs/NATIVE.md).
+**From a checkout**, to develop or to run the newest code:
 
 ```sh
-git clone <this repo> && cd wealthdb
-make all                          # build the engine, the dashboards and every collector
-make install                      # put wealthdb and wealthdb-collect on PATH (~/.local/bin)
+git clone https://github.com/smartpointer-com/wealthdb.git && cd wealthdb
+make all && make install
 ```
+
+[INSTALL.md](INSTALL.md) says what each way needs, what is verified,
+where the data goes, and how to upgrade or remove it.
 
 Then, whichever way it was installed:
 
 ```sh
 wealthdb config                   # pick the currency and the banks; each answer is saved at once
 wealthdb init                     # create the gold database
-wealthdb-collect viac login       # the collect commands the setup names, here for VIAC
-wealthdb-collect viac download    # fetch the raw data (bronze)
-wealthdb-collect viac load        # parse it into the source's database (silver)
+wealthdb collect viac login       # the collect commands the setup names, here for VIAC
+wealthdb collect viac download    # fetch the raw data (bronze)
+wealthdb collect viac load        # parse it into the source's database (silver)
 wealthdb load -a                  # consolidate every source (gold)
 wealthdb holdings global          # the first report
 wealthdb web start                # the dashboards (optional; see web/README.md)
@@ -356,31 +343,10 @@ wealthdb mcp start                # the reports for AI agents (optional; see mcp
 ```
 
 `wealthdb config` asks a few questions and names the next command at
-each step. Ctrl+C stops it, and the next run starts from the saved
-answers. A bank in another currency than the reports' needs exchange
-rates, and the setup adds the ECB's, which need no key. Once every
-step holds an answer, it is a menu that changes one part of the setup
-at a time, the AI model included. After an edit of the file by hand,
-`wealthdb config validate` checks it.
-
-Later, `wealthdb refresh` fetches new data from every bank of the
-config. It loads the data and refreshes the dashboards in one go. The
-banks that need a person to sign in run first, then the rest.
-`wealthdb refresh --unattended` never waits for a person, so it suits
-a nightly job. At the end it names each bank whose sign-in needs a
-person again
-([collectors/README.md](collectors/README.md#every-collector-at-once-wealthdb-refresh)).
-
-Credentials go in `~/.secrets/<source>.env`; a collector's `login`
-names the variables. Data lands under `$XDG_DATA_HOME/wealthdb`, which
-defaults to `~/.local/share/wealthdb`. `make` alone lists every build
-and test target. [collectors/README.md](collectors/README.md) has the
-flags all collectors share — data locations, the `--lookback` window —
-and [wealthdb/README.md](wealthdb/README.md) the engine's subcommands.
-
-A second setup is another config file. `wealthdb -c <file> …` keeps
-its data in the config's folder and runs servers of its own
-([wealthdb/docs/DESIGN.md §4.2](wealthdb/docs/DESIGN.md#a-setup-of-its-own)).
+each step. Later, `wealthdb refresh` fetches new data from every bank
+of the config, loads it and refreshes the dashboards in one go.
+Credentials go in `~/.secrets/<source>.env`, and the data lands under
+`~/.local/share/wealthdb`.
 
 The yield report and the income projection run with no setup of their
 own. A `yield` block in the config adds the benchmark curves and the
@@ -417,6 +383,8 @@ describes the household and how to query it from the command line.
 
 ## Documentation
 
+- **[INSTALL.md](INSTALL.md)** — the three ways to install, the
+  first run, upgrading and removing.
 - **[DESIGN.md](DESIGN.md)** — suite-wide pipeline,
   layer ownership, canonical model.
 - **[wealthdb/docs/DESIGN.md](wealthdb/docs/DESIGN.md)** — the gold

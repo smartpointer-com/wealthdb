@@ -552,7 +552,8 @@ out="$(walk 1.2.3 <<<"y")"; rc=$?
 lacks "the package of the release check is not built again" "release-deb" "$(cat "$STUB_CALLS")"
 [ "$rc" = 0 ] && ok "no release yet: the walk stops" || bad "exit $rc: $out"
 has "...saying where to publish it" "https://github.com/smartpointer-com/wealthdb/releases/new?tag=v1.2.3" "$out"
-has "...with the files to attach" "attach $TMP/out/v1.2.3/images.lock" "$out"
+has "...with the files to upload" "upload each file on the same page" "$out"
+has "...each named" "      $TMP/out/v1.2.3/images.lock" "$out"
 has "...and the files before the publish" "wait until the page lists each of the 2 files with its size" "$out"
 has "with RELEASE_BOTTLE=no there is no bottle" "none (RELEASE_BOTTLE=no): Homebrew builds v1.2.3 from source" "$out"
 lacks "...and none is built" "bottle 1.2.3" "$(cat "$STUB_CALLS")"
@@ -575,7 +576,7 @@ has "...from the release's formula without a bottle, and its lock" \
     "bottle 1.2.3 lock=$TMP/out/v1.2.3/images.lock out=$TMP/out/v1.2.3 formula=formula of 1.2.3" "$(cat "$STUB_CALLS")"
 has "...which takes the lock that was built, and downloads the archive" \
     "release-formula 1.2.3  $TMP/out/v1.2.3/images.lock" "$(cat "$STUB_CALLS")"
-has "the release then takes three files" "attach $B" "$out"
+has "the release then takes three files" "      $B" "$out"
 has "...each to be listed before the publish" "wait until the page lists each of the 3 files with its size" "$out"
 cp "$B" "$TMP/out/v1.2.3/wealthdb-1.2.3.arm64_other.bottle.tar.gz"
 : > "$STUB_CALLS"
