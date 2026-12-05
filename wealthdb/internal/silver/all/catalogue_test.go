@@ -46,7 +46,7 @@ func TestCatalogue(t *testing.T) {
 	}
 	want := []string{"amex", "angellist", "carta", "chase", "cointracking", "curves", "ecb", "equityzen", "erstebank_at",
 		"fidelity-web", "firstcitizens", "fred", "manual", "plaid", "raiffeisen_at", "refdata",
-		"relevate", "schwab-api", "schwab-web", "svb", "swissquote", "ubs-psn", "ubs-web", "viac"}
+		"relevate", "schwab-api", "schwab-web", "svb", "swissquote", "trumpaccount", "ubs-psn", "ubs-web", "viac"}
 	if got := slices.Sorted(slices.Values(names)); !slices.Equal(got, want) {
 		t.Errorf("catalogue = %v\nwant       %v", got, want)
 	}

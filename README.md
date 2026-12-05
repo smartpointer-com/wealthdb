@@ -227,7 +227,8 @@ There is one collector per provider.
   [Chase](collectors/chase/), [First Citizens](collectors/firstcitizens/);
   [American Express](collectors/amex/) cards.
 - **Brokerages** — [Schwab](collectors/schwab-api/) (the Trader API and
-  the [client web](collectors/schwab-web/)), [Fidelity](collectors/fidelity-web/).
+  the [client web](collectors/schwab-web/)), [Fidelity](collectors/fidelity-web/),
+  [Trump Account](collectors/trumpaccount/) (530A accounts for minors).
 - **Pensions** — [VIAC](collectors/viac/) (pillar 3a),
   [Relevate](collectors/relevate/) (pillar 2 vested benefits).
 - **Crypto** — [CoinTracking](collectors/cointracking/).

@@ -13,7 +13,7 @@ import (
 func TestEveryKindRegisters(t *testing.T) {
 	want := []string{"amex", "angellist", "carta", "chase", "cointracking", "curves", "ecb", "equityzen", "erstebank_at",
 		"fidelity", "firstcitizens", "fred", "manual", "plaid", "raiffeisen_at", "refdata", "relevate",
-		"schwab", "swissquote", "synthetic", "ubs", "viac"}
+		"schwab", "swissquote", "synthetic", "trumpaccount", "ubs", "viac"}
 	if got := silver.Kinds(); !slices.Equal(got, want) {
 		t.Errorf("Kinds = %v, want %v", got, want)
 	}

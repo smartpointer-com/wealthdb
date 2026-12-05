@@ -2619,6 +2619,7 @@ comment has the detail:
 | ubs | MT535 book cost, or the statement's cost value; a fund without one: capital called | stated or derived · average or paid_in · excluded | – | statement sales, export sales |
 | swissquote | quantity × average cost | derived · average · excluded | – | – |
 | viac | quantity × average acquisition price | derived · average · none | – | – |
+| trumpaccount | the clearing cost basis, else quantity × average buy price | stated or derived · average · none | – | – |
 | plaid | the institution's cost | stated · unknown · unknown | tax lots that add up to the holding | – |
 | carta | cap table: an exercised certificate at its value at exercise, every other line at the cash paid; funds: capital paid in, less in-kind distributions | derived or stated · acquisition_value, lots or paid_in · none or included | share certificates, at the cash paid | the lot engine's row per sale, against the stated basis (docs/LOTS.md §5.3) |
 | angellist | capital paid in, less in-kind distributions | stated or derived · paid_in · included | – | the engine's row per SPV payout, against the stated basis |
@@ -4234,7 +4235,7 @@ wealthdb/
 │   │   │                             amex angellist carta chase cointracking equityzen
 │   │   │                             erstebank_at fidelity firstcitizens manual plaid
 │   │   │                             raiffeisen_at refdata relevate schwab series
-│   │   │                             swissquote synthetic ubs viac
+│   │   │                             swissquote synthetic trumpaccount ubs viac
 │   │   ├── all/                    — imports every backend once
 │   │   ├── silvertest/             — fixture helpers the adapter tests share
 │   │   ├── curves/ · ecb/ · fred/  — the series fixtures (testdata only)

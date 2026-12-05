@@ -197,7 +197,8 @@ walks with it but exports nothing. The one-shot collectors keep no
 session between runs, so their `download` signs in itself: schwab-web,
 chase, raiffeisen_at, amex, fidelity-web and firstcitizens. There a dry
 run signs in too. erstebank_at reuses a live session. Once it has
-lapsed, its `download` signs in, dry run included. Which dry runs an
+lapsed, its `download` signs in, dry run included. trumpaccount reuses a
+live session too, and its dry run never signs in. Which dry runs an
 agent may start without asking is set by root [AGENTS.md](../AGENTS.md)
 §2 and each collector's own `AGENTS.md`; amex is the case that matters
 (see the exceptions below).
@@ -558,8 +559,8 @@ rather than failing.)
 The `--mfa-timeout` defaults, in seconds:
 
 - 300 (five minutes): schwab-api, schwab-web, fidelity-web, chase,
-  amex, firstcitizens, erstebank_at, swissquote, ubs-web. That includes
-  a sign-in done by hand over VNC.
+  amex, firstcitizens, erstebank_at, trumpaccount, swissquote, ubs-web.
+  That includes a sign-in done by hand over VNC.
 - raiffeisen_at: the pushTAN timeout the server declares.
 - 3600: plaid's `link` verb. That wait is the lifetime of the hosted
   Link page, not of an MFA code.
@@ -1327,6 +1328,7 @@ restated here.
 | [`raiffeisen_at`](raiffeisen_at/) | Austrian Raiffeisen retail banking, Mein ELBA (checking + savings) | Camoufox login + pushTAN, then REST | Docker (Camoufox login + REST fetch); bank-supplied listings in `supplied/` backfill the deep past |
 | [`erstebank_at`](erstebank_at/) | Erste Bank und Sparkassen Austria, George (checking + credit cards) | Camoufox sign-in + push (login folds into `download`), then REST | Docker (Camoufox sign-in + REST fetch) |
 | [`amex`](amex/) | American Express card portal (credit + charge cards) | scraped session + one-time passcode (login folds into `download`), then REST | Docker (Camoufox sign-in + REST fetch) |
+| [`trumpaccount`](trumpaccount/) | Trump accounts, trumpaccount.com (530A accounts for minors) | Camoufox sign-in + SMS code (login folds into `download`), then REST | Docker (Camoufox sign-in + REST fetch) |
 | [`relevate`](relevate/) | Relevate / Pensexpert (Pillar 2) | REST + mTAN | Docker |
 | [`viac`](viac/) | VIAC (Pillar 3a) | REST + mTAN | Docker |
 | [`cointracking`](cointracking/) | Crypto aggregator | scraped session + 2FA | Docker (Camoufox) |

@@ -25,7 +25,7 @@ the source:
 | cointracking | fill | every coin, pooled per portfolio (§6) |
 | fidelity (also the svb collector's sources) | fill | every security the statements leave without a basis; the history before and between the stated lot sets |
 | schwab | fill | the same, around the statement lots |
-| ubs, swissquote, viac | shadow | the ledger only, at the average method; `gains check` compares it with the average cost the source states |
+| ubs, swissquote, viac, trumpaccount | shadow | the ledger only, at the average method; `gains check` compares it with the average cost the source states |
 | carta, equityzen, angellist, manual | stated | no book; a sale realizes against the paid-in basis the position states (§5.3) |
 | every other kind | off | nothing |
 
@@ -415,10 +415,10 @@ states the actions of its rows (§3.1).
   description; rights redemptions, litigation proceeds and option
   exchanges move no lot (`cash_only`). A trade that moves no cash (a
   "System transfer") moves no lot either (`ignore`).
-- **ubs, swissquote, viac.** Shadow, at the average method. They state
-  an average cost and no lots, and a gap in a history would fill with
-  seeds of unknown cost. `gains check` compares the ledger with the
-  stated cost (§9).
+- **ubs, swissquote, viac, trumpaccount.** Shadow, at the average
+  method. They state an average cost and no lots, and a gap in a history
+  would fill with seeds of unknown cost. `gains check` compares the
+  ledger with the stated cost (§9).
 - **carta, equityzen, angellist, manual.** Stated. Their basis is
   capital paid in, which no lot book describes: an exercise, a buy-in,
   a capital call. A sale realizes against it (§5.3). An SPV's payout is

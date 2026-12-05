@@ -21,6 +21,7 @@ import (
 	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/series"
 	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/swissquote"
 	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/synthetic"
+	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/trumpaccount"
 	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/ubs"
 	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/viac"
 )

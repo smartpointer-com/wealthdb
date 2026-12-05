@@ -1,0 +1,1072 @@
+=== 
+--- calls
+exit: 0
+--- stdout
+trumpaccount — host wrapper
+
+Read-only collector for a Trump account, the US savings account for a
+minor under IRC §530A, at trumpaccount.com.
+
+Subcommands:
+  build               Build the Docker image (`docker build`).
+  download [args...]  Reuse the stored session, or sign in with the SMS
+                      code typed at the terminal, then fetch the 530A
+                      accounts (orders, positions, dividends, transfers,
+                      the value series and the document PDFs) into a
+                      UTC-stamped bronze run dir. Without a terminal and
+                      without a session it exits 6, and nothing is
+                      submitted. --no-documents skips the PDFs; --dry-run
+                      reads the account list only and never signs in.
+  login [args...]     Folds into download, which signs in only without a
+                      live session. `login --check` reports whether a
+                      session is alive (exit 0 alive, 1 none, 3 no
+                      verdict; no challenge).
+  vnc-login [args...] Fallback for download: expose VNC and do the sign-in
+                      by hand, then fetch.
+  load [args...]      Ingest bronze into the SQLite silver (accounts,
+                      positions, the value series, orders, dividends,
+                      transfers, documents). --force rebuilds from all
+                      bronze.
+  explore [args...]   Discovery harness: Camoufox over VNC + HAR / network
+                      log / click log / DOM snapshots / response bodies
+                      under /debug. The sign-in and any challenge are
+                      done by hand.
+  prune [args...]     Delete non-complete dumps from the bronze tree, and
+                      aged entries of the /debug cache (runs host-side).
+                      --dry-run prints the plan.
+  sh|bash             Open an interactive shell in the container.
+  help                Show this message.
+
+Mounted into the container:
+  <TMP>/w-trumpaccount/home/.secrets  ->  /secrets
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount     ->  /data
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache  ->  /cache/startupcache
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount  ->  /cache/collector
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount    ->  /debug
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount  ->  /app
+
+Override mounts via env:
+  TRUMPACCOUNT_SECRETS_DIR=/path/to/secrets
+  TRUMPACCOUNT_DATA_DIR=/path/to/data
+  TRUMPACCOUNT_DEBUG_DIR=/path/to/debug
+
+Credentials (read from /secrets/trumpaccount.env inside the container
+= $HOME/.secrets/trumpaccount.env on the host; chmod 0600):
+  TRUMPACCOUNT_USERNAME   the email you sign in with
+                          (TRUMPACCOUNT_EMAIL is accepted too)
+  TRUMPACCOUNT_PASSWORD   the password
+--- stderr
+=== help
+--- calls
+exit: 0
+--- stdout
+trumpaccount — host wrapper
+
+Read-only collector for a Trump account, the US savings account for a
+minor under IRC §530A, at trumpaccount.com.
+
+Subcommands:
+  build               Build the Docker image (`docker build`).
+  download [args...]  Reuse the stored session, or sign in with the SMS
+                      code typed at the terminal, then fetch the 530A
+                      accounts (orders, positions, dividends, transfers,
+                      the value series and the document PDFs) into a
+                      UTC-stamped bronze run dir. Without a terminal and
+                      without a session it exits 6, and nothing is
+                      submitted. --no-documents skips the PDFs; --dry-run
+                      reads the account list only and never signs in.
+  login [args...]     Folds into download, which signs in only without a
+                      live session. `login --check` reports whether a
+                      session is alive (exit 0 alive, 1 none, 3 no
+                      verdict; no challenge).
+  vnc-login [args...] Fallback for download: expose VNC and do the sign-in
+                      by hand, then fetch.
+  load [args...]      Ingest bronze into the SQLite silver (accounts,
+                      positions, the value series, orders, dividends,
+                      transfers, documents). --force rebuilds from all
+                      bronze.
+  explore [args...]   Discovery harness: Camoufox over VNC + HAR / network
+                      log / click log / DOM snapshots / response bodies
+                      under /debug. The sign-in and any challenge are
+                      done by hand.
+  prune [args...]     Delete non-complete dumps from the bronze tree, and
+                      aged entries of the /debug cache (runs host-side).
+                      --dry-run prints the plan.
+  sh|bash             Open an interactive shell in the container.
+  help                Show this message.
+
+Mounted into the container:
+  <TMP>/w-trumpaccount/home/.secrets  ->  /secrets
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount     ->  /data
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache  ->  /cache/startupcache
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount  ->  /cache/collector
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount    ->  /debug
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount  ->  /app
+
+Override mounts via env:
+  TRUMPACCOUNT_SECRETS_DIR=/path/to/secrets
+  TRUMPACCOUNT_DATA_DIR=/path/to/data
+  TRUMPACCOUNT_DEBUG_DIR=/path/to/debug
+
+Credentials (read from /secrets/trumpaccount.env inside the container
+= $HOME/.secrets/trumpaccount.env on the host; chmod 0600):
+  TRUMPACCOUNT_USERNAME   the email you sign in with
+                          (TRUMPACCOUNT_EMAIL is accepted too)
+  TRUMPACCOUNT_PASSWORD   the password
+--- stderr
+=== build
+--- calls
+python3
+  -
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount/Dockerfile
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount/requirements.txt
+  --
+  missing
+docker
+  image
+  inspect
+  -f
+  {{index .Config.Labels "wealthdb.inputs"}}
+  wealthdb/trumpaccount:latest
+docker
+  build
+  --provenance=false
+  --build-arg
+  WEALTHDB_IMAGE_TAG=latest
+  -t
+  wealthdb/trumpaccount:latest
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount
+exit: 0
+--- stdout
+--- stderr
+=== download
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  download
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== login
+--- calls
+exit: 0
+--- stdout
+--- stderr
+trumpaccount: 'login' folds into 'download', which signs in only when no session is alive (DESIGN.md §G).
+  Run 'download' (sign-in when needed + fetch), or 'login --check' to probe the session.
+=== vnc-login
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+lsof
+  -nP
+  -iTCP:5900
+  -sTCP:LISTEN
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  -p
+  127.0.0.1:5900:5900
+  -e
+  VNC_HOST_PORT=5900
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  vnc-login
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== load
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  load
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== explore
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+lsof
+  -nP
+  -iTCP:5900
+  -sTCP:LISTEN
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  -p
+  127.0.0.1:5900:5900
+  -e
+  VNC_HOST_PORT=5900
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  explore
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== prune
+--- calls
+python3
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount/prune.py
+  --bronze-dir
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount
+  --debug-dir
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount
+exit: 0
+--- stdout
+--- stderr
+=== sh
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  sh
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== bash
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  bash
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== login --check
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  login
+  --check
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== download --dry-run --lookback 1w
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  download
+  --dry-run
+  --lookback
+  1w
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== load --silver-db <TMP>/w-trumpaccount/silver/x.db
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/silver:/silver
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  load
+  --silver-db
+  /silver/x.db
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== load --silver-db=<TMP>/w-trumpaccount/silver/x.db
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/silver:/silver
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  load
+  --silver-db
+  /silver/x.db
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== load --data-dir <TMP>/w-trumpaccount/alt-data
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/alt-data:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  load
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== load --data-dir=<TMP>/w-trumpaccount/alt-data
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/alt-data:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  load
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== download --secrets-dir <TMP>/w-trumpaccount/alt-secrets
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/alt-secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  download
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== download --secrets-dir=<TMP>/w-trumpaccount/alt-secrets
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/alt-secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  download
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr
+=== bogus-verb
+--- calls
+docker
+  image
+  inspect
+  --format
+  {{.Id}}
+  wealthdb/trumpaccount:latest
+docker
+  ps
+  --filter
+  name=^trumpaccount$
+  --filter
+  status=running
+  -q
+docker
+  rm
+  -f
+  trumpaccount
+docker
+  run
+  --rm
+  --pull=never
+  --name
+  trumpaccount
+  --user
+  <UID>:<GID>
+  -e
+  HOME=/tmp
+  -e
+  TRUMPACCOUNT_USERNAME
+  -e
+  TRUMPACCOUNT_EMAIL
+  -e
+  TRUMPACCOUNT_PASSWORD
+  -v
+  <TMP>/w-trumpaccount/home/.secrets:/secrets
+  -v
+  <TMP>/w-trumpaccount/xdgdata/wealthdb/trumpaccount:/data
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/startupcache:/cache/startupcache
+  -e
+  WEALTHDB_STARTUPCACHE_DIR=/cache/startupcache
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/trumpaccount:/cache/collector
+  -e
+  WEALTHDB_CACHE_DIR=/cache/collector
+  -v
+  <TMP>/w-trumpaccount/xdgcache/wealthdb/debug/trumpaccount:/debug
+  -v
+  <TMP>/w-trumpaccount/tree/collectors/trumpaccount:/app
+  wealthdb/trumpaccount:latest
+  bogus-verb
+  [env] TRUMPACCOUNT_USERNAME=<unset>
+  [env] TRUMPACCOUNT_EMAIL=<unset>
+  [env] TRUMPACCOUNT_PASSWORD=<unset>
+exit: 0
+--- stdout
+--- stderr

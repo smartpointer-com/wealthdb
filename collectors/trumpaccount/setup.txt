@@ -1,0 +1,13 @@
+# What the first sign-in needs. Format: collectors/README.md,
+# "The setup declaration".
+var TRUMPACCOUNT_USERNAME required plain <email> The email you sign in to trumpaccount.com with
+alias TRUMPACCOUNT_USERNAME TRUMPACCOUNT_EMAIL
+var TRUMPACCOUNT_PASSWORD required secret <password> Your trumpaccount.com password
+checks login download
+docs Setup
+signin The sign-in is part of every download that finds no live session.
+signin The app texts a six-digit code to the phone on file. Type it at
+signin the terminal when the download asks for it.
+then wealthdb collect trumpaccount download
+then wealthdb collect trumpaccount load
+then wealthdb load -a

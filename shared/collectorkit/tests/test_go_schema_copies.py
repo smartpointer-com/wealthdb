@@ -92,6 +92,7 @@ COPIES = {
     "swissquote": Copy(("swissquote/testdata/silver_schema.sql",), {
         "schema_meta": VERSION, "documents": UNREAD,
         "document_derivations": BOOKKEEPING}),
+    "trumpaccount": Copy(("trumpaccount/testdata/silver_schema.sql",)),
     "ubs-psn": Copy(("ubs/testdata/silver_schema.sql",), {
         "schema_meta": VERSION, "cash_account_pricing": UNREAD,
         "portfolio_performance": UNREAD}),
