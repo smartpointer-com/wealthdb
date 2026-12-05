@@ -867,7 +867,8 @@ A lot that two documents print stays in silver twice, once per document.
 
 A loader extracts a document once per engine with
 [`collectorkit.extract`](../shared/collectorkit/collectorkit/extract.py)
-(`pdfium`, `pdfplumber`, `pdftotext_layout`, `pdftotext_bbox`).
+(`pdfium`, `pdfplumber`, `pdftotext_layout`, `pdftotext_bbox`,
+`pypdf`).
 `extract.cached` keys the result on the document and the engine. The
 parser reads the pages and words as a
 [`collectorkit.words`](../shared/collectorkit/collectorkit/words.py)

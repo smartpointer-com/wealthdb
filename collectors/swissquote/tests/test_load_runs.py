@@ -50,7 +50,7 @@ def statement_page(quantity: str, day: str = "2025-12-31") -> str:
         "         15'000.00      60.00\n")
 
 
-def read_statement(pdf_path: Path) -> dict:
+def read_statement(pdf_path: Path, *, sha256: str) -> dict:
     """Stand-in for parse_portfolio_performance: the "PDF" holds the
     day of the statement and the layout text of its asset-allocation
     page."""
@@ -140,6 +140,15 @@ def _statement_rows(db: Path) -> list[tuple]:
         conn.close()
 
 
+def _document_shas(db: Path) -> list[str]:
+    conn = load.open_db(db)
+    try:
+        return [r[0] for r in conn.execute(
+            "SELECT content_sha256 FROM documents ORDER BY 1")]
+    finally:
+        conn.close()
+
+
 def _derived(db: Path) -> list[tuple]:
     conn = load.open_db(db)
     try:
@@ -167,6 +176,10 @@ def test_a_second_load_parses_no_statement(tmp_path):
         assert load.main(argv(db, bronze)) == 0
         assert parse.call_count == 2
     assert _derived(db) == [(load.PP_SCOPE, load.PP_GENERATION, 1)] * 2
+    # Each statement is read by the sha of its bytes, the extraction
+    # cache's key.
+    assert sorted(c.kwargs["sha256"] for c in parse.call_args_list) == \
+        _document_shas(db)
 
 
 def test_a_new_generation_parses_every_statement_again(tmp_path):
@@ -191,10 +204,10 @@ def test_a_statement_that_fails_to_parse_waits_for_a_parser_change(tmp_path):
     _two_statements(bronze)
     db = tmp_path / "swissquote.db"
 
-    def fail_one(path):
+    def fail_one(path, *, sha256):
         if Path(path).stem == "doc-0002":
             raise SystemExit("layout shifted")
-        return read_statement(path)
+        return read_statement(path, sha256=sha256)
 
     with mock.patch.object(load, "parse_portfolio_performance", fail_one):
         assert load.main(argv(db, bronze)) == 0
@@ -208,6 +221,46 @@ def test_a_statement_that_fails_to_parse_waits_for_a_parser_change(tmp_path):
             assert load.main(argv(db, bronze)) == 0
         assert parse.call_count == 2
     assert [r[0] for r in _statement_rows(db)] == ["pp:doc-0001", "pp:doc-0002"]
+
+
+def test_a_statement_that_cannot_be_read_is_tried_again(tmp_path):
+    # pypdf failing on one PDF stops no load, and records nothing: the
+    # next load reads that PDF again.
+    bronze = tmp_path / "bronze"
+    _two_statements(bronze)
+    db = tmp_path / "swissquote.db"
+
+    def unreadable(path, *, sha256):
+        if Path(path).stem == "doc-0002":
+            raise ValueError("a stream pypdf cannot decode")
+        return read_statement(path, sha256=sha256)
+
+    with mock.patch.object(load, "parse_portfolio_performance", unreadable):
+        assert load.main(argv(db, bronze)) == 0
+    assert [r[0] for r in _statement_rows(db)] == ["pp:doc-0001"]
+    assert [r[2] for r in _derived(db)] == [1]
+    with mock.patch.object(load, "parse_portfolio_performance",
+                           wraps=read_statement) as parse:
+        assert load.main(argv(db, bronze)) == 0
+    assert parse.call_count == 1
+    assert [r[0] for r in _statement_rows(db)] == ["pp:doc-0001", "pp:doc-0002"]
+
+
+def test_a_load_sweeps_the_extractions_no_extractor_reads(tmp_path):
+    # An entry under a key neither extraction has (an older engine or
+    # extractor) goes; the current keys' entries and other files stay.
+    directory = load.extract.default_dir("swissquote")
+    directory.mkdir(parents=True)
+    keys = {load.extract.extraction_key(e) for e in load.PP_EXTRACTORS}
+    stale = directory / f"{'a' * 64}.{'0' * 32}.json.gz"
+    kept = [directory / f"{'a' * 64}.{key}.json.gz" for key in keys]
+    other = directory / "notes.txt"
+    for path in (stale, other, *kept):
+        path.write_bytes(b"")
+    bronze = tmp_path / "bronze"
+    _two_statements(bronze)
+    assert load.main(argv(tmp_path / "swissquote.db", bronze)) == 0
+    assert sorted(directory.iterdir()) == sorted([other, *kept])
 
 
 def test_a_dump_without_a_customer_id_rolls_back(tmp_path):
@@ -287,3 +340,47 @@ def test_a_document_downloaded_again_with_other_bytes_keeps_the_first(tmp_path, 
     finally:
         conn.close()
     assert [r[0] for r in _statement_rows(db)] == ["pp:doc-0001", "pp:doc-0002"]
+
+
+# The real parse: the autouse stand-in above replaces it in every test.
+_parse_for_real = load.parse_portfolio_performance
+
+
+def test_a_forced_load_reads_the_statements_from_the_cache(
+        tmp_path, monkeypatch):
+    # pypdf reads each page plain (the title and the account) and in
+    # layout mode (the table). A forced load parses every statement
+    # again from the extraction cache: pypdf reads each PDF once per mode.
+    reads: list[tuple[str, dict]] = []
+
+    class _Page:
+        def __init__(self, path):
+            self.path = Path(path)
+
+        def extract_text(self, **kw):
+            reads.append((self.path.stem, kw))
+            day, page = self.path.read_text(encoding="utf-8").split("\n", 1)
+            if kw:
+                return " 2.   Asset allocation\n" + page
+            y, m, d = day.split("-")
+            return (f"Portfolio performance at {d}.{m}.{y}\n"
+                    "Account 12345678\n")
+
+    class _Reader:
+        def __init__(self, path):
+            self.pages = [_Page(path)]
+
+    monkeypatch.setitem(sys.modules, "pypdf", mock.Mock(PdfReader=_Reader))
+    monkeypatch.setattr(load, "parse_portfolio_performance", _parse_for_real)
+    bronze = tmp_path / "bronze"
+    _two_statements(bronze)
+    db = tmp_path / "swissquote.db"
+    assert load.main(argv(db, bronze)) == 0
+    rows = _statement_rows(db)
+    assert [r[0] for r in rows] == ["pp:doc-0001", "pp:doc-0002"]
+    assert load.main(argv(db, bronze) + ["--force"]) == 0
+    assert _statement_rows(db) == rows
+    layout = {"extraction_mode": "layout"}
+    assert sorted(reads, key=repr) == sorted(
+        [(doc, kw) for doc in ("doc-0001", "doc-0002") for kw in ({}, layout)],
+        key=repr)

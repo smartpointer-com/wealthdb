@@ -201,10 +201,14 @@ transaction, and already-loaded dumps are skipped.
     Those PDFs are the year-end statements, and they give silver its
     historical snapshots. Re-parsing one replaces its rows. Cash lines in
     them are skipped; cash belongs in `currency_balances`.
-    `pp_parser.py` reads them. `document_derivations` records each PDF
-    parsed and the parser generation that parsed it: the fingerprint of
-    `pp_parser.py`, pypdf and the Python version. A load parses only new
-    PDFs. A change to any of them parses them all again.
+    pypdf extracts their text (`collectorkit.extract`), and
+    `pp_parser.py` reads it. `document_derivations` records each PDF
+    parsed and the parser generation that parsed it. The generation is
+    the fingerprint of `pp_parser.py` and the extraction keys. The keys
+    name the versions of pypdf, fontTools and Python. A load parses only
+    new PDFs. A change to any of these parses them all again. The
+    extracted text is cached, so a change to the parser alone extracts
+    nothing again.
 - **Transactions** load per account and CSV as a span replace. The span
   runs from the CSV's first row to its last, not over the requested
   window, because an export can hold fewer days than requested. A reload

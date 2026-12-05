@@ -270,6 +270,46 @@ def test_pdftotext_bbox_failures(monkeypatch, tmp_path, fake, error, message):
 
 
 # ------------------------------------------------------------------
+# pypdf
+# ------------------------------------------------------------------
+
+@pytest.fixture
+def fake_pypdf(monkeypatch):
+    calls: list = []
+
+    class _Page:
+        def __init__(self, text):
+            self._text = text
+
+        def extract_text(self, **kw):
+            calls.append(kw)
+            return self._text
+
+    class _Reader:
+        def __init__(self, path):
+            calls.append(("open", path))
+            self.pages = [_Page("Asset allocation\n  Funds in CHF"), _Page("")]
+
+    fake = types.ModuleType("pypdf")
+    fake.PdfReader = _Reader
+    monkeypatch.setitem(sys.modules, "pypdf", fake)
+    return calls
+
+
+@pytest.mark.parametrize("kw, mode", [({}, {}),
+                                      ({"layout": True},
+                                       {"extraction_mode": "layout"})])
+def test_pypdf_reads_every_page_plain_or_in_layout_mode(fake_pypdf, tmp_path,
+                                                        kw, mode):
+    pdf = tmp_path / "a.pdf"
+    got = extract.pypdf(pdf, **kw)
+    assert got.engine == "pypdf"
+    assert [p.text for p in got.pages] == [
+        "Asset allocation\n  Funds in CHF", ""]
+    assert fake_pypdf == [("open", str(pdf)), mode, mode]
+
+
+# ------------------------------------------------------------------
 # The extraction key
 # ------------------------------------------------------------------
 
@@ -279,8 +319,9 @@ def test_the_key_names_engine_arguments_and_versions(monkeypatch):
     keys = {extract.extraction_key(e) for e in (
         extract.pdfium, functools.partial(extract.pdfium, words=True),
         extract.pdfplumber, plumber, extract.pdftotext_layout,
-        extract.pdftotext_bbox)}
-    assert len(keys) == 6
+        extract.pdftotext_bbox, extract.pypdf,
+        functools.partial(extract.pypdf, layout=True))}
+    assert len(keys) == 8
     assert all(len(k) == 32 for k in keys)
     assert extract.extraction_key(plumber) == extract.extraction_key(
         functools.partial(extract.pdfplumber, **PLUMBER_PARAMS))

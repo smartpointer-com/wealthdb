@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import functools
 import json
 import logging
 import re
@@ -29,10 +30,9 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from collectorkit import bronze, derivations, loader, silver, srcfp
+from collectorkit import bronze, derivations, extract, loader, silver, srcfp
 
 import pp_parser
-from pp_parser import parse_portfolio_performance
 
 log = logging.getLogger("swissquote.load")
 
@@ -367,17 +367,35 @@ def parse_position_details(path: Path) -> dict[tuple[str, str | None], dict]:
 # Portfolio Performance positions (parsed by pp_parser.py)
 # ============================================================
 
-# The generation of the Portfolio Performance parser: the fingerprint of
-# pp_parser.py, the pypdf that extracts the text and the Python version.
-# A new generation parses every statement again at the next load.
+# What pp_parser.py reads: every page as pypdf extracts it plain (the
+# title and the account), and in layout mode (the asset-allocation table).
+PP_EXTRACTORS = (extract.pypdf, functools.partial(extract.pypdf, layout=True))
+
+# The generation of the Portfolio Performance rows: the fingerprint of
+# pp_parser.py's code and the extraction key of each read
+# (collectorkit.extract.extraction_key: the engine, its arguments, the
+# versions of pypdf, fontTools and Python, and the extractor's code). A
+# new generation parses every statement again at the next load.
 PP_SCOPE = "portfolio_performance"
-PP_GENERATION = srcfp.parser_fingerprint([pp_parser], ("pypdf",))
+PP_GENERATION = ".".join((
+    srcfp.parser_fingerprint([pp_parser], python=False),
+    *(extract.extraction_key(e) for e in PP_EXTRACTORS)))
 
 _PP_DOCUMENTS_SQL = (
     "SELECT content_sha256, swissquote_doc_id, account_external_id,"
     " bronze_path FROM documents "
     "WHERE document_type = 'Portfolio performance' "
     "  AND swissquote_doc_id IS NOT NULL")
+
+
+def parse_portfolio_performance(pdf_path: Path, *, sha256: str) -> dict:
+    """One Portfolio Performance PDF, extracted and parsed
+    (``pp_parser.parse``). Each extraction is read from the extraction
+    cache by the PDF's ``sha256``, and stored there the first time."""
+    cache_dir = extract.default_dir("swissquote")
+    text, layout = (extract.cached(e, pdf_path, sha256, cache_dir)
+                    for e in PP_EXTRACTORS)
+    return pp_parser.parse(text, layout, path=pdf_path)
 
 
 def load_portfolio_performance_docs(
@@ -407,14 +425,21 @@ def load_portfolio_performance_docs(
             continue
         log.info("Parsing Portfolio Performance: %s", pdf_path.name)
         try:
-            result = parse_portfolio_performance(pdf_path)
+            result = parse_portfolio_performance(
+                pdf_path, sha256=r["content_sha256"])
         except SystemExit as e:
-            # One bad PDF shouldn't kill the whole load; record the
-            # parse failure and continue. -v surfaces the detail.
+            # A statement the parser refuses is recorded with no rows,
+            # and read again only by a new generation.
             log.error("Skip %s — parser failed: %s", pdf_path.name, e)
             with silver.transaction(conn):
                 derivations.record_derivation(
                     conn, r["content_sha256"], PP_SCOPE, PP_GENERATION, 0)
+            continue
+        except Exception as e:  # noqa: BLE001
+            # A PDF that pypdf cannot read stops no load: it is left
+            # unrecorded, so the next load tries it again.
+            log.error("Skip %s — cannot read it: %s: %s", pdf_path.name,
+                      type(e).__name__, e)
             continue
 
         # Anchor snapshot_at to end-of-day in Europe/Zurich on the
@@ -830,6 +855,10 @@ def _document_passes(conn: sqlite3.Connection, load: loader.Load) -> None:
             "Reconstructed positions from %d Portfolio Performance "
             "PDF(s)", n_pp,
         )
+    # An engine upgrade or an edit to the extractor moves the extraction
+    # keys; the entries under the old ones are never read again.
+    extract.sweep(extract.default_dir("swissquote"),
+                  {extract.extraction_key(e) for e in PP_EXTRACTORS})
 
 
 def _parser() -> argparse.ArgumentParser:

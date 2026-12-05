@@ -6,7 +6,7 @@ the parser's code. Kept apart, each can change without redoing the other:
 a parser edit re-parses from cached text, and an engine upgrade
 re-extracts.
 
-The four extractors each return a ``collectorkit.words.Extracted``, one
+The five extractors each return a ``collectorkit.words.Extracted``, one
 ``Page`` per page of the document:
 
 * :func:`pdfium` reads PDFium's text layer, and optionally its characters
@@ -14,11 +14,12 @@ The four extractors each return a ``collectorkit.words.Extracted``, one
 * :func:`pdfplumber` reads pdfplumber's text and words, with the keyword
   arguments a parser passes to ``extract_text`` and ``extract_words``;
 * :func:`pdftotext_layout` reads poppler's ``pdftotext -layout``;
-* :func:`pdftotext_bbox` reads poppler's ``pdftotext -bbox`` word boxes.
+* :func:`pdftotext_bbox` reads poppler's ``pdftotext -bbox`` word boxes;
+* :func:`pypdf` reads pypdf's text, plain or in its layout mode.
 
-Each one makes the calls, with the same arguments, of the whole-document
-extractor of that engine in ``collectorkit.pdf`` or
-``collectorkit.pdftotext``, so ``Extracted.text()`` is the string that
+Where ``collectorkit.pdf`` or ``collectorkit.pdftotext`` has a
+whole-document extractor of the engine, the extractor makes its calls
+with the same arguments, so ``Extracted.text()`` is the string that
 extractor returns.
 
 :func:`cached` keys an extraction on the document's hash, the engine, the
@@ -197,6 +198,18 @@ def _bbox_xhtml(path, *, timeout: float | None = None) -> str:
     return proc.stdout.decode("utf-8", errors="replace")
 
 
+def pypdf(path, *, layout: bool = False) -> Extracted:
+    """Every page's text from pypdf, ``page.extract_text()``. With
+    ``layout``, its layout mode (``extraction_mode="layout"``), which
+    keeps a table's columns apart with spaces."""
+    import pypdf as pypdf_mod
+
+    kw = {"extraction_mode": "layout"} if layout else {}
+    reader = pypdf_mod.PdfReader(str(path))
+    return Extracted("pypdf", tuple(Page(page.extract_text(**kw) or "")
+                                    for page in reader.pages))
+
+
 # ============================================================
 # The extraction key and the cache
 # ============================================================
@@ -222,6 +235,8 @@ _VERSIONS: dict[str, Callable[[Mapping], tuple[str, ...]]] = {
     "pdfplumber": lambda _params: _dists("pdfplumber", "pdfminer.six"),
     "pdftotext_layout": lambda _params: _tool("pdftotext", "-v"),
     "pdftotext_bbox": lambda _params: _tool("pdftotext", "-v"),
+    # fontTools decodes the CFF fonts some documents embed.
+    "pypdf": lambda _params: _dists("pypdf", "fonttools"),
 }
 
 # The frozen kit modules whose code an extractor runs.
@@ -306,9 +321,9 @@ def _code_hash(source: bytes, roots: Sequence[str]) -> str:
 def extraction_key(extractor) -> str:
     """The cache key of an extractor, apart from the document: the
     engine, its arguments, the versions of what reads the bytes, the
-    Python minor version (pdfminer is pure Python, and PDFium's words
-    test characters with ``str`` predicates) and the extractor's own
-    code. 32 hex characters."""
+    Python minor version (pdfminer and pypdf are pure Python, and
+    PDFium's words test characters with ``str`` predicates) and the
+    extractor's own code. 32 hex characters."""
     name, params = _unwrap(extractor)
     kept = {k: v for k, v in params.items() if k not in _NOT_IN_KEY}
     parts = [f"engine:{name}", f"params:{params_key(kept)}",

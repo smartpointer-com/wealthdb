@@ -105,7 +105,7 @@ STATEMENT_PAGE = """\
 """
 
 
-def _statement(_pdf_path: Path) -> dict:
+def _statement(_pdf_path: Path, *, sha256: str) -> dict:
     """Stand-in for parse_portfolio_performance: the PDF read is
     covered elsewhere; this feeds the synthetic page to the parser."""
     return {

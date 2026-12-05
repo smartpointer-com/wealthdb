@@ -1,10 +1,9 @@
 """
-Tests for the Portfolio Performance PDF parser.
-
-Exercises the pure-Python `_pp_parse_asset_allocation` against a
-synthetic layout-mode-text fixture (no actual PDF read required —
-this isolates the parser from pypdf), plus a non-ASCII regression
-guard on security names.
+Tests for the Portfolio Performance PDF parser: `parse` over synthetic
+extracted documents (plain and layout text), and
+`_pp_parse_asset_allocation` over synthetic layout-mode text, with a
+non-ASCII guard on security names. No PDF is read, so the tests need no
+pypdf.
 
 Run from the repo root inside the container:
     python3 -m unittest discover tests
@@ -20,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import pp_parser  # noqa: E402
+from collectorkit.words import Extracted, Page  # noqa: E402
 
 
 # Synthetic asset-allocation page text. The whitespace mimics what
@@ -56,7 +56,44 @@ SYNTHETIC_ASSET_ALLOCATION = """\
 """
 
 
+def _doc(*pages: str) -> Extracted:
+    return Extracted("pypdf", tuple(Page(p) for p in pages))
+
+
+# The plain text of a statement's title page (the title and the account)
+# and of its contents (which name the asset allocation).
+TITLE_PAGE = "Portfolio performance at 31.12.2025\nAccount number 12345678\n"
+CONTENTS_PAGE = " 1.   Overview\n 2.   Asset allocation\n"
+
+
 class PortfolioPerformanceParserTests(unittest.TestCase):
+    def test_the_whole_document(self):
+        # The contents page names the asset allocation too and yields no
+        # row; the table is read from the page that does.
+        got = pp_parser.parse(
+            _doc(TITLE_PAGE, CONTENTS_PAGE, "Asset allocation"),
+            _doc(TITLE_PAGE, CONTENTS_PAGE, SYNTHETIC_ASSET_ALLOCATION),
+            path=Path("synthetic.pdf"))
+        self.assertEqual(got["snapshot_date"], "2025-12-31")
+        self.assertEqual(got["account_external_id"], "12345678")
+        self.assertEqual(
+            [r["isin"] for r in got["positions"]],
+            ["XX0000000001", "XX0000000002", "XX0000000003",
+             "XX0000000004"])
+
+    def test_a_document_without_its_title_or_table_fails_loud(self):
+        layout = _doc(TITLE_PAGE, SYNTHETIC_ASSET_ALLOCATION)
+        for text, needle in [(_doc(CONTENTS_PAGE), "title"),
+                             (_doc("Portfolio performance at 31.12.2025"),
+                              "Account")]:
+            with self.assertRaises(SystemExit) as cm:
+                pp_parser.parse(text, layout, path=Path("synthetic.pdf"))
+            self.assertIn(needle, str(cm.exception))
+        with self.assertRaises(SystemExit) as cm:
+            pp_parser.parse(_doc(TITLE_PAGE), _doc(TITLE_PAGE, CONTENTS_PAGE),
+                            path=Path("synthetic.pdf"))
+        self.assertIn("no asset-allocation page", str(cm.exception))
+
     def test_basic_layout(self):
         rows = pp_parser._pp_parse_asset_allocation(
             SYNTHETIC_ASSET_ALLOCATION, Path("synthetic.pdf"),

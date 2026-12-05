@@ -1,6 +1,6 @@
 """Swissquote Portfolio Performance PDF parser.
 
-Each Portfolio Performance PDF is an annual snapshot. Its page-2
+Each Portfolio Performance PDF is an annual snapshot. Its
 "Asset allocation" table lists every held position at year-end (date in
 the title: "Portfolio performance at DD.MM.YYYY") with quantity, ISIN,
 average cost, market price, and CHF valuation. load.py writes the parse
@@ -12,14 +12,18 @@ Cash rows are intentionally skipped — cash belongs in
 `currency_balances` (silver). Securities-only here, matching the
 `positions` table's existing scope.
 
-A module of its own, so load.py can fingerprint it (collectorkit.srcfp)
-as the generation of the statement rows it derives.
+The parser reads the document as pypdf extracted it
+(``collectorkit.extract.pypdf``, through load.py) and extracts nothing
+itself. A module of its own, so load.py can fingerprint its code
+(collectorkit.srcfp) as part of the generation of the rows it derives.
 """
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
+
+from collectorkit.words import Extracted
 
 
 _PP_ISIN_RE = re.compile(r"\b([A-Z]{2}[A-Z0-9]{10})\b")
@@ -45,8 +49,10 @@ def _pp_to_number(s: str) -> float:
     return float(s.replace("'", "").rstrip("%").strip())
 
 
-def parse_portfolio_performance(pdf_path: Path) -> dict:
-    """Parse a Portfolio Performance PDF into a snapshot dict.
+def parse(text: Extracted, layout: Extracted, *, path: Path) -> dict:
+    """Parse a Portfolio Performance PDF into a snapshot dict. ``text``
+    is every page as pypdf reads it plain, ``layout`` the same pages in its
+    layout mode; ``path`` names the PDF in an error.
 
     Returns: {
         "snapshot_date":        "YYYY-MM-DD",       # as-of date from title
@@ -70,14 +76,10 @@ def parse_portfolio_performance(pdf_path: Path) -> dict:
     asset-allocation page, unparseable row, etc.) — the goal is to
     fail loud rather than silently drop data.
     """
-    import pypdf  # local import — only this code path needs it
-
-    reader = pypdf.PdfReader(str(pdf_path))
-
     # Title + account ID can appear on any page; grep across all.
     snapshot_date = account_id = None
-    for page in reader.pages:
-        t = page.extract_text()
+    for page in text.pages:
+        t = page.text
         if not snapshot_date:
             m = _PP_TITLE_DATE_RE.search(t)
             if m:
@@ -88,29 +90,27 @@ def parse_portfolio_performance(pdf_path: Path) -> dict:
                 account_id = m.group(1)
     if not snapshot_date:
         raise SystemExit(
-            f"{pdf_path}: no 'Portfolio performance at <date>' title found"
+            f"{path}: no 'Portfolio performance at <date>' title found"
         )
     if not account_id:
-        raise SystemExit(f"{pdf_path}: no 'Account <number>' field found")
+        raise SystemExit(f"{path}: no 'Account <number>' field found")
 
     # The asset-allocation table is on a single page; layout-mode
     # extraction keeps columns aligned enough for line-based parse.
-    # Multiple pages may match the surface "Asset allocation" text
-    # (the Table of Contents on page 0 includes it). Every candidate
-    # is tried and the first that yields rows is returned; the TOC will
-    # parse to zero rows and quietly skip.
+    # Other pages name "Asset allocation" too (the table of contents
+    # does). Every candidate is tried and the first that yields rows is
+    # returned, so the contents parse to zero rows and are skipped.
     positions: list[dict] = []
-    for page in reader.pages:
-        layout = page.extract_text(extraction_mode="layout")
-        if "Asset allocation" not in layout:
+    for page in layout.pages:
+        if "Asset allocation" not in page.text:
             continue
-        rows = _pp_parse_asset_allocation(layout, pdf_path)
+        rows = _pp_parse_asset_allocation(page.text, path)
         if rows:
             positions = rows
             break
     if not positions:
         raise SystemExit(
-            f"{pdf_path}: no asset-allocation page yielded any "
+            f"{path}: no asset-allocation page yielded any "
             "positions — PDF layout may have shifted."
         )
 
@@ -121,7 +121,7 @@ def parse_portfolio_performance(pdf_path: Path) -> dict:
     }
 
 
-def _pp_parse_asset_allocation(layout_text: str, pdf_path: Path) -> list[dict]:
+def _pp_parse_asset_allocation(layout_text: str, path: Path) -> list[dict]:
     """Walk the asset-allocation page's text lines, emit one dict per
     securities row. Cash rows are skipped (they belong in
     currency_balances). Section context comes from "<Class> in <CCY>"
@@ -196,7 +196,7 @@ def _pp_parse_asset_allocation(layout_text: str, pdf_path: Path) -> list[dict]:
         tail_tokens = after.split()
         if len(tail_tokens) < 5:
             raise SystemExit(
-                f"{pdf_path}: positions row for {isin} has only "
+                f"{path}: positions row for {isin} has only "
                 f"{len(tail_tokens)} tail tokens, expected 5+: {line!r}"
             )
         avg_price_raw, market_price_raw, price_date_raw = tail_tokens[:3]
@@ -207,14 +207,14 @@ def _pp_parse_asset_allocation(layout_text: str, pdf_path: Path) -> list[dict]:
         percent = avg_price_raw.endswith("%")
         if percent != market_price_raw.endswith("%"):
             raise SystemExit(
-                f"{pdf_path}: average and market price of {isin} are "
+                f"{path}: average and market price of {isin} are "
                 f"quoted differently: {line!r}"
             )
 
         md = _PP_DATE_RE.match(price_date_raw)
         if not md:
             raise SystemExit(
-                f"{pdf_path}: unparseable price date {price_date_raw!r}"
+                f"{path}: unparseable price date {price_date_raw!r}"
                 f" in row {line!r}"
             )
         price_date = f"{md.group(3)}-{md.group(2)}-{md.group(1)}"
