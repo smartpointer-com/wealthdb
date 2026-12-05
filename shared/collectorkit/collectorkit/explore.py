@@ -478,8 +478,11 @@ class Session:
                     payload["body_size"] = len(body)
                     if len(body) <= MAX_BODY_BYTES:
                         try:
-                            payload["body_text"] = self.redact(
-                                body.decode("utf-8"))
+                            # By name as well as by value: a token a
+                            # sign-in answers with is known only by the
+                            # member it sits in.
+                            payload["body_text"] = debugcap.redact_body(
+                                body.decode("utf-8"), ctype, self.redact)
                         except UnicodeDecodeError:
                             payload["body_b64"] = base64.b64encode(
                                 body).decode()

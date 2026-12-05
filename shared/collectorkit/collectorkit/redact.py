@@ -510,13 +510,15 @@ def _mask_body_by_name(text: str, mime, found) -> str:
 
 
 def redact_body(text, mime=None, redact=None):
-    """A request body with its credentials masked by NAME and by VALUE.
+    """A request or response body with its credentials masked by NAME and
+    by VALUE.
 
     The body-shaped counterpart to :func:`redact_headers`. `redact` masks
     the credentials the caller was handed; the field or key a value sits
     under masks the ones only the wire can name — the sign-in form's own
-    password field on a run where the value was typed by hand, and nothing
-    in the process ever saw it. A form-urlencoded body is masked field by
+    password field on a run where the value was typed by hand, and the
+    tokens a sign-in answers with, which nothing in the process ever saw.
+    A form-urlencoded body is masked field by
     field and a JSON one member by member at any depth; a body in neither
     shape gets the value-based mask alone.
 
@@ -582,6 +584,14 @@ def _redact_har_entry(entry: dict, redact) -> None:
     raw = post.get("text")
     if isinstance(raw, str):
         post["text"] = _mask_body_by_name(raw, post.get("mimeType"), found)
+    # A response body names its own secrets too. A token endpoint mints the
+    # bearer and its refresh token as JSON members, and nothing else in the
+    # entry spells them, so no value mask could know them.
+    content = _as_dict(response.get("content"))
+    base64_body = str(content.get("encoding", "")).lower() == "base64"
+    if isinstance(content.get("text"), str) and not base64_body:
+        content["text"] = _mask_body_by_name(
+            content["text"], content.get("mimeType"), found)
     # What the first pass masked is echoed in the raw spellings beside it:
     # postData.text holds the same body the params were parsed from, and a
     # token minted in one response rides the next request's URL.
@@ -613,9 +623,8 @@ def _redact_har_entry(entry: dict, redact) -> None:
                 message[field] = redact_url(clean(message[field]))
     if isinstance(post.get("text"), str):
         post["text"] = clean(post["text"])
-    content = _as_dict(response.get("content"))
     if isinstance(content.get("text"), str):
-        if str(content.get("encoding", "")).lower() == "base64":
+        if base64_body:
             # A value-based mask cannot see inside base64, and
             # :func:`secret_variants` deliberately does not pretend to
             # cover an opaque re-encoding. Passing such a body through

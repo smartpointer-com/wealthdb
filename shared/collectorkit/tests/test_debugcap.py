@@ -1135,6 +1135,34 @@ class RedactHarTest(unittest.TestCase):
         self.assertIn("SignIn", blob)      # what diagnoses survives
         self.assertIn("password", blob)    # the name is the diagnostic
 
+    def test_a_token_minted_in_a_response_body_is_masked_by_name(self):
+        # The token endpoint's answer is the only place the bearer and its
+        # refresh token are spelled before they ride the next request, so
+        # no value mask knows them. The member names do, and the echo pass
+        # then reaches the same token wherever else this entry spells it.
+        entry = {
+            "request": {"method": "POST",
+                        "url": "https://api.x.invalid/oauth2/token/"},
+            "response": {
+                "status": 200,
+                "headers": [{"name": "X-Echo",
+                             "value": "EXAMPLEREFRESHTOKEN"}],
+                "content": {
+                    "mimeType": "application/json",
+                    "text": json.dumps({
+                        "access_token": "EXAMPLEACCESSTOKEN",
+                        "refresh_token": "EXAMPLEREFRESHTOKEN",
+                        "token_type": "Bearer", "expires_in": 3600})},
+            },
+        }
+        out = json.loads(self._redacted(entry=entry))["log"]["entries"][0]
+        blob = json.dumps(out)
+        self.assertNotIn("EXAMPLEACCESSTOKEN", blob)
+        self.assertNotIn("EXAMPLEREFRESHTOKEN", blob)
+        body = json.loads(out["response"]["content"]["text"])
+        self.assertEqual(body["token_type"], "Bearer")
+        self.assertEqual(body["expires_in"], 3600)
+
     def test_a_short_named_password_is_masked_by_its_field_name(self):
         # Too short for the echo pass to chase, and it does not need to
         # be chased: the field it was posted in names it, so the body is

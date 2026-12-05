@@ -299,6 +299,24 @@ class SessionTest(_Tmp):
         for secret in ("SYNTHETICKEY", "SYNTHETICBEARER", USERNAME):
             self.assertNotIn(secret, blob)
 
+    def test_the_network_log_masks_the_tokens_a_sign_in_answers_with(self):
+        # An OAuth token endpoint mints the bearer and its refresh token in
+        # the response body. No mask was handed either, so only the member
+        # names can reach them; what diagnoses the answer stays.
+        token = {"access_token": "SYNTHETICACCESS",
+                 "refresh_token": "SYNTHETICREFRESH",
+                 "token_type": "Bearer", "expires_in": 86400}
+        with contextlib.ExitStack() as stack:
+            s = self._session(stack)
+            s._on_response(_Response(json.dumps(token).encode(),
+                                     url="https://api.example.com/token/"))
+        record = json.loads(self._network())
+        body = json.loads(record["body_text"])
+        self.assertEqual(body["access_token"], debugcap.REDACTED)
+        self.assertEqual(body["refresh_token"], debugcap.REDACTED)
+        self.assertEqual(body["token_type"], "Bearer")
+        self.assertEqual(body["expires_in"], 86400)
+
     def test_an_oversized_body_is_recorded_by_size_alone(self):
         with contextlib.ExitStack() as stack:
             s = self._session(stack)
