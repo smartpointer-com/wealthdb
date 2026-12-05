@@ -35,11 +35,13 @@ from pathlib import Path
 
 # Query parameters whose value is a credential. fred puts its API key in the
 # query string (collectors/fred/AGENTS.md §2), and a captured URL would
-# otherwise persist it to disk.
+# otherwise persist it to disk. A document download is often a presigned S3
+# link, whose query carries a signature and a temporary AWS session.
 _SECRET_PARAMS = frozenset({
     "api_key", "apikey", "key", "token", "access_token", "refresh_token",
     "id_token", "secret", "client_secret", "password", "passwd", "pwd",
     "sig", "signature", "auth", "authorization", "session", "sessionid",
+    "x-amz-signature", "x-amz-security-token", "x-amz-credential",
 })
 
 REDACTED = "<redacted>"

@@ -44,6 +44,7 @@ KNOWN_PARAMS = (
     "api_key", "apikey", "key", "token", "access_token", "refresh_token",
     "id_token", "secret", "client_secret", "password", "passwd", "pwd",
     "sig", "signature", "auth", "authorization", "session", "sessionid",
+    "x-amz-signature", "x-amz-security-token", "x-amz-credential",
 )
 # Credential-bearing header names that are NOT also query parameters.
 HEADER_ONLY = (
@@ -80,6 +81,22 @@ class RedactUrlTest(unittest.TestCase):
     def test_leaves_an_innocent_url_alone(self):
         url = "https://x.invalid/a/b?page=2&limit=100"
         self.assertEqual(debugcap.redact_url(url), url)
+
+    def test_a_presigned_s3_link_keeps_its_shape_but_not_its_keys(self):
+        # A document download hands the browser a short-lived S3 link. Its
+        # expiry and signed headers explain a failed fetch; its signature,
+        # session token and key id are the credential.
+        out = debugcap.redact_url(
+            "https://bucket.s3.amazonaws.com/doc.pdf?X-Amz-Algorithm=AWS4-HMAC"
+            "-SHA256&X-Amz-Credential=ASIAEXAMPLE%2F20260101%2Fus-east-1%2Fs3"
+            "%2Faws4_request&X-Amz-Date=20260101T000000Z&X-Amz-Expires=60"
+            "&X-Amz-SignedHeaders=host&X-Amz-Security-Token=SESSIONLEAK"
+            "&X-Amz-Signature=SIGLEAK")
+        for leak in ("ASIAEXAMPLE", "SESSIONLEAK", "SIGLEAK"):
+            self.assertNotIn(leak, out)
+        for keep in ("/doc.pdf", "X-Amz-Expires=60", "X-Amz-SignedHeaders=host",
+                     "X-Amz-Security-Token="):
+            self.assertIn(keep, out)
 
     def test_url_without_a_query_is_unchanged(self):
         url = "https://x.invalid/a/b"
