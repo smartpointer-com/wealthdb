@@ -29,7 +29,8 @@ window and series.
 
 Backfill: the shared --lookback flag bounds the observation window,
 from the starting point it names to today. The default is ~90 days and
-`all` reaches back 30 years. An early date such as
+`all` reaches back 30 years. A window is never shorter than a week: a
+day's curve arrives a few days late (collector.py). An early date such as
 `--lookback 1950-01-01` fetches each series' whole history, since each
 portal answers from its own start.
 
@@ -52,6 +53,7 @@ from datetime import date
 from pathlib import Path
 
 from collectorkit import bronze, cli, debugcap, ecbdata
+from collector import SPEC
 
 # The loader owns the manifest contract and the parsers of both answers.
 # The downloader writes each entry from the same field names and counts
@@ -330,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.bronze_dir is None:
         raise SystemExit("--bronze-dir is required (or pass --check to ask "
                          "each portal without writing).")
-    since, until = cli.resolve_lookback(args)
+    since, until = cli.resolve_lookback(args, min_days=SPEC.min_lookback_days)
     series_ids = select(args.series)
     by_portal: dict[str, list[str]] = {}
     for sid in series_ids:

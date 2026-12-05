@@ -628,6 +628,19 @@ class LookbackTest(unittest.TestCase):
         self.assertEqual(since, date(2020, 1, 1))
         self.assertEqual(until, cli._today_utc())
 
+    def test_a_declared_floor_widens_a_shorter_window_only(self):
+        from datetime import date, timedelta
+        today = cli._today_utc()
+        for argv, days in [(["--lookback", "1w"], 21), (["--lookback", "3m"], 90),
+                           ([], cli.DEFAULT_LOOKBACK_DAYS),
+                           (["--lookback", today.isoformat()], 21)]:
+            since, until = cli.resolve_lookback(_build_parser().parse_args(argv),
+                                                min_days=21)
+            self.assertEqual(until - since, timedelta(days=days), argv)
+        since, _ = cli.resolve_lookback(
+            _build_parser().parse_args(["--lookback", "2020-01-01"]), min_days=21)
+        self.assertEqual(since, date(2020, 1, 1))
+
     def test_until_is_always_today(self):
         # There is no upper-bound flag: every window ends now, so a
         # collector never has to reason about a stale right edge.

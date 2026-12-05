@@ -11,4 +11,8 @@ SPEC = Collector(
     session="none",
     unattended=True,
     window="bounded",
+    # The ECB and the SNB publish a day's curve a few days late. A download
+    # never fetches less than a week, so a nightly run with a shorter window
+    # misses no day.
+    min_lookback_days=7,
 )

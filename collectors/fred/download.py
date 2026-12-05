@@ -23,7 +23,8 @@ elsewhere (e.g. a proxy or a future endpoint) if needed.
 
 Backfill: the shared --lookback flag bounds the observation window,
 from the starting point it names to today. The default is ~90 days and
-`all` reaches back 30 years. An early date such as
+`all` reaches back 30 years. A window is never shorter than three weeks:
+the H.10 rates arrive about a week late (collector.py). An early date such as
 `--lookback 1950-01-01` fetches each series' whole history, since FRED
 clamps the window to each series' own start.
 
@@ -51,6 +52,7 @@ from collectorkit import bronze, cli, debugcap, envfile
 # The loader owns the manifest contract and the dated-observation filter.
 # The downloader writes each entry from the same field names and counts
 # with the same function, so the manifest and silver's rows cannot drift.
+from collector import SPEC
 from load import FX_MEANING, RATE_MEANING, dated_observations
 
 log = logging.getLogger("fred.download")
@@ -275,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.bronze_dir is None:
         raise SystemExit("--bronze-dir is required (or pass --check to probe "
                          "the credential without writing).")
-    since, until = cli.resolve_lookback(args)
+    since, until = cli.resolve_lookback(args, min_days=SPEC.min_lookback_days)
 
     if args.series:
         series_ids = [s.strip() for s in args.series.split(",") if s.strip()]

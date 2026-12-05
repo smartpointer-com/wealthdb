@@ -14,7 +14,8 @@ load.py projects the answer into the silver `fx_rates` table.
 
 Backfill: the shared --lookback flag bounds the observation window, from
 the starting point it names to today. The default is ~90 days and `all`
-reaches back 30 years; the ECB states most rates from 1999-01-04 on.
+reaches back 30 years; the ECB states most rates from 1999-01-04 on. A
+window is never shorter than a week (collector.py).
 
 Usage:
     download.py --bronze-dir <dir> [--currency CCY,...]
@@ -33,6 +34,7 @@ import urllib.error
 from pathlib import Path
 
 from collectorkit import bronze, cli, debugcap, ecbdata
+from collector import SPEC
 
 # The loader owns the manifest contract and the parser. The downloader
 # writes each entry from the same fields and counts with the same parser,
@@ -148,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.bronze_dir is None:
         raise SystemExit("--bronze-dir is required (or pass --check to ask "
                          "the portal without writing).")
-    since, until = cli.resolve_lookback(args)
+    since, until = cli.resolve_lookback(args, min_days=SPEC.min_lookback_days)
     currencies = select(args.currency)
     log.info("ecb download: %s … %s, %s", since, until,
              ", ".join(currencies) or "every currency")

@@ -312,3 +312,13 @@ def test_a_latest_update_without_its_date_fails_the_snb_alone(monkeypatch,
     manifest = _manifest(_runs(tmp_path)[0])
     assert set(manifest["portals"]) == {"ecb"}
     assert len(portals.requested(SNB_HOST)) == 1
+
+
+def test_a_window_shorter_than_a_week_is_widened_to_one(portals, tmp_path):
+    from datetime import timedelta
+    from collectorkit import cli
+    today = cli._today_utc()
+    assert _download(tmp_path, "--lookback", today.isoformat()) == 0
+    (ecb,) = portals.requested(ECB_HOST)
+    assert urllib.parse.parse_qs(ecb.query)["startPeriod"] == [
+        (today - timedelta(days=7)).isoformat()]

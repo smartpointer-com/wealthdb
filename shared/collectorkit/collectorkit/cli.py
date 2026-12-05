@@ -317,7 +317,8 @@ def lookback_start(value: str, *, today: date) -> date:
     return date.fromisoformat(value)
 
 
-def resolve_lookback(args: argparse.Namespace) -> tuple[date, date]:
+def resolve_lookback(args: argparse.Namespace, *,
+                     min_days: int = 0) -> tuple[date, date]:
     """Translate ``--lookback`` into the concrete ``(since, until)`` window.
 
     ``until`` is always today (UTC): the window runs from the requested
@@ -328,16 +329,21 @@ def resolve_lookback(args: argparse.Namespace) -> tuple[date, date]:
     ``--lookback all`` evaluates to ``today − 30 years`` (wider than any
     realistic Swiss / US retail brokerage history) so loaders never have to
     deal with a sentinel ``date.min``.
+
+    ``min_days`` is the collector's declared ``min_lookback_days``: a
+    shorter window starts that many days back instead. ``--lookback`` names
+    the least a run covers, so a wider window still honours it.
     """
     today = _today_utc()
     if args.lookback is None:
-        return today - timedelta(days=DEFAULT_LOOKBACK_DAYS), today
-    since = lookback_start(args.lookback, today=today)
-    if since > today:
-        raise SystemExit(
-            f"--lookback {args.lookback} starts after today ({since} > {today})"
-        )
-    return since, today
+        since = today - timedelta(days=DEFAULT_LOOKBACK_DAYS)
+    else:
+        since = lookback_start(args.lookback, today=today)
+        if since > today:
+            raise SystemExit(
+                f"--lookback {args.lookback} starts after today ({since} > {today})"
+            )
+    return min(since, today - timedelta(days=min_days)), today
 
 
 def _add_full_download_lookback_arg(parser: argparse.ArgumentParser) -> None:

@@ -11,4 +11,8 @@ SPEC = Collector(
     session="key",
     unattended=True,
     window="bounded",
+    # FRED publishes the H.10 exchange rates about a week late, and up to
+    # twelve days late after a holiday. A download never fetches less than
+    # three weeks, so a nightly run with a short window misses no day.
+    min_lookback_days=21,
 )

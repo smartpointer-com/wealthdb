@@ -264,7 +264,8 @@ Each collector declares itself once, as `SPEC` in its `collector.py`.
   with the trust it fires no challenge, and with no terminal a lapsed
   trust ends it with exit `6`;
 - whether a download honours `--lookback` or always fetches the whole
-  history;
+  history, and the shortest window it fetches (`min_lookback_days`)
+  when its source publishes days late;
 - whether a download reads gold (`reads_gold`), so that it runs after
   the gold merge;
 - the debug subdirs and globs that `prune` reclaims from a complete run.
@@ -588,7 +589,10 @@ the resolved window, and a per-facet window multiplies the ways a run can
 under-fetch without saying so. One flag, one window, one answer to "what
 did this run cover".
 
-- **Bounded collectors** honour the window.
+- **Bounded collectors** honour the window. One whose source publishes
+  days late declares the shortest window it fetches
+  (`min_lookback_days`), and widens a shorter one to it, so a short
+  daily window misses no day: fred, curves, ecb.
 - **Full-history collectors** (a passive SPA capture, a full export whose
   downstream replay needs every row, an SFTP drop) accept the *same* flag
   for uniformity but structurally cannot narrow the fetch. They **warn

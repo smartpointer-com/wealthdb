@@ -47,6 +47,8 @@ def test_the_defaults_reclaim_screenshots_only():
     {"unattended": False, "window": None, "trusted_device": True},
     {"env_prefix": "acme"},
     {"env_prefix": "ACME-BANK"},
+    {"min_lookback_days": -1},
+    {"unattended": False, "window": "full", "min_lookback_days": 7},
 ])
 def test_a_bad_declaration_is_refused(overrides):
     with pytest.raises(ValueError):
@@ -67,6 +69,10 @@ def test_the_fleet_declares_what_an_orchestrator_reads():
         assert not specs[name].unattended, name
     assert {n for n, s in specs.items() if s.trusted_device} == {
         "amex", "fidelity-web", "firstcitizens"}
+    # The public rates arrive days late: a short window never reaches them.
+    assert {n for n, s in specs.items() if s.min_lookback_days} == {
+        "curves", "ecb", "fred"}
+    assert specs["fred"].min_lookback_days >= 14
 
 
 def test_paths_derive_from_the_name(tmp_path):
@@ -105,11 +111,12 @@ def test_describe_prints_one_json_object_per_collector(tmp_path, capsys):
         {"name": "acme", "env_prefix": "ACME", "session": "profile",
          "unattended": False, "window": "full", "debug_subdirs": [],
          "debug_globs": ["raw/*.html"], "trusted_device": False,
-         "reads_gold": False},
+         "reads_gold": False, "min_lookback_days": 0},
         {"name": "other", "env_prefix": "OTHER", "session": "none",
          "unattended": False, "window": None,
          "debug_subdirs": [debugcap.SCREENSHOTS_DIR], "debug_globs": [],
-         "trusted_device": False, "reads_gold": False}]
+         "trusted_device": False, "reads_gold": False,
+         "min_lookback_days": 0}]
 
 
 def test_load_refuses_a_dir_without_a_declaration(tmp_path):

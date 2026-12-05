@@ -42,12 +42,14 @@ class _FakeFred:
         self.failing = set(failing)
         self.requested: list[str] = []
         self.hosts: list[str] = []
+        self.starts: list[str] = []
 
     def __call__(self, req, timeout=None):
         url = urllib.parse.urlsplit(req.full_url)
         sid = urllib.parse.parse_qs(url.query)["series_id"][0]
         self.requested.append(sid)
         self.hosts.append(url.netloc)
+        self.starts.append(urllib.parse.parse_qs(url.query)["observation_start"][0])
         if sid in self.failing:
             raise urllib.error.HTTPError(
                 url="https://api.example.invalid/fred/series/observations",
@@ -234,3 +236,13 @@ def test_a_malformed_base_url_is_refused_without_showing_the_key(
     assert "--base-url" in out.err
     assert API_KEY not in out.out + out.err + caplog.text
     assert "api.example.invalid" not in out.err
+
+
+def test_a_short_window_still_reaches_three_weeks_back(fred, tmp_path):
+    # H.10 arrives about a week late: a nightly --lookback 1w would lose
+    # the days published after the window moved past them.
+    from datetime import timedelta
+    from collectorkit import cli
+    assert _download(tmp_path, "--lookback", "1w") == 0
+    want = (cli._today_utc() - timedelta(days=21)).isoformat()
+    assert set(fred.starts) == {want}

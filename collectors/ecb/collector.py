@@ -11,4 +11,8 @@ SPEC = Collector(
     session="none",
     unattended=True,
     window="bounded",
+    # The ECB publishes a day's reference rates that afternoon, a day late
+    # for a run in the night. A download never fetches less than a week, so
+    # a nightly run with a shorter window misses no day.
+    min_lookback_days=7,
 )

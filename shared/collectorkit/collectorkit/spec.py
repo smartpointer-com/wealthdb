@@ -57,7 +57,9 @@ class Collector:
     unattended run may start it, and a lapsed trust only names the
     collector. ``reads_gold`` is true for a download that reads gold
     (refdata's wanted list): an orchestrator runs it after the gold
-    merge.
+    merge. ``min_lookback_days`` is the shortest window a bounded
+    download fetches, whatever ``--lookback`` says: a source that
+    publishes days late would lose those days to a short daily window.
     ``debug_subdirs`` and ``debug_globs`` name the debug artefacts
     ``prune`` reclaims from a complete run (see
     :class:`collectorkit.prune.PruneConfig`).
@@ -71,6 +73,7 @@ class Collector:
     debug_globs: tuple[str, ...] = ()
     trusted_device: bool = False
     reads_gold: bool = False
+    min_lookback_days: int = 0
 
     def __post_init__(self) -> None:
         if self.session not in SESSIONS:
@@ -89,6 +92,10 @@ class Collector:
         if self.unattended and self.window is None:
             raise ValueError(f"{self.name}: a collector with no download "
                              "cannot run one unattended")
+        if self.min_lookback_days < 0 or (
+                self.min_lookback_days and self.window != "bounded"):
+            raise ValueError(f"{self.name}: min_lookback_days is a number of "
+                             "days, and only a bounded download has one")
         if not re.fullmatch(r"[A-Z][A-Z0-9_]*", self.env_prefix):
             raise ValueError(f"{self.name}: env_prefix must be an upper-case "
                              f"variable name, not {self.env_prefix!r}")

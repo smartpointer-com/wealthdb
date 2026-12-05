@@ -173,3 +173,13 @@ def test_a_dry_run_writes_nothing(portal, tmp_path):
     assert _download(tmp_path, "--dry-run") == 0
     assert list(tmp_path.iterdir()) == []
     assert len(portal.urls) == 1
+
+
+def test_a_window_shorter_than_a_week_is_widened_to_one(portal, tmp_path):
+    from datetime import timedelta
+    from collectorkit import cli
+    today = cli._today_utc()
+    assert _download(tmp_path, "--lookback", today.isoformat()) == 0
+    starts = {urllib.parse.parse_qs(u.query).get("startPeriod", [None])[0]
+              for u in _asked(portal) if u.netloc == "data-api.ecb.europa.eu"}
+    assert starts == {(today - timedelta(days=7)).isoformat()}
