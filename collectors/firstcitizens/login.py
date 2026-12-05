@@ -414,11 +414,14 @@ def _drive_mfa_cli(page, args) -> bool:
 
 # How often the REST auth probe may fire while waiting for the outcome.
 PROBE_INTERVAL_S = 3
+# The logonUser statuses that refuse the credentials.
+REFUSED_STATUSES = (401, 403)
 
 
 def _await_outcome(context, page, watch: _LogonWatch) -> str | None:
     """Poll a submitted login until it reaches an outcome: "authed", "mfa",
-    or None when neither appears within OUTCOME_TIMEOUT_S.
+    "refused" as soon as logonUser refuses the credentials, or None when
+    none appears within OUTCOME_TIMEOUT_S.
 
     The SPA route is the signal (free, event-safe). A REST `GET /accounts`
     probe backs it up ONLY once off the login flow: firing that probe while
@@ -432,6 +435,8 @@ def _await_outcome(context, page, watch: _LogonWatch) -> str | None:
             return "authed"
         if _is_mfa(page, watch):
             return "mfa"
+        if watch.status in REFUSED_STATUSES:
+            return "refused"
         now = time.monotonic()
         if now - last_probe >= PROBE_INTERVAL_S and "/login" not in page_url(page):
             last_probe = now
@@ -455,9 +460,13 @@ def authenticate(context, page, watch: _LogonWatch, *, two_factor: str,
     * 2FA challenge + `vnc` → wait for the human to complete the Secure
       Access Code in the browser, then confirm;
     * 2FA challenge + `none` → raise NeedsLogin (download's case);
-    * no outcome within the window → return False.
+    * credentials refused, or no outcome within the window → return False.
     """
     state = _await_outcome(context, page, watch)
+    if state == "refused":
+        log.error("the bank refused the sign-in (HTTP %s). Check the "
+                  "username and password in the env file.", watch.status)
+        return False
     if state is None:
         log.error("no login outcome after submit (neither signed in nor a "
                   "2FA challenge within %ds). Retry with --debug for a DOM "
@@ -578,7 +587,6 @@ def run_login(args: argparse.Namespace) -> int:
 
 
 # A logonUser status that refuses the credentials outright.
-REFUSED_STATUSES = (401, 403)
 
 
 def run_check(args: argparse.Namespace) -> int:
@@ -602,7 +610,7 @@ def run_check(args: argparse.Namespace) -> int:
                 log.info("device trust EXPIRED — logon now requires 2FA "
                          "(run login)")
                 return cli.EXIT_FAILED
-            if watch.status in REFUSED_STATUSES:
+            if state == "refused":
                 log.info("logon REFUSED (HTTP %s) — run login",
                          watch.status)
                 return cli.EXIT_FAILED

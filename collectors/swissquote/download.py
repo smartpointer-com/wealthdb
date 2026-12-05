@@ -669,6 +669,9 @@ def run(args: argparse.Namespace) -> int:
     # Snapshot a landmark into the run dir, masked by the lifted session's
     # jar; a no-op unless --debug.
     capture = debugcap.page_capturer(debug_dir, log=log)
+    # Set once this run has made its dir: before that, a dir of the same
+    # name is another run's, and the crash trap leaves it alone.
+    bronze_run = None
 
     with sync_playwright() as p:
         browser, context = _new_context(p, args.state_path)
@@ -841,15 +844,17 @@ def run(args: argparse.Namespace) -> int:
             # discard the evidence at exactly the moment it is worth
             # having. The retained dir is inert — it carries no terminal
             # run.json, so `load` skips it and `prune` reclaims it once
-            # quiescent, the same as any crashed dump. The exists() check
-            # keeps a crash from BEFORE the run dir was made (a session
-            # failure) on the normal path, where cleanup is a no-op
-            # anyway, rather than claiming to keep a dir that never was.
-            if debug_dir is not None and run_dir.exists():
-                log.warning("--debug: keeping incomplete dump dir %s for "
-                            "inspection; `prune` reclaims it", run_dir.name)
-            else:
-                cleanup_incomplete_run_dir(run_dir)
+            # quiescent, the same as any crashed dump.
+            #
+            # A dir this run did not make (bronze_run unset: a crash before
+            # open_run, or another run's dir of the same second) is never
+            # touched.
+            if bronze_run is not None:
+                if debug_dir is not None and run_dir.exists():
+                    log.warning("--debug: keeping incomplete dump dir %s for "
+                                "inspection; `prune` reclaims it", run_dir.name)
+                else:
+                    cleanup_incomplete_run_dir(run_dir)
             raise
         finally:
             debugcap.stop_trace_if_active(context, args.trace,

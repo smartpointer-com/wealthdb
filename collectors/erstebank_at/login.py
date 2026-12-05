@@ -78,6 +78,8 @@ NO_TOKEN_RELOAD_S = 15
 # A candidate the probe could not check (no roster, but no 401 or 403
 # either) is probed again after this pause.
 PROBE_RETRY_S = 3
+# How long `login --check` waits for a session or the sign-in form.
+CHECK_TIMEOUT_S = 30
 
 
 # --- browser plumbing -----------------------------------------------------
@@ -466,29 +468,40 @@ def authenticate(context, page, watch: Watch, *, args, cli_mfa: bool,
     return token
 
 
+def _proven(context, page, watch: Watch,
+            retry_at: dict[str, float]) -> str | None:
+    """One tick of a wait for a session: the bearer candidate when the
+    probe proves it, else None. A candidate the API refused is dropped for
+    good (`Watch.refuse`), so a stale one never ends the wait. One the
+    probe could not check is probed again after `PROBE_RETRY_S`, so a
+    server hiccup costs no verdict and no tick sends a read of its own."""
+    token = _token_now(page, watch)
+    if token is None or time.monotonic() < retry_at.get(token, 0):
+        return None
+    verdict = probe(context, token)
+    if verdict:
+        return token
+    if verdict is False:
+        watch.refuse(token)
+    else:
+        retry_at[token] = time.monotonic() + PROBE_RETRY_S
+    return None
+
+
 def _wait_for_token(context, page, watch: Watch, timeout_s: int, *,
                     watch_errors: bool) -> str | None:
-    """Poll until a bearer candidate passes the probe, pumping the event
-    loop each tick. A candidate the API refused is dropped for good
-    (`Watch.refuse`), so a stale one never ends the wait. One the probe
-    could not check is probed again after `PROBE_RETRY_S`, so a server
-    hiccup right after the approval never wastes the push. Back on George
-    with no candidate for a while, the page is reloaded once so the SPA's
-    data calls run again."""
+    """Poll until a bearer candidate passes the probe (`_proven`), pumping
+    the event loop each tick, so a server hiccup right after the approval
+    never wastes the push. Back on George with no candidate for a while,
+    the page is reloaded once so the SPA's data calls run again."""
     deadline = time.monotonic() + timeout_s
     on_george_since = None
     reloaded = False
     retry_at: dict[str, float] = {}
     while time.monotonic() < deadline:
-        token = _token_now(page, watch)
-        if token is not None and time.monotonic() >= retry_at.get(token, 0):
-            verdict = probe(context, token)
-            if verdict:
-                return token
-            if verdict is False:
-                watch.refuse(token)
-            else:
-                retry_at[token] = time.monotonic() + PROBE_RETRY_S
+        token = _proven(context, page, watch, retry_at)
+        if token is not None:
+            return token
         if watch_errors and read_error(page):
             return None
         if urlsplit(page_url(page)).hostname == george.GEORGE_HOST:
@@ -524,16 +537,27 @@ def run_check(args: argparse.Namespace) -> int:
     """Open George on the stored profile and probe for a live session.
     Exit 0 if alive, 1 when the sign-in form shows (no session), and 3
     when neither appeared or the browser did not start: no verdict either
-    way (§F). It fills and clicks nothing, so no push fires."""
+    way (§F). It fills and clicks nothing, so no push fires. Each bearer
+    candidate is read against the roster once (`_proven`), not on every
+    tick of the wait."""
     try:
         with camoufox(args.profile_dir) as (context, page):
             watch = Watch().attach(context)
             with contextlib.suppress(Exception):
                 page.goto(george.START_URL, wait_until="domcontentloaded",
                           timeout=45_000)
-            wait_for(lambda: probe(context, _token_now(page, watch))
-                     or _visible(page, george.SEL_USER), page, 30)
-            if probe(context, watch.token):
+            retry_at: dict[str, float] = {}
+            alive: list[str] = []
+
+            def settled() -> bool:
+                token = _proven(context, page, watch, retry_at)
+                if token is not None:
+                    alive.append(token)
+                    return True
+                return _visible(page, george.SEL_USER)
+
+            wait_for(settled, page, CHECK_TIMEOUT_S)
+            if alive:
                 log.info("session ALIVE")
                 return cli.EXIT_OK
             if _visible(page, george.SEL_USER):

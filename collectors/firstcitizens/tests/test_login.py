@@ -401,8 +401,8 @@ def test_the_check_reads_a_signed_in_logon_as_trusted(check):
 
 @pytest.mark.parametrize("state,status", [
     ("mfa", 203),
-    (None, 401),
-    (None, 403),
+    ("refused", 401),
+    ("refused", 403),
 ])
 def test_the_check_reads_a_challenge_or_a_refusal_as_dead(check, state,
                                                           status):
@@ -420,3 +420,47 @@ def test_the_check_gives_no_verdict_when_it_cannot_tell(check, kwargs):
     # nothing about the device trust. A 1 would send a person to sign in
     # with a Secure Access Code for nothing.
     assert check(**kwargs) == cli.EXIT_NO_VERDICT
+
+
+class _NoOutcomePage:
+    """A page still on the sign-in route that never signs in or asks for
+    a code; it counts each pump of the wait loop."""
+    url = "https://example.invalid/login"
+
+    def __init__(self):
+        self.pumps = 0
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_refused_logon_ends_the_wait_at_once(monkeypatch, status):
+    # The refusal is the bank's answer: waiting out OUTCOME_TIMEOUT_S
+    # would only delay it.
+    page = _NoOutcomePage()
+    watch = login._LogonWatch()
+    watch.status = status
+    monkeypatch.setattr(login, "_authed_cheap", lambda _p, _w: False)
+    monkeypatch.setattr(login, "_is_mfa", lambda _p, _w: False)
+    monkeypatch.setattr(login, "pump", lambda p: setattr(p, "pumps", p.pumps + 1))
+    assert login._await_outcome(None, page, watch) == "refused"
+    assert page.pumps == 0
+
+
+def test_a_logon_with_no_answer_yet_keeps_waiting(monkeypatch):
+    page = _NoOutcomePage()
+    watch = login._LogonWatch()
+    monkeypatch.setattr(login, "OUTCOME_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(login, "_authed_cheap", lambda _p, _w: False)
+    monkeypatch.setattr(login, "_is_mfa", lambda _p, _w: False)
+    monkeypatch.setattr(login, "pump", lambda p: setattr(p, "pumps", p.pumps + 1))
+    assert login._await_outcome(None, page, watch) is None
+    assert page.pumps > 0
+
+
+def test_sign_in_stops_at_a_refusal(monkeypatch, caplog):
+    watch = login._LogonWatch()
+    watch.status = 401
+    monkeypatch.setattr(login, "_await_outcome", lambda _c, _p, _w: "refused")
+    with caplog.at_level("ERROR"):
+        assert login.authenticate(None, _StubPage(), watch,
+                                  two_factor=login.TWOFACTOR_CLI, args=None) is False
+    assert "refused the sign-in (HTTP 401)" in caplog.text

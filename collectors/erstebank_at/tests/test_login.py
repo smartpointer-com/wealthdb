@@ -844,6 +844,30 @@ def test_check_reports_alive_without_touching_the_form(tmp_path, monkeypatch):
     assert page.typed == "" and page.clicked == [] and page.pressed == []
 
 
+def test_check_reads_the_roster_once_for_a_live_session(tmp_path, monkeypatch):
+    page = SignInPage()
+    page.goto = lambda url, **kw: setattr(page, "url", REDIRECT)
+    ctx = Context(page)
+    _browser(monkeypatch, page, ctx)
+    assert login.run_check(_check_args(tmp_path)) == 0
+    assert len(ctx.request.gets) == 1
+
+
+def test_check_reads_a_refused_bearer_once_not_on_every_tick(tmp_path,
+                                                             monkeypatch):
+    # A stale bearer in the page URL, no sign-in form: the API refuses it
+    # once, and the wait runs out with no further read and no verdict.
+    page = SignInPage()
+    page.goto = lambda url, **kw: setattr(
+        page, "url", REDIRECT.replace(TOKEN, "stale-synthetic-bearer"))
+    ctx = Context(page)
+    _browser(monkeypatch, page, ctx)
+    monkeypatch.setattr(login, "CHECK_TIMEOUT_S", 0.2)
+    assert login.run_check(_check_args(tmp_path)) == 3
+    assert len(ctx.request.gets) == 1
+    assert page.ticks > 1
+
+
 def test_check_reports_a_shown_form_as_no_session(tmp_path, monkeypatch):
     page = SignInPage()
     _browser(monkeypatch, page)

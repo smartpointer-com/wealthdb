@@ -191,6 +191,20 @@ def test_a_dump_of_the_same_name_is_left_as_it_is(walk, monkeypatch):
         b'{"status": "complete"}'
 
 
+def test_another_runs_unfinished_dump_of_the_same_name_is_left(walk,
+                                                               monkeypatch):
+    # Two runs in one second: the second may not remove the first one's
+    # dir, which is still being written.
+    slug = "20250101T000000Z"
+    monkeypatch.setattr(bronze, "ts_slug", lambda now=None: slug)
+    _write(walk.bronze / slug, "run.json", b'{"status": "in-progress"}')
+    _write(walk.bronze / slug, "accounts.json", b"[]")
+    with pytest.raises(FileExistsError):
+        walk.main()
+    assert sorted(p.name for p in (walk.bronze / slug).iterdir()) == [
+        "accounts.json", "run.json"]
+
+
 def test_a_dry_run_checks_the_landmarks_and_writes_nothing(walk):
     assert walk.main("--dry-run") == 0
     base = sq.TRADING_PLATFORM_BASE_URL

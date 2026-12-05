@@ -480,17 +480,17 @@ def download_item(client: plaidapi.Client, item: items.Item, root: Path,
     if not _tree_ok(tree, item):
         return False
     slug = bronze.ts_slug()
-    run = bronze.run_dir(tree, slug)
+    path = bronze.run_dir(tree, slug)
     manifest = {
-        "status": trees.IN_PROGRESS, "slug": slug, "item": item.name,
+        "slug": slug, "item": item.name,
         "environment": item.environment, "item_id": item.item_id,
         "api_version": plaidapi.API_VERSION,
         "since": since.isoformat(), "until": until.isoformat(),
         "products": {},
     }
     try:
-        bronze.atomic_write_json(run / trees.RUN_FILE, manifest)
-        trace = debugcap.HttpTrace(run, log=log, enabled=debug)
+        run = bronze.open_run(tree, slug, meta=manifest)
+        trace = debugcap.HttpTrace(path, log=log, enabled=debug)
         client.on_exchange = (
             lambda url, status, elapsed, size, error: trace.record(
                 "POST", url, status=status, elapsed_ms=elapsed,
@@ -502,11 +502,11 @@ def download_item(client: plaidapi.Client, item: items.Item, root: Path,
                 if refresh else None)
         except ItemFailed as e:
             log.error("%s", e)
-            manifest.update(status=trees.RUN_FAILED, reason=str(e))
-            bronze.atomic_write_json(run / trees.RUN_FILE, manifest)
+            manifest["reason"] = str(e)
+            run.finish(manifest, status=trees.RUN_FAILED)
             return False
-        bronze.atomic_write_json(run / trees.ITEM_FILE, state)
-        bronze.atomic_write_json(run / "accounts.json", accounts)
+        run.write_json(trees.ITEM_FILE, state)
+        run.write_json("accounts.json", accounts)
         manifest["products"]["accounts"] = {
             "status": FETCHED, "files": ["accounts.json"],
             "rows": len(accounts.get("accounts") or [])}
@@ -514,7 +514,7 @@ def download_item(client: plaidapi.Client, item: items.Item, root: Path,
                    or manifest["refresh"]["status"] in REFRESH_SETTLED)
         linked = _linked(state)
         for product in PRODUCTS:
-            entry = (_download_product(client, item, product, run, since,
+            entry = (_download_product(client, item, product, path, since,
                                        until)
                      if product in linked else {"status": NOT_LINKED})
             manifest["products"][product.name] = entry
@@ -525,21 +525,20 @@ def download_item(client: plaidapi.Client, item: items.Item, root: Path,
         # Such a run gets its run.json back, still in-progress. Without
         # one, its files would read as another collector's run, and load
         # and prune would refuse the data dir.
-        missing = trees.missing_files(run, manifest["products"])
+        missing = trees.missing_files(path, manifest["products"])
         if missing:
-            bronze.atomic_write_json(run / trees.RUN_FILE, manifest)
+            run.update(**manifest)
             log.error("%s: %s lost %s while it was written; it stays "
-                      "in-progress", item.name, run, ", ".join(missing))
+                      "in-progress", item.name, path, ", ".join(missing))
             return False
-        manifest["status"] = trees.COMPLETE
-        bronze.atomic_write_json(run / trees.RUN_FILE, manifest)
+        run.finish(manifest)
     except OSError as e:
         log.error("%s: cannot write the run: %s. %s stays in-progress.",
-                  item.name, e, run)
+                  item.name, e, path)
         return False
     finally:
         client.on_exchange = None
-    log.info("%s: wrote %s", item.name, run)
+    log.info("%s: wrote %s", item.name, path)
     return healthy
 
 
