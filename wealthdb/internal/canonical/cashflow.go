@@ -311,6 +311,7 @@ var defaultWrapperSides = map[TaxWrapper]struct {
 	TaxWrapperFoundation:      {SideGiving, ""},
 	TaxWrapperCustodialUTMA:   {SideGiving, ""},
 	TaxWrapperCustodialUGMA:   {SideGiving, ""},
+	TaxWrapper530A:            {SideGiving, ""},
 }
 
 // DefaultWrapperSide is the engine's answer for one wrapper: which

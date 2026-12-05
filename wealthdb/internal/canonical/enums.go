@@ -104,11 +104,10 @@ func (a AccountKind) Valid() bool {
 // Defaults to TaxWrapperTaxablePersonal when neither the adapter
 // nor a config override has more specific information.
 //
-// Jurisdictional coverage: US (the IRA / 529 / ESA / DAF / trust
-// / custodial families) and Switzerland (the BVG/LPP "pillar"
-// families). Other jurisdictions can be added by extending this
-// enum and the migration's CHECK constraint without disturbing
-// existing rows.
+// Jurisdictional coverage: US (the IRA / 529 / ESA / 530A / DAF /
+// trust / custodial families) and Switzerland (the BVG/LPP "pillar"
+// families). Gold's column carries no CHECK (migration 0188), so a
+// new value is a new constant here and nothing else on the gold side.
 type TaxWrapper string
 
 const (
@@ -141,6 +140,12 @@ const (
 	TaxWrapperCustodialUTMA TaxWrapper = "custodial_utma"
 	TaxWrapperCustodialUGMA TaxWrapper = "custodial_ugma"
 
+	// US savings for a minor under IRC §530A (a "Trump account"): a
+	// traditional IRA set up for a child. It is the child's from the
+	// first contribution, and nothing is paid out before the year the
+	// child turns 18.
+	TaxWrapper530A TaxWrapper = "530a"
+
 	// US trust.
 	TaxWrapperTrustGrantor    TaxWrapper = "trust_grantor"
 	TaxWrapperTrustNonGrantor TaxWrapper = "trust_non_grantor"
@@ -163,7 +168,7 @@ var taxWrapperValues = map[TaxWrapper]struct{}{
 	TaxWrapper401k: {}, TaxWrapper403b: {}, TaxWrapper457b: {},
 	TaxWrapper529: {}, TaxWrapperCoverdellESA: {}, TaxWrapperHSA: {},
 	TaxWrapperCharitable:    {},
-	TaxWrapperCustodialUTMA: {}, TaxWrapperCustodialUGMA: {},
+	TaxWrapperCustodialUTMA: {}, TaxWrapperCustodialUGMA: {}, TaxWrapper530A: {},
 	TaxWrapperTrustGrantor: {}, TaxWrapperTrustNonGrantor: {}, TaxWrapperTrustCharitable: {},
 	TaxWrapperPillar2: {}, TaxWrapperVestedBenefits: {}, TaxWrapperPillar3a: {},
 	TaxWrapperOther: {},

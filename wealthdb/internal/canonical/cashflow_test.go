@@ -73,6 +73,7 @@ func TestDefaultWrapperSideDecisions(t *testing.T) {
 		{TaxWrapperHSA, SideVehicle, ClassHealth, "a health account is earmarked for a cost, not for spending"},
 		{TaxWrapperTrustNonGrantor, SideVehicle, ClassTrusts, "a separate taxpayer is not the household"},
 		{TaxWrapperCustodialUTMA, SideGiving, "", "a custodial account is legally the minor's the moment it is funded"},
+		{TaxWrapper530A, SideGiving, "", "a 530A account is the child's IRA from the first contribution, not the household's retirement"},
 		{TaxWrapperCharitable, SideGiving, "", "an irrevocable charitable transfer is giving"},
 		{TaxWrapperFoundation, SideGiving, "", "a foundation's assets are no longer the household's"},
 	} {

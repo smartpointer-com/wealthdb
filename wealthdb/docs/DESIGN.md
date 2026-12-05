@@ -4823,12 +4823,14 @@ plus the free-text descriptors:
   (`account_wrapper`, §10.8 Account defaults).
   Values cover US (`traditional_ira`, `roth_ira`, `sep_ira`,
   `simple_ira`, `401k`, `403b`, `457b`, `529`, `coverdell_esa`,
-  `hsa`, `charitable`, `custodial_utma`, `custodial_ugma`,
+  `hsa`, `charitable`, `custodial_utma`, `custodial_ugma`, `530a`,
   `trust_grantor`, `trust_non_grantor`, `trust_charitable`) and
   Switzerland (`pillar_2`, `vested_benefits` /
   Freizügigkeitskonto, `pillar_3a`), plus generic
   `taxable_personal`, `taxable_joint`, `foundation`, `other`.
-  `charitable` pairs with the `donor_advised_fund` kind.
+  `charitable` pairs with the `donor_advised_fund` kind. `530a` is
+  a US account for a minor under IRC §530A (a "Trump account"): a
+  traditional IRA that is the child's from the first contribution.
 - **`management_style`** — who places trades. Nullable. Every
   report reads NULL as `self_directed` (`account_style`, §10.8 Account
   defaults). Values:

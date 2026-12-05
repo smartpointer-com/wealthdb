@@ -141,13 +141,14 @@ The earmark separates them from a current account, not the lock.
 | `529` `coverdell_esa` | no, earmarked | `vehicles · Education savings` |
 | `hsa` | no, earmarked | `vehicles · Health` |
 | `trust_non_grantor` | no, a separate taxpayer | `vehicles · Trusts` |
-| `charitable` `trust_charitable` `foundation` `custodial_utma` `custodial_ugma` | no, given away | out: `operating_out · Giving`; in: `operating_in · Other receipts` |
+| `charitable` `trust_charitable` `foundation` `custodial_utma` `custodial_ugma` `530a` | no, given away | out: `operating_out · Giving`; in: `operating_in · Other receipts` |
 
 An education plan and a custodial account for the same child land on
 **different sides**. The plan's owner can revoke it and take the money
 back, so it is the household's capital in an earmarked pool. A
 custodial account is legally the minor's the moment it is funded, so
-funding it is a gift.
+funding it is a gift. A `530a` account (IRC §530A, a "Trump account") is
+the same: it is the child's IRA, and a contribution cannot be taken back.
 
 `other` is on the household side because the product cannot know
 better. The enum covers two jurisdictions. A pension, insurance or
