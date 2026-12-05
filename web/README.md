@@ -149,6 +149,8 @@ $XDG_DATA_HOME/wealthdb/web/
 ├── admin-password.txt         # generated admin password (chmod 600), unless set via env
 ├── plugins/                   # the folder Metabase loads its drivers from (native server)
 ├── web.pid                    # the server's process (native server)
+├── web.how                    # what runs it: its agent, start, a service or a terminal (native server)
+├── serving                    # the pins of the Metabase and driver it runs (native server)
 └── web.log                    # its log, where launchd does not keep it (native server)
 ```
 

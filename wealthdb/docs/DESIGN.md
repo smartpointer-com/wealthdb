@@ -277,6 +277,24 @@ bounded delta since the last load. See §8 for the full algorithm.
 A silver older than its adapter still loads, with the parts it lacks
 empty. The load then prints one line that names them (§6.8).
 
+A load writes only what silver added since its watermark. So rows that
+an older adapter wrote keep what that adapter made of them. An adapter
+change that those rows must follow is declared in `loader.Reloads`,
+with the adapter kinds it touches and its date. A source of such a kind
+that gold registered before that date loads afresh once, at its next
+load:
+
+- `silver_sources.first_loaded_at` holds the time gold registered it;
+- the load resets the source in its own transaction, as `wealthdb
+  reload <id>` does, but keeps its symbol verdicts;
+- the load says so in one line;
+- the reset registers the source again, so the reload runs once.
+
+An upgrade therefore needs no reload step in its release notes. A
+source that an older binary registered on or after the date is not
+reloaded. `wealthdb reload <id>` reloads such a source, and `wealthdb
+reload -a` every source.
+
 A source gold has never loaded, none of whose silver files exists, has
 **no data yet**. `load <id>` fails on it and names the collect command
 (`wealthdb collect <collector> login`). `load -a` prints that line,

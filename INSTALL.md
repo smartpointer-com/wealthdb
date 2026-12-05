@@ -270,9 +270,18 @@ the flags all collectors share, and
   same way as the first one.
 - From a checkout: `git pull && make all`.
 
-A server that is already running keeps the old program until you
-restart it. So after an upgrade, run `wealthdb web restart` and
-`wealthdb mcp restart` for the ones you use. The release notes tell
+After an upgrade, wealthdb catches up by itself:
+
+- An MCP server that launchd or systemd runs restarts on the new
+  program within a few minutes.
+- The next `wealthdb refresh` restarts an MCP server that still runs
+  the old program. When it refreshes the dashboards, it restarts them
+  too if they run an old program.
+- The next load reads a source again from the start when the new
+  version needs that. It says so in one line.
+
+To catch up at once instead, run `wealthdb web restart` and
+`wealthdb mcp restart` for the servers you use. The release notes tell
 you if a release needs anything more than that.
 
 ## Uninstalling

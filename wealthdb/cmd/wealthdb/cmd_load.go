@@ -39,6 +39,8 @@ func cmdLoad(ctx context.Context, g globalFlags, subargs []string, _ io.Reader, 
 Merge new silver snapshots into gold for one silver source, or
 for all configured sources (-a). A silver older than its adapter
 still loads, and the load prints one line naming the parts it lacks.
+After an upgrade that declares an adapter change, a source of that
+adapter loads afresh once, and the load says so.
 See docs/DESIGN.md §8 for the load semantics.`)
 	}
 	if err := parseFlags(fs, subargs, "load"); err != nil {
@@ -287,6 +289,9 @@ func loadTargets(cfg *config.Config, verb string, ids []string) ([]config.Silver
 // set, and prints a line per source. A source that fails is reported
 // and does not stop the next; the first failure comes back. A source
 // whose silver went backwards is named the reload that re-syncs it.
+// A source that an upgrade asks to load afresh (loader.Reloads) is
+// loaded whole, in one transaction with its reset (SourceSpec.Fresh),
+// and a line says why.
 func (r loadRun) sources(ctx context.Context, ld *loader.Loader, specs []loader.SourceSpec, reset bool) error {
 	var firstErr error
 	failed := func(err error) {
@@ -295,6 +300,16 @@ func (r loadRun) sources(ctx context.Context, ld *loader.Loader, specs []loader.
 		}
 	}
 	for _, spec := range specs {
+		why := ""
+		if !reset {
+			var err error
+			if why, err = ld.ReloadDue(ctx, spec); err != nil {
+				fmt.Fprintf(r.stderr, "%s: %s: %s\n", r.verb, spec.ID, err.Error())
+				failed(err)
+				continue
+			}
+			spec.Fresh = why != ""
+		}
 		// Reset is best-effort per source: surface failures but keep
 		// going so '-a' isn't blocked by a single bad source.
 		res, stage, err := r.loadLocked(ctx, ld, spec, reset)
@@ -309,6 +324,9 @@ func (r loadRun) sources(ctx context.Context, ld *loader.Loader, specs []loader.
 			}
 			failed(err)
 			continue
+		}
+		if why != "" {
+			fmt.Fprintf(r.stdout, "%s: %s: loaded afresh, once, for this version of wealthdb: %s\n", r.verb, spec.ID, why)
 		}
 		r.printResult(res, reset)
 	}

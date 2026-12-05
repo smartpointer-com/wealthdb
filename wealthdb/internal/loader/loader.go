@@ -29,6 +29,11 @@ type SourceSpec struct {
 	ID   string // user-defined silver_source_id
 	Kind string // adapter kind ("schwab", "ubs", "swissquote", ...)
 	Path string // filesystem path to the silver SQLite (single-file adapters)
+	// Fresh resets the source inside the load's own transaction, as
+	// Reset does but keeping its model verdicts (gold.ClassStore), then
+	// loads it whole. A load that fails leaves the source as it was. A
+	// declared reload (Reloads) sets it.
+	Fresh bool
 	// Subsources, when set, replaces Path for adapters that merge
 	// several backing silvers under one logical source (UBS =
 	// ubs-web + ubs-psn). Passed through to silver.OpenSpec.
@@ -192,6 +197,11 @@ func (l *Loader) Load(ctx context.Context, spec SourceSpec) (*LoadResult, error)
 	// across back-to-back loads in the same wall-clock second).
 	nowSec := time.Now().UTC().Unix()
 	nowNano := time.Now().UTC().UnixNano()
+	if spec.Fresh {
+		if err := deleteSource(ctx, tx, spec.ID, true); err != nil {
+			return nil, fmt.Errorf("Load(%s): reset: %w", spec.ID, err)
+		}
+	}
 	watermark, err := upsertSilverSource(ctx, tx, spec, nowSec)
 	if err != nil {
 		return nil, fmt.Errorf("Load(%s): upsert silver_sources: %w", spec.ID, err)

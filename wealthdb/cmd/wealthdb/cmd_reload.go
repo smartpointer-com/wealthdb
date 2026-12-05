@@ -57,7 +57,9 @@ old file until they close, and the rebuilt file is compact. Pass
 Use case: after upgrading wealthdb to a binary whose adapter logic
 populates new columns or fixes a projection, the upsert guard
 prevents the new values from backfilling onto snapshots already at
-or below the high watermark. Reload forces a full re-projection.`)
+or below the high watermark. Reload forces a full re-projection. An
+upgrade that declares such a change reloads those sources at the next
+load by itself.`)
 	}
 	if err := parseFlags(fs, subargs, "reload"); err != nil {
 		return err

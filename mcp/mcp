@@ -228,22 +228,10 @@ _gen_token() {
     fi
 }
 
-# _engine_outdated succeeds when the running server is not the current
-# engine: after a rebuild or an upgrade, the server still runs the old
-# binary until it is restarted. A container is held to the engine
-# image's id, a native server to the engine program it recorded.
-_engine_outdated() {
-    local running current
-    if [ "$SERVICE_MODE" = native ]; then
-        running="$(cat "$SERVING_FILE" 2>/dev/null)" || return 1
-        current="$(_file_id "$ENGINE_BIN")" || return 1
-        [ -n "$running" ] && [ -n "$current" ] && [ "$running" != "$current" ]
-        return
-    fi
-    running="$(docker inspect -f '{{.Image}}' "$CONTAINER" 2>/dev/null)" || return 1
-    current="$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null)" || return 1
-    [ -n "$running" ] && [ -n "$current" ] && [ "$running" != "$current" ]
-}
+# _native_fingerprint is the engine program a native server runs: after
+# a rebuild or an upgrade, the server still runs the old binary until it
+# is restarted (_service_outdated).
+_native_fingerprint() { _file_id "$ENGINE_BIN"; }
 
 # _base_url prints the server's base URL on the loopback address the
 # publish uses: IPv6 only when BIND=v6.
@@ -334,7 +322,7 @@ mcp_status() {
         if _is_running; then
             echo "mcp: running   pid=$(_native_pid)   port=$PORT (bind=$BIND)"
             echo "     url: $(_base_url)/mcp   privacy: $(_base_url)/mcp/privacy"
-            if _engine_outdated; then
+            if _service_outdated; then
                 echo "     engine: outdated — it was rebuilt or upgraded; run '$PROGRAM mcp restart'"
             else
                 echo "     engine: current"
@@ -348,7 +336,7 @@ mcp_status() {
     elif _is_running; then
         echo "mcp: running   container=$CONTAINER   port=$PORT (bind=$BIND)"
         echo "     url: $(_base_url)/mcp   privacy: $(_base_url)/mcp/privacy"
-        if _engine_outdated; then
+        if _service_outdated; then
             echo "     image: outdated — $IMAGE was rebuilt; run '$PROGRAM mcp restart'"
         else
             echo "     image: current"
@@ -423,22 +411,50 @@ mcp_serve() {
     _require_enabled || { _retire_agent; return 1; }
     _ready || return 1
     _native_serve_args || return 1
+    # Under a service manager (its agent, or a system service) the server
+    # stops once an upgrade or a build replaces the engine, or the
+    # command the service runs, and the manager starts it again from the
+    # new one. The background process of a plain start and a server in a
+    # terminal keep their engine (_serve_how).
+    case "$(_serve_how)" in
+        agent | service)
+            SERVE_ARGS+=(--until-replaced "$ENGINE_BIN")
+            if [ -n "${WEALTHDB_ENTRY:-}" ]; then SERVE_ARGS+=(--until-replaced "$WEALTHDB_ENTRY"); fi ;;
+    esac
     _native_env
     _serve_here || return 1
-    _file_id "$ENGINE_BIN" > "$SERVING_FILE"
     exec "$ENGINE_BIN" "${SERVE_ARGS[@]}"
 }
 
 mcp_logs() { _service_logs; }
 
+# mcp_restart_outdated restarts the server only when it runs and is not
+# the current engine (_service_outdated): after an upgrade, a build, or
+# a rebuilt image. A server that is off, stopped, current or another
+# setup's is left as it is, and nothing is printed. One that a system
+# service or a terminal runs (_restartable) is named, and left to it.
+mcp_restart_outdated() {
+    _load_config || return 1
+    [ "$ENABLED" = 1 ] || return 0
+    _is_running && _service_outdated && _start_guard 2>/dev/null || return 0
+    if ! _restartable; then
+        echo "mcp: the server runs an older engine; restart it where it was started (a service, or a terminal)" >&2
+        return 0
+    fi
+    echo "mcp: $(_where) runs an older engine; restarting it" >&2
+    mcp_stop && mcp_start
+}
+
 # _start_banner says where the server answers. A server under launchd
-# or systemd (_uses_agent) starts again at login, and only its banner
-# says so.
+# or systemd (_uses_agent) starts again at login and after an upgrade
+# (mcp_serve), and only its banner says so.
 _start_banner() {
-    local name="$CONTAINER" after="After rebuilding the image"
+    local name="$CONTAINER" later="After rebuilding the image, run '$PROGRAM mcp restart'."
     if [ "$SERVICE_MODE" = native ]; then
-        name="the server" after="After an upgrade"
-        if _uses_agent; then after="It starts again at login. $after"; fi
+        name="the server" later="After an upgrade, run '$PROGRAM mcp restart'."
+        if _uses_agent; then
+            later="It starts again at login, and on the new engine after an upgrade or a build."
+        fi
     fi
     cat >&2 <<EOF
 mcp: $name is up → MCP on $(_base_url)/mcp
@@ -449,7 +465,7 @@ mcp: $name is up → MCP on $(_base_url)/mcp
   '$PROGRAM mcp stdio' as the command instead.
 
   Calls read live gold read-only; nothing needs refreshing after a load.
-  $after, run '$PROGRAM mcp restart'.
+  $later
 EOF
     if [ -n "${GOLD_DB:-}" ] && [ ! -f "$GOLD_DB" ]; then
         echo "  Note: there is no database at the configured path yet; calls say so" >&2
@@ -471,7 +487,9 @@ subcommands:
   start      run the server in the background
   stop       stop the server (the token is kept)
   status     running state, URL, auth, whether the engine is outdated
-  restart    stop, then start (after rebuilding or upgrading the engine)
+  restart    stop, then start (after rebuilding or upgrading the engine);
+             with --if-outdated, only a running server whose engine is
+             outdated ('wealthdb refresh' does this at its end)
   logs       follow the server's log
   stdio      serve one MCP session on stdin/stdout, for clients that
              start the server themselves; --privacy redacts
@@ -483,7 +501,8 @@ subcommands:
 The server is a container of the engine image (wealthdb-mcp, image
 wealthdb:<tag>) where the engine runs in a container. Where the engine is
 a program on this computer, the server is too: under launchd on a Mac,
-or systemd on Linux, it starts again at login and after a crash.
+or systemd on Linux, it starts again at login, after a crash, and on the
+new engine after an upgrade.
 
 Two endpoints: /mcp serves full data, /mcp/privacy redacts amounts,
 account numbers and the names taken off statements. Every call reads the
@@ -530,7 +549,12 @@ mcp_main() {
         start)            mcp_start ;;
         stop)             mcp_stop ;;
         status)           mcp_status ;;
-        restart)          _start_guard || return 1; mcp_stop; mcp_start ;;
+        restart)
+            case "$*" in
+                '') _start_guard || return 1; mcp_stop; mcp_start ;;
+                --if-outdated) mcp_restart_outdated ;;
+                *) printf 'mcp: restart takes only --if-outdated, not %q\n' "$1" >&2; return 2 ;;
+            esac ;;
         logs)             mcp_logs ;;
         serve)            mcp_serve ;;
         stdio)            mcp_stdio "$@" ;;

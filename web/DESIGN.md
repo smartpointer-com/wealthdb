@@ -60,6 +60,13 @@ serving name, `wealthdb-<inode>-<mtime>.db`, a hard link of the copy:
   provisioning confirms.
 - A refresh whose gold is unchanged and whose record matches keeps the
   container and only provisions again.
+- A server that runs an older program is started anew, whatever the
+  snapshot, and is not provisioned first. A container is held to the
+  image's id. A native server is held to the pins of Metabase and the
+  driver it started with, which `serve` writes to `serving` in its data
+  folder. A native server gets the new files before the old one stops,
+  so a failed download leaves it up. A server that a system service or
+  a terminal runs is named and left to it.
 - Without that answer the container is recreated. A provisioning
   failure, a changed admin password and provisioning turned off all
   take this path. So does a container that mounts the snapshot file
@@ -1532,7 +1539,8 @@ steps' timing lines. It checks the refresh skips too: an unchanged
 gold is not copied, and a failed copy keeps the old snapshot. A
 running container that does not serve the snapshot's serving name
 takes up the new one when provisioning confirms it, and is recreated
-when it does not, or kept when the name cannot be linked. Start links
+when it does not, or kept when the name cannot be linked. A server on
+an older program is started anew. Start links
 the serving names to the current snapshot and clears killed spill
 directories.
 Against a stubbed `provision.py`, it checks that a stale

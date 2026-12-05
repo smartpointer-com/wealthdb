@@ -24,9 +24,10 @@ const (
 	endpointPrivacy = "/mcp/privacy"
 )
 
-// serveHTTP serves the two endpoints on addr until ctx ends, then
-// drains in-flight calls.
-func serveHTTP(ctx context.Context, s *mcpServer, addr, token string, allowHosts []string) error {
+// serveHTTP serves the two endpoints on addr until ctx ends, or until
+// replaced names a program that was replaced (watchReplaced; nil for
+// none), then drains in-flight calls.
+func serveHTTP(ctx context.Context, s *mcpServer, addr, token string, allowHosts []string, replaced <-chan string) error {
 	priv := *s
 	priv.privacy = true
 	front := newHTTPFront(s, &priv, token, allowHosts)
@@ -46,14 +47,18 @@ func serveHTTP(ctx context.Context, s *mcpServer, addr, token string, allowHosts
 	select {
 	case err := <-errc:
 		return err
+	case p := <-replaced:
+		// The service manager starts the server again, from the program
+		// installed now.
+		s.log.Info("the program was replaced, by an upgrade or a build; stopping so that the new one starts", "path", p)
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-		return nil
 	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 // httpFront guards the endpoints: a loopback (or allowed) Host, no

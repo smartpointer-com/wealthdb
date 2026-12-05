@@ -81,9 +81,11 @@ terminal, so nothing can ask for a code. Then come each downloaded
 collector's load and `wealthdb load -a`. Next, the collectors whose
 download reads gold (refdata, for the wanted list) download and load,
 and `wealthdb load -a` runs again. Then `wealthdb collect dedup` shares
-the identical files of each collector that loaded. Last, the dashboards
-refresh when they are on and something loaded. One collector's failure
-stops none of the others, and the summary says what happened to each.
+the identical files of each collector that loaded. Then the dashboards
+refresh when they are on and something loaded. Last, an MCP server that
+still runs an older engine, after an upgrade or a build, is restarted
+(`wealthdb mcp restart --if-outdated`). One collector's failure stops
+none of the others, and the summary says what happened to each.
 
 A last list names each collector whose sign-in needs a person again,
 with the command to run at a terminal:

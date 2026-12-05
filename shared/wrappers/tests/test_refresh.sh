@@ -44,6 +44,7 @@ case "$1 $2" in
     "config-env web") echo "WEALTHDB_WEB_ENABLED=${STUB_WEB:-1}"; exit 0 ;;
     "load -a") exit "${STUB_GOLD:-0}" ;;
     "web refresh") exit "${STUB_WEB_REFRESH:-0}" ;;
+    "mcp restart") exit "${STUB_MCP_RESTART:-0}" ;;
     "collect dedup") exit "${STUB_DEDUP:-0}" ;;
     "collect describe")
         if [ -n "${STUB_DESCRIBE_RC:-}" ]; then echo "describe: no declaration" >&2; exit "$STUB_DESCRIBE_RC"; fi
@@ -167,6 +168,7 @@ lacks "...nor runs the one whose dry run signs in" "collect signs" "$(calls)"
 lacks "...nor the one on a trusted device" "collect trust" "$(calls)"
 has "...and says why" "signs skipped its download signs in, a dry run too. At a terminal, run: wealthdb refresh signs" "$out"
 lacks "...and dedups nothing" "dedup" "$(calls)"
+lacks "...and restarts no server" "mcp restart" "$(calls)"
 has "the one with no download has no dry run" "paper dry run it has no download" "$out"
 
 echo "at a terminal:"
@@ -308,6 +310,12 @@ has "...and is named" "dashboards failed (web refresh exit 1)" "$out"
 STUB_DEDUP=1 refresh ready
 check_rc "a failed dedup fails the run" 1
 has "...and is named" "dedup failed for ready (exit 1)" "$out"
+refresh ready
+has "an MCP server on an older engine is restarted last" "web refresh|mcp restart --if-outdated|" "$(calls)"
+lacks "...and one that needed nothing is not named" "mcp server" "$out"
+STUB_MCP_RESTART=1 refresh ready
+check_rc "a failed restart fails the run" 1
+has "...and is named" "mcp server failed to restart (mcp restart exit 1)" "$out"
 
 echo "flags:"
 STUB_CHECK_QUIET=0 refresh --lookback 1y --no-web

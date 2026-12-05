@@ -247,9 +247,13 @@ ends with a line that says how many rows and characters it holds in
 all, the `offset` of the next page, and the `max_chars` that returns
 every row at once.
 
-After rebuilding the image, or the native engine, run `wealthdb mcp
-restart`: a running server keeps the old binary, and `wealthdb mcp
-status` says so.
+After an upgrade or a rebuild, a running server keeps the old binary
+until it restarts, and `wealthdb mcp status` says so:
+
+- A native server under launchd, systemd or a system service restarts
+  on the new engine within a few minutes.
+- `wealthdb refresh` restarts any other outdated server at its end.
+- `wealthdb mcp restart` does it at once.
 
 ## Layout
 
@@ -264,6 +268,7 @@ mcp/
 $XDG_DATA_HOME/wealthdb/mcp/
 ├── token         the bearer token (chmod 600)
 ├── mcp.pid       the server's process (native server)
+├── mcp.how       what runs it: its agent, start, a service or a terminal (native server)
 ├── serving       the engine program it runs (native server)
 └── mcp.log       its log, where launchd does not keep it (native server)
 ```

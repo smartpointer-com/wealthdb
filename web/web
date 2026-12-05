@@ -54,6 +54,9 @@ _resolve_knobs() {
     BIND="${WEALTHDB_WEB_BIND:-both}"   # both | v4 | v6
     H2_DIR="$DATA_DIR/metabase"
     SNAP="$DATA_DIR/snapshot/wealthdb.db"
+    # The native server writes this when it starts: the pins of the
+    # Metabase and the driver it runs (_native_fingerprint).
+    SERVING_FILE="$DATA_DIR/serving"
     # DuckDB spill space, mounted writable at /spill. provision.py names
     # a directory under it as the connection's temp_directory, so
     # memory-capped queries spill to disk instead of dying.
@@ -313,6 +316,13 @@ _require_native_web() {
     fi
 }
 
+# _native_fingerprint prints the checksums Metabase and the driver are
+# pinned to: an upgrade that moves one leaves a running native server on
+# the old files (_service_outdated).
+_native_fingerprint() {
+    printf '%s %s\n' "$(_dockerfile_arg MB_SHA256)" "$(_dockerfile_arg DRIVER_SHA256)"
+}
+
 _require_enabled() {
     if [ "$ENABLED" != 1 ]; then
         echo "web: the dashboards are off. Run: $PROGRAM config dashboards" >&2
@@ -420,6 +430,9 @@ web_status() {
         if _is_running; then
             echo "web: running   pid=$(_native_pid)   port=$PORT (bind=$BIND)"
             echo "     url: $(_base_url)/"
+            if _service_outdated; then
+                echo "     program: outdated — Metabase or its driver was upgraded; run '$PROGRAM web restart'"
+            fi
             echo "     log: $(_service_logfile)"
         elif _exists; then
             echo "web: stopped   (it was started, and is not running; see $(_service_logfile))"
@@ -429,6 +442,9 @@ web_status() {
     elif _is_running; then
         echo "web: running   container=$CONTAINER   port=$PORT (bind=$BIND)"
         echo "     url: http://127.0.0.1:$PORT/   (and http://[::1]:$PORT/ if IPv6 published)"
+        if _service_outdated; then
+            echo "     image: outdated — $IMAGE was rebuilt; run '$PROGRAM web restart'"
+        fi
     elif _exists; then
         echo "web: stopped   (container $CONTAINER exists but is not running)"
     else
@@ -569,7 +585,18 @@ web_refresh() {
     # refresh's: the snapshot is refreshed, and that server is left as
     # it is (_start_guard).
     if _is_running && _start_guard 2>/dev/null; then running=1; fi
-    if [ "$stale" -eq 0 ] && { [ "$running" -eq 0 ] || _snapshot_served; }; then
+    # A server on an older program, after an upgrade or a rebuilt image,
+    # is started anew, whatever the snapshot. One that a system service
+    # or a terminal runs is named, and left to it (_restartable).
+    local outdated=0
+    if [ "$running" -eq 1 ] && _service_outdated; then
+        if _restartable; then
+            outdated=1
+        else
+            echo "web: the server runs an older Metabase; restart it where it was started (a service, or a terminal)" >&2
+        fi
+    fi
+    if [ "$stale" -eq 0 ] && [ "$outdated" -eq 0 ] && { [ "$running" -eq 0 ] || _snapshot_served; }; then
         echo "web: snapshot unchanged" >&2
         if [ "$running" -eq 1 ]; then
             _timed provision _provision
@@ -591,7 +618,7 @@ web_refresh() {
         # connections to the old file, and confirms that the server
         # reads the new one. It also converges the cards, so new or
         # renamed report models show up.
-        if [ "${WEALTHDB_WEB_NO_PROVISION:-0}" != 1 ]; then
+        if [ "$outdated" -eq 0 ] && [ "${WEALTHDB_WEB_NO_PROVISION:-0}" != 1 ]; then
             _timed provision _provision
             if [ "$PROV_SERVED" = 1 ]; then
                 _mark_snapshot_served
@@ -607,12 +634,22 @@ web_refresh() {
                 return 1
             fi
         fi
-        # Without that confirmation the server is started anew, and the
-        # new one reads the current snapshot under every name. A
-        # container that mounts the snapshot file rather than its
-        # directory takes this path too: its marker names no serving
-        # name, so even an unchanged snapshot comes this way.
-        echo "web: Metabase did not confirm it reads the new snapshot; $anew" >&2
+        # An outdated server, or one without that confirmation, is
+        # started anew, and the new one reads the current snapshot under
+        # every name. A container that mounts the snapshot file rather
+        # than its directory takes this path too: its marker names no
+        # serving name, so even an unchanged snapshot comes this way.
+        if [ "$outdated" -eq 1 ]; then
+            echo "web: $serving runs an older program; $anew" >&2
+            # The new Metabase is downloaded before the old one stops, so
+            # a download that fails leaves the dashboards up.
+            if [ "$SERVICE_MODE" = native ] && ! _require_native_web; then
+                echo "web: $serving keeps running the older Metabase." >&2
+                return 1
+            fi
+        else
+            echo "web: Metabase did not confirm it reads the new snapshot; $anew" >&2
+        fi
         _timed stop web_stop >/dev/null
         web_start
     fi
@@ -817,11 +854,12 @@ usage:
 subcommands:
   start      snapshot gold (if needed) and run Metabase in the background
   stop       stop the server (keeps dashboards/users in H2)
-  status     running state, port, snapshot freshness
+  status     running state, port, snapshot freshness, an outdated program
   restart    stop then start
   refresh    re-materialize the serving and report tables, copy gold to
              the read-only snapshot when gold changed, and point
-             Metabase at a new snapshot (run after 'wealthdb load')
+             Metabase at a new snapshot, or start a server on an older
+             program anew (run after 'wealthdb load')
   logs       follow the server's log
   build      build the wealthdb/metabase image, or download Metabase
              where the engine is a program on this computer
@@ -887,7 +925,11 @@ web_main() {
         start)            web_start ;;
         stop)             web_stop ;;
         status)           web_status ;;
-        restart)          _start_guard || return 1; web_stop; web_start ;;
+        restart)
+            _start_guard || return 1
+            # A new Metabase is downloaded before the running one stops.
+            if [ "$SERVICE_MODE" = native ]; then _load_config && _require_native_web || return 1; fi
+            web_stop; web_start ;;
         refresh)          web_refresh ;;
         logs)             web_logs ;;
         serve)            web_serve ;;

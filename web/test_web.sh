@@ -380,6 +380,56 @@ check_not "an old marker is no unchanged snapshot" "web: snapshot unchanged" "$(
 check_not "...the snapshot is not copied"          "SNAPSHOT_RAN"            "$(cat "$seq_oldmark")"
 check     "...and the container is recreated"      "STARTED"                 "$(cat "$seq_oldmark")"
 
+echo "== a server on an older program is started anew on an unchanged gold =="
+# outdated_refresh runs web_refresh on an unchanged gold, with a running
+# server that _service_outdated calls outdated; the caller's functions
+# and variables come first.
+outdated_refresh() {
+    _load_config() { GOLD_DB="$tmp/gold.db"; SNAP="$tmp/snap/wealthdb.db"; }
+    _load_config
+    _mark_snapshot_served
+    _materialize()      { :; }
+    _snapshot()         { echo SNAPSHOT_RAN; }
+    _is_running()       { return 0; }
+    _service_outdated() { return 0; }
+    _provision()        { echo PROVISIONED; PROV_RC=0 PROV_SERVED=1; }
+    # The refresh sends a stop's output to /dev/null.
+    web_stop()          { echo STOPPED >&2; }
+    web_start()         { echo STARTED; }
+    web_refresh
+}
+seq_outdated="$tmp/refresh-outdated"
+(outdated_refresh) >"$seq_outdated" 2>&1
+check_not "an outdated server is no unchanged snapshot" "web: snapshot unchanged" "$(cat "$seq_outdated")"
+check     "...it says why it starts it anew"  "wealthdb-metabase runs an older program" "$(cat "$seq_outdated")"
+check     "...and starts it anew"             "STARTED"                  "$(cat "$seq_outdated")"
+check_not "...without provisioning the old one" "PROVISIONED"            "$(cat "$seq_outdated")"
+out="$( (SERVICE_MODE=native; _require_native_web() { echo FETCHED; }; outdated_refresh) 2>&1)"
+check     "a native one gets the new Metabase before it stops" "FETCHED|STOPPED|STARTED" "$(grep -E '^(FETCHED|STOPPED|STARTED)$' <<<"$out" | tr '\n' '|')"
+out="$( (SERVICE_MODE=native; _require_native_web() { return 1; }; outdated_refresh) 2>&1)"; rc=$?
+check     "...and keeps running when the download fails" "1 web: the server keeps running the older Metabase." "$rc $(grep keeps <<<"$out")"
+check_not "...unstopped" "STOPPED" "$out"
+out="$( (_restartable() { return 1; }; outdated_refresh) 2>&1)"
+check     "one that a system service runs is named" "web: the server runs an older Metabase; restart it where it was started" "$out"
+check_not "...and left to it" "STOPPED" "$out"
+
+echo "== a native server is held to the pins it started with =="
+(
+    SERVICE_MODE=native SERVING_FILE="$tmp/serving"
+    rm -f "$SERVING_FILE"
+    _service_outdated && echo "no pins: outdated" || echo "no pins: current"
+    _native_fingerprint > "$SERVING_FILE"
+    _service_outdated && echo "same pins: outdated" || echo "same pins: current"
+    echo "older-metabase older-driver" > "$SERVING_FILE"
+    _service_outdated && echo "other pins: outdated" || echo "other pins: current"
+) > "$tmp/pins" 2>&1
+check_eq "only other pins are outdated" "no pins: current|same pins: current|other pins: outdated" "$(tr '\n' '|' < "$tmp/pins" | sed 's/|$//')"
+out="$( (PORT=3111 BIND=both; _load_config() { :; }; _is_running() { return 0; }; _service_outdated() { return 0; }; web_status) 2>&1)"
+check    "status names an outdated image" "image: outdated — " "$out"
+out="$( (SERVICE_MODE=native PORT=3111 BIND=both; _load_config() { :; }; _is_running() { return 0; }; _native_pid() { echo 42; }
+         _service_outdated() { return 0; }; web_status) 2>&1)"
+check    "...and an outdated native program" "program: outdated — Metabase or its driver was upgraded" "$out"
+
 echo "== an unchanged refresh that confirms the snapshot prunes kept names =="
 rm -rf "$tmp/keep" && mkdir -p "$tmp/keep" && : > "$tmp/keep/wealthdb.db" && : > "$tmp/keep/old.db"
 ln "$tmp/keep/old.db" "$tmp/keep/wealthdb-1.db"

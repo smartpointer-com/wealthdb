@@ -65,6 +65,8 @@ func cmdMCPServe(ctx context.Context, g globalFlags, subargs []string, _ io.Read
 	insecure := fs.Bool("insecure", false, "acknowledge --auth none")
 	var allowHosts hostList
 	fs.Var(&allowHosts, "allow-host", "a Host besides loopback the HTTP server answers to (repeatable, or a comma list)")
+	var untilReplaced pathList
+	fs.Var(&untilReplaced, "until-replaced", "with --http: stop once the program at PATH is replaced or removed (repeatable)")
 	chars := fs.Int("chars", envInt("WEALTHDB_MCP_CHARS", defaultMCPChars), "default characters per result")
 	memLimit := fs.String("memory-limit", "2GB", "DuckDB memory_limit per open")
 	threads := fs.Int("threads", 4, "DuckDB threads per open")
@@ -81,6 +83,9 @@ func cmdMCPServe(ctx context.Context, g globalFlags, subargs []string, _ io.Read
 	if *stdio == (*httpAddr != "") {
 		return errs.Newf(errs.ExitUsage, "mcp-serve: pass exactly one of --stdio and --http ADDR")
 	}
+	if len(untilReplaced) > 0 && *stdio {
+		return errs.Newf(errs.ExitUsage, "mcp-serve: --until-replaced applies to --http; a stdio session ends with its client")
+	}
 	if *privacy && !*stdio {
 		return errs.Newf(errs.ExitUsage, "mcp-serve: --privacy applies to --stdio; over HTTP the /mcp/privacy endpoint redacts")
 	}
@@ -90,6 +95,14 @@ func cmdMCPServe(ctx context.Context, g globalFlags, subargs []string, _ io.Read
 	}
 	if *chars < 1 {
 		return errs.Newf(errs.ExitUsage, "mcp-serve: --chars must be 1 or more")
+	}
+	// The watched programs are identified before anything else runs, so
+	// that one replaced during the start is not taken for the program.
+	var replaced <-chan string
+	if len(untilReplaced) > 0 {
+		watchCtx, stopWatch := context.WithCancel(ctx)
+		defer stopWatch()
+		replaced = watchReplaced(watchCtx, untilReplaced, replacedEvery)
 	}
 	// The config is loaded per call, but a broken one should fail the
 	// start, not the first question, and its notices show once, here.
@@ -155,7 +168,7 @@ func cmdMCPServe(ctx context.Context, g globalFlags, subargs []string, _ io.Read
 	default:
 		return errs.Newf(errs.ExitUsage, "mcp-serve: --auth %q is not a mode (want token | none)", *auth)
 	}
-	return serveHTTP(ctx, s, *httpAddr, token, allowHosts)
+	return serveHTTP(ctx, s, *httpAddr, token, allowHosts, replaced)
 }
 
 // spillDir returns the DuckDB spill directory and what removes it. A
@@ -436,7 +449,7 @@ func (s *mcpServer) scrubPaths(msg string) string {
 
 var mcpServeUsage = `usage: wealthdb mcp-serve --stdio [--privacy]
        wealthdb mcp-serve --http ADDR (--token-file FILE | --auth none --insecure) [--allow-host HOST]
-                          [--all-interfaces]
+                          [--all-interfaces] [--until-replaced PATH]
 
 Serve the read-only reports to AI agents over the Model Context
 Protocol. 'wealthdb mcp' runs this in a container and manages it; run it
@@ -452,6 +465,11 @@ token in the file --token-file names; --auth none turns it off and is
 refused without --insecure. Requests must come with a loopback Host
 (or one --allow-host names) and no foreign Origin.
 
+--until-replaced PATH stops the HTTP server once the program at PATH
+has been replaced or removed, by an upgrade or a build, so that a
+service manager starts the new one. 'wealthdb mcp' passes the engine and the command
+it was started by when launchd or systemd runs the server.
+
 Flags:
   --stdio               serve one session on stdin/stdout
   --http ADDR           serve streamable HTTP on ADDR, e.g. 127.0.0.1:3300
@@ -462,6 +480,8 @@ Flags:
   --auth token|none     HTTP authentication (default token)
   --insecure            acknowledge --auth none
   --allow-host HOST     answer to this Host as well as loopback (repeatable)
+  --until-replaced PATH stop once the program at PATH is replaced or removed
+                        (repeatable)
   --chars N             default characters per result, a call's max_chars
                         (default ` + strconv.Itoa(defaultMCPChars) + `, or WEALTHDB_MCP_CHARS)
   --memory-limit SIZE   DuckDB memory limit per call (default 2GB)

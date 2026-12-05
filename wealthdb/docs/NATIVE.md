@@ -115,8 +115,12 @@ the signed-in account:
 - `stop` removes the file, so a stopped server stays stopped. A server
   that the config has turned off removes it too, the next time launchd
   starts it.
-- After an upgrade of wealthdb, `wealthdb mcp restart` runs the new
-  engine. `wealthdb mcp status` says when the running one is outdated.
+- After an upgrade of wealthdb, or a build of the engine, the MCP
+  server stops within a few minutes, and launchd starts it on the new
+  engine (`mcp-serve --until-replaced`). `wealthdb mcp status` says when
+  a running one is outdated, and `wealthdb refresh` restarts it.
+- The dashboards keep the Metabase they started with until `wealthdb web
+  restart`, or a `wealthdb refresh` that refreshes them.
 - A setup of its own has a server of its own name, and with it a file
   and a log of that name: `…wealthdb.mcp-<name>.plist` and
   `mcp-<name>.log` ([DESIGN.md §4.2](DESIGN.md#a-setup-of-its-own)). A
@@ -129,7 +133,8 @@ session on a system that boots with systemd:
 - Its file is `~/.config/systemd/user/com.smartpointer.wealthdb.mcp.service`
   (`…wealthdb.metabase.service`), enabled so that it starts at login,
   and restarted half a minute after it dies. It holds what the
-  LaunchAgent holds, and no secret.
+  LaunchAgent holds, and no secret. The MCP server stops after an
+  upgrade or a build there too, and starts on the new engine.
 - Its log is the one in the server's data folder.
 - `stop` disables the unit and removes the file; a server that the
   config has turned off does the same from inside.
@@ -208,6 +213,12 @@ On a Mac that is a LaunchDaemon in `/Library/LaunchDaemons`, with
 `ProgramArguments` of `/path/to/wealthdb`, `mcp`, `serve`. On Linux it
 is a systemd unit with `User=`, `Environment=`, `Restart=always` and
 the same command as `ExecStart=`.
+
+The MCP server run this way stops after an upgrade or a build, and the
+service starts it on the new engine. The dashboards keep the Metabase
+they started with: restart the service after an upgrade. `wealthdb
+refresh` names such a server when it is outdated, and leaves it to its
+service.
 
 `wealthdb web serve` runs Metabase only. The steps around it stay
 commands to run after each load, as with any other setup:

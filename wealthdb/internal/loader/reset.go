@@ -2,6 +2,7 @@ package loader
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/gold"
@@ -26,29 +27,40 @@ func (l *Loader) Reset(ctx context.Context, sourceID string) error {
 		}
 	}()
 
-	// gold.SourceTables is every per-source table, in delete order; its
-	// classes say what rebuilds each. A reset keeps:
-	//   - the verdict stores (spend_merchant_categories,
-	//     income_payer_categories): keyed by signature, not by source,
-	//     and paid for;
-	//   - the config stamps (the three account scopes, the cashflow
-	//     wrapper sides, the holding aliases, the exposure and yield
-	//     config): every load stamps them again, and the records parsed
-	//     from the exposure_reports a reset deletes leave on that stamp;
-	//   - the tables the exposure and yield passes derive
-	//     (instrument_terms and account_rates among them) and the
-	//     lot-run log: the next pass rebuilds them;
-	//   - the report_* and serving_* tables, materialized from the rest.
-	for _, t := range gold.SourceTables {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t.Name+` WHERE silver_source_id = ?`, sourceID); err != nil {
-			return fmt.Errorf("Reset(%s): %w", sourceID, err)
-		}
+	if err := deleteSource(ctx, tx, sourceID, false); err != nil {
+		return fmt.Errorf("Reset(%s): %w", sourceID, err)
 	}
-
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("Reset(%s): commit: %w", sourceID, err)
 	}
 	committed = true
+	return nil
+}
+
+// deleteSource deletes the source's rows from gold.SourceTables, every
+// per-source table, in delete order; its classes say what rebuilds each.
+// keepStores keeps the model verdicts (gold.ClassStore), which nothing
+// regenerates. A reset always keeps:
+//   - the verdict stores (spend_merchant_categories,
+//     income_payer_categories): keyed by signature, not by source,
+//     and paid for;
+//   - the config stamps (the three account scopes, the cashflow
+//     wrapper sides, the holding aliases, the exposure and yield
+//     config): every load stamps them again, and the records parsed
+//     from the exposure_reports a reset deletes leave on that stamp;
+//   - the tables the exposure and yield passes derive
+//     (instrument_terms and account_rates among them) and the
+//     lot-run log: the next pass rebuilds them;
+//   - the report_* and serving_* tables, materialized from the rest.
+func deleteSource(ctx context.Context, tx *sql.Tx, sourceID string, keepStores bool) error {
+	for _, t := range gold.SourceTables {
+		if keepStores && t.Class == gold.ClassStore {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t.Name+` WHERE silver_source_id = ?`, sourceID); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

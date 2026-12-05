@@ -63,14 +63,29 @@ The spill folder is the server's own: a folder with a unique name in
 `$TMPDIR` (the container's tmpfs), removed when the server ends. Two
 servers never share one, of one setup or of two accounts.
 
-After a rebuild of the image, a running server keeps the old binary.
-Once a load migrates gold past the schema version that binary
-carries, every call answers "run `wealthdb mcp restart`":
+After a rebuild of the image or an upgrade, a running server keeps the
+old binary until something restarts it:
+
+- A native server under a service manager (its LaunchAgent, its
+  systemd unit, or a system service) runs with `--until-replaced` on
+  the engine and the command the service runs. It checks both once a
+  minute and stops once one of them has changed at two checks in a
+  row, and the service manager starts the new one. `serve` records what
+  runs it (`mcp.how`); the background process of a plain `start` and a
+  server in a terminal do not watch.
+- `wealthdb refresh` ends with `wealthdb mcp restart --if-outdated`. It
+  restarts a running server whose container image or native engine is
+  not the current one, and leaves any other server alone. A native
+  server that a system service or a terminal runs is named, never
+  restarted from here: its service would start a second one.
+- `wealthdb mcp status` compares the running engine with the current
+  one at any time.
+
+Until then, once a load migrates gold past the schema version that
+binary carries, every call answers "run `wealthdb mcp restart`":
 `gold.CheckSchemaKnown` compares gold's schema version with the
 binary's own, which needs no build stamp (the image binary carries
-none, so the stamp check in `gold.Open` cannot fire there). `wealthdb
-mcp status` compares the container's image with the current engine
-image before any load.
+none, so the stamp check in `gold.Open` cannot fire there).
 
 ## 3. Transports and endpoints
 

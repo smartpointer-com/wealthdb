@@ -33,8 +33,12 @@
 #   SERVICE_CONFIG the config file the server's container mounts, when
 #                  it mounts one (mcp). A start takes a container that
 #                  mounts it for this setup's server (_start_guard).
-# The helpers read CONTAINER and DATA_DIR at call time, and PROGRAM, the
-# words a command to run starts with (wealthdb_engine_paths).
+#   SERVING_FILE   where a native server records the program it runs
+#                  (_native_fingerprint), for _service_outdated.
+# It defines _native_fingerprint, which prints what tells the native
+# server's program from the one an upgrade or a build installs.
+# The helpers read CONTAINER, DATA_DIR and IMAGE at call time, and
+# PROGRAM, the words a command to run starts with (wealthdb_engine_paths).
 #
 # The caller sources image-tag.sh first. Its wealthdb_engine_paths tells
 # the default config from a setup of its own, which keeps its servers
@@ -424,34 +428,87 @@ _agent_serves_here() {
     [ "$(wealthdb_clean_path "$dir")" = "$(wealthdb_clean_path "$DATA_DIR")" ]
 }
 
-# _serve_here records this process as the server. `serve` calls it just
-# before it execs the server, which keeps the pid. It refuses while
-# another process is the server: a second one would take the pid file
-# and then end on the port that is taken.
+# _serve_here records this process as the server: its pid, what runs
+# it (_serve_how) and the program it runs (_native_fingerprint). `serve`
+# calls it just before it execs the server, which keeps the pid. It
+# refuses while another process is the server: a second one would take
+# the pid file and then end on the port that is taken.
 _serve_here() {
     local pid
     if pid="$(_native_pid)" && [ "$pid" != "$$" ]; then
         echo "$SERVICE: already running (pid $pid). Use '$PROGRAM $SERVICE restart'." >&2
         return 1
     fi
-    mkdir -p "$DATA_DIR" && printf '%s\n' "$$" > "$(_service_pidfile)"
+    mkdir -p "$DATA_DIR" && printf '%s\n' "$$" > "$(_service_pidfile)" &&
+        _serve_how > "$(_service_howfile)" && _native_fingerprint > "$SERVING_FILE"
+}
+
+_service_howfile() { printf '%s/%s.how\n' "$DATA_DIR" "$SERVICE"; }
+
+# _serve_how says what runs this `serve`: `agent`, its own LaunchAgent
+# or systemd unit (_under_agent); `start`, the background process of a
+# plain `start`, which marks it in WEALTHDB_AGENT; `terminal`, a person
+# at a terminal; `service`, anything else, such as a system service.
+_serve_how() {
+    if _under_agent; then echo agent
+    elif [ "${WEALTHDB_AGENT:-}" = start ]; then echo start
+    elif [ -t 2 ]; then echo terminal
+    else echo service
+    fi
+}
+
+# _restartable succeeds when this command may restart the running server:
+# a container, or a native server that `start` started (_serve_how). A
+# server that a system service or a terminal runs is left to it: a
+# restart from here would end that process and start a second server
+# beside the one its service starts again. A server started before
+# the record existed counts as restartable.
+_restartable() {
+    [ "$SERVICE_MODE" = native ] || return 0
+    case "$(cat "$(_service_howfile)" 2>/dev/null)" in
+        terminal | service) return 1 ;;
+    esac
+}
+
+# _service_outdated succeeds when the running server is not the current
+# program: a container whose image was rebuilt or upgraded since it
+# started, or a native server whose recorded program (SERVING_FILE)
+# differs from _native_fingerprint's. A native server with no record
+# reads as current.
+_service_outdated() {
+    if [ "$SERVICE_MODE" != native ]; then _container_outdated; return; fi
+    local running current
+    running="$(cat "$SERVING_FILE" 2>/dev/null)" || return 1
+    current="$(_native_fingerprint)" || return 1
+    [ -n "$running" ] && [ -n "$current" ] && [ "$running" != "$current" ]
+}
+
+# _under_agent succeeds in a process the service manager started under
+# this server's label: launchd names it in XPC_SERVICE_NAME, the systemd
+# unit in WEALTHDB_AGENT.
+_under_agent() {
+    if _uses_launchd; then
+        [ "${XPC_SERVICE_NAME:-}" = "$(_service_label)" ]
+    elif _uses_systemd; then
+        [ "${WEALTHDB_AGENT:-}" = "$(_service_label)" ]
+    else
+        return 1
+    fi
 }
 
 # _retire_agent ends an agent from inside: `serve` calls it when the
 # config has turned the server off since the `start` that wrote the
 # agent. Without it launchd or systemd would start a server that exits
 # at once, every half minute, until a `stop`. It acts only in a process
-# the service manager started under this server's label (launchd names it
-# in XPC_SERVICE_NAME, the unit in WEALTHDB_AGENT), and unloading the
-# agent ends that process.
+# the service manager started under this server's label (_under_agent),
+# and unloading the agent ends that process.
 _retire_agent() {
+    _under_agent || return 0
     if _uses_launchd; then
-        [ "${XPC_SERVICE_NAME:-}" = "$(_service_label)" ] || return 0
         echo "$SERVICE: turned off in the config; removing the server from launchd" >&2
         rm -f "$(_service_plist)" "$(_service_pidfile)"
         launchctl bootout "$(_launchd_domain)/$(_service_label)" 2>/dev/null || true
     elif _uses_systemd; then
-        [ "${WEALTHDB_AGENT:-}" = "$(_service_label)" ] || return 0
         echo "$SERVICE: turned off in the config; removing the server from systemd" >&2
         systemctl --user disable "$(_service_label).service" >/dev/null 2>&1 || true
         rm -f "$(_service_unit)" "$(_service_pidfile)"
@@ -535,7 +592,7 @@ _unit_quote() {
 # _write_unit writes the systemd user unit that runs `<entry> SERVICE
 # serve`, as _write_plist writes the LaunchAgent: at login, and again
 # whenever it exits, with _agent_env, and WEALTHDB_AGENT naming the label
-# (_retire_agent). Its log is the one a plain background process writes.
+# (_under_agent). Its log is the one a plain background process writes.
 _write_unit() {
     local unit log line
     unit="$(_service_unit)" log="$(_service_logfile)"
@@ -590,7 +647,7 @@ _native_start() {
             return 1
         fi
     else
-        nohup "${WEALTHDB_ENTRY:-$WEALTHDB}" "$SERVICE" serve >> "$log" 2>&1 < /dev/null &
+        WEALTHDB_AGENT=start nohup "${WEALTHDB_ENTRY:-$WEALTHDB}" "$SERVICE" serve >> "$log" 2>&1 < /dev/null &
         child=$!
         # The shell reports nothing about a process it no longer owns.
         disown "$child" 2>/dev/null || true
@@ -635,7 +692,7 @@ _native_stop() {
         systemctl --user daemon-reload 2>/dev/null || true
     fi
     if [ -n "$pid" ]; then _end_process "$pid"; fi
-    rm -f "$(_service_pidfile)"
+    rm -f "$(_service_pidfile)" "$(_service_howfile)"
 }
 
 # _end_process PID asks a process to end, gives it ten seconds, then
@@ -648,6 +705,15 @@ _end_process() {
         tries=$((tries - 1))
     done
     kill -9 "$1" 2>/dev/null || true
+}
+
+# _container_outdated succeeds when the running container is not of the
+# current image: the image was rebuilt or upgraded since it started.
+_container_outdated() {
+    local running current
+    running="$(docker inspect -f '{{.Image}}' "$CONTAINER" 2>/dev/null)" || return 1
+    current="$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null)" || return 1
+    [ -n "$running" ] && [ -n "$current" ] && [ "$running" != "$current" ]
 }
 
 # _file_id prints a file's modification time and size, which tell a

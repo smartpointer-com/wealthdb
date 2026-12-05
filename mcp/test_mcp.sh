@@ -48,14 +48,20 @@ export WEALTHDB_BUILD_CONFIG=/dev/null
 # Docker stub: records each call's argv (one arg per line; every call as
 # one line of docker-calls) and answers the queries from STUB_*
 # variables. STUB_RUNNING is a container that runs, STUB_EXISTS one that
-# does not. It mounts a config (STUB_CFG_MOUNT) and a token (STUB_MOUNT),
-# with a pause between the two under STUB_SLOW_MOUNTS.
+# does not; STUB_RUNNING_FILE, when it names a file, is a container that
+# runs while the file exists, which a stop removes. It mounts a config
+# (STUB_CFG_MOUNT) and a token (STUB_MOUNT), with a pause between the two
+# under STUB_SLOW_MOUNTS.
 # With STUB_HANG it is a daemon that does not answer.
 cat > "$tmp/bin/docker" <<EOF
 #!/bin/sh
 printf '%s\n' "\$@" > "$tmp/docker-args"
 echo "\$*" >> "$tmp/docker-calls"
 [ -z "\${STUB_HANG:-}" ] || exec sleep 30
+if [ -n "\${STUB_RUNNING_FILE:-}" ]; then
+    if [ -e "\$STUB_RUNNING_FILE" ]; then STUB_RUNNING=1; else STUB_RUNNING=; fi
+    [ "\$1" != stop ] || rm -f "\$STUB_RUNNING_FILE"
+fi
 case "\$1 \$2" in
     "ps -q")          [ -n "\${STUB_RUNNING:-}" ] && echo abc123 ;;
     "ps -aq")         [ -n "\${STUB_RUNNING:-}\${STUB_EXISTS:-}" ] && echo abc123 ;;
@@ -238,6 +244,27 @@ config 1 3300 token 0
 out="$(STUB_RUNNING=1 STUB_RUNNING_IMAGE=sha256:same STUB_CURRENT_IMAGE=sha256:same mcp_status)"
 check     "current image"          "image: current"                               "$out"
 check_not "no warning with a token" "INSECURE"                                    "$out"
+
+echo "== restart --if-outdated =="
+out="$(STUB_RUNNING=1 STUB_RUNNING_IMAGE=sha256:same STUB_CURRENT_IMAGE=sha256:same mcp_restart_outdated 2>&1)"; rc=$?
+check     "a current server is left as it is, quietly" "0 []" "$rc [$out]"
+touch "$tmp/stub-running"
+out="$(STUB_RUNNING_FILE="$tmp/stub-running" STUB_RUNNING_IMAGE=sha256:old STUB_CURRENT_IMAGE=sha256:new mcp_restart_outdated 2>&1)"; rc=$?
+check     "an outdated one is restarted" "mcp: container wealthdb-mcp runs an older engine; restarting it" "$out"
+check     "...stopped, then started" "0 mcp: stopped wealthdb-mcp" "$rc $(printf '%s\n' "$out" | grep stopped)"
+check     "...and up again" "is up" "$out"
+out="$(STUB_EXISTS=1 STUB_RUNNING_IMAGE=sha256:old STUB_CURRENT_IMAGE=sha256:new mcp_restart_outdated 2>&1)"; rc=$?
+check     "a stopped server is left as it is, quietly" "0 []" "$rc [$out]"
+: > "$tmp/docker-calls"
+out="$(STUB_RUNNING=1 STUB_CFG_MOUNT=/other/wealthdb.cfg STUB_RUNNING_IMAGE=sha256:old STUB_CURRENT_IMAGE=sha256:new mcp_restart_outdated 2>&1)"; rc=$?
+check     "another setup's server is left as it is, quietly" "0 []" "$rc [$out]"
+check_not "...and not stopped" "stop wealthdb-mcp" "$(cat "$tmp/docker-calls")"
+out="$( (mcp_main restart --if-outdate) 2>&1)"; rc=$?
+check     "restart takes no other argument" "2 mcp: restart takes only --if-outdated, not --if-outdate" "$rc $out"
+config 0 3300 token 0
+out="$(STUB_RUNNING=1 STUB_RUNNING_IMAGE=sha256:old STUB_CURRENT_IMAGE=sha256:new mcp_restart_outdated 2>&1)"; rc=$?
+check     "a server turned off is left alone" "0 []" "$rc [$out]"
+config 1 3300 token 0
 
 echo "== mcp_stop (the container, and a server the native engine left) =="
 : > "$tmp/docker-calls"
@@ -635,6 +662,33 @@ EOS
     rm -f "$(_service_pidfile)"
     _file_id "$ENGINE_BIN" > "$SERVING_FILE"
 
+    echo "== native: restart --if-outdated =="
+    (
+        _is_running()  { return 0; }
+        _start_guard() { return 0; }
+        mcp_stop()     { echo STOPPED; }
+        mcp_start()    { echo STARTED; }
+        out="$(mcp_restart_outdated 2>&1)"; rc=$?
+        check     "a server on the current engine is left as it is, quietly" "0 []" "$rc [$out]"
+        echo "an older engine" > "$SERVING_FILE"
+        echo start > "$(_service_howfile)"
+        out="$(mcp_restart_outdated 2>&1)"
+        check     "one that start started, on an older engine, is restarted" \
+            "mcp: the server runs an older engine; restarting it|STOPPED|STARTED" "$(tr '\n' '|' <<<"$out")"
+        echo service > "$(_service_howfile)"
+        out="$(mcp_restart_outdated 2>&1)"; rc=$?
+        check     "one that a system service runs is named, and left to it" \
+            "0 mcp: the server runs an older engine; restart it where it was started" "$rc $out"
+        check_not "...and not stopped" "STOPPED" "$out"
+        rm -f "$SERVING_FILE"
+        out="$(mcp_restart_outdated 2>&1)"; rc=$?
+        check     "one with no record of its engine reads as current" "0 []" "$rc [$out]"
+        exit "$fails"
+    )
+    fails=$?
+    rm -f "$(_service_howfile)"
+    _file_id "$ENGINE_BIN" > "$SERVING_FILE"
+
     echo "== native: start, status and stop of a stand-in server =="
     # start runs `<entry> mcp serve` in the background. A stand-in for
     # that command records its pid, as serve does, and sleeps.
@@ -805,7 +859,7 @@ EOS
         check     "the agent file is written, with its log under the account's Logs" "<string>$log</string>" "$(cat "$plist" 2>/dev/null)"
         check     "an agent of that label is booted out, then this one in" \
             "bootout $domain/$label|bootstrap $domain $plist|" "$(tr '\n' '|' < "$tmp/launchctl-calls")"
-        check     "the banner says it starts again at login" "It starts again at login. After an upgrade" "$out"
+        check     "the banner says it starts again at login" "It starts again at login, and on the new engine after an upgrade" "$out"
         out="$(mcp_status 2>&1)"
         check     "status names that log"   "log: $log"            "$out"
         pid="$(_native_pid)"
@@ -819,6 +873,22 @@ EOS
         out="$(STUB_REFUSE=1 mcp_start 2>&1)"; rc=$?
         check     "a start launchd refuses fails" "1 mcp: launchd did not take the server" "$rc $out"
         [ ! -e "$plist" ] && pass "and leaves no agent file" || fail "a refused start left its agent file"
+
+        # serve in a process launchd started under this label watches the
+        # engine and the command the agent runs; elsewhere it does not.
+        rm -f "$tmp/native-served" "$(_service_pidfile)"
+        (XPC_SERVICE_NAME="$label" WEALTHDB_ENTRY=/opt/w/bin/wealthdb mcp_serve) >/dev/null 2>&1
+        served="$(tr '\n' ' ' < "$tmp/native-served" 2>/dev/null)"
+        check     "under launchd serve stops on an upgrade of the engine" "--until-replaced $ENGINE_BIN " "$served"
+        check     "or of the command it was started by" "--until-replaced /opt/w/bin/wealthdb " "$served"
+        rm -f "$tmp/native-served" "$(_service_pidfile)"
+        (XPC_SERVICE_NAME=0 WEALTHDB_AGENT=start WEALTHDB_ENTRY=/opt/w/bin/wealthdb mcp_serve) >/dev/null 2>&1
+        check_not "the process of a plain start watches nothing" "--until-replaced" "$(cat "$tmp/native-served" 2>/dev/null)"
+        check     "...and is recorded as start's" "start" "$(cat "$(_service_howfile)" 2>/dev/null)"
+        rm -f "$tmp/native-served" "$(_service_pidfile)"
+        (XPC_SERVICE_NAME=0 WEALTHDB_ENTRY=/opt/w/bin/wealthdb mcp_serve) >/dev/null 2>&1
+        check     "a server a system service runs watches the engine too" "--until-replaced $ENGINE_BIN" "$(tr '\n' ' ' < "$tmp/native-served" 2>/dev/null)"
+        check     "...and is recorded as a service's" "service" "$(cat "$(_service_howfile)" 2>/dev/null)"
 
         # serve of a server the config has turned off, in a process
         # launchd started under this label: the agent goes.
@@ -898,7 +968,7 @@ EOS
         check     "it starts at login" "WantedBy=default.target" "$text"
         check     "systemd reloads, enables, then restarts it" \
             "--user daemon-reload|--user enable $label.service|--user restart $label.service|" "$(tr '\n' '|' < "$tmp/systemctl-calls")"
-        check     "the banner says it starts again at login" "It starts again at login." "$out"
+        check     "the banner says it starts again at login" "It starts again at login, and on the new engine after an upgrade" "$out"
         pid="$(_native_pid)"
         : > "$tmp/systemctl-calls"
         out="$(mcp_stop 2>&1)"
@@ -926,6 +996,16 @@ EOS
         if (DATA_DIR="$d"; _agent_serves_here); then pass "so the unit serves that folder"
         else fail "a unit with a quoted data folder does not serve it"; fi
         rm -f "$unit"
+
+        # serve in a process systemd started under this label watches the
+        # engine, as under launchd.
+        rm -f "$tmp/native-served" "$(_service_pidfile)"
+        (WEALTHDB_AGENT="$label" WEALTHDB_ENTRY=/opt/w/bin/wealthdb mcp_serve) >/dev/null 2>&1
+        check     "under systemd serve stops on an upgrade" "--until-replaced $ENGINE_BIN " "$(tr '\n' ' ' < "$tmp/native-served" 2>/dev/null)"
+        check     "...and is recorded as its agent's" "agent" "$(cat "$(_service_howfile)" 2>/dev/null)"
+        rm -f "$tmp/native-served" "$(_service_pidfile)"
+        (WEALTHDB_AGENT=start WEALTHDB_ENTRY=/opt/w/bin/wealthdb mcp_serve) >/dev/null 2>&1
+        check_not "the process of a plain start watches nothing" "--until-replaced" "$(cat "$tmp/native-served" 2>/dev/null)"
 
         # serve of a server the config has turned off, in a process
         # systemd started under this label: the unit goes.
