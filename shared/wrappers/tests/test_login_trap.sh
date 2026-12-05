@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Behaviour test for the `login` traps of the wrappers whose `login` folds
-# into `download`: amex, chase, fidelity-web, raiffeisen_at, schwab-web
-# and trumpaccount. A bare `login` is a host-side no-op that never starts
-# a container. amex, chase, raiffeisen_at and trumpaccount let `login
-# --check` and the help flags through to the container; fidelity-web and
-# schwab-web have no session to probe, so their trap takes every `login`.
+# into `download`: amex, chase, erstebank_at, fidelity-web, raiffeisen_at,
+# schwab-web and trumpaccount. A bare `login` is a host-side no-op that
+# never starts a container. amex, chase, erstebank_at, raiffeisen_at and
+# trumpaccount let `login --check` and the help flags through to the
+# container; fidelity-web and schwab-web have no session to probe, so
+# their trap takes every `login`.
 # A bare `login` with a credential missing prints the setup instructions
 # and exits 78 instead (setup-lib.sh), and with the setup complete prints
 # the notice. Runs each wrapper with a stubbed docker on PATH, so nothing
-# real is invoked. Pass wrapper paths to test those instead of the six.
+# real is invoked. Pass wrapper paths to test those instead of the seven.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
@@ -18,6 +19,7 @@ if [[ $# -gt 0 ]]; then
     WRAPPERS=("$@")
 else
     WRAPPERS=("$COLLECTORS/amex/amex" "$COLLECTORS/chase/chase"
+              "$COLLECTORS/erstebank_at/erstebank_at"
               "$COLLECTORS/fidelity-web/fidelity-web"
               "$COLLECTORS/raiffeisen_at/raiffeisen_at"
               "$COLLECTORS/schwab-web/schwab-web"
@@ -89,8 +91,8 @@ for wrapper in "${WRAPPERS[@]}"; do
     # notice instead of the collector's own usage.
     for flag in --check --help -h; do
         run "$wrapper" login "$flag" >/dev/null 2>&1
-        if [[ "$name" == amex || "$name" == chase || "$name" == raiffeisen_at ||
-              "$name" == trumpaccount ]]; then
+        if [[ "$name" == amex || "$name" == chase || "$name" == erstebank_at ||
+              "$name" == raiffeisen_at || "$name" == trumpaccount ]]; then
             started && ok "login $flag passes through" || bad "login $flag was trapped"
         elif [[ "$flag" == --check ]]; then
             started && bad "login --check started a container" \
