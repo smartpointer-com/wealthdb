@@ -5,6 +5,11 @@
 # upload (site/images.py). Pages must be set to "GitHub Actions" as its
 # source once, in the repository settings. The actions sit on major tags,
 # which `make update` does not move.
+#
+# The upload and the deploy are jobs of their own. A run keeps every
+# artifact of every attempt, and the deploy refuses a run that holds two
+# of the name. So a deploy that failed is run again alone ("Re-run failed
+# jobs"), and it uploads nothing.
 name: pages
 
 on:
@@ -23,11 +28,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-24.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - name: Download the screenshots
@@ -38,5 +40,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site/public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
