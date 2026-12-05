@@ -208,6 +208,28 @@ out="$( (set -euo pipefail; NAME=testcol; . "$ROOT/shared/wrappers/paths-lib.sh"
          echo "${OWN_SETUP-unset} ${DATA_ROOT-unset} ${CFG-unset}") )"
 is "the rule's variables stay out of the wrapper" "unset unset unset" "$out"
 
+echo "a host collector's help (host_print_banner):"
+# The banner names the data folder's default: the XDG one for the default
+# config, the config's folder for a setup of its own. fred names it once,
+# manual twice.
+# names TEXT OUT: does OUT hold TEXT anywhere?
+names() { case "$2" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
+for n in fred manual; do
+    out="$("$ROOT/collectors/$n/$n" --help)"
+    names "(default \$XDG_DATA_HOME/wealthdb/$n" "$out" &&
+        ok "$n: the default config names the XDG data folder" ||
+        bad "$n: the default config names the XDG data folder"
+    out="$(WEALTHDB_CONFIG="$TMP/try/wealthdb.cfg" "$ROOT/collectors/$n/$n" --help)"
+    names "(default $TMP/try/$n" "$out" &&
+        ok "$n: a setup of its own names its folder" ||
+        bad "$n: a setup of its own names its folder"
+    names '$XDG_DATA_HOME' "$out" &&
+        bad "$n: ...and the XDG folder nowhere" || ok "$n: ...and the XDG folder nowhere"
+done
+out="$(WEALTHDB_CONFIG="$TMP/try/wealthdb.cfg" "$ROOT/collectors/manual/manual" --help |
+       grep -c "$TMP/try/manual")"
+is "manual: both of its mentions" "2" "$out"
+
 echo "the dispatcher (bin/wealthdb-collect):"
 # A tree with a stand-in collector that prints what it is handed.
 TREE="$TMP/tree"

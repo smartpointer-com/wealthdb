@@ -297,8 +297,25 @@ host_login_probe() {
 # host_print_banner FILE — print FILE's leading comment banner (every
 # line after the shebang up to the first line of code) as help, so the
 # help text is the file's own header whatever its length.
+#
+# The banner names the data folder's default as the default config has
+# it, $XDG_DATA_HOME/wealthdb. In a setup of its own (wealthdb -c FILE
+# collect) that is FILE's folder, so the banner names that folder
+# instead, as the setup texts do (_setup_text). Joined by hand, as there.
 host_print_banner() {
-    awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$1"
+    local line out
+    _setup_own_root
+    while IFS= read -r line; do
+        if [[ -n "$_S_OWN_ROOT" ]]; then
+            out=""
+            while [[ "$line" == *'$XDG_DATA_HOME/wealthdb'* ]]; do
+                out="$out${line%%\$XDG_DATA_HOME/wealthdb*}${_S_OWN_ROOT%/}"
+                line="${line#*\$XDG_DATA_HOME/wealthdb}"
+            done
+            line="$out$line"
+        fi
+        printf '%s\n' "$line"
+    done < <(awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$1")
 }
 
 # host_has_flag FLAG ARGS... — true when FLAG is one of ARGS.
