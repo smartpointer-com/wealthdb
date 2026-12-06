@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -13,16 +12,6 @@ import (
 // replacedEvery is how often a server that watches its program checks
 // it (--until-replaced).
 const replacedEvery = time.Minute
-
-// pathList is the repeatable --until-replaced flag.
-type pathList []string
-
-func (p *pathList) String() string { return strings.Join(*p, ",") }
-
-func (p *pathList) Set(v string) error {
-	*p = append(*p, v)
-	return nil
-}
 
 // fileID is what tells a file from the one that replaced it: where its
 // links lead, its device and inode, its size and its modification time.

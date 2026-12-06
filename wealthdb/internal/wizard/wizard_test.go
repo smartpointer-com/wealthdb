@@ -904,7 +904,7 @@ func TestFXAddedAfterAdd(t *testing.T) {
 // No, a run that stops, and a setup that cannot run commands (the
 // container engine) name the command instead, which goes on where a stop
 // left off. Plaid needs an account of its own (silver.Collector.Needs):
-// the setup asks whether the person has it, and Enter is a no.
+// the setup asks whether it is at hand, and Enter is a no.
 func TestGuidedCollect(t *testing.T) {
 	cmd := "\n      wealthdb collect plaid setup --item first\n"
 	offer := "Plaid (linked banks) needs a free Plaid account and its keys. Do you have them? [y/N]: "
@@ -996,6 +996,36 @@ func TestGuidedCollect(t *testing.T) {
 	}
 	if strings.Contains(out, "now? [Y/n]") || len(h.collects) != 0 || !strings.Contains(out, "wealthdb collect viac login") {
 		t.Errorf("viac: an offer, or no login command:\n%s", out)
+	}
+}
+
+// A collector whose bank login is all its first collect needs (no
+// silver.Collector.Needs) is offered to collect at once, and Enter is a
+// yes. No registered collector is one, so the test takes Plaid's Needs
+// away.
+func TestGuidedCollectWithNothingMoreNeeded(t *testing.T) {
+	collectorNamed = func(name string) (silver.Collector, bool) {
+		c, ok := silver.CollectorNamed(name)
+		c.Needs = ""
+		return c, ok
+	}
+	t.Cleanup(func() { collectorNamed = silver.CollectorNamed })
+
+	h := newHarness(t)
+	h.canCollect = true
+	h.write(fxConfig(h, "fred"), 0o600)
+	h.section = "banks"
+	out, err := h.run(num(t, "plaid"), "first", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer := "This collects first now: it asks for what it needs, opens the sign-in, then downloads and loads. Collect first now? [Y/n]: "
+	if got := flat(out); !strings.Contains(got, offer) || strings.Contains(got, "Do you have them?") {
+		t.Errorf("the offer is not asked, or asks for what is needed:\n%s", out)
+	}
+	if !slices.EqualFunc(h.collects, [][]string{{"plaid", "setup", "--item", "first"}}, slices.Equal) ||
+		!slices.Equal(h.loads, []string{"first"}) || h.reports != 1 {
+		t.Errorf("Enter: collects %v, loads %v, reports %d; want first collected, loaded and a report", h.collects, h.loads, h.reports)
 	}
 }
 

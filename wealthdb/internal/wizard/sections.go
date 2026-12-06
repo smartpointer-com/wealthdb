@@ -371,13 +371,16 @@ func (w *setup) offerFound() (added bool, err error) {
 // every report beside the real one. The removal is the list's own
 // (remove), which asks first and defaults to no. A run offers it once.
 func (w *setup) offerDropPractice() error {
+	if w.practiceOffered {
+		return nil
+	}
 	es, err := w.entries()
-	if err != nil || w.practiceOffered {
+	if err != nil {
 		return err
 	}
 	loaded := w.loaded()
 	var practice *entry
-	real := ""
+	realBank := ""
 	for i, e := range es {
 		for _, f := range e.feeds {
 			c, ok := silver.CollectorNamed(f.Collector)
@@ -385,18 +388,18 @@ func (w *setup) offerDropPractice() error {
 			case !ok:
 			case c.Group == silver.GroupTesting:
 				practice = &es[i]
-			case c.Group.Accounts() && loaded[e.src.ID] && real == "":
-				real = e.display
+			case c.Group.Accounts() && loaded[e.src.ID] && realBank == "":
+				realBank = e.display
 			}
 		}
 	}
-	if practice == nil || practice.hand || real == "" {
+	if practice == nil || practice.hand || realBank == "" {
 		return nil
 	}
 	w.practiceOffered = true
 	w.out.gap()
 	w.out.help("%s is loaded, so the practice bank is no longer needed. "+
-		"Its invented data counts in every report until it is removed.", real)
+		"Its invented data counts in every report until it is removed.", realBank)
 	return w.remove(*practice, loaded)
 }
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/gold"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/loader"
+	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/silvertest"
 )
 
 // withReloads sets loader.Reloads for one test. Such a test is never
@@ -56,5 +57,57 @@ func TestReloadDueOnlyForASourceOfTheKindRegisteredBeforeTheChange(t *testing.T)
 	withReloads(t, []loader.Reload{{Kinds: []string{"fred"}, Since: "5 Dec 2026"}})
 	if _, err := ld.ReloadDue(context.Background(), loader.SourceSpec{ID: "before", Kind: "fred"}); err == nil {
 		t.Error("a Since that is no date was accepted")
+	}
+}
+
+// A load afresh that fails after its reset rolls the reset back: the
+// source keeps its rows, its registration and its first load, and is
+// still due.
+func TestAFreshLoadThatFailsLeavesTheSourceAsItWas(t *testing.T) {
+	ctx := context.Background()
+	silverPath, s := newSilver(t, "../silver/fred/testdata/silver_schema.sql")
+	const d1 = 1_767_312_000 // 2026-01-02
+	silvertest.Exec(t, s, `INSERT INTO dump_runs VALUES (1790000000, 2, '/x/1')`)
+	silvertest.Exec(t, s, `INSERT INTO fx_rates VALUES (?, 'CHF', 'USD', '0.8', '{}')`, d1)
+	silvertest.Exec(t, s, `INSERT INTO rates (as_of, series_id, value) VALUES (?, 'DGS10', '4.18')`, d1)
+
+	g, err := gold.OpenFresh(filepath.Join(t.TempDir(), "gold.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	ld := loader.New(g)
+	spec := loader.SourceSpec{ID: "fred", Kind: "fred", Path: silverPath}
+	if _, err := ld.Load(ctx, spec); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	const state = `SELECT (SELECT COUNT(*) FROM fx_rates) * 1000 + (SELECT COUNT(*) FROM rate_observations) * 100
+	    + (SELECT COUNT(*) FROM silver_sources WHERE silver_source_id = 'fred')`
+	var first int64
+	if err := g.QueryRow(`SELECT first_loaded_at FROM silver_sources WHERE silver_source_id = 'fred'`).Scan(&first); err != nil {
+		t.Fatal(err)
+	}
+	before := goldCount(t, g, state)
+	if before != 1101 {
+		t.Fatalf("after the first load: %d, want 1 FX rate, 1 rate and the source", before)
+	}
+
+	// A rate that is no number fails the read, after the reset.
+	silvertest.Exec(t, s, `INSERT INTO rates (as_of, series_id, value) VALUES (?, 'DTB3', 'not a number')`, d1)
+	withReloads(t, []loader.Reload{{Kinds: []string{"fred"},
+		Since: time.Unix(first, 0).UTC().AddDate(0, 0, 1).Format(time.DateOnly), Why: "fred reads a new column"}})
+	spec.Fresh = true
+	if _, err := ld.Load(ctx, spec); err == nil {
+		t.Fatal("a load afresh of a silver that cannot be read succeeded")
+	}
+	if after := goldCount(t, g, state); after != before {
+		t.Errorf("after the failed load: %d, want %d", after, before)
+	}
+	var again int64
+	if err := g.QueryRow(`SELECT first_loaded_at FROM silver_sources WHERE silver_source_id = 'fred'`).Scan(&again); err != nil || again != first {
+		t.Errorf("first_loaded_at = %d, %v; want %d", again, err, first)
+	}
+	if why, err := ld.ReloadDue(ctx, spec); err != nil || why == "" {
+		t.Errorf("ReloadDue = %q, %v; want the source still due", why, err)
 	}
 }

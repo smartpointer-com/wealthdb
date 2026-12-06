@@ -343,8 +343,7 @@ func (w *setup) pick(c silver.Collector) error {
 			return err
 		}
 		// The bank is linked after the setup, under the name given here:
-		// the name is a new one of the person's choice, and Enter backs
-		// out with nothing added.
+		// any new name, and Enter backs out with nothing added.
 		w.out.title(c.Display)
 		how := "After this setup, you link the bank\nwith that name:"
 		if c.Setup != "" {
@@ -486,6 +485,11 @@ func (w *setup) pairComplete(kind string) bool {
 	return false
 }
 
+// collectorNamed is the collector afterAdd offers to collect with
+// (silver.CollectorNamed). A test stands in one that no registered
+// collector is.
+var collectorNamed = silver.CollectorNamed
+
 // afterAdd names the next step for the silver file at abs, which an
 // entry lists: its collector's first collect command, run at once where
 // the collector has a Setup command and the setup can run it
@@ -502,7 +506,7 @@ func (w *setup) afterAdd(abs string) error {
 				continue
 			}
 			if !exists(f.Path) {
-				if c, _ := silver.CollectorNamed(f.Collector); c.Setup != "" && w.opts.Actions.Collect != nil {
+				if c, _ := collectorNamed(f.Collector); c.Setup != "" && w.opts.Actions.Collect != nil {
 					return w.offerCollect(e, f, c)
 				}
 				w.printNext(f)
@@ -534,7 +538,7 @@ func (w *setup) printNext(f config.Feed) {
 //
 // A collector that needs more than the bank's login (silver.Collector.Needs)
 // is not offered that way: the setup says what it needs and asks whether
-// the person has it, with no as the default. Yes collects at once. No
+// it is at hand, with no as the default. Yes collects at once. No
 // names the command, which says how to get what is missing. So Enter
 // leads no one to a question about keys they do not have.
 func (w *setup) offerCollect(e entry, f config.Feed, c silver.Collector) error {

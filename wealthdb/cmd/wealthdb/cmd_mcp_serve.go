@@ -65,7 +65,7 @@ func cmdMCPServe(ctx context.Context, g globalFlags, subargs []string, _ io.Read
 	insecure := fs.Bool("insecure", false, "acknowledge --auth none")
 	var allowHosts hostList
 	fs.Var(&allowHosts, "allow-host", "a Host besides loopback the HTTP server answers to (repeatable, or a comma list)")
-	var untilReplaced pathList
+	var untilReplaced repeated
 	fs.Var(&untilReplaced, "until-replaced", "with --http: stop once the program at PATH is replaced or removed (repeatable)")
 	chars := fs.Int("chars", envInt("WEALTHDB_MCP_CHARS", defaultMCPChars), "default characters per result")
 	memLimit := fs.String("memory-limit", "2GB", "DuckDB memory_limit per open")
@@ -467,8 +467,9 @@ refused without --insecure. Requests must come with a loopback Host
 
 --until-replaced PATH stops the HTTP server once the program at PATH
 has been replaced or removed, by an upgrade or a build, so that a
-service manager starts the new one. 'wealthdb mcp' passes the engine and the command
-it was started by when launchd or systemd runs the server.
+service manager starts the new one. 'wealthdb mcp' passes the engine
+and the command it was started by when launchd or systemd runs the
+server.
 
 Flags:
   --stdio               serve one session on stdin/stdout

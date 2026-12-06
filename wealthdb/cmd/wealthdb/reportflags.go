@@ -19,17 +19,8 @@ import (
 type reportFlags struct {
 	format, cols, currency *string
 	privacy                *bool
-	filters                conditionFlags
-}
-
-// conditionFlags are the -F conditions, one per flag, in order.
-type conditionFlags []string
-
-func (c *conditionFlags) String() string { return strings.Join(*c, " · ") }
-
-func (c *conditionFlags) Set(v string) error {
-	*c = append(*c, v)
-	return nil
+	// filters are the -F conditions, one per flag, in order.
+	filters repeated
 }
 
 // currencyFlags are the spellings of the output currency flag, the one

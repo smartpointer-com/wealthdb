@@ -187,6 +187,17 @@ func parseGlobal(args []string, errOut io.Writer) (globalFlags, []string, error)
 	return g, fs.Args(), nil
 }
 
+// repeated is a flag that may be given more than once: each value, in
+// order.
+type repeated []string
+
+func (r *repeated) String() string { return strings.Join(*r, ",") }
+
+func (r *repeated) Set(v string) error {
+	*r = append(*r, v)
+	return nil
+}
+
 // parseFlags parses a subcommand's args into fs, the one way every
 // subcommand reads its flags. Flags may follow positionals (see
 // reorderFlagsFirst), and a fused -C delta is split first. On -h it

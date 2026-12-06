@@ -39,9 +39,10 @@ func (l *Loader) Reset(ctx context.Context, sourceID string) error {
 
 // deleteSource deletes the source's rows from gold.SourceTables, every
 // per-source table, in delete order; its classes say what rebuilds each.
-// keepStores keeps the model verdicts (gold.ClassStore), which nothing
-// regenerates. A reset always keeps:
-//   - the verdict stores (spend_merchant_categories,
+// keepStores keeps the source's symbol_resolutions (gold.ClassStore),
+// a model's verdicts that nothing regenerates; a plain reset drops
+// them. Neither touches what is not in SourceTables:
+//   - the two global verdict stores (spend_merchant_categories,
 //     income_payer_categories): keyed by signature, not by source,
 //     and paid for;
 //   - the config stamps (the three account scopes, the cashflow

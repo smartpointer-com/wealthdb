@@ -30,8 +30,8 @@ func accountKindFor(accountType string) canonical.AccountKind {
 	return canonical.AccountKindOther
 }
 
-// fundTaxonomy is the 2-D taxonomy pair (exposure, vehicle) of each kind
-// of fund the bank names (docs/TAXONOMY.md).
+// fundTaxonomy is the exposure of each kind of fund the bank names;
+// every one is a fund (taxonomyFor, docs/TAXONOMY.md).
 var fundTaxonomy = map[string]canonical.AssetClass{
 	"Equity fund":   canonical.AssetClassPublicEquity,
 	"Bond fund":     canonical.AssetClassFixedIncome,

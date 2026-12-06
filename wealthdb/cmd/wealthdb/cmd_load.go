@@ -100,8 +100,8 @@ See docs/DESIGN.md §8 for the load semantics.`)
 // a source gold has never loaded (registered are the ones it has), none
 // of whose silver files exists, and a subsource of such a source whose
 // file does not exist. Each gets a line that names the command
-// collecting it, for the config the run read. A source named alone (single) with no data at all is an
-// error.
+// collecting it, for the config the run read. A source named alone
+// (single) with no data at all is an error.
 //
 // A source gold HAS loaded keeps every feed: a file of it that is
 // missing is an error, never data that is not there yet, because gold
@@ -243,9 +243,9 @@ type loadRun struct {
 	// report could have read them. Only then is the first stamp of the
 	// cash flow boundary news (printCashflowSummary).
 	priorTransactions bool
-	// firstData: a source loaded for the first time and brought
-	// holdings, so the run ends by naming the first report (finish).
-	// A pointer: the run is passed by value.
+	// firstData: a load brought a source's first rows, and the source
+	// holds accounts (holdsAccounts), so the run ends by naming the
+	// first report (finish). A pointer: the run is passed by value.
 	firstData *bool
 }
 
@@ -336,12 +336,22 @@ func (r loadRun) sources(ctx context.Context, ld *loader.Loader, specs []loader.
 			fmt.Fprintf(r.stdout, "%s: %s: loaded afresh, once, for this version of wealthdb: %s\n", r.verb, spec.ID, why)
 		}
 		r.printResult(res, reset)
-		// Not a source an upgrade loads afresh: its data was there.
-		if !reset && why == "" && res.ChangeNumberBefore < 0 && res.SnapshotsLoaded > 0 {
+		// Only a load: a reload rebuilds what was there. Not a source an
+		// upgrade loads afresh: its data was there too.
+		if r.verb == "load" && why == "" && res.ChangeNumberBefore < 0 && res.SnapshotsLoaded > 0 && holdsAccounts(spec) {
 			*r.firstData = true
 		}
 	}
 	return firstErr
+}
+
+// holdsAccounts says the source's rows can hold accounts: its collector
+// is not one of market and reference data, whose rows are rates and
+// fund data. The practice bank's accounts count, and so do those of a
+// kind no collector writes (the demo's).
+func holdsAccounts(spec loader.SourceSpec) bool {
+	c, ok := silver.CollectorOf(spec.Kind, "", spec.Path)
+	return !ok || c.Group != silver.GroupMarketData
 }
 
 // loadLocked loads one source, after a reset when reset is set, with

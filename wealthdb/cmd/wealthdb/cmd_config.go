@@ -133,11 +133,16 @@ WEALTHDB_DATA_ROOT, else $XDG_DATA_HOME/wealthdb, else
 			},
 			TestModel: func(m config.ModelConfig) (string, error) { return testModel(ctx, m) },
 			Collect:   hostCollect(kind, g.ConfigPath, stdin, stdout, stderr),
-			Report: func() error {
-				return routeReport(holdingsFamily)(ctx, g, []string{"global"}, stdin, stdout, stdout)
-			},
+			Report:    func() error { return setupReport(ctx, g, stdin, stdout) },
 		},
 	})
+}
+
+// setupReport is the setup's first report (wizard.Actions.Report): each
+// account and what it is worth, the report a first `load -a` names
+// (firstReport).
+func setupReport(ctx context.Context, g globalFlags, stdin io.Reader, stdout io.Writer) error {
+	return routeReport(holdingsFamily)(ctx, g, []string{"accounts"}, stdin, stdout, stdout)
 }
 
 // hostCollect is the setup's Collect action (wizard.Actions.Collect): a
