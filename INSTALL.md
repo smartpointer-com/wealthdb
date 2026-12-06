@@ -153,7 +153,7 @@ below is one step, and the comments say what it does:
 wealthdb config                   # pick the currency and the banks; each answer is saved at once
 wealthdb init                     # create the gold database
 wealthdb collect viac login       # the collect commands the setup names, here for VIAC
-wealthdb collect viac download    # fetch the raw data (bronze)
+wealthdb collect viac download --lookback all    # fetch the whole history (bronze)
 wealthdb collect viac load        # parse it into the source's database (silver)
 wealthdb load -a                  # consolidate every source (gold)
 wealthdb holdings accounts        # the first report
@@ -277,8 +277,7 @@ the flags all collectors share, and
 
 - With Homebrew: `brew upgrade wealthdb`. If Homebrew warns that the
   tap `smartpointer-com/tap` is not trusted, run
-  `brew trust smartpointer-com/tap` once. Homebrew asks this for every
-  tap that is not its own.
+  `brew trust smartpointer-com/tap` once.
 - On Ubuntu: download the new release's package and install it the
   same way as the first one.
 - From a checkout: `git pull && make all`.

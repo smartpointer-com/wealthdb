@@ -338,7 +338,7 @@ Then, whichever way it was installed:
 wealthdb config                   # pick the currency and the banks; each answer is saved at once
 wealthdb init                     # create the gold database
 wealthdb collect viac login       # the collect commands the setup names, here for VIAC
-wealthdb collect viac download    # fetch the raw data (bronze)
+wealthdb collect viac download --lookback all    # fetch the whole history (bronze)
 wealthdb collect viac load        # parse it into the source's database (silver)
 wealthdb load -a                  # consolidate every source (gold)
 wealthdb holdings accounts        # the first report
@@ -352,9 +352,8 @@ of the config, loads it and refreshes the dashboards in one go.
 Credentials go in `~/.secrets/<source>.env`, and the data lands under
 `~/.local/share/wealthdb`.
 
-The setup's list ends with a practice bank, to try all of this without
-a real bank. Its data is invented, and its commands start with
-`wealthdb collect practice login`.
+To try this without a real bank, pick the practice bank at the end of
+the setup's list ([INSTALL.md](INSTALL.md#the-first-run)).
 
 The yield report and the income projection run with no setup of their
 own. A `yield` block in the config adds the benchmark curves and the

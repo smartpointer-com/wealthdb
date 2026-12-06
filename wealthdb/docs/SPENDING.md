@@ -1242,13 +1242,12 @@ translate *means*:
   placed under a movement, is the row the model tier exists for.
   Translating one would lose the row to a bucket. Counting it would
   inflate the drift signal with a value there is nothing to review.
-- A **booking-type** vocabulary (`ubs`, and the demo source
-  `synthetic`) names how each entry was booked, in whichever spelling
-  the era used: the statement PDF's `E-BANKING PAYMENT ORDER`, the
-  MT940 feed's `NTRF`, the web export's `e-banking payment order`. Most
-  values name a payment rail, and a rail says nothing about what the
-  money bought. So only the types whose meaning is the movement itself
-  translate:
+- A **booking-type** vocabulary (`ubs`) names how each entry was
+  booked, in whichever spelling the era used: the statement PDF's
+  `E-BANKING PAYMENT ORDER`, the MT940 feed's `NTRF`, the web
+  export's `e-banking payment order`. Most values name a payment rail,
+  and a rail says nothing about what the money bought. So only the
+  types whose meaning is the movement itself translate:
 
   - the bank's fee and charge types to `BANK_FEES_*`;
   - ATM and Bancomat withdrawals to `cash_withdrawal`;
@@ -1261,6 +1260,11 @@ translate *means*:
   counted. The shape is a flag on the map (`categorical`), so a bank's
   payment orders can never drown the canary a card issuer's drift is
   meant to trip.
+- An **invented** vocabulary is not categorical either. The demo source
+  `synthetic` writes the taxonomy's own values, and the practice bank
+  `practice` writes a category list of its own. Their data is invented,
+  so each value is the verdict on its row. A value the map does not
+  hold is not drift: it is not a provider's vocabulary moving.
 
 The UBS **card** vocabulary is the categorical one: ISO 18245 merchant
 category descriptions in UBS's own spelling, typos and airline names

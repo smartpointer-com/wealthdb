@@ -325,6 +325,17 @@ others and exits 1 (§9).
 rate to the config's currency, when it applies (§10.6). A single
 `load <id>` does not print it.
 
+A `load -a` that brings a source's first holdings ends by naming the
+first report to run, `holdings accounts`, and `help`, which lists the
+others. These name no report:
+
+- a later load;
+- a `load <id>`;
+- a `reload`, `-a` or not;
+- a source that loads afresh after an upgrade (`loader.Reloads`);
+- a first load of market data alone (fred, ecb, curves, refdata),
+  which brings no holdings.
+
 ### 4.5 `wealthdb reset <id> | -a`
 
 Deletes all rows owned by the given `silver_source_id` from every
