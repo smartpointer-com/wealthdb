@@ -232,7 +232,7 @@ def test_a_statement_that_cannot_be_read_is_tried_again(tmp_path):
 
     def unreadable(path, *, sha256):
         if Path(path).stem == "doc-0002":
-            raise ValueError("a stream pypdf cannot decode")
+            raise load.UnreadablePdf("ValueError: a stream pypdf cannot decode")
         return read_statement(path, sha256=sha256)
 
     with mock.patch.object(load, "parse_portfolio_performance", unreadable):
@@ -244,6 +244,28 @@ def test_a_statement_that_cannot_be_read_is_tried_again(tmp_path):
         assert load.main(argv(db, bronze)) == 0
     assert parse.call_count == 1
     assert [r[0] for r in _statement_rows(db)] == ["pp:doc-0001", "pp:doc-0002"]
+
+
+def test_a_number_the_parser_cannot_read_is_recorded_with_no_rows(tmp_path):
+    # A ValueError from the parse is a refusal like any other: recorded,
+    # and read again only by a new generation, not on every load.
+    bronze = tmp_path / "bronze"
+    _two_statements(bronze)
+    db = tmp_path / "swissquote.db"
+
+    def bad_number(path, *, sha256):
+        if Path(path).stem == "doc-0002":
+            raise ValueError("could not convert string to float: 'n/a'")
+        return read_statement(path, sha256=sha256)
+
+    with mock.patch.object(load, "parse_portfolio_performance", bad_number):
+        assert load.main(argv(db, bronze)) == 0
+    assert [r[0] for r in _statement_rows(db)] == ["pp:doc-0001"]
+    assert sorted(r[2] for r in _derived(db)) == [0, 1]
+    with mock.patch.object(load, "parse_portfolio_performance",
+                           wraps=read_statement) as parse:
+        assert load.main(argv(db, bronze)) == 0
+    assert parse.call_count == 0
 
 
 def test_a_load_sweeps_the_extractions_no_extractor_reads(tmp_path):
@@ -384,3 +406,24 @@ def test_a_forced_load_reads_the_statements_from_the_cache(
     assert sorted(reads, key=repr) == sorted(
         [(doc, kw) for doc in ("doc-0001", "doc-0002") for kw in ({}, layout)],
         key=repr)
+
+
+def test_an_extraction_failure_is_unreadable_and_a_parse_failure_is_not(
+        tmp_path, monkeypatch):
+    pdf = tmp_path / "statement.pdf"
+    pdf.write_bytes(b"%PDF- synthetic")
+
+    def broken_extract(*_args):
+        raise ValueError("a stream pypdf cannot decode")
+
+    monkeypatch.setattr(load.extract, "cached", broken_extract)
+    with pytest.raises(load.UnreadablePdf, match="ValueError: a stream"):
+        _parse_for_real(pdf, sha256="0" * 64)
+
+    def bad_number(*_args, **_kwargs):
+        raise ValueError("could not convert string to float: 'n/a'")
+
+    monkeypatch.setattr(load.extract, "cached", lambda *_args: "text")
+    monkeypatch.setattr(load.pp_parser, "parse", bad_number)
+    with pytest.raises(ValueError, match="could not convert"):
+        _parse_for_real(pdf, sha256="0" * 64)

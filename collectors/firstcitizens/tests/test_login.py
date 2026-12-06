@@ -187,7 +187,7 @@ def front_half(monkeypatch, tmp_path):
 
 def test_a_prefilled_form_is_submitted(front_half):
     run, submits = front_half
-    assert run(creds=True) is True
+    assert run(creds=True) == login.PREFILLED
     assert len(submits) == 1
 
 
@@ -195,21 +195,21 @@ def test_no_credentials_is_not_submitted(front_half):
     # A blank submit counts as a failed sign-in: login, download and
     # --check stop here instead.
     run, submits = front_half
-    assert run() is False
+    assert run() is None
     assert submits == []
 
 
 def test_a_form_that_did_not_prefill_is_not_submitted(front_half):
     run, submits = front_half
-    assert run(creds=True, prefills=False) is False
+    assert run(creds=True, prefills=False) is None
     assert submits == []
 
 
 def test_vnc_login_leaves_sign_in_to_the_person(front_half):
     # vnc-login waits for the outcome without clicking Sign In itself.
     run, submits = front_half
-    assert run(by_hand=True) is True
-    assert run(by_hand=True, creds=True, prefills=False) is True
+    assert run(by_hand=True) == login.BY_HAND
+    assert run(by_hand=True, creds=True, prefills=False) == login.BY_HAND
     assert submits == []
 
 
@@ -384,12 +384,13 @@ def check(monkeypatch):
                 raise launch_error
             yield _CheckContext(), _StubPage()
 
-        def outcome(_context, _page, watch):
+        def outcome(_context, _page, watch, **_kwargs):
             watch.status = status
             return state
         monkeypatch.setattr(login, "camoufox", browser)
-        monkeypatch.setattr(login, "_reveal_prefill_submit",
-                            lambda _page, _args: submitted)
+        monkeypatch.setattr(
+            login, "_reveal_prefill_submit",
+            lambda _page, _args: login.PREFILLED if submitted else None)
         monkeypatch.setattr(login, "_await_outcome", outcome)
         return login.run_check(login.parse_args(["--check"]))
     return run
@@ -456,11 +457,83 @@ def test_a_logon_with_no_answer_yet_keeps_waiting(monkeypatch):
     assert page.pumps > 0
 
 
-def test_sign_in_stops_at_a_refusal(monkeypatch, caplog):
+def test_a_hand_typed_refusal_keeps_the_wait(monkeypatch):
+    # A person at the VNC display corrects the entry in the bank's form and
+    # submits again; the poll waits for that next answer.
+    page = _NoOutcomePage()
     watch = login._LogonWatch()
     watch.status = 401
-    monkeypatch.setattr(login, "_await_outcome", lambda _c, _p, _w: "refused")
+    monkeypatch.setattr(login, "OUTCOME_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(login, "_authed_cheap", lambda _p, _w: False)
+    monkeypatch.setattr(login, "_is_mfa", lambda _p, _w: False)
+    monkeypatch.setattr(login, "pump", lambda p: setattr(p, "pumps", p.pumps + 1))
+    assert login._await_outcome(None, page, watch,
+                                stop_on_refusal=False) is None
+    assert page.pumps > 0
+
+
+def _stub_outcome(monkeypatch, state):
+    """authenticate's poll replaced by one that returns `state`, recording
+    whether it was asked to stop at a refusal."""
+    asked = {}
+
+    def outcome(_context, _page, _watch, *, stop_on_refusal=True):
+        asked["stop_on_refusal"] = stop_on_refusal
+        return state
+    monkeypatch.setattr(login, "_await_outcome", outcome)
+    return asked
+
+
+def test_a_prefilled_sign_in_stops_at_a_refusal(monkeypatch, caplog):
+    watch = login._LogonWatch()
+    watch.status = 401
+    asked = _stub_outcome(monkeypatch, "refused")
     with caplog.at_level("ERROR"):
         assert login.authenticate(None, _StubPage(), watch,
-                                  two_factor=login.TWOFACTOR_CLI, args=None) is False
+                                  two_factor=login.TWOFACTOR_CLI, args=None,
+                                  prefilled=True) is False
+    assert asked == {"stop_on_refusal": True}
     assert "refused the sign-in (HTTP 401)" in caplog.text
+    assert f"Check {login.USER_ENV} and {login.PASS_ENV}" in caplog.text
+
+
+def test_a_hand_typed_sign_in_does_not_blame_the_env_file(monkeypatch,
+                                                          caplog):
+    # Nothing came from the env file, and the person had the whole wait to
+    # correct the entry; the last refusal is what is said.
+    watch = login._LogonWatch()
+    watch.status = 403
+    asked = _stub_outcome(monkeypatch, None)
+    with caplog.at_level("ERROR"):
+        assert login.authenticate(None, _StubPage(), watch,
+                                  two_factor=login.TWOFACTOR_VNC, args=None,
+                                  prefilled=False) is False
+    assert asked == {"stop_on_refusal": False}
+    assert "refused the sign-in (HTTP 403)" in caplog.text
+    assert "env file" not in caplog.text
+
+
+@pytest.mark.parametrize("body,expected", [
+    (None, "HTTP 401"),
+    ({}, "HTTP 401"),
+    ({"message": "Synthetic refusal text."},
+     "HTTP 401: Synthetic refusal text."),
+    ({"data": {"errorMessage": "Synthetic refusal text."}},
+     "HTTP 401: Synthetic refusal text."),
+    ({"errors": [{"message": "Synthetic refusal text."}]},
+     "HTTP 401: Synthetic refusal text."),
+    ({"message": "   "}, "HTTP 401"),
+], ids=["no body", "empty", "top level", "in data", "in errors", "blank"])
+def test_a_refusal_carries_the_banks_own_message(body, expected):
+    watch = login._LogonWatch()
+    watch.status = 401
+    watch.body = body
+    assert watch.refusal() == expected
+
+
+def test_the_check_names_the_env_file_at_a_refusal(check, caplog):
+    with caplog.at_level("INFO"):
+        assert check(state="refused", status=401) == cli.EXIT_FAILED
+    assert "REFUSED (HTTP 401)" in caplog.text
+    assert "env file" in caplog.text
+    assert "run login" not in caplog.text

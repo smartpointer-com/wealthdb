@@ -88,22 +88,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
-# How long a download waits for the portal, in seconds. The portal builds
-# the answer on request, and one that holds the whole history can take
-# minutes before its first byte.
-DOWNLOAD_TIMEOUT = 300
-
 # Stands in for callers with no run dir to write into: the `--check`
 # probe, which writes nothing. A disabled trace swallows every record().
 _NO_TRACE = debugcap.HttpTrace(None, log=log, enabled=False)
-
-
-def fetch(url: str, timeout: int = 120, *,
-          trace: debugcap.HttpTrace = _NO_TRACE) -> bytes:
-    """GET one URL of the portal and return its body, through
-    debugcap.traced_get."""
-    return debugcap.traced_get(url, user_agent=USER_AGENT, timeout=timeout,
-                               trace=trace)
 
 
 def ecb_url(currencies: list[str], **params: str) -> str:
@@ -132,8 +119,10 @@ def check() -> int:
     answer, an HTTP error, or an answer of another shape. The portal has
     no key to refuse, so a failure never means dead. Writes nothing."""
     try:
-        answer = parse(fetch(ecb_url(["USD"], lastNObservations="1"),
-                             timeout=30).decode("utf-8"))
+        body = debugcap.traced_get(
+            ecb_url(["USD"], lastNObservations="1"), user_agent=USER_AGENT,
+            timeout=30, trace=_NO_TRACE)
+        answer = parse(body.decode("utf-8"))
         if not answer:
             raise ValueError("answered no observation")
         key, obs = next(iter(answer.items()))
@@ -186,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     rc = total = 0
     try:
         body = ecbdata.get(url, user_agent=USER_AGENT,
-                           timeout=DOWNLOAD_TIMEOUT, trace=trace)
+                           timeout=ecbdata.DOWNLOAD_TIMEOUT, trace=trace)
         answer = parse(body.decode("utf-8"))
     except urllib.error.HTTPError as e:
         text = (e.read() or b"")[:200].decode("utf-8", "replace")

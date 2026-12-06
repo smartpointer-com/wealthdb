@@ -1,13 +1,14 @@
 """Unit tests for login.py: the flags, the event watch (the bearer from the
-API hosts only, the token answer from a POST only, the workflow screen,
-the challenge answer), the in-page reads and the document link and their
+API hosts only, the token answer from a POST only, a refusal without a
+JSON body, the workflow screen, the challenge answer), the in-page reads and the document link and their
 host gates, the probe, and the sign-in against a stub of the app: a
 stored session reused, one the probe could not check probed again before
 the form, a stale one refused, no read while the challenge is open, no
 terminal, dry runs, the SMS code with a refusal, a retry and a dropped
 answer, a token the probe never confirms, a check not driven here, the
-page's refusal, and a form that never shows. And `login --check`, where
-the sign-in form decides. Synthetic values only."""
+page's refusal, and a form that never shows. And the verbs' exit codes:
+`login --check`, where the sign-in form decides, and the fetch, whole,
+short, ended mid-run or failed. Synthetic values only."""
 from __future__ import annotations
 
 import contextlib
@@ -21,9 +22,7 @@ import pytest
 
 import login
 import robinhood as rh
-
-USERNAME = "parent@example.com"
-PASSWORD = "example-password"
+from synth import PASSWORD, USERNAME
 GOOD = "good-token"
 STALE = "stale-token"
 CODE = "123456"
@@ -84,6 +83,17 @@ def test_the_challenge_403_is_not_a_refusal_but_a_400_is():
     assert watch.error is None
     watch._on_response(Resp(TOKEN_URL, 400, {"detail": "Bad credentials."}))
     assert watch.error == "Bad credentials."
+
+
+@pytest.mark.parametrize("status, error", [
+    (429, "HTTP 429"), (502, "HTTP 502"),
+    # The challenge's own status: the challenge screen tells.
+    (403, None),
+])
+def test_a_token_answer_without_json_is_a_refusal_by_its_status(status, error):
+    watch = login.Watch()
+    watch._on_response(Resp(TOKEN_URL, status, None))
+    assert watch.error == error and watch.token is None
 
 
 def test_watch_records_the_workflow_screen_and_the_challenge_answer():
@@ -535,6 +545,66 @@ def test_check_reports_the_form_over_the_probe(tmp_path, browser, signed_in,
     browser.signs_out = signs_out
     assert login.run_check(SimpleNamespace(profile_dir=tmp_path)) == verdict
     assert browser.submits == []
+
+
+def test_check_without_a_form_or_a_session_is_no_verdict(tmp_path, browser,
+                                                        fast, caplog):
+    browser.form = False
+    assert login.run_check(SimpleNamespace(profile_dir=tmp_path)) == 3
+    assert "neither a session nor the sign-in form" in caplog.text
+
+
+def test_check_whose_browser_fails_is_no_verdict(tmp_path, monkeypatch,
+                                                 caplog):
+    @contextlib.contextmanager
+    def camoufox(profile_dir, fresh=False):
+        raise RuntimeError("no display")
+        yield
+
+    monkeypatch.setattr(login, "camoufox", camoufox)
+    assert login.run_check(SimpleNamespace(profile_dir=tmp_path)) == 3
+    assert "could not run (RuntimeError: no display)" in caplog.text
+
+
+def _fetch(tmp_path, browser, monkeypatch, walk) -> int:
+    """A download on a live session, with `walk` in place of the fetch."""
+    browser.stored = json.dumps({"access_token": GOOD})
+    browser.good = {GOOD}
+    monkeypatch.setattr(login.sys, "stdin",
+                        SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr(login.download, "walk", walk)
+    return login.main(["--bronze-dir", str(tmp_path),
+                       "--env-file", str(tmp_path / "none.env"),
+                       "--profile-dir", str(tmp_path / "profile")])
+
+
+@pytest.mark.parametrize("short, code", [(False, 0), (True, 4)],
+                         ids=["whole", "short"])
+def test_a_fetch_exits_by_whether_it_came_back_short(
+        tmp_path, browser, monkeypatch, caplog, short, code):
+    def walk(api, bronze_dir, **kw):
+        assert api.token == GOOD
+        return {"run_dir": str(bronze_dir / "run"), "short": short}
+
+    caplog.set_level(logging.INFO)
+    assert _fetch(tmp_path, browser, monkeypatch, walk) == code
+    assert "fetch done" in caplog.text
+    assert ("came back short" in caplog.text) is short
+    assert browser.submits == []
+
+
+@pytest.mark.parametrize("raised, text", [
+    (rh.BearerEnded("HTTP 401"), "ended the session mid-run"),
+    (RuntimeError("could not read the account list (HTTP 500)"),
+     "the run failed: RuntimeError: could not read the account list"),
+], ids=["bearer-ended", "error"])
+def test_a_fetch_that_cannot_finish_exits_1(tmp_path, browser, monkeypatch,
+                                            caplog, raised, text):
+    def walk(api, bronze_dir, **kw):
+        raise raised
+
+    assert _fetch(tmp_path, browser, monkeypatch, walk) == 1
+    assert text in caplog.text and "fetch done" not in caplog.text
 
 
 def test_a_dry_run_at_a_terminal_exits_6_and_says_why(tmp_path, browser,

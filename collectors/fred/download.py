@@ -48,11 +48,11 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from collectorkit import bronze, cli, debugcap, envfile
+from collector import SPEC
 
 # The loader owns the manifest contract and the dated-observation filter.
 # The downloader writes each entry from the same field names and counts
 # with the same function, so the manifest and silver's rows cannot drift.
-from collector import SPEC
 from load import FX_MEANING, RATE_MEANING, dated_observations
 
 log = logging.getLogger("fred.download")

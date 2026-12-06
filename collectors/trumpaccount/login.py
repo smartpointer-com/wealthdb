@@ -160,16 +160,31 @@ class Watch:
                 if headers.get(name):
                     self.headers[name] = headers[name]
 
+    def _on_token_answer(self, response) -> None:
+        """A 200 offers its token. The 403 that opens the challenge carries
+        a workflow; a 403 whose body cannot be read is left to the
+        challenge screen. Any other answer is a refusal, in its own words,
+        or its status when its body is not JSON (a rate-limit page, an
+        edge error)."""
+        status = response.status
+        if status == 200:
+            self.offer(rh.token_from_answer(response.json()))
+            return
+        try:
+            body = response.json()
+        except Exception:
+            if status != 403:
+                self.error = f"HTTP {status}"
+            return
+        if status != 403 or "verification_workflow" not in body:
+            self.error = rh.signin_error(body) or f"HTTP {status}"
+
     def _on_response(self, response):
         with contextlib.suppress(Exception):
             method = response.request.method
             path = urlsplit(response.url).path
             if method == "POST" and path == rh.TOKEN_PATH:
-                body = response.json()
-                if response.status == 200:
-                    self.offer(rh.token_from_answer(body))
-                elif response.status != 403 or "verification_workflow" not in body:
-                    self.error = rh.signin_error(body) or f"HTTP {response.status}"
+                self._on_token_answer(response)
             elif method == "PATCH" and path.startswith(rh.WORKFLOW_PATH):
                 screen, challenge = rh.workflow_screen(response.json())
                 if screen is not None:

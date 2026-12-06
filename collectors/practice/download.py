@@ -32,7 +32,7 @@ ended, it stops with exit status 6 and names the sign-in.
 writes nothing.
 
 Usage:
-    download.py --bronze-dir DIR [--state-path PATH] [--currency CODE]
+    download.py --bronze-dir DIR --state-path PATH [--currency CODE]
                 [--lookback PRESET|YYYY-MM-DD] [--today YYYY-MM-DD]
                 [--dry-run]
 """
@@ -55,8 +55,6 @@ import bank
 import login
 
 log = logging.getLogger("practice.download")
-
-DEFAULT_STATE_PATH = Path("/secrets/practice-state.json")
 
 CURRENCY_ENV = "PRACTICE_CURRENCY"
 DEFAULT_CURRENCY = "USD"
@@ -161,8 +159,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--bronze-dir", type=Path, required=True,
                    help="Where the run dir is written.")
     p.add_argument(
-        "--state-path", default=DEFAULT_STATE_PATH, type=Path,
-        help=f"The session `login` saved. Default: {DEFAULT_STATE_PATH}.",
+        "--state-path", required=True, type=Path,
+        help="The session `login` saved.",
     )
     p.add_argument(
         "--currency", type=currency_code, default=None, metavar="CODE",
@@ -191,8 +189,7 @@ def run(args: argparse.Namespace, *, now: datetime | None = None,
     now = now or datetime.now(timezone.utc)
     if not login.session_alive(args.state_path, now):
         log.error("no live session at %s. Sign in first: %s practice login",
-                  args.state_path,
-                  os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"))
+                  args.state_path, login.collect_command())
         return cli.EXIT_NEEDS_PERSON
 
     today = args.today or now.date()
@@ -229,10 +226,10 @@ def run(args: argparse.Namespace, *, now: datetime | None = None,
         "since": statement.since.isoformat(),
         "as_of": statement.as_of.isoformat(),
         "currency": currency,
+        "counts": counts,
     })
     for name, data in files.items():
         out.write_bytes(name, data)
-    out.update(counts=counts)
     out.finish()
     log.info("wrote %s: %s", out.dir, summary)
     return cli.EXIT_OK

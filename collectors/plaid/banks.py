@@ -81,7 +81,7 @@ def state(data_dir: Path, name: str) -> str:
     tree = data_dir / name
     runs = [r for r in bronze.iter_run_dirs(tree)
             if (bronze.read_manifest(r / trees.RUN_FILE) or {}).get("status")
-            == trees.COMPLETE]
+            == bronze.COMPLETE_STATUS]
     if not runs:
         return "not downloaded yet"
     newest = runs[-1]

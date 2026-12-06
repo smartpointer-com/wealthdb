@@ -14,10 +14,7 @@ from collectorkit import cli
 
 import bank
 import download
-from conftest import NOW
-
-RUN = "20260310T090000Z"
-LATER = "20260313T090000Z"
+from conftest import LATER, NOW, RUN
 
 
 def _rows(run_dir, name):
@@ -147,7 +144,7 @@ def test_the_flag_names_the_first_currency_ahead_of_the_environment(
         "currency"] == "EUR"
 
 
-def test_an_unfinished_run_decides_no_currency(fetch, monkeypatch):
+def test_an_unfinished_run_decides_no_currency(fetch):
     crashed = fetch.bronze / "20260301T000000Z"
     crashed.mkdir()
     (crashed / "run.json").write_text(
@@ -164,7 +161,8 @@ def test_a_currency_that_is_no_code_is_passed_over(fetch, monkeypatch, caplog):
         "currency"] == "USD"
     assert download.CURRENCY_ENV in caplog.text
     with pytest.raises(SystemExit):
-        download.parse_args(["--bronze-dir", "x", "--currency", "dollars"])
+        download.parse_args(["--bronze-dir", "x", "--state-path", "y",
+                             "--currency", "dollars"])
 
 
 def test_a_day_before_the_banks_first_is_a_usage_error(fetch):

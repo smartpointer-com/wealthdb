@@ -34,11 +34,11 @@ first download decides the currency, and later downloads keep it.
 
 ## Signing in
 
-Any username and any password work. Nobody has an account at the
-practice bank, so make them up.
+Any username works, and any password but one. Nobody has an account at
+the practice bank, so make them up.
 
-One password is refused: `wrong-password`. Use it to see what a refused
-sign-in looks like. To sign in after that, change `PRACTICE_PASSWORD`
+The bank refuses one password: `wrong-password`. Use it to practise a
+refused sign-in. To sign in after that, change `PRACTICE_PASSWORD`
 in `practice.env` in the secrets folder, then run the login again.
 
 A real bank sends a one-time code to a phone. The practice bank shows

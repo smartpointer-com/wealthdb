@@ -316,6 +316,27 @@ def trump_accounts(rows: list[dict]) -> list[dict]:
             and r["account_number"]]
 
 
+def row_account(row: dict) -> str | None:
+    """The account a listing row names: its `account_number`, else the last
+    path segment of its `account` resource URL. None when it names none.
+    The download keeps an account's rows by it, and the loader checks
+    them by it."""
+    number = row.get("account_number")
+    if isinstance(number, str) and number:
+        return number
+    url = row.get("account")
+    if isinstance(url, str):
+        segments = [s for s in urlsplit(url).path.split("/") if s]
+        if segments:
+            return segments[-1]
+    return None
+
+
+def own_rows(rows: list[dict], account_number: str) -> list[dict]:
+    """The rows of a listing that name `account_number`, or no account."""
+    return [r for r in rows if row_account(r) in (None, account_number)]
+
+
 def account_transfers(rows: list[dict], account_number: str) -> list[dict]:
     """The transfers that name `account_number` on either side (§D)."""
     return [r for r in rows
@@ -325,14 +346,12 @@ def account_transfers(rows: list[dict], account_number: str) -> list[dict]:
 
 def position_urls(orders: list[dict], account_number: str) -> list[str]:
     """The position resources the orders of `account_number` name, each
-    once, in order (§F). An order whose own `account_number` is another is
-    passed over. Raises ValueError for a position that is not this
-    account's resource: reading it, or leaving it out, would misstate what
-    the account holds."""
+    once, in order (§F). The orders are the account's own (`own_rows`).
+    Raises ValueError for a position that is not this account's resource:
+    reading it, or leaving it out, would misstate what the account
+    holds."""
     seen: list[str] = []
     for order in orders:
-        if order.get("account_number") not in (None, account_number):
-            continue
         url = order.get("position")
         if not url:
             continue

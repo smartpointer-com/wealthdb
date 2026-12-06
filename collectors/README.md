@@ -82,10 +82,11 @@ collector's load and `wealthdb load -a`. Next, the collectors whose
 download reads gold (refdata, for the wanted list) download and load,
 and `wealthdb load -a` runs again. Then `wealthdb collect dedup` shares
 the identical files of each collector that loaded. Then the dashboards
-refresh when they are on and something loaded. Last, an MCP server that
-still runs an older engine, after an upgrade or a build, is restarted
-(`wealthdb mcp restart --if-outdated`). One collector's failure stops
-none of the others, and the summary says what happened to each.
+refresh when they are on and something loaded. Last, outside a dry run,
+an MCP server that still runs an older engine, after an upgrade or a
+build, is restarted (`wealthdb mcp restart --if-outdated`). One
+collector's failure stops none of the others, and the summary says what
+happened to each.
 
 A last list names each collector whose sign-in needs a person again,
 with the command to run at a terminal:
@@ -472,9 +473,10 @@ runs before each verb of `checks`, in both wrapper families:
   saves them in the env file, which only its owner can read, in a
   secrets folder only its owner can open. A secret does not show as it
   is typed, and Enter skips an optional variable. The file is written
-  after the last answer: Ctrl+C before that saves nothing, and the
-  check says so above the first question. Then the verb goes on. It asks only where every gap is a value to type (no key file
-  missing, no placeholder), for a collector of one env file. That file
+  after the last answer. So Ctrl+C before that saves nothing, and the
+  check says so above the first question. Then the verb goes on. It
+  asks only where every gap is a value to type (no key file missing,
+  no placeholder), for a collector of one env file. That file
   must be in the secrets folder. It must also be either not there yet,
   with no fallback file there either, or one the setup wrote: its
   first line is `# Written by the wealthdb setup.` A file a person
@@ -987,7 +989,9 @@ uniform convention:
   cookie, a query-string token or a sign-in form's password field by
   NAME — the only way to reach a value no caller could know — and every
   harness routes its `network.jsonl` headers, URLs and POST bodies
-  through them. A run holding no password, only a lifted session, builds
+  through them. A name matches in any case and with or without `-` or
+  `_` (`accessToken`, `access_token`, `Access-Token`). A run holding no
+  password, only a lifted session, builds
   its mask from the jar instead (`session_redactor()`, or `SessionMask`
   where the jar belongs to a persistent browser profile): that session is
   what such a run could leak, and an SPA prints it into the markup a

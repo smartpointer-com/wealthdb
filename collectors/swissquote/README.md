@@ -205,10 +205,13 @@ transaction, and already-loaded dumps are skipped.
     `pp_parser.py` reads it. `document_derivations` records each PDF
     parsed and the parser generation that parsed it. The generation is
     the fingerprint of `pp_parser.py` and the extraction keys. The keys
-    name the versions of pypdf, fontTools and Python. A load parses only
-    new PDFs. A change to any of these parses them all again. The
-    extracted text is cached, so a change to the parser alone extracts
-    nothing again.
+    name the versions of pypdf, fontTools and Python, and the
+    extractor's code. A load parses only new PDFs. A change to any of
+    these parses them all again. The extracted text is cached, so a
+    change to the parser alone extracts nothing again.
+  - A PDF the parser refuses is recorded with no rows, so only a new
+    generation reads it again. A PDF that pypdf cannot read is not
+    recorded, so the next load tries it again. Neither stops the load.
 - **Transactions** load per account and CSV as a span replace. The span
   runs from the CSV's first row to its last, not over the requested
   window, because an export can hold fewer days than requested. A reload

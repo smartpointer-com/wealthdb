@@ -11,10 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 import robinhood as rh
-
-ACCOUNT = "000000000001"
-OTHER = "000000000002"
-INSTRUMENT = "00000000-0000-4000-8000-000000000001"
+from synth import ACCOUNT, INSTRUMENT, OTHER
 
 
 def _query(url: str) -> dict:
@@ -237,10 +234,26 @@ def test_position_urls_and_instruments_once_each():
     assert rh.instrument_ids(orders) == [INSTRUMENT]
 
 
-def test_an_order_of_another_account_names_no_position():
-    pos = f"https://api.robinhood.com/positions/{OTHER}/{INSTRUMENT}/"
-    assert rh.position_urls([{"position": pos, "account_number": OTHER}],
-                            ACCOUNT) == []
+@pytest.mark.parametrize("row, account", [
+    ({"account_number": ACCOUNT}, ACCOUNT),
+    ({"account": f"https://api.robinhood.com/accounts/{OTHER}/"}, OTHER),
+    # The number decides over the URL.
+    ({"account_number": ACCOUNT,
+      "account": f"https://api.robinhood.com/accounts/{OTHER}/"}, ACCOUNT),
+    ({"account_number": "", "account": None}, None),
+    ({"account": "https://api.robinhood.com/"}, None),
+    ({}, None),
+])
+def test_row_account(row, account):
+    assert rh.row_account(row) == account
+
+
+def test_own_rows_leave_out_another_accounts():
+    rows = [{"id": "a", "account_number": ACCOUNT},
+            {"id": "b", "account": f"https://api.robinhood.com/accounts/{OTHER}/"},
+            {"id": "c"},
+            {"id": "d", "account_number": OTHER}]
+    assert [r["id"] for r in rh.own_rows(rows, ACCOUNT)] == ["a", "c"]
 
 
 @pytest.mark.parametrize("url", [

@@ -1,31 +1,38 @@
 """Unit tests for download.walk() against a fake data API: the run layout
 and its manifest, the 530A filter, paging by `next` and a `next` refused,
 the transfers kept and their contribution detail, the positions the
-orders name, the trade confirmations (listed per trade date, the
-presigned download), the gift feeds read to their first page only,
---dry-run, the listings and PDFs that make a run short, the account lists
-that fail a run, and a bearer refused mid-run. Synthetic values only."""
+orders name (a 404 left out), the rows of another account left out and
+the run's files loaded as written, the trade confirmations (listed per
+trade date, the presigned download), the gift feeds read to their first
+page only, --dry-run, the listings, positions and PDFs that make a run
+short and the page cap, the account lists that fail a run, and a bearer
+refused mid-run. Synthetic values only."""
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 import download
+import load
 import robinhood as rh
-
-ACCOUNT = "000000000001"
-OTHER = "000000000002"
-INSTRUMENT = "00000000-0000-4000-8000-000000000001"
+from synth import ACCOUNT, INSTRUMENT, OTHER
 POSITION = f"https://api.robinhood.com/positions/{ACCOUNT}/{INSTRUMENT}/"
+POSITION_PATH = urlsplit(POSITION).path
 LINK = "https://bucket.s3.amazonaws.com/doc.pdf?X-Amz-Signature=synthetic"
 PDF = b"%PDF-1.4 synthetic"
 
 
+def _account_url(number: str) -> str:
+    return f"https://api.robinhood.com/accounts/{number}/"
+
+
 def _order(n: int, day: str) -> dict:
-    return {"id": f"order-{n}", "position": POSITION,
+    return {"id": f"order-{n}", "account": _account_url(ACCOUNT),
+            "position": POSITION,
             "instrument_id": INSTRUMENT, "side": "buy", "state": "filled",
             "executions": [{"id": f"exec-{n}", "quantity": "0.10000000",
                             "price": "100.00", "trade_execution_date": day}]}
@@ -176,15 +183,64 @@ def test_a_position_off_the_accounts_own_is_never_read(tmp_path):
     assert elsewhere not in api.gets
 
 
-def test_an_order_of_another_account_names_no_position(tmp_path):
+@pytest.mark.parametrize("owner", [{"account_number": OTHER},
+                                   {"account": _account_url(OTHER)}],
+                         ids=["number", "url"])
+def test_an_order_of_another_account_is_left_out(tmp_path, owner):
     elsewhere = f"https://api.robinhood.com/positions/{OTHER}/{INSTRUMENT}/"
-    order = dict(_order(1, "2026-01-02"), position=elsewhere,
-                 account_number=OTHER)
-    api = FakeApi(answers={"/orders/": (200, {"next": None,
-                                              "results": [order]})})
+    foreign = dict(_order(9, "2026-01-09"), position=elsewhere, **owner)
+    api = FakeApi(answers={"/orders/": (200, {
+        "next": None, "results": [_order(1, "2026-01-02"), foreign]})})
+    summary, run = _walk(tmp_path, api)
+    assert [o["id"] for o in _json(run / ACCOUNT / "orders.json")] == ["order-1"]
+    assert summary["orders"] == 1 and not summary["short"]
+    assert elsewhere not in api.gets
+    # Its trade date asks for no confirmation.
+    assert not any("2026-01-09" in u for u in api.gets)
+
+
+def test_a_dividend_of_another_account_is_left_out(tmp_path):
+    api = FakeApi(answers={"/dividends/": (200, {"next": None, "results": [
+        {"id": "div-1", "account": _account_url(ACCOUNT)},
+        {"id": "div-2", "account": _account_url(OTHER)}]})})
+    summary, run = _walk(tmp_path, api)
+    assert [d["id"] for d in _json(run / ACCOUNT / "dividends.json")] == [
+        "div-1"]
+    assert summary["dividends"] == 1 and not summary["short"]
+
+
+def test_a_run_with_another_accounts_rows_served_loads(tmp_path):
+    # The loader refuses a file that holds another account's rows: the
+    # download leaves them out, so the run it writes loads.
+    foreign = dict(_order(9, "2026-01-09"), account=_account_url(OTHER))
+    api = FakeApi(answers={
+        "/orders/": (200, {"next": None,
+                           "results": [_order(1, "2026-01-02"), foreign]}),
+        "/dividends/": (200, {"next": None, "results": [
+            {"id": "div-2", "account": _account_url(OTHER)}]})})
+    _walk(tmp_path / "bronze", api)
+    db = tmp_path / "silver.db"
+    assert load.main(["--bronze-dir", str(tmp_path / "bronze"),
+                      "--silver-db", str(db)]) == 0
+    conn = sqlite3.connect(db)
+    assert [r[0] for r in conn.execute(
+        "SELECT order_external_id FROM orders")] == ["order-1"]
+    assert conn.execute("SELECT COUNT(*) FROM dividends").fetchone()[0] == 0
+
+
+def test_a_position_never_held_is_left_out(tmp_path):
+    api = FakeApi(answers={POSITION_PATH: (404, None)})
     summary, run = _walk(tmp_path, api)
     assert _json(run / ACCOUNT / "positions.json") == []
-    assert elsewhere not in api.gets and not summary["short"]
+    assert summary["positions"] == 0 and not summary["short"]
+
+
+def test_a_failed_position_makes_the_run_short(tmp_path):
+    api = FakeApi(answers={POSITION_PATH: (500, None)})
+    summary, run = _walk(tmp_path, api)
+    assert not (run / ACCOUNT / "positions.json").exists()
+    assert summary["short"] and summary["listings_failed"] == 1
+    assert (run / ACCOUNT / "orders.json").is_file()
 
 
 def test_transfers_are_the_accounts_with_their_contribution_detail(tmp_path):
@@ -276,6 +332,23 @@ def test_without_the_orders_no_positions_or_confirmations_are_written(tmp_path):
     for name in ("orders.json", "positions.json", "documents"):
         assert not (run / ACCOUNT / name).exists(), name
     assert (run / ACCOUNT / "dividends.json").is_file()
+
+
+def test_a_failed_confirmation_listing_writes_no_documents(tmp_path):
+    api = FakeApi(answers={"/documents/edocs_v2/custodial/": (500, None)})
+    summary, run = _walk(tmp_path, api)
+    assert not (run / ACCOUNT / "documents").exists()
+    assert summary["short"] and summary["listings_failed"] == 1
+    assert api.documents == [] and summary["documents"] == 0
+
+
+def test_a_listing_past_the_page_cap_makes_the_run_short(tmp_path,
+                                                         monkeypatch):
+    # The orders listing has two pages; every other listing has one.
+    monkeypatch.setattr(download, "MAX_PAGES", 1)
+    summary, run = _walk(tmp_path, FakeApi())
+    assert summary["short"] and summary["listings_failed"] == 1
+    assert not (run / ACCOUNT / "orders.json").exists()
 
 
 def test_a_failed_download_makes_the_run_short(tmp_path):

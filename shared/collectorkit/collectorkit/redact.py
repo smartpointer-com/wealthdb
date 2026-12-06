@@ -57,6 +57,17 @@ _SECRET_HEADERS = frozenset(_SECRET_PARAMS | {
     "x-csrf-token", "x-xsrf-token",
 })
 
+# The separators one name is spelled with in different places.
+_NAME_SEPARATORS_RE = re.compile(r"[-_]")
+
+
+def _name_key(name) -> str:
+    """`name` as the credential sets hold it: lower case, with no `-` or
+    `_`. A form posts `access_token`, a header carries `Access-Token` and an
+    SPA answers with `accessToken`; all three are one name."""
+    return _NAME_SEPARATORS_RE.sub("", str(name).lower())
+
+
 # The names a credential can arrive under ANYWHERE in a recorded exchange.
 # Header, query parameter and form field are three places for one name, not
 # three vocabularies: a sign-in POST carries its CSRF token as a body field
@@ -64,7 +75,14 @@ _SECRET_HEADERS = frozenset(_SECRET_PARAMS | {
 # read from `x-api-key` on one call rides the query string on the next.
 # Keyed per place, each name would be masked only where it was first seen,
 # so the widest set applies wherever a name is what identifies a value.
-_SECRET_NAMES = frozenset(_SECRET_HEADERS)
+_SECRET_NAMES = frozenset(map(_name_key, _SECRET_HEADERS))
+
+
+def _secret_name(name) -> bool:
+    """Whether `name` marks a credential: a header, a query parameter, a
+    form field or a JSON key, in any case and spelling."""
+    return _name_key(name) in _SECRET_NAMES
+
 
 # A percent-escape, for re-spelling one in lower-case hex.
 _PCT_ESCAPE_RE = re.compile(r"%[0-9A-Fa-f]{2}")
@@ -97,7 +115,7 @@ _TEXT_URL_RE = re.compile(r"https?://\S+", re.I)
 def _mask_value(name: str, value: str) -> str:
     """A query or fragment value as it is recorded: masked whole when its
     name marks a credential, masked as a URL when it is one."""
-    if name.lower() in _SECRET_PARAMS:
+    if _secret_name(name):
         return REDACTED
     if _URL_VALUE_RE.match(value):
         return redact_url(value)
@@ -293,7 +311,7 @@ def redact_headers(headers) -> dict:
         items = headers.items()
     except AttributeError:
         return {}
-    return {k: (REDACTED if k.lower() in _SECRET_HEADERS
+    return {k: (REDACTED if _secret_name(k)
                 else _redact_url_header(k, v) if k.lower() in _URL_HEADERS
                 else v)
             for k, v in items}
@@ -333,7 +351,7 @@ def _mask_har_pairs(pairs, names, found) -> None:
     for pair in pairs:
         if not isinstance(pair, dict):
             continue
-        if names is None or str(pair.get("name", "")).lower() in names:
+        if names is None or _name_key(pair.get("name", "")) in names:
             _echo(found, pair.get("value"))
             pair["value"] = REDACTED
         elif (masked := _mask_url_value(pair.get("value"), found)) is not None:
@@ -353,7 +371,7 @@ def _url_secrets(url: str) -> list[str]:
               for m in _FRAGMENT_PAIR_RE.finditer(parts.fragment)]
     out = []
     for name, value in pairs:
-        if name.lower() in _SECRET_PARAMS:
+        if _secret_name(name):
             out.append(value)
         elif _URL_VALUE_RE.match(value):
             out += _url_secrets(value)
@@ -402,7 +420,7 @@ def _mask_json_secrets(node, found) -> bool:
         # Assigning to an existing key does not resize the dict, so the
         # rewrite is safe to do while iterating it.
         for key, value in node.items():
-            if str(key).lower() in _SECRET_NAMES:
+            if _secret_name(key):
                 _echo(found, value)
                 node[key] = REDACTED
                 hit = True
@@ -443,7 +461,7 @@ def _mask_urlencoded(text: str, found) -> str | None:
     out, hit = [], False
     for field in text.split("&"):
         name, sep, value = field.partition("=")
-        if sep and urllib.parse.unquote_plus(name).lower() in _SECRET_NAMES:
+        if sep and _secret_name(urllib.parse.unquote_plus(name)):
             # Both spellings: the value as it was recorded, and what it
             # decodes to. Either can be the one echoed elsewhere.
             _echo(found, value)
@@ -516,19 +534,19 @@ def redact_body(text, mime=None, redact=None):
     by VALUE.
 
     The body-shaped counterpart to :func:`redact_headers`. `redact` masks
-    the credentials the caller was handed; the field or key a value sits
-    under masks the ones only the wire can name — the sign-in form's own
-    password field on a run where the value was typed by hand, and the
-    tokens a sign-in answers with, which nothing in the process ever saw.
-    A form-urlencoded body is masked field by
-    field and a JSON one member by member at any depth; a body in neither
-    shape gets the value-based mask alone.
+    the credentials the caller was handed. The field or key a value sits
+    under masks the ones only the wire can name. Those are the sign-in
+    form's own password field, on a run where it was typed by hand, and the
+    tokens a sign-in answers with. A form-urlencoded body is masked field
+    by field, and a JSON one member by member at any depth. A body in
+    neither shape gets the value-based mask alone.
 
     What the name pass masks is then masked wherever the same body spells
     it again — a token in a JSON member and again in a free-text field
-    beside it — which is the echo pass :func:`_redact_har_entry` runs for
-    the same reason. It stays body-local: only values this body named are
-    echoed, so one body's secret can never leak into another's mask.
+    beside it — which is the echo pass :func:`redact_har` runs over a whole
+    HAR for the same reason. Here it stays body-local: only values this
+    body named are echoed, so one body's secret can never leak into
+    another's mask.
 
     Best effort and never raising, like the rest of this module: a body
     that does not parse is returned with the value mask applied and
@@ -547,16 +565,15 @@ def _as_dict(value) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _redact_har_entry(entry: dict, redact) -> None:
-    """Mask one HAR entry in place, in the two complementary passes the
-    JSONL logs use: by NAME wherever the header, parameter, form field or
-    JSON key a value sits in is the only thing that identifies it, then by
-    VALUE for every secret either the caller or the first pass knows."""
+def _entry_parts(entry: dict):
+    """A HAR entry's request, response, request body and response content,
+    each a dict, with its {name, value} arrays paired with the names whose
+    value is a credential. None masks every pair, which is what the cookie
+    arrays need."""
     request = _as_dict(entry.get("request"))
     response = _as_dict(entry.get("response"))
     post = _as_dict(request.get("postData"))
-    # Each {name, value} array with the names whose value is a credential.
-    # None masks every pair, which is what the cookie arrays need.
+    content = _as_dict(response.get("content"))
     pair_lists = (
         (request.get("headers"), _SECRET_NAMES),
         (response.get("headers"), _SECRET_NAMES),
@@ -565,10 +582,21 @@ def _redact_har_entry(entry: dict, redact) -> None:
         (request.get("queryString"), _SECRET_NAMES),
         (post.get("params"), _SECRET_NAMES),
     )
-    found: set = set()
-    # A URL header's own URLs are masked where they sit, further down. The
-    # token one carries is chased too, read before any pass rewrites it:
-    # the body beside a redirect (a page that links on, a script that
+    return request, response, post, content, pair_lists
+
+
+def _is_base64(content: dict) -> bool:
+    return str(content.get("encoding", "")).lower() == "base64"
+
+
+def _mask_entry_by_name(entry: dict, found: set) -> None:
+    """The NAME pass over one HAR entry, in place: every value the header,
+    parameter, form field or JSON key it sits in identifies is masked and
+    recorded in `found`, for the echo pass to chase."""
+    _, _, post, content, pair_lists = _entry_parts(entry)
+    # A URL header's own URLs are masked where they sit, in the value pass.
+    # The token one carries is chased too, read before any pass rewrites
+    # it: the body beside a redirect (a page that links on, a script that
     # reads its fragment) spells it again.
     for pairs, _ in pair_lists[:2]:
         for pair in pairs if isinstance(pairs, list) else ():
@@ -587,25 +615,18 @@ def _redact_har_entry(entry: dict, redact) -> None:
     if isinstance(raw, str):
         post["text"] = _mask_body_by_name(raw, post.get("mimeType"), found)
     # A response body names its own secrets too. A token endpoint mints the
-    # bearer and its refresh token as JSON members, and nothing else in the
-    # entry spells them, so no value mask could know them.
-    content = _as_dict(response.get("content"))
-    base64_body = str(content.get("encoding", "")).lower() == "base64"
-    if isinstance(content.get("text"), str) and not base64_body:
+    # bearer and its refresh token as JSON members, and nothing else spells
+    # them, so no value mask could know them.
+    if isinstance(content.get("text"), str) and not _is_base64(content):
         content["text"] = _mask_body_by_name(
             content["text"], content.get("mimeType"), found)
-    # What the first pass masked is echoed in the raw spellings beside it:
-    # postData.text holds the same body the params were parsed from, and a
-    # token minted in one response rides the next request's URL.
-    echo = secret_redactor(*sorted(found)) if found else None
 
-    def clean(value):
-        if not isinstance(value, str):
-            return value
-        if redact is not None:
-            value = redact(value)
-        return echo(value) if echo is not None else value
 
+def _clean_entry(entry: dict, clean) -> None:
+    """The VALUE pass over one HAR entry, in place: `clean` applied to every
+    string the name pass left, and the URLs masked by their own parameter
+    names."""
+    request, response, post, content, pair_lists = _entry_parts(entry)
     for pairs, _ in pair_lists:
         if not isinstance(pairs, list):
             continue
@@ -626,7 +647,7 @@ def _redact_har_entry(entry: dict, redact) -> None:
     if isinstance(post.get("text"), str):
         post["text"] = clean(post["text"])
     if isinstance(content.get("text"), str):
-        if base64_body:
+        if _is_base64(content):
             # A value-based mask cannot see inside base64, and
             # :func:`secret_variants` deliberately does not pretend to
             # cover an opaque re-encoding. Passing such a body through
@@ -637,6 +658,33 @@ def _redact_har_entry(entry: dict, redact) -> None:
             content.pop("encoding", None)
         else:
             content["text"] = clean(content["text"])
+
+
+def _redact_har_entries(entries: list, redact) -> None:
+    """Mask a HAR's entries in place: the NAME pass over every entry, then
+    the VALUE pass for every secret either the caller or the name pass
+    knows.
+
+    What the name pass masked is echoed in the raw spellings beside it:
+    postData.text holds the same body the params were parsed from, and a
+    token minted in one response rides a later request. The echo pass
+    covers the whole file, so the two passes run over every entry in turn.
+    """
+    entries = [e for e in entries if isinstance(e, dict)]
+    found: set = set()
+    for entry in entries:
+        _mask_entry_by_name(entry, found)
+    echo = secret_redactor(*sorted(found)) if found else None
+
+    def clean(value):
+        if not isinstance(value, str):
+            return value
+        if redact is not None:
+            value = redact(value)
+        return echo(value) if echo is not None else value
+
+    for entry in entries:
+        _clean_entry(entry, clean)
 
 
 def redact_har(path: Path, redact=None, *, log: logging.Logger) -> bool:
@@ -654,10 +702,10 @@ def redact_har(path: Path, redact=None, *, log: logging.Logger) -> bool:
     a value only the header, parameter, form field or JSON key it sits in
     identifies (a session cookie, a bearer token, a CSRF token, an API key
     the site issued at runtime), and by VALUE for the credentials `redact`
-    knows plus whatever the first pass turned up. A base64 response body is
-    the one thing dropped rather than masked: no value-based pass can see
-    inside it, so leaving it would put a whole body in a file that reads as
-    redacted.
+    knows plus whatever the first pass turned up anywhere in the file. A
+    base64 response body is the one thing dropped rather than masked: no
+    value-based pass can see inside it, so leaving it would put a whole
+    body in a file that reads as redacted.
 
     Best effort, like every capture here: an unreadable or unparseable file
     is left alone with a warning rather than taking down the run that
@@ -680,9 +728,7 @@ def redact_har(path: Path, redact=None, *, log: logging.Logger) -> bool:
         return False
     tmp = p.with_name(p.name + ".redacting")
     try:
-        for entry in entries:
-            if isinstance(entry, dict):
-                _redact_har_entry(entry, redact)
+        _redact_har_entries(entries, redact)
         tmp.write_text(json.dumps(har), encoding="utf-8")
         os.replace(tmp, p)
     except (OSError, ValueError, TypeError, RecursionError) as e:

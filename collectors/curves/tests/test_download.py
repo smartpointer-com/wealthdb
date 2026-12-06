@@ -158,6 +158,20 @@ def test_a_downloaded_run_loads_with_each_series_meaning(portals, tmp_path):
                     (EUR_10Y, "2.5", eur), (EUR_10Y, "2.5", eur)]
 
 
+def test_the_ecb_is_given_the_portals_download_timeout(monkeypatch, tmp_path):
+    # The portal builds a whole-history answer on request, so curves waits
+    # as long for it as ecb does.
+    asked = {}
+
+    def get(url, *, user_agent, timeout, trace):
+        asked["timeout"] = timeout
+        return b""
+    monkeypatch.setattr(download.ecbdata, "get", get)
+    download.ask_ecb([EUR_10Y], date(2026, 1, 1), date(2026, 1, 31),
+                     bronze_dir=tmp_path, trace=download._NO_TRACE)
+    assert asked == {"timeout": download.ecbdata.DOWNLOAD_TIMEOUT}
+
+
 def test_a_failed_portal_is_left_out_and_the_run_completes(monkeypatch,
                                                            tmp_path):
     portals = FakePortals(failing={"ecb"})

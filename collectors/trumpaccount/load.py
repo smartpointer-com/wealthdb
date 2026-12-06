@@ -13,19 +13,21 @@ loses nothing. An event row read again replaces silver's only from a run
 as new or newer, so the runs may load in any order.
 
 A run whose run.json or account list is unreadable stops the load, since
-gold reads each run's list as the whole roster. So does any other file that is there
-but unreadable: loaded as absent, the run would be marked loaded without
-it. A listing that failed is absent from bronze by design, and loads as
-absent. The stop names the run dir and the way on: move that run dir out
-of the bronze dir, then load again.
+gold reads each run's list as the whole roster. So does any other file
+that is there but unreadable: loaded as absent, the run would be marked
+loaded without it. So does an account's file that holds another
+account's rows. A listing that failed is absent from bronze by design,
+and loads as absent. The stop names the run dir and the way on: move
+that run dir out of the bronze dir, then load again.
 
 The SIGN CONVENTION in migrations/0001_initial.sql is the one place the
 loader changes a figure: a transfer's amounts take the sign of its
 direction, seen from the account's side. JSON numbers are read as
 decimals, so no figure passes through a float.
 
-Browserless: imports only collectorkit and the stdlib, so the `load`
-runtime never pulls in login.py's Playwright dependency.
+Browserless: imports only collectorkit, the stdlib and robinhood.py (the
+wire contract, itself stdlib only), so the `load` runtime never pulls in
+login.py's Playwright dependency.
 """
 from __future__ import annotations
 
@@ -38,6 +40,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from collectorkit import bronze, documents, loader, parse, rebuild, series, silver
+
+import robinhood as rh
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
@@ -421,6 +425,7 @@ _COLUMNS = {
     "document_listing": ("edoc_id", "account_external_id", "edoc_type",
                          "edoc_category", "file_type", "doc_date",
                          "updated_at", "snapshot_at", "payload"),
+    "gift_feeds": ("snapshot_at", "feed", "account_external_id", "payload"),
 }
 
 # The event tables' keys. A row read again replaces silver's only from a
@@ -481,6 +486,16 @@ def _write(conn: sqlite3.Connection, table: str, snapshot_at: int,
     else:
         silver.upsert_rows(conn, table, _COLUMNS[table], out)
     return len(out)
+
+
+def _write_feed(conn: sqlite3.Connection, snapshot_at: int, feed: str,
+                account: str, body: object) -> None:
+    """Keep a gift feed as served (`account` '' for the login's own). A
+    feed the run did not write (None) is skipped."""
+    if body is not None:
+        silver.upsert_rows(conn, "gift_feeds", _COLUMNS["gift_feeds"],
+                           [(snapshot_at, feed, account,
+                             silver.canonical_json(body))])
 
 
 def _write_instruments(conn: sqlite3.Connection, snapshot_at: int,
@@ -546,8 +561,9 @@ def read_json(run_dir: Path, rel: str, shape: type | tuple[type, ...], *,
 
 
 def listing_rows(listing: object) -> list[dict]:
-    """The rows of a documents listing: a list, or an object with the rows
-    under `documents`."""
+    """The rows of a documents listing. The download writes it as a list.
+    An earlier download wrote it as an object with its rows under
+    `documents`, and a stored run may hold that form, so both are read."""
     if isinstance(listing, dict):
         listing = listing.get("documents")
     return _list(listing)
@@ -561,26 +577,23 @@ def load_account(conn: sqlite3.Connection, run_dir: Path, snapshot_at: int,
     the stop for a file that holds another account's rows."""
     stem = bronze.safe_stem(account)
 
-    def read(name: str, shape, owner=None):
+    def read(name: str, shape, *, owned: bool = False):
         label = f"{bronze.log_id(account)}/{name}"
         body = read_json(run_dir, f"{stem}/{name}", shape, label=label)
-        if owner and any(owner(r) not in (None, account) for r in _list(body)):
+        rows = _list(body)
+        if owned and rh.own_rows(rows, account) != rows:
             raise _broken_run(run_dir, f"{label} holds another account's rows")
         return body
 
-    def account_url(row: dict) -> str | None:
-        return url_id(row.get("account"))
-
-    orders = _list(read("orders.json", list, account_url))
+    orders = _list(read("orders.json", list, owned=True))
     n_orders = _write(conn, "orders", snapshot_at,
                       [order_row(account, o) for o in orders])
     _write(conn, "executions", snapshot_at,
            [r for o in orders for r in execution_rows(account, o)])
-    positions = read("positions.json", list,
-                     lambda row: text(row.get("account_number")))
+    positions = read("positions.json", list, owned=True)
     n_positions = _write(conn, "positions", snapshot_at,
                          [position_row(account, p) for p in _list(positions)])
-    dividends = _list(read("dividends.json", list, account_url))
+    dividends = _list(read("dividends.json", list, owned=True))
     _write(conn, "dividends", snapshot_at,
            [dividend_row(account, d) for d in dividends])
 
@@ -592,11 +605,8 @@ def load_account(conn: sqlite3.Connection, run_dir: Path, snapshot_at: int,
         _write(conn, "value_points", snapshot_at,
                [{"account_external_id": account, **p} for p in points])
 
-    history = read("gift_history.json", (dict, list))
-    if history is not None:
-        silver.upsert_rows(conn, "gift_feeds", (
-            "snapshot_at", "feed", "account_external_id", "payload"),
-            [(snapshot_at, "history", account, silver.canonical_json(history))])
+    _write_feed(conn, snapshot_at, "history", account,
+                read("gift_history.json", (dict, list)))
 
     listing = listing_rows(read("documents/listing.json", (list, dict)))
     _write(conn, "document_listing", snapshot_at,
@@ -631,11 +641,8 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> tuple[int, ...]:
     _write_instruments(conn, snapshot_at, [
         instrument_row(i) for i in _list(
             read_json(run_dir, "instruments.json", list))])
-    gifting = read_json(run_dir, "gifting.json", (dict, list))
-    if gifting is not None:
-        silver.upsert_rows(conn, "gift_feeds", (
-            "snapshot_at", "feed", "account_external_id", "payload"),
-            [(snapshot_at, "gifting", "", silver.canonical_json(gifting))])
+    _write_feed(conn, snapshot_at, "gifting", "",
+                read_json(run_dir, "gifting.json", (dict, list)))
     return n_accounts, n_positions, n_orders, n_transfers, n_docs
 
 

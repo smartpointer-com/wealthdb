@@ -15,8 +15,8 @@ import os
 import time
 
 import prune
+from conftest import RUN
 
-RUN = "20260310T090000Z"
 STALE_S = 3 * 3600                    # comfortably past the 1h default
 
 

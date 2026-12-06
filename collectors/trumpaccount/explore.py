@@ -94,8 +94,8 @@ SITE = explore.Site(
     env_file=DEFAULT_ENV_FILE, user_envs=USER_ENVS, pass_envs=(PASS_ENV,),
     host="trumpaccount.com", host_re=HOST_RE, user_selector=USER_SELECTOR,
     event_prefix=EVENT_PREFIX, init_js=CLICK_RECORDER_JS, walk=WALK,
-    fresh_note="any device trust goes with it, so the next sign-in may "
-               "fire the full challenge",
+    fresh_note="the stored session goes with it, so the next run signs in "
+               "with an SMS code",
     observe_re=HOST_RE, label="trumpaccount")
 
 

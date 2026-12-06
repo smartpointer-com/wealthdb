@@ -16,7 +16,7 @@ A run that lacks one of its four statements, or holds a row that cannot
 be read, stops the load: nothing of that run is written.
 
 Usage:
-    load.py --silver-db <db> --bronze-dir <dir> [--force]
+    load.py --silver-db DB --bronze-dir DIR [--force]
 """
 
 from __future__ import annotations
@@ -31,8 +31,6 @@ from collectorkit import loader, parse, rebuild, series, silver
 import download
 
 MIGRATIONS = Path(__file__).resolve().parent / "migrations"
-
-DEFAULT_SILVER_DB = Path("/data/practice.db")
 
 RUN_COUNTS = ("accounts", "transactions", "balances", "positions")
 
@@ -174,8 +172,8 @@ def _parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--bronze-dir", type=Path, required=True,
                    help="Bronze tree root (holds the <UTC-ts>/ run dirs).")
-    p.add_argument("--silver-db", type=Path, default=DEFAULT_SILVER_DB,
-                   help=f"Silver SQLite path. Default: {DEFAULT_SILVER_DB}.")
+    p.add_argument("--silver-db", type=Path, required=True,
+                   help="Silver SQLite path.")
     return p
 
 

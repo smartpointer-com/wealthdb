@@ -29,11 +29,9 @@ import items
 RUN_FILE = "run.json"
 ITEM_FILE = "item.json"
 
-# A run's own status: in-progress until its last write; failed when its
-# Item could not be read. Only a complete run is a load input.
-IN_PROGRESS = "in-progress"
-COMPLETE = "complete"
-RUN_FAILED = "failed"
+# A run's own status is bronze's (bronze.IN_PROGRESS until its last write,
+# bronze.FAILED when its Item could not be read). Only a run with
+# bronze.COMPLETE_STATUS is a load input.
 
 # What a product's entry in run.json says about it.
 FETCHED = "fetched"          # read in full; its files are in the run

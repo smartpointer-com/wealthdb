@@ -16,9 +16,7 @@ import pytest
 from collectorkit import explore as kit_explore
 
 import explore
-
-USERNAME = "parent@example.com"
-PASSWORD = "example-password"
+from synth import PASSWORD, USERNAME
 
 
 # ============================================================

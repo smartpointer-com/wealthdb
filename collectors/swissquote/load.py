@@ -388,13 +388,24 @@ _PP_DOCUMENTS_SQL = (
     "  AND swissquote_doc_id IS NOT NULL")
 
 
+class UnreadablePdf(Exception):
+    """A PDF the extractor cannot read, as opposed to one the parser
+    refuses."""
+
+
 def parse_portfolio_performance(pdf_path: Path, *, sha256: str) -> dict:
     """One Portfolio Performance PDF, extracted and parsed
     (``pp_parser.parse``). Each extraction is read from the extraction
-    cache by the PDF's ``sha256``, and stored there the first time."""
+    cache by the PDF's ``sha256``, and stored there the first time.
+
+    Raises UnreadablePdf when an extraction fails. The parser's own
+    errors pass through as it raises them."""
     cache_dir = extract.default_dir("swissquote")
-    text, layout = (extract.cached(e, pdf_path, sha256, cache_dir)
-                    for e in PP_EXTRACTORS)
+    try:
+        text, layout = (extract.cached(e, pdf_path, sha256, cache_dir)
+                        for e in PP_EXTRACTORS)
+    except Exception as e:  # noqa: BLE001
+        raise UnreadablePdf(f"{type(e).__name__}: {e}") from e
     return pp_parser.parse(text, layout, path=pdf_path)
 
 
@@ -409,7 +420,9 @@ def load_portfolio_performance_docs(
     generation, in one transaction. A doc whose parse fails keeps its
     rows and is recorded with none, so only a parser change reads it
     again. A doc whose bronze file is gone keeps its rows too. It is
-    logged and not recorded, so the next load looks for it again.
+    logged and not recorded, so the next load looks for it again. A PDF
+    that cannot be read is logged and not recorded, so the next load
+    tries it again.
 
     Returns the number of newly-loaded docs.
     """
@@ -427,19 +440,19 @@ def load_portfolio_performance_docs(
         try:
             result = parse_portfolio_performance(
                 pdf_path, sha256=r["content_sha256"])
-        except SystemExit as e:
+        except (SystemExit, ValueError) as e:
             # A statement the parser refuses is recorded with no rows,
-            # and read again only by a new generation.
+            # and read again only by a new generation. A ValueError is a
+            # number token the parser cannot read.
             log.error("Skip %s — parser failed: %s", pdf_path.name, e)
             with silver.transaction(conn):
                 derivations.record_derivation(
                     conn, r["content_sha256"], PP_SCOPE, PP_GENERATION, 0)
             continue
-        except Exception as e:  # noqa: BLE001
+        except UnreadablePdf as e:
             # A PDF that pypdf cannot read stops no load: it is left
             # unrecorded, so the next load tries it again.
-            log.error("Skip %s — cannot read it: %s: %s", pdf_path.name,
-                      type(e).__name__, e)
+            log.error("Skip %s — cannot read it: %s", pdf_path.name, e)
             continue
 
         # Anchor snapshot_at to end-of-day in Europe/Zurich on the

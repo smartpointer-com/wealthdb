@@ -25,6 +25,7 @@ every step passed.
 
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import pty
@@ -45,11 +46,15 @@ CURRENCY = "CHF"
 USERNAME = "alex"
 SECRET = "any-word-works"
 
+# The longest a command is given to end once it has been told to, in
+# seconds.
+GRACE_S = 5
+
 # What the walk's commands must not inherit: another setup's config and
-# data, and values that would answer the setup check's questions.
-INHERITED = ("WEALTHDB_CONFIG", "WEALTHDB_DATA_ROOT", "WEALTHDB_SETUP_ASK",
-             "PRACTICE_SECRETS_DIR", "PRACTICE_USERNAME", "PRACTICE_PASSWORD",
-             "PRACTICE_CURRENCY")
+# data, every PRACTICE_* setting, and values that would answer the setup
+# check's questions.
+INHERITED = ("WEALTHDB_CONFIG", "WEALTHDB_DATA_ROOT", "WEALTHDB_SETUP_ASK")
+INHERITED_PREFIX = "PRACTICE_"
 
 
 class Failed(Exception):
@@ -69,6 +74,10 @@ class Terminal:
         self.argv = argv
         self.text = ""
         self._seen = 0
+        self._decode = codecs.getincrementaldecoder("utf-8")("replace")
+        # A \r that ended the last read, held until the next one shows
+        # whether a \n follows.
+        self._cr = ""
         self._pid, self._fd = pty.fork()
         if self._pid == 0:
             try:
@@ -87,7 +96,11 @@ class Terminal:
             data = os.read(self._fd, 65536)
         except OSError:
             return False
-        self.text += data.decode("utf-8", "replace").replace("\r\n", "\n")
+        chunk = self._cr + self._decode.decode(data, final=not data)
+        self._cr = ""
+        if data and chunk.endswith("\r"):
+            chunk, self._cr = chunk[:-1], "\r"
+        self.text += chunk.replace("\r\n", "\n")
         return bool(data)
 
     def expect(self, pattern: str) -> re.Match:
@@ -100,33 +113,54 @@ class Terminal:
                 self._seen += found.end()
                 return found
             if not self._read(deadline):
-                self.close()
+                self.close(wait_s=0)
                 raise Failed(f"{' '.join(self.argv)}: no {pattern!r} in:\n"
                              f"{_tail(self.text)}")
 
     def type(self, line: str) -> None:
         os.write(self._fd, line.encode() + b"\n")
 
-    def close(self) -> int:
-        """Read to the command's end and return its exit status. A command
-        that has not ended by the deadline is ended."""
-        deadline = time.monotonic() + WAIT_S
+    def close(self, wait_s: float = WAIT_S) -> int:
+        """Read to the command's end, for at most `wait_s` seconds, and
+        return its exit status. A command that has not ended by then gets
+        a SIGHUP, and a SIGKILL GRACE_S seconds later."""
+        deadline = time.monotonic() + wait_s
         while self._read(deadline):
             pass
-        if time.monotonic() >= deadline:
-            try:
-                os.kill(self._pid, signal.SIGHUP)
-            except ProcessLookupError:
-                pass
+        ended = time.monotonic() < deadline
+        if not ended:
+            self._signal(signal.SIGHUP)
         try:
             os.close(self._fd)
         except OSError:
             pass
+        status = self._wait(None if ended else GRACE_S)
+        if status is None and not ended:
+            self._signal(signal.SIGKILL)
+            status = self._wait(None)
+        return -1 if status is None else os.waitstatus_to_exitcode(status)
+
+    def _signal(self, sig: int) -> None:
         try:
-            _, status = os.waitpid(self._pid, 0)
-        except ChildProcessError:
-            return -1
-        return os.waitstatus_to_exitcode(status)
+            os.kill(self._pid, sig)
+        except ProcessLookupError:
+            pass
+
+    def _wait(self, wait_s: float | None) -> int | None:
+        """The command's wait status, or None when it has not ended within
+        `wait_s` seconds (None: no limit) or has already been reaped."""
+        deadline = None if wait_s is None else time.monotonic() + wait_s
+        while True:
+            try:
+                pid, status = os.waitpid(
+                    self._pid, 0 if deadline is None else os.WNOHANG)
+            except ChildProcessError:
+                return None
+            if pid:
+                return status
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(0.05)
 
 
 class Walk:
@@ -136,7 +170,8 @@ class Walk:
         self.secrets = work / "secrets"
         self.bronze = work / "practice"
         self.base = [launcher, "-c", str(self.config)]
-        self.env = {k: v for k, v in os.environ.items() if k not in INHERITED}
+        self.env = {k: v for k, v in os.environ.items()
+                    if k not in INHERITED and not k.startswith(INHERITED_PREFIX)}
         self.env.update(WEALTHDB_SECRETS_DIR=str(self.secrets), NO_COLOR="1")
 
     def terminal(self, *args: str) -> Terminal:

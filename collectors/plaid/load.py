@@ -389,7 +389,7 @@ def complete_runs(tree: Path) -> list[Path]:
     for run_dir in bronze.iter_run_dirs(tree):
         meta = bronze.read_manifest(run_dir / trees.RUN_FILE)
         status = meta.get("status") if meta else None
-        if status == trees.COMPLETE or (
+        if status == bronze.COMPLETE_STATUS or (
                 meta is None and (run_dir / trees.RUN_FILE).exists()):
             runs.append(run_dir)
         else:

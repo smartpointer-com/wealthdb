@@ -16,10 +16,11 @@ a real bank's has, and nothing leaves this computer:
    ends, 30 days later, and no credential.
 
 `--check` reads the state file and tells whether its session is still
-alive: exit 0 and ALIVE, or exit 1 and DEAD. It asks for nothing.
+alive: exit 0 and ALIVE, or exit 1 and DEAD. With no session at all it
+exits 1 and names the sign-in. It asks for nothing.
 
 Usage:
-    login.py [--state-path PATH] [--check]
+    login.py --state-path PATH [--check]
 """
 
 from __future__ import annotations
@@ -38,8 +39,6 @@ import bank
 
 log = logging.getLogger("practice.login")
 
-DEFAULT_STATE_PATH = Path("/secrets/practice-state.json")
-
 USERNAME_ENV = "PRACTICE_USERNAME"
 PASSWORD_ENV = "PRACTICE_PASSWORD"
 
@@ -51,9 +50,14 @@ CODE_DIGITS = 6
 CODE_ATTEMPTS = 3
 
 
-def _collect() -> str:
+def collect_command() -> str:
     """The words a command to run starts with, for this setup."""
     return os.environ.get("WEALTHDB_COLLECT", "wealthdb collect")
+
+
+def _at_terminal() -> bool:
+    """Whether the code is read from a terminal."""
+    return bool(sys.stdin and sys.stdin.isatty())
 
 
 def _now() -> datetime:
@@ -88,13 +92,13 @@ def check_session(state_path: Path, now: datetime | None = None) -> int:
     1 and DEAD. With no state file, exit 1."""
     if session_ends(state_path) is None:
         log.error("no session at %s; sign in with: %s practice login",
-                  state_path, _collect())
+                  state_path, collect_command())
         return cli.EXIT_FAILED
     if session_alive(state_path, now):
         print("ALIVE")
         return cli.EXIT_OK
     log.warning("the session ended; sign in again with: %s practice login",
-                _collect())
+                collect_command())
     print("DEAD")
     return cli.EXIT_FAILED
 
@@ -104,14 +108,15 @@ def mint_session(state_path: Path, password: str, *,
                  input_fn=input, output_fn=print) -> int:
     """Sign in with `password` and save the session. `code` is the
     one-time code the bank shows and then asks for; a new one by default.
-    The bank has no accounts, so the username decides nothing."""
+    Every username signs in to the same invented accounts, so the
+    username decides nothing."""
     if password == REFUSED_PASSWORD:
         output_fn(f"{bank.BANK}: the username or the password is not right.")
         log.error(
             "sign-in refused. The practice bank accepts every password but "
             "`%s`. Change %s in %s, then run: %s practice login",
             REFUSED_PASSWORD, PASSWORD_ENV,
-            state_path.with_name("practice.env"), _collect())
+            state_path.with_name("practice.env"), collect_command())
         return cli.EXIT_FAILED
 
     code = code or new_code()
@@ -121,10 +126,13 @@ def mint_session(state_path: Path, password: str, *,
     for attempt in range(1, CODE_ATTEMPTS + 1):
         try:
             typed = cli.read_code(prompt="Code: ", digits=CODE_DIGITS,
-                                  input_fn=input_fn, output_fn=output_fn)
+                                  exact=True, input_fn=input_fn,
+                                  output_fn=output_fn)
         except cli.ChallengeError as e:
-            log.error("no code read (%s). Run this at a terminal: "
-                      "%s practice login", e, _collect())
+            where = ("For a new code, run" if _at_terminal()
+                     else "Run this at a terminal")
+            log.error("no code read (%s). %s: %s practice login",
+                      e, where, collect_command())
             return cli.EXIT_FAILED
         if typed == code:
             break
@@ -133,7 +141,7 @@ def mint_session(state_path: Path, password: str, *,
     else:
         output_fn(f"{bank.BANK}: that code is not right.")
         log.error("sign-in refused after %d wrong codes. For a new code, "
-                  "run: %s practice login", CODE_ATTEMPTS, _collect())
+                  "run: %s practice login", CODE_ATTEMPTS, collect_command())
         return cli.EXIT_FAILED
 
     now = now or _now()
@@ -154,9 +162,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument(
-        "--state-path", default=DEFAULT_STATE_PATH, type=Path,
-        help=(f"Where the session is kept. Default: {DEFAULT_STATE_PATH}. "
-              "Written with mode 0600."),
+        "--state-path", required=True, type=Path,
+        help="Where the session is kept. Written with mode 0600.",
     )
     p.add_argument(
         "--check", action="store_true",
@@ -178,7 +185,7 @@ def main(argv: list[str]) -> int:
     password = os.environ.get(PASSWORD_ENV)
     if not os.environ.get(USERNAME_ENV) or not password:
         log.error("%s and %s are not set. Run: %s practice login",
-                  USERNAME_ENV, PASSWORD_ENV, _collect())
+                  USERNAME_ENV, PASSWORD_ENV, collect_command())
         return cli.EXIT_USAGE
     return mint_session(args.state_path, password)
 

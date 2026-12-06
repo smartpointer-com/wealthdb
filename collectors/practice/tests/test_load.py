@@ -12,9 +12,8 @@ from collectorkit import incremental
 
 import bank
 import load
+from conftest import LATER, RUN
 
-RUN = "20260310T090000Z"
-LATER = "20260313T090000Z"
 DAY = 86400
 # 2026-03-09 at 00:00 UTC, the last day the run of RUN shows.
 AS_OF = 1773014400

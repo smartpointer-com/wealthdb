@@ -28,10 +28,17 @@ def test_entrypoint_help_builds(script):
     )
 
 
-def test_the_scripts_import_no_package_but_the_shared_library():
+# The standard library's modules that open a connection or start a
+# program that does.
+_NETWORK = {"asyncio", "ftplib", "http", "imaplib", "poplib", "smtplib",
+            "socket", "socketserver", "ssl", "urllib", "webbrowser", "xmlrpc"}
+
+
+def test_the_scripts_import_the_shared_library_and_no_network():
     """The collector runs in an installed copy with no network: the
-    standard library and collectorkit are all it has."""
-    allowed = (set(sys.stdlib_module_names) | {"collectorkit"}
+    standard library and collectorkit are all it has, and it imports no
+    module that opens a connection."""
+    allowed = ((set(sys.stdlib_module_names) - _NETWORK) | {"collectorkit"}
                | {p.stem for p in _COLLECTOR_DIR.glob("*.py")})
     for path in _COLLECTOR_DIR.glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

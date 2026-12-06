@@ -2,8 +2,8 @@
 
 Puts the collector dir on `sys.path` so the tests can `import bank`,
 `login`, `download`, `load` and `prune`, and provides a signed-in session
-and a download helper. Nothing here touches a network: the collector has
-none to touch.
+and a download helper. No setting of the calling shell reaches a test.
+Nothing here touches a network: the collector has none to touch.
 """
 from __future__ import annotations
 
@@ -22,6 +22,17 @@ import login  # noqa: E402
 # takes as today.
 NOW = datetime(2026, 3, 10, 9, 0, tzinfo=timezone.utc)
 TODAY = "2026-03-10"
+# The run dir a download at NOW writes, and one three days later.
+RUN = "20260310T090000Z"
+LATER = "20260313T090000Z"
+
+
+@pytest.fixture(autouse=True)
+def _no_shell_settings(monkeypatch):
+    """The first download's currency and the words of a printed command
+    are the defaults, whatever the calling shell exports."""
+    monkeypatch.delenv(download.CURRENCY_ENV, raising=False)
+    monkeypatch.delenv("WEALTHDB_COLLECT", raising=False)
 
 
 @pytest.fixture

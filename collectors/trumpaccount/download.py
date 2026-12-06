@@ -28,6 +28,11 @@ The gift feeds are kept as served: the gift row is not mapped, so no
 shape is assumed and no feed is paged (DESIGN.md §D). A feed that names
 another page is written nowhere.
 
+An account's orders and dividends listings keep that account's rows
+only: a row that names another account is left out, as every account
+but a 530A one is (AGENTS.md), and the loader refuses a file that holds
+one.
+
 Read-only (AGENTS.md): every call is a GET. A short run is a complete one
 that says so: a listing not read to its end or that failed (written
 nowhere), a contribution detail that failed, or a document that did not
@@ -90,6 +95,19 @@ def fetch_listing(api, url: str, pump, what: str) -> list[dict]:
             return rows
         pump(PACE_MS)
     raise Short(f"{what}: passed the {MAX_PAGES}-page cap")
+
+
+def own_listing(api, url: str, account_number: str, pump,
+                what: str) -> list[dict]:
+    """An account's listing (`fetch_listing`) without the rows that name
+    another account (`rh.own_rows`). Their count is logged, never an
+    identifier."""
+    rows = fetch_listing(api, url, pump, what)
+    own = rh.own_rows(rows, account_number)
+    if len(own) < len(rows):
+        log.info("%s %s: left out %d row(s) of another account",
+                 bronze.log_id(account_number), what, len(rows) - len(own))
+    return own
 
 
 def fetch_accounts(api) -> list[dict]:
@@ -209,15 +227,16 @@ def fetch_account(api, account_number: str, acct_dir: Path, counts: dict,
         bronze.atomic_write_json(acct_dir / f"{name}.json", out)
         return out
 
-    orders = step("orders", lambda: fetch_listing(
-        api, rh.orders_url(account_number), pump, "orders"))
+    orders = step("orders", lambda: own_listing(
+        api, rh.orders_url(account_number), account_number, pump, "orders"))
     if orders is not None:
         counts["orders"] += len(orders)
         positions = step("positions", lambda: fetch_positions(
             api, account_number, orders, pump))
         counts["positions"] += len(positions or [])
-    dividends = step("dividends", lambda: fetch_listing(
-        api, rh.dividends_url(account_number), pump, "dividends"))
+    dividends = step("dividends", lambda: own_listing(
+        api, rh.dividends_url(account_number), account_number, pump,
+        "dividends"))
     counts["dividends"] += len(dividends or [])
     step("performance", lambda: fetch_json(
         api, rh.performance_url(account_number), "the value series"))
@@ -320,7 +339,5 @@ def walk(api, bronze_dir: Path, *, documents: bool = True,
 
     run.finish(build_manifest(created_at=slug, accounts=numbers,
                               counts=counts))
-    log.info("download %s: %s",
-             bronze.DRY_RUN if dry_run else bronze.COMPLETE_STATUS, counts)
     short = bool(counts["documents_failed"] or counts["listings_failed"])
     return {"run_dir": str(run_dir), "short": short, **counts}

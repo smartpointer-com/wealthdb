@@ -68,8 +68,13 @@ case "$VERB" in
     login)    host_run login.py --state-path "$STATE_PATH" ;;
     download)
         # Only a first download decides the currency, so only it asks.
+        # As in download.py, a download is a first one until a run is
+        # complete: a run that stopped half way decides nothing. A
+        # --currency on the command line wins, so then nothing asks.
         if [[ -z "${PRACTICE_CURRENCY:-}" ]] &&
-            ! compgen -G "$DATA_DIR/[0-9]*T[0-9]*Z/run.json" > /dev/null; then
+            ! host_has_flag --currency ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"} &&
+            ! grep -Eqs '"status": *"complete"' \
+                "$DATA_DIR"/[0-9]*T[0-9]*Z/run.json < /dev/null; then
             PRACTICE_CURRENCY="$(practice_setup_currency)"
         fi
         export PRACTICE_CURRENCY="${PRACTICE_CURRENCY:-}"

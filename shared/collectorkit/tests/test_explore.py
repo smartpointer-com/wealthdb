@@ -305,6 +305,8 @@ class SessionTest(_Tmp):
         # names can reach them; what diagnoses the answer stays.
         token = {"access_token": "SYNTHETICACCESS",
                  "refresh_token": "SYNTHETICREFRESH",
+                 "accessToken": "SYNTHETICCAMELACCESS",
+                 "refreshToken": "SYNTHETICCAMELREFRESH",
                  "token_type": "Bearer", "expires_in": 86400}
         with contextlib.ExitStack() as stack:
             s = self._session(stack)
@@ -312,8 +314,10 @@ class SessionTest(_Tmp):
                                      url="https://api.example.com/token/"))
         record = json.loads(self._network())
         body = json.loads(record["body_text"])
-        self.assertEqual(body["access_token"], debugcap.REDACTED)
-        self.assertEqual(body["refresh_token"], debugcap.REDACTED)
+        for name in ("access_token", "refresh_token",
+                     "accessToken", "refreshToken"):
+            with self.subTest(name):
+                self.assertEqual(body[name], debugcap.REDACTED)
         self.assertEqual(body["token_type"], "Bearer")
         self.assertEqual(body["expires_in"], 86400)
 

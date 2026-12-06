@@ -16,10 +16,7 @@ from pathlib import Path
 import pytest
 
 import load
-
-ACCOUNT = "000000000001"
-SIBLING = "000000000002"
-INSTRUMENT = "00000000-0000-4000-8000-000000000001"
+from synth import ACCOUNT, INSTRUMENT, OTHER
 BANK = "00000000-0000-4000-8000-0000000000b1"
 T0 = 1_767_268_800            # 2026-01-01T12:00:00Z
 
@@ -340,15 +337,15 @@ def test_an_older_run_loaded_later_replaces_nothing(tmp_path):
 def test_a_transfer_between_two_accounts_is_kept_for_each(tmp_path):
     make_run(tmp_path, "20260102T200000Z", transfers=[
         _transfer("t1", "100.00", detail=None, direction="push",
-                  receiving=SIBLING),
+                  receiving=OTHER),
         _transfer("t1", "100.00", detail=None, direction="push",
-                  account=SIBLING, receiving=SIBLING)])
+                  account=OTHER, receiving=OTHER)])
     assert _load(tmp_path) == 0
     rows = _db(tmp_path).execute(
         "SELECT account_external_id, flow, amount FROM transfers "
         "ORDER BY account_external_id").fetchall()
     assert [tuple(r) for r in rows] == [(ACCOUNT, "out", "-100.00"),
-                                        (SIBLING, "in", "100.00")]
+                                        (OTHER, "in", "100.00")]
 
 
 def test_a_figure_served_as_a_number_keeps_its_digits(tmp_path):
@@ -434,9 +431,10 @@ def test_an_unreadable_file_stops_the_load(tmp_path, caplog, victim):
 
 @pytest.mark.parametrize("victim, row", [
     (f"{ACCOUNT}/orders.json",
-     {"account": f"https://api.robinhood.com/accounts/{SIBLING}/"}),
-    (f"{ACCOUNT}/positions.json", {"account_number": SIBLING}),
-])
+     {"account": f"https://api.robinhood.com/accounts/{OTHER}/"}),
+    (f"{ACCOUNT}/orders.json", {"account_number": OTHER}),
+    (f"{ACCOUNT}/positions.json", {"account_number": OTHER}),
+], ids=["order-url", "order-number", "position-number"])
 def test_another_accounts_rows_stop_the_load(tmp_path, caplog, victim, row):
     run = make_run(tmp_path, "20260102T200000Z")
     path = run / victim

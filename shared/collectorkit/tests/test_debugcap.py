@@ -78,6 +78,15 @@ class RedactUrlTest(unittest.TestCase):
         out = debugcap.redact_url("https://x.invalid/a?API_KEY=LEAKME")
         self.assertNotIn("LEAKME", out)
 
+    def test_a_name_matches_whatever_its_separators(self):
+        # An SPA spells `access_token` as `accessToken` or `access-token`.
+        for name in ("accessToken", "access-token", "refreshToken",
+                     "idToken", "clientSecret", "sessionId", "apiKey"):
+            with self.subTest(name):
+                out = debugcap.redact_url(f"https://x.invalid/a?{name}=LEAKME")
+                self.assertNotIn("LEAKME", out)
+                self.assertIn(f"{name}=", out)
+
     def test_leaves_an_innocent_url_alone(self):
         url = "https://x.invalid/a/b?page=2&limit=100"
         self.assertEqual(debugcap.redact_url(url), url)
@@ -1180,6 +1189,54 @@ class RedactHarTest(unittest.TestCase):
         self.assertEqual(body["token_type"], "Bearer")
         self.assertEqual(body["expires_in"], 3600)
 
+    def test_a_camel_case_token_in_a_response_body_is_masked(self):
+        # Most SPAs answer in camelCase; the name is the same credential.
+        entry = {
+            "request": {"method": "POST",
+                        "url": "https://api.x.invalid/session"},
+            "response": {
+                "status": 200,
+                "content": {
+                    "mimeType": "application/json",
+                    "text": json.dumps({
+                        "accessToken": "EXAMPLEACCESSTOKEN",
+                        "refreshToken": "EXAMPLEREFRESHTOKEN",
+                        "idToken": "EXAMPLEIDTOKEN",
+                        "expiresIn": 3600})},
+            },
+        }
+        out = json.loads(self._redacted(entry=entry))["log"]["entries"][0]
+        self.assertNotIn("EXAMPLE", json.dumps(out))
+        body = json.loads(out["response"]["content"]["text"])
+        self.assertEqual(body["expiresIn"], 3600)
+
+    def test_a_token_minted_in_one_entry_is_masked_in_a_later_one(self):
+        # The token endpoint names the bearer once; the calls after it
+        # carry it under names no list holds, a custom header or a short
+        # query parameter.
+        mint = {
+            "request": {"method": "POST",
+                        "url": "https://api.x.invalid/oauth2/token"},
+            "response": {"status": 200,
+                         "content": {"mimeType": "application/json",
+                                     "text": json.dumps({
+                                         "access_token": "EXAMPLEBEARER"})}},
+        }
+        use = {
+            "request": {"method": "GET",
+                        "url": "https://api.x.invalid/data?t=EXAMPLEBEARER",
+                        "headers": [{"name": "X-Session",
+                                     "value": "EXAMPLEBEARER"}]},
+            "response": {"status": 200},
+        }
+        self.har.write_text(json.dumps({"log": {"version": "1.2",
+                                                "entries": [mint, use]}}),
+                            encoding="utf-8")
+        self.assertTrue(debugcap.redact_har(self.har, log=log))
+        blob = self.har.read_text()
+        self.assertNotIn("EXAMPLEBEARER", blob)
+        self.assertIn("X-Session", blob)
+
     def test_a_short_named_password_is_masked_by_its_field_name(self):
         # Too short for the echo pass to chase, and it does not need to
         # be chased: the field it was posted in names it, so the body is
@@ -1398,6 +1455,21 @@ class RedactBodyTest(unittest.TestCase):
             "application/json")
         self.assertNotIn("EXAMPLESECRET", out)
         self.assertIn("rejected value", out)
+
+    def test_masks_a_camel_case_member_by_key(self):
+        out = debugcap.redact_body(
+            json.dumps({"accessToken": "EXAMPLEACCESS",
+                        "refreshToken": "EXAMPLEREFRESH",
+                        "access_token": "EXAMPLESNAKE",
+                        "clientSecret": "EXAMPLECLIENT",
+                        "expiresIn": 3600}),
+            "application/json")
+        body = json.loads(out)
+        for name in ("accessToken", "refreshToken", "access_token",
+                     "clientSecret"):
+            with self.subTest(name):
+                self.assertEqual(body[name], debugcap.REDACTED)
+        self.assertEqual(body["expiresIn"], 3600)
 
     def test_the_echo_is_body_local(self):
         """Only values THIS body named are echoed, so one body's secret can
@@ -1646,6 +1718,15 @@ class RedactHeadersTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(debugcap.redact_headers({name: "LEAKME"}),
                                  {name: debugcap.REDACTED})
+
+    def test_a_header_matches_whatever_its_separators(self):
+        out = debugcap.redact_headers({
+            "Access-Token": "LEAKME", "X_Auth_Token": "LEAKME",
+            "xCsrfToken": "LEAKME", "X-Request-Id": "abc"})
+        self.assertEqual(out["Access-Token"], debugcap.REDACTED)
+        self.assertEqual(out["X_Auth_Token"], debugcap.REDACTED)
+        self.assertEqual(out["xCsrfToken"], debugcap.REDACTED)
+        self.assertEqual(out["X-Request-Id"], "abc")
 
     def test_the_credential_header_set_is_the_one_stated_here(self):
         self.assertEqual(frozenset(KNOWN_PARAMS) | frozenset(HEADER_ONLY),

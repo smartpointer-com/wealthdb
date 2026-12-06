@@ -96,10 +96,39 @@ def test_the_one_refused_password_stops_before_any_code(path, caplog):
     assert str(path.with_name("practice.env")) in caplog.text
 
 
-def test_no_input_ends_the_sign_in(path, caplog):
+class Stdin:
+    """A stand-in for sys.stdin that is a terminal or is not."""
+
+    def __init__(self, tty: bool):
+        self.tty = tty
+
+    def isatty(self) -> bool:
+        return self.tty
+
+
+def test_no_input_ends_the_sign_in(path, caplog, monkeypatch):
+    monkeypatch.setattr("sys.stdin", Stdin(False))
     assert Terminal().sign_in(path) == cli.EXIT_FAILED
     assert not path.exists()
-    assert "at a terminal" in caplog.text
+    assert "Run this at a terminal" in caplog.text
+
+
+def test_no_code_at_a_terminal_asks_for_a_new_sign_in(path, caplog,
+                                                      monkeypatch):
+    monkeypatch.setattr("sys.stdin", Stdin(True))
+    term = Terminal("abc", "abc", "abc")
+    assert term.sign_in(path) == cli.EXIT_FAILED
+    assert not path.exists()
+    assert "at a terminal" not in caplog.text
+    assert "For a new code, run" in caplog.text
+
+
+def test_a_code_of_another_length_is_asked_again_and_costs_no_try(path):
+    term = Terminal("12345", CODE)
+    assert term.sign_in(path) == cli.EXIT_OK
+    assert term.prompts == 2
+    assert any("6 digits (got 5)" in line for line in term.lines)
+    assert not any("that code is not right" in line for line in term.lines)
 
 
 def test_every_run_shows_a_code_of_its_own():

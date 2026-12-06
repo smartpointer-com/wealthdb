@@ -7,7 +7,7 @@ SPEC = Collector(
     session="profile",
     # A download without a live session signs in with an SMS code.
     unattended=False,
-    # The endpoints take no dates, and the history is read whole.
+    # No call takes a date window, so the history is read whole.
     window="full",
     # trumpaccount writes no in-bronze debug capture.
     debug_subdirs=(),

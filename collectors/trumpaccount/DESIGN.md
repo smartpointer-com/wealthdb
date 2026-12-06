@@ -34,8 +34,8 @@ allow and forbid surface.
   drives what the app itself calls.
 - **Template.** The fleet's Camoufox collectors with a browser sign-in
   and a REST data path ([`amex`](../amex/),
-  [`erstebank_at`](../erstebank_at/)) are the closest siblings. §A
-  settles the runtime on that shape. §G settles the verb split.
+  [`erstebank_at`](../erstebank_at/)) are the closest siblings. §H
+  settles the runtime and the verb split, from §A and §G.
 
 ## 2. The discovery harness (`explore`)
 
@@ -71,8 +71,8 @@ An `explore` session walks the sign-in, the account overview, the history
 with an order's detail, and a trade confirmation. §A–§F record what the
 captures show, and §G what the downloads measure.
 
-A later `explore` session answers the surfaces still open: the statement
-listing, the activity report, and the tax centre (§E).
+The surfaces still open are the statement listing, the activity report
+and the tax centre (§E).
 
 ## Source behaviour (§A–§H)
 

@@ -91,9 +91,9 @@ def camoufox(profile_dir: Path, fresh: bool = False):
 
 class _LogonWatch:
     """Capture the `logonUser` response (status + parsed body) as the SPA
-    fires it — a secondary signal for authenticate(). It is *not* relied on
-    alone: the pinned Camoufox can drop the event, so the SPA route + a REST
-    probe are the primary signals."""
+    fires it. It is a secondary signal for a sign-in that succeeds or asks
+    for a code: the pinned Camoufox can drop the event, so the SPA route and
+    a REST probe come first. It is the only signal for a refusal."""
 
     def __init__(self):
         self.status: int | None = None
@@ -126,6 +126,37 @@ class _LogonWatch:
         if self.status is None:
             return None
         return q2client.classify_logon(self.status, self.body or {})
+
+    def refusal(self) -> str:
+        """The refusal as a log line names it: the HTTP status, and the
+        bank's own message when the body carries one."""
+        text = _bank_message(self.body)
+        return (f"HTTP {self.status}: {text}" if text
+                else f"HTTP {self.status}")
+
+
+# The members a refused logonUser body may carry the bank's message under.
+_MESSAGE_KEYS = ("message", "errorMessage", "error_description")
+
+
+def _bank_message(body) -> str | None:
+    """The bank's own error text in a logonUser body, verbatim, or None.
+    Read from the body itself, the `data` object Q2 wraps it in, or the
+    first entry of an `errors` list."""
+    if not isinstance(body, dict):
+        return None
+    errors = body.get("errors")
+    places = [body, body.get("data")]
+    if isinstance(errors, list) and errors:
+        places.append(errors[0])
+    for place in places:
+        if not isinstance(place, dict):
+            continue
+        for key in _MESSAGE_KEYS:
+            value = place.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return None
 
 
 # --- login-form driving ---------------------------------------------------
@@ -418,10 +449,15 @@ PROBE_INTERVAL_S = 3
 REFUSED_STATUSES = (401, 403)
 
 
-def _await_outcome(context, page, watch: _LogonWatch) -> str | None:
+def _await_outcome(context, page, watch: _LogonWatch, *,
+                   stop_on_refusal: bool = True) -> str | None:
     """Poll a submitted login until it reaches an outcome: "authed", "mfa",
     "refused" as soon as logonUser refuses the credentials, or None when
     none appears within OUTCOME_TIMEOUT_S.
+
+    Without `stop_on_refusal` a refusal is no outcome: a person signing in
+    by hand corrects the entry in the bank's form and submits again, so the
+    poll waits for the next answer.
 
     The SPA route is the signal (free, event-safe). A REST `GET /accounts`
     probe backs it up ONLY once off the login flow: firing that probe while
@@ -435,7 +471,7 @@ def _await_outcome(context, page, watch: _LogonWatch) -> str | None:
             return "authed"
         if _is_mfa(page, watch):
             return "mfa"
-        if watch.status in REFUSED_STATUSES:
+        if stop_on_refusal and watch.status in REFUSED_STATUSES:
             return "refused"
         now = time.monotonic()
         if now - last_probe >= PROBE_INTERVAL_S and "/login" not in page_url(page):
@@ -447,7 +483,7 @@ def _await_outcome(context, page, watch: _LogonWatch) -> str | None:
 
 
 def authenticate(context, page, watch: _LogonWatch, *, two_factor: str,
-                 args) -> bool:
+                 args, prefilled: bool) -> bool:
     """Take a submitted login to an authenticated session.
 
     Reveal + prefill + submit are the caller's job (drive_to_auth); this polls
@@ -461,11 +497,19 @@ def authenticate(context, page, watch: _LogonWatch, *, two_factor: str,
       Access Code in the browser, then confirm;
     * 2FA challenge + `none` → raise NeedsLogin (download's case);
     * credentials refused, or no outcome within the window → return False.
+
+    A form `prefilled` from the env file stops at the first refusal, which
+    names the env file. One a person fills in by hand keeps the wait, so
+    the entry can be corrected in the bank's form.
     """
-    state = _await_outcome(context, page, watch)
+    state = _await_outcome(context, page, watch, stop_on_refusal=prefilled)
     if state == "refused":
-        log.error("the bank refused the sign-in (HTTP %s). Check the "
-                  "username and password in the env file.", watch.status)
+        log.error("the bank refused the sign-in (%s). Check %s and %s in "
+                  "the env file.", watch.refusal(), USER_ENV, PASS_ENV)
+        return False
+    if state is None and watch.status in REFUSED_STATUSES:
+        log.error("the bank refused the sign-in (%s), and no sign-in "
+                  "succeeded within %ds.", watch.refusal(), OUTCOME_TIMEOUT_S)
         return False
     if state is None:
         log.error("no login outcome after submit (neither signed in nor a "
@@ -507,6 +551,12 @@ def authenticate(context, page, watch: _LogonWatch, *, two_factor: str,
 
 # --- verbs ----------------------------------------------------------------
 
+# How a submitted sign-in form was filled in: from the env file, or by a
+# person at the VNC display.
+PREFILLED = "prefilled"
+BY_HAND = "by-hand"
+
+
 def _capture(page, args, name: str) -> None:
     """DOM + screenshot to --screenshot-dir, only under --debug (for pinning
     drifted selectors). The credentials are masked out of the markup on the
@@ -518,16 +568,16 @@ def _capture(page, args, name: str) -> None:
                               redact=debugcap.env_redactor(USER_ENV, PASS_ENV))
 
 
-def _reveal_prefill_submit(page, args, *, by_hand: bool = False) -> bool:
+def _reveal_prefill_submit(page, args, *, by_hand: bool = False) -> str | None:
     """Front half of every login: open the modal, prefill, submit. Returns
-    True once the form is submitted (a _LogonWatch is attached first so the
-    SPA's logonUser is captured).
+    PREFILLED once the form is submitted (a _LogonWatch is attached first so
+    the SPA's logonUser is captured).
 
     A form that is not pre-filled (no credentials, or the fields never
     appeared) is never submitted: a blank or half-filled submit counts as a
     failed sign-in. With `by_hand` (vnc-login) Sign In is left to the person
-    at the VNC display and True is returned, so the outcome poll waits for
-    it; otherwise the login ends here with False."""
+    at the VNC display and BY_HAND is returned, so the outcome poll waits
+    for it; otherwise the login ends here with None."""
     username, password, ready = kit_explore.load_credentials(
         args.env_file, (USER_ENV,), (PASS_ENV,), no_prefill=False,
         host="firstcitizens.com", log=log)
@@ -540,18 +590,18 @@ def _reveal_prefill_submit(page, args, *, by_hand: bool = False) -> bool:
                   else "no credentials to pre-fill")
         if by_hand:
             log.info("%s — Sign In by hand over VNC", reason)
-            return True
+            return BY_HAND
         log.error("%s; the form is not submitted blank. Retry with "
                   "vnc-login. (DOM captured with --debug.)", reason)
-        return False
+        return None
     log.info("login form pre-filled")
     if not _submit(page):
         _capture(page, args, "submit-failed")
         log.error("could not submit the login form. Retry with vnc-login. "
                   "(DOM captured with --debug.)")
-        return False
+        return None
     log.info("submitted — waiting for the login outcome")
-    return True
+    return PREFILLED
 
 
 def drive_to_auth(context, page, args, *, two_factor: str) -> bool:
@@ -559,10 +609,12 @@ def drive_to_auth(context, page, args, *, two_factor: str) -> bool:
     authenticated session. Raises NeedsLogin when an unattended run
     (`two_factor=none`) meets a 2FA challenge (download's case)."""
     watch = _LogonWatch().attach(context)
-    if not _reveal_prefill_submit(page, args,
-                                  by_hand=two_factor == TWOFACTOR_VNC):
+    filled = _reveal_prefill_submit(page, args,
+                                    by_hand=two_factor == TWOFACTOR_VNC)
+    if filled is None:
         return False
-    ok = authenticate(context, page, watch, two_factor=two_factor, args=args)
+    ok = authenticate(context, page, watch, two_factor=two_factor, args=args,
+                      prefilled=filled == PREFILLED)
     _capture(page, args, "post-auth" if ok else "auth-failed")
     return ok
 
@@ -586,9 +638,6 @@ def run_login(args: argparse.Namespace) -> int:
         return 0
 
 
-# A logonUser status that refuses the credentials outright.
-
-
 def run_check(args: argparse.Namespace) -> int:
     """Probe whether the trusted-device logon still skips 2FA — submit the
     form and read the SPA outcome. No Secure Access Code is ever sent, so this
@@ -599,7 +648,7 @@ def run_check(args: argparse.Namespace) -> int:
     try:
         with camoufox(args.profile_dir) as (context, page):
             watch = _LogonWatch().attach(context)
-            if not _reveal_prefill_submit(page, args):
+            if _reveal_prefill_submit(page, args) is None:
                 log.warning("no verdict: the sign-in form was not submitted")
                 return cli.EXIT_NO_VERDICT
             state = _await_outcome(context, page, watch)
@@ -611,8 +660,8 @@ def run_check(args: argparse.Namespace) -> int:
                          "(run login)")
                 return cli.EXIT_FAILED
             if state == "refused":
-                log.info("logon REFUSED (HTTP %s) — run login",
-                         watch.status)
+                log.info("logon REFUSED (%s): check %s and %s in the env "
+                         "file", watch.refusal(), USER_ENV, PASS_ENV)
                 return cli.EXIT_FAILED
             log.warning("no verdict: no logon outcome within %ds (no "
                         "network, or the site is down?)", OUTCOME_TIMEOUT_S)

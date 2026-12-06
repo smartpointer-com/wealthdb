@@ -503,7 +503,7 @@ def download_item(client: plaidapi.Client, item: items.Item, root: Path,
         except ItemFailed as e:
             log.error("%s", e)
             manifest["reason"] = str(e)
-            run.finish(manifest, status=trees.RUN_FAILED)
+            run.finish(manifest, status=bronze.FAILED)
             return False
         run.write_json(trees.ITEM_FILE, state)
         run.write_json("accounts.json", accounts)

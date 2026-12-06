@@ -303,7 +303,8 @@ def statement(today: date, since: date | None = None) -> Statement:
     """The bank's export on `today`: every transaction, and each day's
     closing balances and positions, from `since` to the day before
     `today`. `since` is moved up to the first day the bank still shows,
-    HISTORY_DAYS before `today`; with none, the statement starts there."""
+    HISTORY_DAYS before `today`; with none, the statement starts there.
+    A `since` after yesterday shows yesterday alone."""
     as_of = today - timedelta(days=1)
     if as_of < EPOCH:
         raise ValueError(f"the practice bank has no data before {EPOCH}")

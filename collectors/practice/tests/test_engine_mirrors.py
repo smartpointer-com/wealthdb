@@ -4,7 +4,8 @@
   (wealthdb/internal/spending/vocab_practice.go). Every category the bank
   writes has a reading there.
 - Every word the adapter reads as a kind of transaction or of fund
-  (wealthdb/internal/silver/practice/classmap.go) is one the bank writes.
+  (wealthdb/internal/silver/practice/classmap.go) is one the bank writes,
+  and the adapter has a word for each account type the bank writes.
 
 shared/collectorkit/tests/test_go_schema_copies.py holds the adapter's
 copy of the silver schema to migrations/. The engine's tree is not part
@@ -18,6 +19,7 @@ from pathlib import Path
 import pytest
 
 import bank
+import download
 
 COLLECTOR = Path(__file__).resolve().parent.parent
 ENGINE = COLLECTOR.parent.parent / "wealthdb" / "internal"
@@ -50,4 +52,7 @@ def test_the_adapter_reads_the_words_the_bank_writes():
     assert _go_map_keys(text, "txKinds") == {
         bank.DEPOSIT, bank.PAYMENT, bank.INTEREST, bank.BUY, bank.DIVIDEND}
     assert f'"{bank.TRANSFER}"' in text
+    account_types = set(re.findall(r'^\s*type\w+\s*=\s*"([^"]+)"', text,
+                                   re.M))
+    assert {kind for _, kind in download.ACCOUNT_NAMES.values()} <= account_types
     assert _go_map_keys(text, "fundTaxonomy") == {s.kind for s in bank.SECURITIES}

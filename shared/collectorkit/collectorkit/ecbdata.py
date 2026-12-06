@@ -26,6 +26,11 @@ from collectorkit import debugcap
 
 DATA_URL = "https://data-api.ecb.europa.eu/service/data"
 
+# How long a download waits for the portal, in seconds. The portal builds
+# the answer on request, and one that holds the whole history can take
+# minutes before its first byte.
+DOWNLOAD_TIMEOUT = 300
+
 
 def data_url(flow: str, key: str, **params: str) -> str:
     """The URL of the series `key` of dataflow `flow`, answered as CSV with

@@ -191,8 +191,13 @@ then leaves Sign In to the person at the VNC display.
 
 - **Auth is detected by polling the SPA route.** The pinned Camoufox
   drops `.on()` response events across navigations, so no lone response
-  event decides the outcome. A trusted device routes to `#/landingPage`.
-  An untrusted device routes to `#/login/mfa/*`.
+  event decides a sign-in or a challenge. A trusted device routes to
+  `#/landingPage`. An untrusted device routes to `#/login/mfa/*`.
+- **A refusal is read from `logonUser` alone.** A 401 or 403 to a form
+  pre-filled from the env file ends the login at once, and the log names
+  the env file. A sign-in typed by hand keeps the wait, so the person can
+  correct the entry in the bank's form. The log adds the bank's own
+  message when the answer holds one.
 - **The REST probe waits until the SPA leaves `/login*`.** A
   `GET accounts` probe backs up the route detection. Fired during the
   login→MFA transition, it poisons the challenge session, and the

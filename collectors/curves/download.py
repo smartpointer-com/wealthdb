@@ -235,7 +235,8 @@ def ask_ecb(sids: list[str], since: date, until: date, *, bronze_dir: Path,
     every time."""
     url = ecb_url(sids, startPeriod=since.isoformat(),
                   endPeriod=until.isoformat())
-    body = ecbdata.get(url, user_agent=USER_AGENT, timeout=90, trace=trace)
+    body = ecbdata.get(url, user_agent=USER_AGENT,
+                       timeout=ecbdata.DOWNLOAD_TIMEOUT, trace=trace)
     return {"url": url, "file": ANSWER_FILE.format(portal="ecb")}, body
 
 
