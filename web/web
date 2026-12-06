@@ -436,7 +436,7 @@ web_status() {
             echo "web: running   pid=$(_native_pid)   port=$PORT (bind=$BIND)"
             echo "     url: $(_base_url)/"
             if _service_outdated; then
-                echo "     program: outdated — Metabase or its driver was upgraded; run '$PROGRAM web restart'"
+                echo "     program: outdated — Metabase or its driver was upgraded; $(_restart_advice)"
             fi
             echo "     log: $(_service_logfile)"
         elif _exists; then
@@ -448,7 +448,7 @@ web_status() {
         echo "web: running   container=$CONTAINER   port=$PORT (bind=$BIND)"
         echo "     url: http://127.0.0.1:$PORT/   (and http://[::1]:$PORT/ if IPv6 published)"
         if _service_outdated; then
-            echo "     image: outdated — $IMAGE was rebuilt; run '$PROGRAM web restart'"
+            echo "     image: outdated — $IMAGE was rebuilt; $(_restart_advice)"
         fi
     elif _exists; then
         echo "web: stopped   (container $CONTAINER exists but is not running)"
@@ -598,7 +598,7 @@ web_refresh() {
         if _restartable; then
             outdated=1
         else
-            echo "web: the server runs an older Metabase; restart it where it was started (a service, or a terminal)" >&2
+            echo "web: the server runs an older Metabase; $(_restart_advice)" >&2
         fi
     fi
     if [ "$stale" -eq 0 ] && [ "$outdated" -eq 0 ] && { [ "$running" -eq 0 ] || _snapshot_served; }; then

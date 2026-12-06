@@ -127,6 +127,7 @@ check "publish IPv4"      "127.0.0.1:3000:3000"                                 
 check "publish IPv6"      "[::1]:3000:3000"                                     "$joined"
 check "aggregated row cap"   "MB_AGGREGATED_QUERY_ROW_LIMIT=100000"             "$joined"
 check "unaggregated row cap" "MB_UNAGGREGATED_QUERY_ROW_LIMIT=100000"           "$joined"
+check "no examples"       "MB_LOAD_SAMPLE_CONTENT=false"                        "$joined"
 check "image is last"     "wealthdb/metabase:latest"                            "$joined"
 
 # duck_file PATH N writes a stand-in for a DuckDB file: its header with
@@ -428,7 +429,12 @@ out="$( (PORT=3111 BIND=both; _load_config() { :; }; _is_running() { return 0; }
 check    "status names an outdated image" "image: outdated — " "$out"
 out="$( (SERVICE_MODE=native PORT=3111 BIND=both; _load_config() { :; }; _is_running() { return 0; }; _native_pid() { echo 42; }
          _service_outdated() { return 0; }; web_status) 2>&1)"
-check    "...and an outdated native program" "program: outdated — Metabase or its driver was upgraded" "$out"
+check    "...and an outdated native program" "program: outdated — Metabase or its driver was upgraded; run 'wealthdb web restart'" "$out"
+out="$( (SERVICE_MODE=native PORT=3111 BIND=both DATA_DIR="$tmp/how"; mkdir -p "$DATA_DIR"; echo service > "$(_service_howfile)"
+         _load_config() { :; }; _is_running() { return 0; }; _native_pid() { echo 42; }
+         _service_outdated() { return 0; }; web_status) 2>&1)"
+check    "...one a system service runs to be restarted there" "upgraded; restart it where it was started (a service, or a terminal)" "$out"
+check_not "...not from here" "web restart" "$out"
 
 echo "== an unchanged refresh that confirms the snapshot prunes kept names =="
 rm -rf "$tmp/keep" && mkdir -p "$tmp/keep" && : > "$tmp/keep/wealthdb.db" && : > "$tmp/keep/old.db"
@@ -1467,6 +1473,14 @@ native_cases() {
     )
     fails=$?
 
+    echo "== native: restart gets the new Metabase before it stops =="
+    out="$( (_start_guard() { return 0; }; _load_config() { ENABLED=1; }; _require_native_web() { echo FETCHED; }
+             web_stop() { echo STOPPED; }; web_start() { echo STARTED; }; web_main restart) 2>&1)"
+    check_eq  "download, stop, start" "FETCHED|STOPPED|STARTED" "$(tr '\n' '|' <<<"$out" | sed 's/|$//')"
+    out="$( (_start_guard() { return 0; }; _load_config() { ENABLED=1; }; _require_native_web() { return 1; }
+             web_stop() { echo STOPPED; }; web_start() { echo STARTED; }; web_main restart) 2>&1)"; rc=$?
+    check_eq  "a failed download leaves the server up" "1 []" "$rc [$out]"
+
     echo "== native: serve becomes Metabase =="
     # serve is a command of its own, whose process Java becomes: it runs
     # from a tree of the native engine, with the stub as that tree's Java.
@@ -1501,6 +1515,9 @@ native_cases() {
     check     "its drivers from a folder it may write" "MB_PLUGINS_DIR=$tmp/nweb/plugins" "$ran"
     check     "the row limits" "MB_UNAGGREGATED_QUERY_ROW_LIMIT=100000" "$ran"
     check     "under the pid the pid file names" "pid=$(cat "$tmp/nweb/web.pid" 2>/dev/null)" "$ran"
+    check_eq  "serve records the pins it runs" "$(_native_fingerprint)" "$(cat "$tmp/nweb/serving" 2>/dev/null)"
+    check_eq  "...and what runs it" "service" "$(cat "$tmp/nweb/web.how" 2>/dev/null)"
+    check     "without the examples" "MB_LOAD_SAMPLE_CONTENT=false" "$ran"
     [ -L "$tmp/nweb/plugins/duckdb.metabase-driver.jar" ] && pass "the driver is linked into that folder" ||
         fail "the driver is not linked into the plugins folder"
     ( unset WEALTHDB_BUILD_CONFIG

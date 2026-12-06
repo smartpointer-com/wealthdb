@@ -261,6 +261,8 @@ check     "another setup's server is left as it is, quietly" "0 []" "$rc [$out]"
 check_not "...and not stopped" "stop wealthdb-mcp" "$(cat "$tmp/docker-calls")"
 out="$( (mcp_main restart --if-outdate) 2>&1)"; rc=$?
 check     "restart takes no other argument" "2 mcp: restart takes only --if-outdated, not --if-outdate" "$rc $out"
+out="$( (mcp_main restart --if-outdated now) 2>&1)"; rc=$?
+check     "...and names all it was given" "2 mcp: restart takes only --if-outdated, not --if-outdated now" "$rc $out"
 config 0 3300 token 0
 out="$(STUB_RUNNING=1 STUB_RUNNING_IMAGE=sha256:old STUB_CURRENT_IMAGE=sha256:new mcp_restart_outdated 2>&1)"; rc=$?
 check     "a server turned off is left alone" "0 []" "$rc [$out]"
@@ -675,9 +677,18 @@ EOS
         out="$(mcp_restart_outdated 2>&1)"
         check     "one that start started, on an older engine, is restarted" \
             "mcp: the server runs an older engine; restarting it|STOPPED|STARTED" "$(tr '\n' '|' <<<"$out")"
+        echo agent > "$(_service_howfile)"
+        out="$(mcp_restart_outdated 2>&1)"
+        check     "one that its own agent runs is restarted" \
+            "mcp: the server runs an older engine; restarting it|STOPPED|STARTED" "$(tr '\n' '|' <<<"$out")"
         echo service > "$(_service_howfile)"
         out="$(mcp_restart_outdated 2>&1)"; rc=$?
         check     "one that a system service runs is named, and left to it" \
+            "0 mcp: the server runs an older engine; restart it where it was started" "$rc $out"
+        check_not "...and not stopped" "STOPPED" "$out"
+        echo terminal > "$(_service_howfile)"
+        out="$(mcp_restart_outdated 2>&1)"; rc=$?
+        check     "one that a terminal runs is named, and left to it" \
             "0 mcp: the server runs an older engine; restart it where it was started" "$rc $out"
         check_not "...and not stopped" "STOPPED" "$out"
         rm -f "$SERVING_FILE"
@@ -717,7 +728,11 @@ EOS
     check     "status names the log"    "log: $tmp/native-data/mcp.log" "$out"
     echo changed >> "$tmp/native-engine"
     out="$(mcp_status 2>&1)"
-    check     "a rebuilt engine reads as outdated" "engine: outdated" "$out"
+    check     "a rebuilt engine reads as outdated" "engine: outdated — it was rebuilt or upgraded; run 'wealthdb mcp restart'" "$out"
+    echo service > "$(_service_howfile)"
+    out="$(mcp_status 2>&1)"
+    check     "...one a system service runs, to be restarted there" "upgraded; restart it where it was started (a service, or a terminal)" "$out"
+    rm -f "$(_service_howfile)"
     out="$(mcp_start 2>&1)"; rc=$?
     check     "a second start is refused" "already running (the server)" "$out"
     pid="$(_native_pid)"

@@ -67,7 +67,7 @@ serving name, `wealthdb-<inode>-<mtime>.db`, a hard link of the copy:
   folder. A native server gets the new files before the old one stops,
   so a failed download leaves it up. A server that a system service or
   a terminal runs is named and left to it.
-- Without that answer the container is recreated. A provisioning
+- Without provisioning's confirmation the container is recreated. A provisioning
   failure, a changed admin password and provisioning turned off all
   take this path. So does a container that mounts the snapshot file
   rather than its directory: its record names no serving name, so it
@@ -1097,9 +1097,13 @@ collections with questions and a dashboard on it. They say nothing about
 a household, so the service holds none. A new Metabase starts with
 `MB_LOAD_SAMPLE_CONTENT=false` and loads none. From a Metabase that holds
 them, provisioning deletes the example collections and the Sample
-Database. It leaves them all in place when a hand-built question or
-dashboard sits in an example collection or reads the Sample Database,
-since that item would be deleted with them.
+Database. It leaves them all in place when hand-built content would be
+deleted with them:
+
+- a collection inside an example collection;
+- a question or dashboard anywhere under an example collection, in
+  the trash too;
+- a question that reads the Sample Database.
 
 Provisioning is idempotent. A card or dashboard that matches its
 definition is left as it is. One that differs is updated in place.

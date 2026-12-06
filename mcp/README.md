@@ -252,7 +252,9 @@ until it restarts, and `wealthdb mcp status` says so:
 
 - A native server under launchd, systemd or a system service restarts
   on the new engine within a few minutes.
-- `wealthdb refresh` restarts any other outdated server at its end.
+- `wealthdb refresh` restarts an outdated container, or a server that
+  `wealthdb mcp start` runs in the background, at its end. It names a
+  server that runs in a terminal, and leaves it as it is.
 - `wealthdb mcp restart` does it at once.
 
 ## Layout

@@ -789,6 +789,11 @@ check("a snapshot older than the cards' schema fails with a status of its own",
       old_schema == p.EXIT_STALE_SNAPSHOT, old_schema)
 check("...which no other failure (1) or a usage error (2) exits with",
       p.EXIT_STALE_SNAPSHOT not in (0, 1, 2), p.EXIT_STALE_SNAPSHOT)
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")) as _f:
+    _web = _f.read()
+for _shell, _status in (("PROV_STALE_SNAPSHOT", p.EXIT_STALE_SNAPSHOT), ("PROV_UNVERIFIED", p.EXIT_UNVERIFIED)):
+    check(f"web/web reads exit status {_status} as {_shell}",
+          re.search(rf"^{_shell}={_status}$", _web, re.M) is not None, _shell)
 check("...found before reading the metadata or attempting a sync",
       [c for c in api.calls if c[1] == "/api/dataset"] == api.calls, str(api.calls))
 api = FakeAPI(ALL_VIEWS, tables_for(ALL_VIEWS + ["report_returns"]))
@@ -858,13 +863,17 @@ section("Metabase's examples")
 class ExamplesAPI(FakeClient):
     """A fake client holding what a Metabase started with its examples
     lists: the Sample Database beside gold, an example collection with
-    another in the trash inside it, and `cards` and `dashboards`. It
-    records every call that writes, and answers a path in `failing`
-    with a 500."""
+    another in the trash inside it, the hand-built `collections`, and
+    `cards` and `dashboards`. An item marked archived is listed only
+    with the trash. It records every call that writes, and answers a
+    path in `failing` with a 500."""
 
-    def __init__(self, cards=(), dashboards=(), samples=True, failing=()):
+    def __init__(self, cards=(), dashboards=(), samples=True, failing=(), collections=()):
         self.cards, self.dashboards, self.samples = list(cards), list(dashboards), samples
-        self.failing, self.writes = failing, []
+        self.collections, self.failing, self.writes = list(collections), failing, []
+
+    def listed(self, items, archived):
+        return [i for i in items if bool(i.get("archived")) == archived]
 
     def call(self, path, method="GET", data=None, timeout=None):
         if path in self.failing:
@@ -878,23 +887,28 @@ class ExamplesAPI(FakeClient):
         if path == "/api/collection":
             return 200, [{"id": "root", "name": "Our analytics"},
                          {"id": 9, "name": "wealthdb (pre-defined)", "is_sample": False, "location": "/"}] \
-                + [{"id": 4, "name": "Examples", "is_sample": True, "archived": False, "location": "/"}] * self.samples
+                + [{"id": 4, "name": "Examples", "is_sample": True, "archived": False, "location": "/"}] * self.samples \
+                + self.listed(self.collections, False)
         if path == "/api/collection?archived=true":
             return 200, [{"id": 3, "name": "Trash", "type": "trash", "is_sample": False, "location": "/"}] \
-                + [{"id": 5, "name": "E-commerce", "is_sample": True, "archived": True, "location": "/4/"}] * self.samples
-        return 200, {"/api/card": self.cards, "/api/dashboard": self.dashboards}[path]
+                + [{"id": 5, "name": "E-commerce", "is_sample": True, "archived": True, "location": "/4/"}] * self.samples \
+                + self.listed(self.collections, True)
+        kind, _, query = path.partition("?")
+        items = {"/api/card": self.cards, "/api/dashboard": self.dashboards}[kind]
+        return 200, self.listed(items, query == "f=archived")
 
 
 _SHIPPED = [{"id": 1, "collection_id": 4, "database_id": 1, "creator_id": p.METABASE_USER},
             {"id": 2, "collection_id": 9, "database_id": 2, "creator_id": 1}]
 _SHIPPED_DASH = [{"id": 1, "collection_id": 4, "creator_id": p.METABASE_USER},
                  {"id": 2, "collection_id": 9, "creator_id": 1}]
+_REMOVED = [("DELETE", "/api/collection/5", None), ("PUT", "/api/collection/4", {"archived": True}),
+            ("DELETE", "/api/collection/4", None), ("DELETE", "/api/database/1", None)]
 api = ExamplesAPI(_SHIPPED, _SHIPPED_DASH)
 with quiet():
     p.remove_examples(api)
 check("the example collections go, the inner one first, each from the trash; then the Sample Database",
-      api.writes == [("DELETE", "/api/collection/5", None), ("PUT", "/api/collection/4", {"archived": True}),
-                     ("DELETE", "/api/collection/4", None), ("DELETE", "/api/database/1", None)], str(api.writes))
+      api.writes == _REMOVED, str(api.writes))
 api = FakeMetabase(ALL_VIEWS, tables_for(ALL_VIEWS + ["report_returns"]))
 run_main(api)
 check("a provision looks for them once the snapshot has passed its checks",
@@ -909,11 +923,32 @@ for _what, _cards, _dash in (
         ("a hand-built question on the Sample Database",
          _SHIPPED + [{"id": 3, "collection_id": 7, "database_id": 1, "creator_id": 1}], _SHIPPED_DASH),
         ("a hand-built dashboard in an example collection",
-         _SHIPPED, _SHIPPED_DASH + [{"id": 3, "collection_id": 4, "creator_id": 1}])):
+         _SHIPPED, _SHIPPED_DASH + [{"id": 3, "collection_id": 4, "creator_id": 1}]),
+        ("a hand-built question in the trash, out of an example collection",
+         _SHIPPED + [{"id": 3, "collection_id": 5, "database_id": 2, "creator_id": 1, "archived": True}],
+         _SHIPPED_DASH),
+        ("a hand-built dashboard in the trash, out of an example collection",
+         _SHIPPED, _SHIPPED_DASH + [{"id": 3, "collection_id": 4, "creator_id": 1, "archived": True}])):
     api = ExamplesAPI(_cards, _dash)
     with quiet():
         p.remove_examples(api)
     check(f"{_what} keeps the examples", api.writes == [], str(api.writes))
+for _what, _colls in (
+        ("a hand-built collection inside an example collection",
+         [{"id": 6, "name": "Mine", "is_sample": False, "location": "/4/"}]),
+        ("one in the trash, deeper down",
+         [{"id": 6, "name": "Mine", "is_sample": False, "archived": True, "location": "/4/5/"}])):
+    api = ExamplesAPI(_SHIPPED, _SHIPPED_DASH, collections=_colls)
+    with quiet():
+        p.remove_examples(api)
+    check(f"{_what} keeps the examples", api.writes == [], str(api.writes))
+api = ExamplesAPI(_SHIPPED, _SHIPPED_DASH, collections=[{"id": 6, "name": "Mine", "is_sample": False, "location": "/9/"},
+                                                         {"id": 7, "name": "Old", "is_sample": False, "archived": True,
+                                                          "location": "/"}])
+with quiet():
+    p.remove_examples(api)
+check("hand-built collections elsewhere leave the examples to go, and stay",
+      api.writes == _REMOVED, str(api.writes))
 api = ExamplesAPI(_SHIPPED, _SHIPPED_DASH, failing=("/api/dashboard",))
 with quiet():
     p.remove_examples(api)

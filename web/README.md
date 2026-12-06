@@ -98,6 +98,11 @@ open http://127.0.0.1:3000/        # log in as admin@wealthdb.local
 wealthdb load -a && wealthdb web refresh
 ```
 
+After an upgrade or a rebuild, a running server keeps the old Metabase
+until it starts again. `wealthdb web status` says so, and the next
+`wealthdb web refresh` starts it anew. A server that a system service
+or a terminal runs is named, and left to it.
+
 ## Security
 
 - It listens on loopback only (`127.0.0.1:PORT`; a container also on

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Provision a fresh Metabase over its loopback REST API: create the
 admin account (skipping the "tell us about yourself" setup wizard),
-pre-add the gold DuckDB database, and create the pre-defined report
-models, questions and dashboards. Idempotent — safe to run on
+pre-add the gold DuckDB database, create the pre-defined report
+models, questions and dashboards, and remove Metabase's own examples.
+Idempotent — safe to run on
 every `wealthdb web start`. Standard library only.
 
 Called by web/web; not meant to be run by hand (but it can be). The
@@ -621,8 +622,8 @@ def ensure_database(client, db_name, gold_path, spill_dir=""):
     return db_id
 
 
-# The user Metabase makes its own content as: every example of a new
-# install is this user's.
+# The id of Metabase's internal user, which creates the examples a new
+# install loads.
 METABASE_USER = 13371338
 
 
@@ -632,35 +633,41 @@ def remove_examples(client):
     web/web starts a new Metabase without them (MB_LOAD_SAMPLE_CONTENT),
     so this finds some only in a Metabase first started with them.
 
-    The examples stay when a hand-built question or dashboard sits in an
-    example collection or reads the Sample Database: it would go with
-    them. A call that fails leaves the rest to the next start, and never
-    fails this one."""
+    Metabase deletes a collection with everything under it. So the
+    examples stay when hand-built content would go with them: a
+    collection inside an example collection, a question or dashboard
+    anywhere under one (in the trash too), or a question that reads the
+    Sample Database. A removal that fails is tried again at the next
+    provision, and never fails this one."""
     st, dbs = client.get("/api/database")
     dbs = [d.get("id") for d in (dbs.get("data") or []) if d.get("is_sample")] if st == 200 else []
     colls = []
     for listing in ("/api/collection", "/api/collection?archived=true"):
         st, found = client.get(listing)
         if st == 200 and isinstance(found, list):
-            colls += [c for c in found if c.get("is_sample")]
-    if not dbs and not colls:
+            colls += found
+    examples = [c for c in colls if c.get("is_sample")]
+    if not dbs and not examples:
         return
-    coll_ids = {c.get("id") for c in colls}
-    used = 0
-    for kind in ("card", "dashboard"):
-        st, items = client.get(f"/api/{kind}")
+    # A collection's location lists the ids of the collections above it.
+    under = tuple(f"{c.get('location') or '/'}{c.get('id')}/" for c in examples)
+    inner = [c for c in colls if not c.get("is_sample") and (c.get("location") or "").startswith(under)]
+    coll_ids = {c.get("id") for c in examples + inner}
+    used = len(inner)
+    for listing in ("/api/card", "/api/card?f=archived", "/api/dashboard", "/api/dashboard?f=archived"):
+        st, items = client.get(listing)
         if st != 200 or not isinstance(items, list):
-            print(f"provision: could not list {kind}s ({st}); Metabase's examples stay", file=sys.stderr)
+            print(f"provision: could not list {listing} ({st}); Metabase's examples stay", file=sys.stderr)
             return
         used += sum(1 for i in items if i.get("creator_id") != METABASE_USER
                     and (i.get("collection_id") in coll_ids or i.get("database_id") in dbs))
     if used:
-        print(f"provision: Metabase's examples stay: {used} hand-built question(s) or dashboard(s) use them")
+        print(f"provision: Metabase's examples stay: {used} hand-built item(s) would go with them")
         return
     failed = 0
     # A collection inside another goes first. Metabase deletes a
     # collection only from its trash.
-    for c in sorted(colls, key=lambda c: -len(c.get("location") or "")):
+    for c in sorted(examples, key=lambda c: -len(c.get("location") or "")):
         path = f"/api/collection/{c.get('id')}"
         if not c.get("archived"):
             client.put(path, {"archived": True})

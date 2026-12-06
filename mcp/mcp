@@ -323,7 +323,7 @@ mcp_status() {
             echo "mcp: running   pid=$(_native_pid)   port=$PORT (bind=$BIND)"
             echo "     url: $(_base_url)/mcp   privacy: $(_base_url)/mcp/privacy"
             if _service_outdated; then
-                echo "     engine: outdated — it was rebuilt or upgraded; run '$PROGRAM mcp restart'"
+                echo "     engine: outdated — it was rebuilt or upgraded; $(_restart_advice)"
             else
                 echo "     engine: current"
             fi
@@ -337,7 +337,7 @@ mcp_status() {
         echo "mcp: running   container=$CONTAINER   port=$PORT (bind=$BIND)"
         echo "     url: $(_base_url)/mcp   privacy: $(_base_url)/mcp/privacy"
         if _service_outdated; then
-            echo "     image: outdated — $IMAGE was rebuilt; run '$PROGRAM mcp restart'"
+            echo "     image: outdated — $IMAGE was rebuilt; $(_restart_advice)"
         else
             echo "     image: current"
         fi
@@ -438,7 +438,7 @@ mcp_restart_outdated() {
     [ "$ENABLED" = 1 ] || return 0
     _is_running && _service_outdated && _start_guard 2>/dev/null || return 0
     if ! _restartable; then
-        echo "mcp: the server runs an older engine; restart it where it was started (a service, or a terminal)" >&2
+        echo "mcp: the server runs an older engine; $(_restart_advice)" >&2
         return 0
     fi
     echo "mcp: $(_where) runs an older engine; restarting it" >&2
@@ -553,7 +553,7 @@ mcp_main() {
             case "$*" in
                 '') _start_guard || return 1; mcp_stop; mcp_start ;;
                 --if-outdated) mcp_restart_outdated ;;
-                *) printf 'mcp: restart takes only --if-outdated, not %q\n' "$1" >&2; return 2 ;;
+                *) printf 'mcp: restart takes only --if-outdated, not %s\n' "$*" >&2; return 2 ;;
             esac ;;
         logs)             mcp_logs ;;
         serve)            mcp_serve ;;

@@ -278,9 +278,13 @@ same parameter specs and column registries the tools use.
   paging and rendering.
 - `TestWriteOpenWaitsOutAReader` holds the read-write retry against a
   reader in another process; `TestOpenRefusesANewerSchema` the staleness check.
-- `mcp/test_mcp.sh` (`make test-mcp`): the container geometry, the
-  token file, the auth gate and the outdated-image check, against a
-  stubbed engine and docker.
+- `mcp_replaced_test.go`: `--until-replaced` stops the server when its
+  program is replaced or gone, and only once two checks agree.
+- `mcp/test_mcp.sh` (`make test-mcp`), against a stubbed engine and
+  docker: the container geometry, the token file, the auth gate and
+  the outdated check. Then the native server under a stubbed launchd
+  and systemd, `restart --if-outdated`, and which `serve` watches its
+  engine.
 
 A change to a tool description or the instructions is best checked
 with a small local model over `make demo-mcp`: tool choice is rarely
