@@ -169,6 +169,18 @@ else
     must "web start (Metabase comes up and is provisioned)" "$W" web start
     says "web status: running" "web: running" "$W" web status
     says "Metabase is healthy" '"ok"' curl -s -m 20 "http://127.0.0.1:$WEB_PORT/api/health"
+    # A new Metabase would load a sample database and example collections.
+    says "Metabase holds no examples of its own" "examples: 0" env PYTHONPATH="$TREE/web" "$PYTHON" -c '
+import sys, metabase
+c = metabase.Client(sys.argv[1])
+_, s = c.post("/api/session", {"username": "admin@wealthdb.local", "password": open(sys.argv[2]).read().strip()})
+if not s.get("id"):
+    sys.exit("no login: %s" % s.get("message"))
+c = c.with_auth(session=s["id"])
+n = sum(bool(d.get("is_sample")) for d in c.get("/api/database")[1]["data"])
+for listing in ("/api/collection", "/api/collection?archived=true"):
+    n += sum(bool(x.get("is_sample")) for x in c.get(listing)[1])
+print("examples:", n)' "http://127.0.0.1:$WEB_PORT" "$R/web/admin-password.txt"
     says "a refresh with nothing new changes nothing" "snapshot unchanged" "$W" web refresh
     must "the demo gains two days" generate --append
     must "load -a" "$W" load -a

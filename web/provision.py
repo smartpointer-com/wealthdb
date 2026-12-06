@@ -150,6 +150,7 @@ def main(client=None):
     field_ids = field_ids_from(tables)
     unfingerprint_lists(client, tables)
 
+    remove_examples(client)
     coll_id = ensure_collection(client, COLLECTION_NAME)
     if coll_id is None:
         return 1
@@ -618,6 +619,58 @@ def ensure_database(client, db_name, gold_path, spill_dir=""):
         return db_id
     print(f"provision: database '{db_name}' already present")
     return db_id
+
+
+# The user Metabase makes its own content as: every example of a new
+# install is this user's.
+METABASE_USER = 13371338
+
+
+def remove_examples(client):
+    """Remove the examples Metabase ships: its Sample Database and its
+    example collections, with the questions and the dashboard in them.
+    web/web starts a new Metabase without them (MB_LOAD_SAMPLE_CONTENT),
+    so this finds some only in a Metabase first started with them.
+
+    The examples stay when a hand-built question or dashboard sits in an
+    example collection or reads the Sample Database: it would go with
+    them. A call that fails leaves the rest to the next start, and never
+    fails this one."""
+    st, dbs = client.get("/api/database")
+    dbs = [d.get("id") for d in (dbs.get("data") or []) if d.get("is_sample")] if st == 200 else []
+    colls = []
+    for listing in ("/api/collection", "/api/collection?archived=true"):
+        st, found = client.get(listing)
+        if st == 200 and isinstance(found, list):
+            colls += [c for c in found if c.get("is_sample")]
+    if not dbs and not colls:
+        return
+    coll_ids = {c.get("id") for c in colls}
+    used = 0
+    for kind in ("card", "dashboard"):
+        st, items = client.get(f"/api/{kind}")
+        if st != 200 or not isinstance(items, list):
+            print(f"provision: could not list {kind}s ({st}); Metabase's examples stay", file=sys.stderr)
+            return
+        used += sum(1 for i in items if i.get("creator_id") != METABASE_USER
+                    and (i.get("collection_id") in coll_ids or i.get("database_id") in dbs))
+    if used:
+        print(f"provision: Metabase's examples stay: {used} hand-built question(s) or dashboard(s) use them")
+        return
+    failed = 0
+    # A collection inside another goes first. Metabase deletes a
+    # collection only from its trash.
+    for c in sorted(colls, key=lambda c: -len(c.get("location") or "")):
+        path = f"/api/collection/{c.get('id')}"
+        if not c.get("archived"):
+            client.put(path, {"archived": True})
+        failed += client.delete(path)[0] not in (200, 204)
+    for db in dbs:
+        failed += client.delete(f"/api/database/{db}")[0] not in (200, 204)
+    if failed:
+        print(f"provision: could not remove {failed} of Metabase's examples", file=sys.stderr)
+    else:
+        print("provision: removed Metabase's examples (its Sample Database and example collections)")
 
 
 def ensure_collection(client, name):

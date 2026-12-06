@@ -1092,6 +1092,15 @@ shows in Metabase's table browser or query builder. Native SQL still
 reads it, and the one card that reads `tags` ("What the yields rest
 on") is native SQL.
 
+Metabase ships examples of its own: a Sample Database and example
+collections with questions and a dashboard on it. They say nothing about
+a household, so the service holds none. A new Metabase starts with
+`MB_LOAD_SAMPLE_CONTENT=false` and loads none. From a Metabase that holds
+them, provisioning deletes the example collections and the Sample
+Database. It leaves them all in place when a hand-built question or
+dashboard sits in an example collection or reads the Sample Database,
+since that item would be deleted with them.
+
 Provisioning is idempotent. A card or dashboard that matches its
 definition is left as it is. One that differs is updated in place.
 Retired names are archived. `web/web` takes the admin password

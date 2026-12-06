@@ -88,8 +88,13 @@ _resolve_knobs() {
 # connection by provision.py; the explicit -Xmx stops the heap from
 # auto-sizing against the machine, and MALLOC_ARENA_MAX curbs glibc
 # arena hoarding under DuckDB's thread pool.
+#
+# No examples. A new Metabase loads a Sample Database and a collection
+# of example questions on its first start unless told not to. From a
+# Metabase that holds them, provision.py removes them.
 METABASE_ENV=(
     MB_ANON_TRACKING_ENABLED=false
+    MB_LOAD_SAMPLE_CONTENT=false
     MB_AGGREGATED_QUERY_ROW_LIMIT=100000
     MB_UNAGGREGATED_QUERY_ROW_LIMIT=100000
     MALLOC_ARENA_MAX=2

@@ -60,6 +60,11 @@ port-forward; auth is Metabase's own login.
   survive. Duplicate a pre-defined card into another collection
   before customizing it. User content elsewhere is never touched. Card
   and dashboard matching is scoped to the pre-defined collection.
+- Metabase's own examples are no content of this service. A new
+  Metabase starts without its Sample Database and example collections
+  (`MB_LOAD_SAMPLE_CONTENT=false`), and provisioning removes them from
+  one that holds them. They stay where a hand-built question or
+  dashboard sits in an example collection or reads the Sample Database.
 - A serving view needs no registry entry. The field-id resolution and
   the startup probe read the views and filter columns off the card and
   model definitions (`filter_field_columns`). The probe aborts the run
