@@ -67,7 +67,7 @@ wealthdb collect practice login
 wealthdb collect practice download --lookback all
 wealthdb collect practice load
 wealthdb load -a
-wealthdb holdings global                          # the first report
+wealthdb holdings accounts                        # the first report
 ```
 
 At a terminal, the first `login` asks for the username and the password

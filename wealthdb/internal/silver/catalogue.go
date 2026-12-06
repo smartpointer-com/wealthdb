@@ -103,6 +103,11 @@ type Collector struct {
 	// (config.CollectArgs), and runs when it can (wizard.Actions.Collect).
 	// Empty: the collector has none.
 	Setup string
+	// Needs is what the first collect asks for that a bank's own login
+	// does not give: an account with a service in between, and its keys.
+	// The setup says so and asks whether the person has it, in place of
+	// its offer to collect at once. Empty: the bank's login is enough.
+	Needs string
 	// FX: its silver holds exchange rates, so the reports can convert
 	// the currencies they cover.
 	FX bool

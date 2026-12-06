@@ -39,6 +39,7 @@ var collectors = []silver.Collector{
 		Logins:  "banks",
 		Start:   "link --item {item}",
 		Setup:   "setup --item {item}",
+		Needs:   "a free Plaid account and its keys",
 	},
 }
 

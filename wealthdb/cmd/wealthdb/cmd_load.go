@@ -41,6 +41,8 @@ for all configured sources (-a). A silver older than its adapter
 still loads, and the load prints one line naming the parts it lacks.
 After an upgrade that declares an adapter change, a source of that
 adapter loads afresh once, and the load says so.
+A load -a that brings a source's first holdings ends by naming a
+report to look at.
 See docs/DESIGN.md §8 for the load semantics.`)
 	}
 	if err := parseFlags(fs, subargs, "load"); err != nil {
@@ -241,6 +243,10 @@ type loadRun struct {
 	// report could have read them. Only then is the first stamp of the
 	// cash flow boundary news (printCashflowSummary).
 	priorTransactions bool
+	// firstData: a source loaded for the first time and brought
+	// holdings, so the run ends by naming the first report (finish).
+	// A pointer: the run is passed by value.
+	firstData *bool
 }
 
 // prepareLoad reads what a load applies beside the sources and builds
@@ -261,7 +267,8 @@ func prepareLoad(cfg *config.Config, configPath, verb string, ids []string, stdo
 	for _, s := range targets {
 		specs = append(specs, buildSourceSpec(s, cfg, in.transfers))
 	}
-	return loadRun{verb: verb, cfg: cfg, configPath: configPath, in: in, stdout: stdout, stderr: stderr}, specs, nil
+	return loadRun{verb: verb, cfg: cfg, configPath: configPath, in: in, stdout: stdout, stderr: stderr,
+		firstData: new(bool)}, specs, nil
 }
 
 // loadTargets is every configured source for ids nil (-a), or the
@@ -329,6 +336,10 @@ func (r loadRun) sources(ctx context.Context, ld *loader.Loader, specs []loader.
 			fmt.Fprintf(r.stdout, "%s: %s: loaded afresh, once, for this version of wealthdb: %s\n", r.verb, spec.ID, why)
 		}
 		r.printResult(res, reset)
+		// Not a source an upgrade loads afresh: its data was there.
+		if !reset && why == "" && res.ChangeNumberBefore < 0 && res.SnapshotsLoaded > 0 {
+			*r.firstData = true
+		}
 	}
 	return firstErr
 }
@@ -400,7 +411,9 @@ func realizedLotsNote(r *loader.LoadResult) string {
 // names the currencies of money gold now holds amounts in that do not
 // convert to the config's currency (warnUnconvertible), beside the
 // pointers of the load. A load of one source (oneSource) leaves it
-// out.
+// out. A run that brought a source's first holdings then names the
+// first report (firstReport): the load is the last command a setup
+// names.
 func (r loadRun) finish(ctx context.Context, db *sql.DB, carry func() error) error {
 	stampErr := stampConfig(ctx, db, r.cfg, r.in, r.verb, r.stdout, r.stderr)
 	if carry != nil {
@@ -411,8 +424,19 @@ func (r loadRun) finish(ctx context.Context, db *sql.DB, carry func() error) err
 	err := errors.Join(stampErr, runGoldPasses(ctx, db, r.cfg, r.in.enrichment, r.priorTransactions, r.verb, r.stdout, r.stderr))
 	if !r.oneSource {
 		warnUnconvertible(ctx, db, r.cfg, r.configPath, r.cfg.DefaultCurrency, r.verb, r.stdout)
+		if err == nil && *r.firstData {
+			firstReport(r.configPath, r.stdout)
+		}
 	}
 	return err
+}
+
+// firstReport names the report to look at once a source's first
+// holdings are in, and where the other reports are listed, as commands
+// for the config at path.
+func firstReport(path string, w io.Writer) {
+	fmt.Fprintf(w, "\nThe data is loaded. To see each account and what it is worth, run:\n\n      %s\n\n%s lists the other reports.\n",
+		commandFor(path, "holdings accounts"), commandFor(path, "help"))
 }
 
 // sourceArg reads the `<silver_source_id> | -a` argument the

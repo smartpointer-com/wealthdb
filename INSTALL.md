@@ -156,7 +156,7 @@ wealthdb collect viac login       # the collect commands the setup names, here f
 wealthdb collect viac download    # fetch the raw data (bronze)
 wealthdb collect viac load        # parse it into the source's database (silver)
 wealthdb load -a                  # consolidate every source (gold)
-wealthdb holdings global          # the first report
+wealthdb holdings accounts        # the first report
 wealthdb web start                # the dashboards (optional; see web/README.md)
 wealthdb mcp start                # the reports for AI agents (optional; see mcp/README.md)
 ```
@@ -275,7 +275,10 @@ the flags all collectors share, and
 
 ## Upgrading
 
-- With Homebrew: `brew upgrade wealthdb`.
+- With Homebrew: `brew upgrade wealthdb`. If Homebrew warns that the
+  tap `smartpointer-com/tap` is not trusted, run
+  `brew trust smartpointer-com/tap` once. Homebrew asks this for every
+  tap that is not its own.
 - On Ubuntu: download the new release's package and install it the
   same way as the first one.
 - From a checkout: `git pull && make all`.

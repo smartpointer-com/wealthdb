@@ -531,10 +531,28 @@ func (w *setup) printNext(f config.Feed) {
 // made first where there is none, and the first report shows once the
 // load succeeds. A stop leaves what is done in place, and the setup names
 // the command, which goes on from there. No names it to run later.
+//
+// A collector that needs more than the bank's login (silver.Collector.Needs)
+// is not offered that way: the setup says what it needs and asks whether
+// the person has it, with no as the default. Yes collects at once. No
+// names the command, which says how to get what is missing. So Enter
+// leads no one to a question about keys they do not have.
 func (w *setup) offerCollect(e entry, f config.Feed, c silver.Collector) error {
 	bank := cmp.Or(f.Item, c.Display)
-	w.out.help("This collects %s now: it asks for what it needs, opens the sign-in, then downloads and loads.", bank)
-	ok, err := w.p.yesNo("Collect "+bank+" now?", true)
+	const what = "This collects %s now: it asks for what it needs, opens the sign-in, then downloads and loads."
+	var ok bool
+	var err error
+	if c.Needs == "" {
+		w.out.help(what, bank)
+		ok, err = w.p.yesNo("Collect "+bank+" now?", true)
+	} else {
+		w.out.help("%s needs %s.", c.Display, c.Needs)
+		if ok, err = w.p.yesNo("Do you have them?", false); err == nil && ok {
+			w.out.help(what, bank)
+		} else if err == nil {
+			w.out.help("The command below says how to get them.")
+		}
+	}
 	if err != nil {
 		return err
 	}

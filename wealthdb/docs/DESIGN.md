@@ -785,7 +785,7 @@ file lacks (the setup check,
 [collectors/README.md](../../collectors/README.md#the-setup-declaration--setuptxt)),
 opens the sign-in, downloads and loads. The setup then loads the
 source into the database, made first where there is none. Once that
-load succeeds, `holdings global` shows the first report. Ctrl+C while
+load succeeds, `holdings accounts` shows the first report. Ctrl+C while
 the command runs stops the command, not the setup. A command that
 stops or fails leaves what it did in place, and the setup names it:
 run again, it goes on from there. The catalogue is listed on the way

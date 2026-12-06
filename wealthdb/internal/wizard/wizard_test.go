@@ -903,21 +903,22 @@ func TestFXAddedAfterAdd(t *testing.T) {
 // loads the source and shows the first report, unless the load fails.
 // No, a run that stops, and a setup that cannot run commands (the
 // container engine) name the command instead, which goes on where a stop
-// left off.
+// left off. Plaid needs an account of its own (silver.Collector.Needs):
+// the setup asks whether the person has it, and Enter is a no.
 func TestGuidedCollect(t *testing.T) {
 	cmd := "\n      wealthdb collect plaid setup --item first\n"
-	offer := "Collect first now? [Y/n]: "
+	offer := "Plaid (linked banks) needs a free Plaid account and its keys. Do you have them? [y/N]: "
 
 	h := newHarness(t)
 	h.canCollect = true
 	h.write(fxConfig(h, "fred"), 0o600)
 	h.section = "banks"
-	out, err := h.run(num(t, "plaid"), "first", "", "")
+	out, err := h.run(num(t, "plaid"), "first", "y", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(flat(out), "This collects first now: it asks for what it needs, opens the sign-in, then downloads and loads. "+offer) {
-		t.Errorf("the offer is not made:\n%s", out)
+	if !strings.Contains(flat(out), offer+"This collects first now: it asks for what it needs, opens the sign-in, then downloads and loads.") {
+		t.Errorf("the question is not asked, or a yes does not say what runs:\n%s", out)
 	}
 	if !slices.EqualFunc(h.collects, [][]string{{"plaid", "setup", "--item", "first"}}, slices.Equal) {
 		t.Errorf("collects = %v, want the first collection of first", h.collects)
@@ -929,16 +930,20 @@ func TestGuidedCollect(t *testing.T) {
 		t.Errorf("a collection that ran names its command to run later:\n%s", out)
 	}
 
-	// No: the command is named, to run later; nothing runs.
-	h = newHarness(t)
-	h.canCollect = true
-	h.write(fxConfig(h, "fred"), 0o600)
-	h.section = "banks"
-	if out, err = h.run(num(t, "plaid"), "first", "n", ""); err != nil {
-		t.Fatal(err)
-	}
-	if len(h.collects) != 0 || len(h.loads) != 0 || !strings.Contains(out, cmd) {
-		t.Errorf("after a no: collects %v, loads %v:\n%s", h.collects, h.loads, out)
+	// No, typed or by Enter: the command is named, to run later; nothing
+	// runs.
+	for _, answer := range []string{"n", ""} {
+		h = newHarness(t)
+		h.canCollect = true
+		h.write(fxConfig(h, "fred"), 0o600)
+		h.section = "banks"
+		if out, err = h.run(num(t, "plaid"), "first", answer, ""); err != nil {
+			t.Fatal(err)
+		}
+		if len(h.collects) != 0 || len(h.loads) != 0 || !strings.Contains(out, cmd) ||
+			!strings.Contains(flat(out), offer+"The command below says how to get them. To collect the data of Plaid (linked banks), run") {
+			t.Errorf("after the answer %q: collects %v, loads %v:\n%s", answer, h.collects, h.loads, out)
+		}
 	}
 
 	// A run that stops: nothing is loaded, and the command that goes on
@@ -948,7 +953,7 @@ func TestGuidedCollect(t *testing.T) {
 	h.collectErr = errors.New("exit status 1")
 	h.write(fxConfig(h, "fred"), 0o600)
 	h.section = "banks"
-	if out, err = h.run(num(t, "plaid"), "first", "", ""); err != nil {
+	if out, err = h.run(num(t, "plaid"), "first", "y", ""); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out, "Collecting first stopped (exit status 1). To go on from where it stopped, run:\n"+cmd) ||
@@ -962,7 +967,7 @@ func TestGuidedCollect(t *testing.T) {
 	h.loadErr = errors.New("the silver cannot be read")
 	h.write(fxConfig(h, "fred"), 0o600)
 	h.section = "banks"
-	if out, err = h.run(num(t, "plaid"), "first", "", ""); err != nil {
+	if out, err = h.run(num(t, "plaid"), "first", "y", ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(h.collects) != 1 || !slices.Equal(h.loads, []string{"first"}) || h.reports != 0 ||
@@ -977,7 +982,7 @@ func TestGuidedCollect(t *testing.T) {
 	if out, err = h.run(num(t, "plaid"), "first", ""); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, offer) || !strings.Contains(out, cmd) {
+	if strings.Contains(flat(out), offer) || !strings.Contains(out, cmd) {
 		t.Errorf("without Collect: an offer, or no command:\n%s", out)
 	}
 

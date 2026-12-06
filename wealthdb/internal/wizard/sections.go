@@ -373,7 +373,7 @@ func (w *setup) offerFound() (added bool, err error) {
 func (w *setup) offerDropPractice() error {
 	es, err := w.entries()
 	if err != nil || w.practiceOffered {
-		return nil
+		return err
 	}
 	loaded := w.loaded()
 	var practice *entry

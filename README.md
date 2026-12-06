@@ -341,7 +341,7 @@ wealthdb collect viac login       # the collect commands the setup names, here f
 wealthdb collect viac download    # fetch the raw data (bronze)
 wealthdb collect viac load        # parse it into the source's database (silver)
 wealthdb load -a                  # consolidate every source (gold)
-wealthdb holdings global          # the first report
+wealthdb holdings accounts        # the first report
 wealthdb web start                # the dashboards (optional; see web/README.md)
 wealthdb mcp start                # the reports for AI agents (optional; see mcp/README.md)
 ```

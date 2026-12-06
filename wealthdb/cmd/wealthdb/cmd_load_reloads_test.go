@@ -70,6 +70,9 @@ func TestALoadReloadsOnceASourceAnUpgradeAsksFor(t *testing.T) {
 	if !strings.Contains(so, want) || !strings.Contains(so, "(watermark -1 → ") {
 		t.Errorf("no reload, or not from an empty watermark:\n%s", so)
 	}
+	if strings.Contains(so, "holdings accounts") {
+		t.Errorf("a reload named the first report, as a first load does:\n%s", so)
+	}
 	if n := countGold(t, goldPath, `SELECT COUNT(*) FROM silver_sources
             WHERE silver_source_id = 'schwab-test' AND first_loaded_at > 0`); n != 1 {
 		t.Errorf("the reset did not register the source again: %d", n)

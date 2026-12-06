@@ -471,8 +471,9 @@ runs before each verb of `checks`, in both wrapper families:
 - At a terminal, the check asks for the variables that are missing and
   saves them in the env file, which only its owner can read, in a
   secrets folder only its owner can open. A secret does not show as it
-  is typed, and Enter skips an optional variable. Then the verb goes
-  on. It asks only where every gap is a value to type (no key file
+  is typed, and Enter skips an optional variable. The file is written
+  after the last answer: Ctrl+C before that saves nothing, and the
+  check says so above the first question. Then the verb goes on. It asks only where every gap is a value to type (no key file
   missing, no placeholder), for a collector of one env file. That file
   must be in the secrets folder. It must also be either not there yet,
   with no fallback file there either, or one the setup wrote: its

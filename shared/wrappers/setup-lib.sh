@@ -343,7 +343,9 @@ _setup_can_ask() {
 # _setup_ask SECRETS VERB — ask for each missing variable and add it to
 # the env file, made readable by its owner alone in a folder only its
 # owner can open. A secret is not shown as it is typed, and no value is
-# ever printed. Enter skips an optional variable. A required one is
+# ever printed. The lines above the first question say how to stop: the
+# file is written after the last answer, so a stop saves nothing.
+# Enter skips an optional variable. A required one is
 # asked three times at most; then nothing is saved and the instructions
 # follow (returns 1). Returns 0 once the file holds every answer.
 _setup_ask() {
@@ -369,6 +371,7 @@ _setup_ask() {
         echo "$(_setup_paint 1 "$step. Type each value and press Enter.")"
         echo "   They are saved in $(wealthdb_shell_word "$f"),"
         echo "   which only you can read. A secret does not show as you type it."
+        echo "   To stop here, press Ctrl+C. Nothing is saved then."
         echo
     } >&2
     for i in "${_S_MISSING[@]}"; do
