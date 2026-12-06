@@ -14,6 +14,7 @@ import (
 	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/firstcitizens"
 	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/manual"
 	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/plaid"
+	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/practice"
 	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/raiffeisen_at"
 	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/refdata"
 	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/relevate"

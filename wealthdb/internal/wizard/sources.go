@@ -752,7 +752,8 @@ func (w *setup) fxHint(es []entry) string {
 //   - a source's accounts are usually in a currency other than the
 //     reports', by its group;
 //   - a source of no one country, which can hold accounts in any
-//     currency. Market and reference data holds no account.
+//     currency. Market and reference data holds no account, and the
+//     practice bank's are in the reports' currency (silver.Group.Accounts).
 //
 // Empty when none holds.
 func (w *setup) fxNeed(es []entry) (need string, them bool) {
@@ -768,7 +769,7 @@ func (w *setup) fxNeed(es []entry) (need string, them bool) {
 	for _, e := range es {
 		for _, f := range e.feeds {
 			c, ok := silver.CollectorNamed(f.Collector)
-			if !ok || c.Group == silver.GroupMarketData {
+			if !ok || !c.Group.Accounts() {
 				continue
 			}
 			switch cur := c.Group.Currency(); {

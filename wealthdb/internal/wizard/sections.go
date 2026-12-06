@@ -144,12 +144,18 @@ func (w *setup) sourcesSummary() string {
 // which takes an entry per login). Enter leaves; in the wizard, not
 // before a source is listed. The line that says an exchange-rate source
 // is needed (fxHint) stands under the configured sources; a step that
-// makes it apply is followed by the source's addition (addFX).
+// makes it apply is followed by the source's addition (addFX). On the
+// way in, the section offers to add collected data no entry names
+// (offerFound), and to remove the practice bank once a real bank has
+// loaded (offerDropPractice).
 func (w *setup) editSources() error {
 	cat := silver.Catalogue()
 	hinted := w.fxNeeded()
 	added, err := w.offerFound()
 	if err != nil {
+		return err
+	}
+	if err := w.offerDropPractice(); err != nil {
 		return err
 	}
 	if added && !hinted {
@@ -357,6 +363,41 @@ func (w *setup) offerFound() (added bool, err error) {
 		added = true
 	}
 	return added, nil
+}
+
+// offerDropPractice offers, on the way into the section, to remove the
+// practice bank once the database holds the data of a source with real
+// accounts (silver.Group.Accounts): its invented data then stands in
+// every report beside the real one. The removal is the list's own
+// (remove), which asks first and defaults to no. A run offers it once.
+func (w *setup) offerDropPractice() error {
+	es, err := w.entries()
+	if err != nil || w.practiceOffered {
+		return nil
+	}
+	loaded := w.loaded()
+	var practice *entry
+	real := ""
+	for i, e := range es {
+		for _, f := range e.feeds {
+			c, ok := silver.CollectorNamed(f.Collector)
+			switch {
+			case !ok:
+			case c.Group == silver.GroupTesting:
+				practice = &es[i]
+			case c.Group.Accounts() && loaded[e.src.ID] && real == "":
+				real = e.display
+			}
+		}
+	}
+	if practice == nil || practice.hand || real == "" {
+		return nil
+	}
+	w.practiceOffered = true
+	w.out.gap()
+	w.out.help("%s is loaded, so the practice bank is no longer needed. "+
+		"Its invented data counts in every report until it is removed.", real)
+	return w.remove(*practice, loaded)
 }
 
 // labels are the letters a line of a list is labelled with. q is not

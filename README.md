@@ -245,6 +245,9 @@ There is one collector per provider.
   yield curves; [`refdata`](collectors/refdata/) for what each fund
   holds and states about itself, what each company reports, and the
   distributions each fund and share pays.
+- **Testing** — the [practice bank](collectors/practice/), a stand-in
+  bank with invented data, to try wealthdb without a real bank. It uses
+  no network and needs no account.
 
 ## Adding a data source
 
@@ -348,6 +351,10 @@ each step. Later, `wealthdb refresh` fetches new data from every bank
 of the config, loads it and refreshes the dashboards in one go.
 Credentials go in `~/.secrets/<source>.env`, and the data lands under
 `~/.local/share/wealthdb`.
+
+The setup's list ends with a practice bank, to try all of this without
+a real bank. Its data is invented, and its commands start with
+`wealthdb collect practice login`.
 
 The yield report and the income projection run with no setup of their
 own. A `yield` block in the config adds the benchmark curves and the

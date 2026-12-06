@@ -733,9 +733,17 @@ takes one Enter. Then it lists:
 - the collected silvers under the data folder that no entry names, by
   letter, offered for registration;
 - the catalogue of collectors, by number, grouped by country, then the
-  collectors of any country, then market and reference data. A
-  collector keeps its number for the whole run. One the config names
-  already is left out, except plaid, which takes an entry per Item.
+  collectors of any country, then market and reference data, then
+  Testing. A collector keeps its number for the whole run. One the
+  config names already is left out, except plaid, which takes an entry
+  per Item.
+
+Testing holds the practice bank, a stand-in bank with invented data
+([collectors/practice](../../collectors/practice/)). Its amounts are in
+the reports' currency, so it calls for no exchange rates. Once a
+source with real accounts is loaded, the section offers on the way in
+to remove the practice bank, once per run. The removal is the list's
+own, and Enter keeps the entry.
 
 In the wizard, Enter goes on only once a source is listed. Any other
 answer that names no line is asked again; only q, Ctrl+C and Ctrl+D
@@ -2638,6 +2646,7 @@ comment has the detail:
 | swissquote | quantity × average cost | derived · average · excluded | – | – |
 | viac | quantity × average acquisition price | derived · average · none | – | – |
 | trumpaccount | the clearing cost basis, else quantity × average buy price | stated or derived · average · none | – | – |
+| practice | the cost the practice bank states | stated · average · none | – | – |
 | plaid | the institution's cost | stated · unknown · unknown | tax lots that add up to the holding | – |
 | carta | cap table: an exercised certificate at its value at exercise, every other line at the cash paid; funds: capital paid in, less in-kind distributions | derived or stated · acquisition_value, lots or paid_in · none or included | share certificates, at the cash paid | the lot engine's row per sale, against the stated basis (docs/LOTS.md §5.3) |
 | angellist | capital paid in, less in-kind distributions | stated or derived · paid_in · included | – | the engine's row per SPV payout, against the stated basis |
@@ -4252,8 +4261,8 @@ wealthdb/
 │   │   │                             (series holds curves, ecb and fred):
 │   │   │                             amex angellist carta chase cointracking equityzen
 │   │   │                             erstebank_at fidelity firstcitizens manual plaid
-│   │   │                             raiffeisen_at refdata relevate schwab series
-│   │   │                             swissquote synthetic trumpaccount ubs viac
+│   │   │                             practice raiffeisen_at refdata relevate schwab
+│   │   │                             series swissquote synthetic trumpaccount ubs viac
 │   │   ├── all/                    — imports every backend once
 │   │   ├── silvertest/             — fixture helpers the adapter tests share
 │   │   ├── curves/ · ecb/ · fred/  — the series fixtures (testdata only)

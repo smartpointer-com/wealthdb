@@ -200,7 +200,8 @@ session between runs, so their `download` signs in itself: schwab-web,
 chase, raiffeisen_at, amex, fidelity-web and firstcitizens. There a dry
 run signs in too. erstebank_at reuses a live session. Once it has
 lapsed, its `download` signs in, dry run included. trumpaccount reuses a
-live session too, and its dry run never signs in. Which dry runs an
+live session too, and its dry run never signs in. practice reaches no
+bank at all, so each of its verbs runs without asking. Which dry runs an
 agent may start without asking is set by root [AGENTS.md](../AGENTS.md)
 §2 and each collector's own `AGENTS.md`; amex is the case that matters
 (see the exceptions below).
@@ -725,6 +726,9 @@ no browser and fires no MFA. These collectors differ:
   answer is a token, and no data is asked.
 - **relevate** prints ALIVE, DEAD or MISSING. DEAD and MISSING exit
   `6`: a person has to sign in.
+- **practice** is a stand-in bank and signs in nowhere. Its `--check`
+  reads the state file and reaches no network: exit `0` while the
+  session lasts, `1` once it has ended or when there is none.
 
 A [declaration](#the-declaration--collectorpy) says `unattended=True`
 only when a download signs in nowhere and fires no challenge. For such
@@ -1349,6 +1353,7 @@ restated here.
 | [`curves`](curves/) | ECB and SNB data portals (the euro and franc government yield curves) | none — public reads | host venv |
 | [`refdata`](refdata/) | Public reference data: what each fund holds and states about itself (issuers' holdings files and fund pages, SEC N-PORT and N-MFP filings, fund reports, a local inbox), and what each security is, with each company's reported figures (SEC EDGAR, GLEIF, OpenFIGI), and the distributions of each fund and share (issuers' fund pages, SEC EDGAR, SIX, JPX, FINRA) | FINRA API client id + secret (`finra.env`) for its `finra` provider, off by default; the rest are public reads | host venv |
 | [`plaid`](plaid/) | Banks, brokers and card issuers through the Plaid aggregator | Plaid app keys + one access token per linked institution (sign-in on Plaid's hosted page) | host venv |
+| [`practice`](practice/) | The practice bank: a stand-in bank with invented data, to try wealthdb without a real bank (a checking and an investment account) | any username and password + a one-time code shown in the terminal; no network | host venv |
 
 One silver kind has no collector. `synthetic` is written by a generator,
 not downloaded: [`demo/generate.py`](../demo/generate.py) writes the demo household

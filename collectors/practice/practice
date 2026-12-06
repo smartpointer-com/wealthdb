@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# practice — host wrapper for the wealthdb "practice" collector.
+#
+# Host-venv collector (no Docker): runs the collector's own .py on the
+# standard library alone. The practice bank is a stand-in for a real bank,
+# to try wealthdb without one. All its data is invented, and it uses no
+# network. Subcommands:
+#   login               Sign in. Any username and any password work but
+#                       the password `wrong-password`, which is refused.
+#                       The bank then shows a one-time code in the
+#                       terminal and asks for it. The session lasts 30
+#                       days. `login --check` tells whether it is alive
+#                       and asks for nothing.
+#   download [args...]  Write the bank's statements into bronze, up to
+#                       yesterday. Bound the window with --lookback
+#                       (default ~90 days; `all` for the one year the
+#                       bank shows). --dry-run checks the session and
+#                       writes nothing.
+#   load [args...]      Parse bronze into the silver SQLite DB.
+#   prune [args...]     Delete non-complete (crashed / in-flight) bronze run
+#                       dirs. --dry-run to preview.
+#
+# Uniform directory overrides (CLI flag > ${PREFIX}_* env > WEALTHDB_* env
+# > default):
+#   --secrets-dir DIR   credentials + session      (default ~/.secrets)
+#   --data-dir    DIR   bronze dumps root          (default $XDG_DATA_HOME/wealthdb/practice)
+#   --silver-db   PATH  silver DB path, load only  (default <data-dir>/practice.db)
+# The username and the password are read from PRACTICE_USERNAME and
+# PRACTICE_PASSWORD, auto-sourced from <secrets-dir>/practice.env
+# (override the path with $PRACTICE_ENV_FILE). At a terminal, `login`
+# asks for them and writes that file.
+#
+# The first download states its amounts in the primary currency of the
+# setup (wealthdb.cfg), else in USD. PRACTICE_CURRENCY or --currency
+# names another. Later downloads keep the first one's currency.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NAME=practice
+# shellcheck disable=SC1091
+source "$HERE/../../shared/wrappers/host-lib.sh"
+
+host_begin login download load prune -- "$@"
+host_source_env_file
+
+STATE_PATH="$SECRETS_DIR/practice-state.json"
+
+# practice_setup_currency — print the primary currency of the setup, as
+# the engine reads it from wealthdb.cfg (`config-env web`), or nothing:
+# no config yet, one that is not finished, or no engine to ask. The
+# engine is the one reader of wealthdb.cfg.
+practice_setup_currency() {
+    local engine="$_HOST_ROOT/wealthdb/wealthdb" out line
+    wealthdb_engine_paths
+    [[ -s "$CFG" && -x "$engine" ]] || return 0
+    out="$("$engine" -c "$CFG" config-env web 2>/dev/null < /dev/null)" || return 0
+    while IFS= read -r line; do
+        case "$line" in
+            WEALTHDB_DEFAULT_CURRENCY=\'[A-Z][A-Z][A-Z]\')
+                line="${line#*=\'}"
+                printf '%s\n' "${line%\'}"
+                ;;
+        esac
+    done <<< "$out"
+}
+
+case "$VERB" in
+    login)    host_run login.py --state-path "$STATE_PATH" ;;
+    download)
+        # Only a first download decides the currency, so only it asks.
+        if [[ -z "${PRACTICE_CURRENCY:-}" ]] &&
+            ! compgen -G "$DATA_DIR/[0-9]*T[0-9]*Z/run.json" > /dev/null; then
+            PRACTICE_CURRENCY="$(practice_setup_currency)"
+        fi
+        export PRACTICE_CURRENCY="${PRACTICE_CURRENCY:-}"
+        host_run download.py --bronze-dir "$DATA_DIR" --state-path "$STATE_PATH"
+        ;;
+    load)     host_run load.py --silver-db "$SILVER_DB" --bronze-dir "$DATA_DIR" ;;
+    prune)    host_run prune.py --bronze-dir "$DATA_DIR" ;;
+esac

@@ -172,6 +172,16 @@ step has an answer, `wealthdb config` becomes a menu that changes one
 part of the setup at a time, the AI model included. If you edit the
 config file by hand, `wealthdb config validate` checks it for you.
 
+You can try all of this before you connect a real bank. The setup's
+list ends with a group named Testing, which holds the
+[practice bank](collectors/practice/). It is a stand-in bank with
+invented data. It uses no network, and you need no account: any
+username and password work. Its steps are the ones above, with
+`practice` in place of `viac`, starting with
+`wealthdb collect practice login`. The reports and the dashboards then
+show the invented accounts. When your own bank has loaded, the setup
+offers to remove the practice bank.
+
 Later on, `wealthdb refresh` fetches new data from every bank in your
 config, loads it, and refreshes the dashboards, all in one go. The
 banks that need you to sign in run first, so you can answer their

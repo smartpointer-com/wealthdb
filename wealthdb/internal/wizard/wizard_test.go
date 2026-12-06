@@ -787,6 +787,7 @@ func TestFXHint(t *testing.T) {
 		{name: "a source of no one country", kinds: []string{"viac", "plaid"}, want: fxHintAnywhere},
 		{name: "another currency before no one country", kinds: []string{"plaid", "chase"}, want: fxHintGroup},
 		{name: "market data alone holds no account", kinds: []string{"viac", "curves"}},
+		{name: "the practice bank is in the reports' currency", kinds: []string{"viac", "practice"}},
 		{name: "the database says so", kinds: []string{"viac"}, unconvertible: []string{"EUR", "USD"}, want: fxHintData},
 		{name: "the database wins", kinds: []string{"plaid", "chase"}, unconvertible: []string{"EUR", "USD"}, want: fxHintData},
 		{name: "an exchange-rate source is configured", kinds: []string{"plaid", "chase", "fred"}},

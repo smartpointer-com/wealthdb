@@ -8,8 +8,8 @@ import (
 )
 
 // Group is where the setup lists a collector: a country, the
-// collectors that serve any country, or market and reference data,
-// which comes after the banks.
+// collectors that serve any country, market and reference data, which
+// comes after the banks, or the practice bank, which comes last.
 type Group int
 
 // The groups, in the order the setup lists them.
@@ -19,6 +19,7 @@ const (
 	GroupUnitedStates
 	GroupWorldwide
 	GroupMarketData
+	GroupTesting
 )
 
 // String is the group's heading.
@@ -34,8 +35,17 @@ func (g Group) String() string {
 		return "Worldwide"
 	case GroupMarketData:
 		return "Market and reference data"
+	case GroupTesting:
+		return "Testing"
 	}
 	return "Other"
+}
+
+// Accounts says the group's collectors read accounts a person holds.
+// Market and reference data holds no account, and the practice bank's
+// are invented, in the currency the reports are in.
+func (g Group) Accounts() bool {
+	return g != GroupMarketData && g != GroupTesting
 }
 
 // Currency is the currency the accounts of a country's banks are

@@ -1,0 +1,224 @@
+=== 
+--- calls
+exit: 0
+--- stdout
+practice — host wrapper for the wealthdb "practice" collector.
+
+Host-venv collector (no Docker): runs the collector's own .py on the
+standard library alone. The practice bank is a stand-in for a real bank,
+to try wealthdb without one. All its data is invented, and it uses no
+network. Subcommands:
+  login               Sign in. Any username and any password work but
+                      the password `wrong-password`, which is refused.
+                      The bank then shows a one-time code in the
+                      terminal and asks for it. The session lasts 30
+                      days. `login --check` tells whether it is alive
+                      and asks for nothing.
+  download [args...]  Write the bank's statements into bronze, up to
+                      yesterday. Bound the window with --lookback
+                      (default ~90 days; `all` for the one year the
+                      bank shows). --dry-run checks the session and
+                      writes nothing.
+  load [args...]      Parse bronze into the silver SQLite DB.
+  prune [args...]     Delete non-complete (crashed / in-flight) bronze run
+                      dirs. --dry-run to preview.
+
+Uniform directory overrides (CLI flag > ${PREFIX}_* env > WEALTHDB_* env
+> default):
+  --secrets-dir DIR   credentials + session      (default ~/.secrets)
+  --data-dir    DIR   bronze dumps root          (default $XDG_DATA_HOME/wealthdb/practice)
+  --silver-db   PATH  silver DB path, load only  (default <data-dir>/practice.db)
+The username and the password are read from PRACTICE_USERNAME and
+PRACTICE_PASSWORD, auto-sourced from <secrets-dir>/practice.env
+(override the path with $PRACTICE_ENV_FILE). At a terminal, `login`
+asks for them and writes that file.
+
+The first download states its amounts in the primary currency of the
+setup (wealthdb.cfg), else in USD. PRACTICE_CURRENCY or --currency
+names another. Later downloads keep the first one's currency.
+--- stderr
+=== help
+--- calls
+exit: 0
+--- stdout
+practice — host wrapper for the wealthdb "practice" collector.
+
+Host-venv collector (no Docker): runs the collector's own .py on the
+standard library alone. The practice bank is a stand-in for a real bank,
+to try wealthdb without one. All its data is invented, and it uses no
+network. Subcommands:
+  login               Sign in. Any username and any password work but
+                      the password `wrong-password`, which is refused.
+                      The bank then shows a one-time code in the
+                      terminal and asks for it. The session lasts 30
+                      days. `login --check` tells whether it is alive
+                      and asks for nothing.
+  download [args...]  Write the bank's statements into bronze, up to
+                      yesterday. Bound the window with --lookback
+                      (default ~90 days; `all` for the one year the
+                      bank shows). --dry-run checks the session and
+                      writes nothing.
+  load [args...]      Parse bronze into the silver SQLite DB.
+  prune [args...]     Delete non-complete (crashed / in-flight) bronze run
+                      dirs. --dry-run to preview.
+
+Uniform directory overrides (CLI flag > ${PREFIX}_* env > WEALTHDB_* env
+> default):
+  --secrets-dir DIR   credentials + session      (default ~/.secrets)
+  --data-dir    DIR   bronze dumps root          (default $XDG_DATA_HOME/wealthdb/practice)
+  --silver-db   PATH  silver DB path, load only  (default <data-dir>/practice.db)
+The username and the password are read from PRACTICE_USERNAME and
+PRACTICE_PASSWORD, auto-sourced from <secrets-dir>/practice.env
+(override the path with $PRACTICE_ENV_FILE). At a terminal, `login`
+asks for them and writes that file.
+
+The first download states its amounts in the primary currency of the
+setup (wealthdb.cfg), else in USD. PRACTICE_CURRENCY or --currency
+names another. Later downloads keep the first one's currency.
+--- stderr
+=== login
+--- calls
+python3
+  <TMP>/w-practice/tree/collectors/practice/login.py
+  --state-path
+  <TMP>/w-practice/home/.secrets/practice-state.json
+  [env] GOLDEN_ENV_FILE=invented-practice
+exit: 0
+--- stdout
+--- stderr
+=== download
+--- calls
+python3
+  <TMP>/w-practice/tree/collectors/practice/download.py
+  --bronze-dir
+  <TMP>/w-practice/xdgdata/wealthdb/practice
+  --state-path
+  <TMP>/w-practice/home/.secrets/practice-state.json
+  [env] GOLDEN_ENV_FILE=invented-practice
+exit: 0
+--- stdout
+--- stderr
+=== load
+--- calls
+python3
+  <TMP>/w-practice/tree/collectors/practice/load.py
+  --silver-db
+  <TMP>/w-practice/xdgdata/wealthdb/practice/practice.db
+  --bronze-dir
+  <TMP>/w-practice/xdgdata/wealthdb/practice
+  [env] GOLDEN_ENV_FILE=invented-practice
+exit: 0
+--- stdout
+--- stderr
+=== prune
+--- calls
+python3
+  <TMP>/w-practice/tree/collectors/practice/prune.py
+  --bronze-dir
+  <TMP>/w-practice/xdgdata/wealthdb/practice
+  [env] GOLDEN_ENV_FILE=invented-practice
+exit: 0
+--- stdout
+--- stderr
+=== login --check
+--- calls
+python3
+  <TMP>/w-practice/tree/collectors/practice/login.py
+  --state-path
+  <TMP>/w-practice/home/.secrets/practice-state.json
+  --check
+  [env] GOLDEN_ENV_FILE=invented-practice
+exit: 0
+--- stdout
+--- stderr
+=== download --dry-run --lookback 1w
+--- calls
+python3
+  <TMP>/w-practice/tree/collectors/practice/download.py
+  --bronze-dir
+  <TMP>/w-practice/xdgdata/wealthdb/practice
+  --state-path
+  <TMP>/w-practice/home/.secrets/practice-state.json
+  --dry-run
+  --lookback
+  1w
+  [env] GOLDEN_ENV_FILE=invented-practice
+exit: 0
+--- stdout
+--- stderr
+=== load --silver-db <TMP>/w-practice/silver/x.db
+--- calls
+python3
+  <TMP>/w-practice/tree/collectors/practice/load.py
+  --silver-db
+  <TMP>/w-practice/silver/x.db
+  --bronze-dir
+  <TMP>/w-practice/xdgdata/wealthdb/practice
+  [env] GOLDEN_ENV_FILE=invented-practice
+exit: 0
+--- stdout
+--- stderr
+=== load --silver-db=<TMP>/w-practice/silver/x.db
+--- calls
+python3
+  <TMP>/w-practice/tree/collectors/practice/load.py
+  --silver-db
+  <TMP>/w-practice/silver/x.db
+  --bronze-dir
+  <TMP>/w-practice/xdgdata/wealthdb/practice
+  [env] GOLDEN_ENV_FILE=invented-practice
+exit: 0
+--- stdout
+--- stderr
+=== load --data-dir <TMP>/w-practice/alt-data
+--- calls
+python3
+  <TMP>/w-practice/tree/collectors/practice/load.py
+  --silver-db
+  <TMP>/w-practice/alt-data/practice.db
+  --bronze-dir
+  <TMP>/w-practice/alt-data
+  [env] GOLDEN_ENV_FILE=invented-practice
+exit: 0
+--- stdout
+--- stderr
+=== load --data-dir=<TMP>/w-practice/alt-data
+--- calls
+python3
+  <TMP>/w-practice/tree/collectors/practice/load.py
+  --silver-db
+  <TMP>/w-practice/alt-data/practice.db
+  --bronze-dir
+  <TMP>/w-practice/alt-data
+  [env] GOLDEN_ENV_FILE=invented-practice
+exit: 0
+--- stdout
+--- stderr
+=== download --secrets-dir <TMP>/w-practice/alt-secrets
+--- calls
+python3
+  <TMP>/w-practice/tree/collectors/practice/download.py
+  --bronze-dir
+  <TMP>/w-practice/xdgdata/wealthdb/practice
+  --state-path
+  <TMP>/w-practice/alt-secrets/practice-state.json
+exit: 0
+--- stdout
+--- stderr
+=== download --secrets-dir=<TMP>/w-practice/alt-secrets
+--- calls
+python3
+  <TMP>/w-practice/tree/collectors/practice/download.py
+  --bronze-dir
+  <TMP>/w-practice/xdgdata/wealthdb/practice
+  --state-path
+  <TMP>/w-practice/alt-secrets/practice-state.json
+exit: 0
+--- stdout
+--- stderr
+=== bogus-verb
+--- calls
+exit: 2
+--- stdout
+--- stderr
+practice: unknown command 'bogus-verb' (expected: login|download|load|prune)

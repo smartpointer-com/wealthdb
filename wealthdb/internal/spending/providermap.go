@@ -101,6 +101,8 @@ var providerVocabularies = map[string]providerVocabulary{
 		categorical:          true},
 	"synthetic": {translations: syntheticCategories, income: syntheticIncomeCategories,
 		categorical: false},
+	"practice": {translations: practiceCategories, income: practiceIncomeCategories,
+		categorical: false},
 	"plaid": {translations: plaidCategories,
 		income:               plaidIncomeCategories,
 		untranslatable:       plaidUncategorized,

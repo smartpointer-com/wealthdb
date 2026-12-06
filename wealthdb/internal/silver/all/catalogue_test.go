@@ -45,19 +45,29 @@ func TestCatalogue(t *testing.T) {
 		}
 	}
 	want := []string{"amex", "angellist", "carta", "chase", "cointracking", "curves", "ecb", "equityzen", "erstebank_at",
-		"fidelity-web", "firstcitizens", "fred", "manual", "plaid", "raiffeisen_at", "refdata",
+		"fidelity-web", "firstcitizens", "fred", "manual", "plaid", "practice", "raiffeisen_at", "refdata",
 		"relevate", "schwab-api", "schwab-web", "svb", "swissquote", "trumpaccount", "ubs-psn", "ubs-web", "viac"}
 	if got := slices.Sorted(slices.Values(names)); !slices.Equal(got, want) {
 		t.Errorf("catalogue = %v\nwant       %v", got, want)
 	}
-	// Grouped, the banks first and the market data last.
+	// Grouped: the banks first, then the market data, and the practice
+	// bank last, in a group of its own.
 	for i := 1; i < len(cat); i++ {
 		if cat[i].Group < cat[i-1].Group {
 			t.Errorf("%s is listed after %s, out of its group", cat[i].Name, cat[i-1].Name)
 		}
 	}
-	if cat[len(cat)-1].Group != silver.GroupMarketData {
-		t.Errorf("the catalogue ends with %s, not the market data", cat[len(cat)-1].Name)
+	last := cat[len(cat)-1]
+	if last.Name != "practice" || last.Group != silver.GroupTesting || last.Group.String() != "Testing" {
+		t.Errorf("the catalogue ends with %s under %q, not the practice bank under Testing", last.Name, last.Group)
+	}
+	for _, c := range cat[:len(cat)-1] {
+		if c.Group == silver.GroupTesting {
+			t.Errorf("%s is listed under Testing, the practice bank's own group", c.Name)
+		}
+	}
+	if cat[len(cat)-2].Group != silver.GroupMarketData {
+		t.Errorf("%s comes before the practice bank, not the market data", cat[len(cat)-2].Name)
 	}
 }
 

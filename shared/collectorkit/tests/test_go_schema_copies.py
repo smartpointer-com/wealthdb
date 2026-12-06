@@ -76,6 +76,7 @@ COPIES = {
         "schema_meta": VERSION}),
     "manual": Copy(("manual/testdata/silver_schema.sql",)),
     "plaid": Copy(("plaid/testdata/silver_schema.sql",)),
+    "practice": Copy(("practice/testdata/silver_schema.sql",)),
     "raiffeisen_at": Copy(("raiffeisen_at/testdata/silver_schema.sql",), {
         "run_windows": BOOKKEEPING}),
     "refdata": Copy(("refdata/testdata/silver_schema.sql",)),

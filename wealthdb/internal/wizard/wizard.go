@@ -134,6 +134,9 @@ type setup struct {
 	// of a server turned on, the first run of the AI model. They join the
 	// to-do block the run ends with.
 	then []Step
+	// practiceOffered: this run has offered to remove the practice bank
+	// (offerDropPractice), and does not offer it again.
+	practiceOffered bool
 }
 
 // Sections are the command-line names of the sections, in menu order.

@@ -11,10 +11,10 @@
 #
 # A collector with a Docker wrapper (collectors/<name>/<name>) builds via
 # `<wrapper> build` and tests with pytest inside the container; a host-venv
-# collector (curves, ecb, fred, manual, plaid, refdata, svb, ubs-psn) builds its
-# .venv from requirements.txt. schwab-api and fidelity-web are hybrids:
-# they Docker-build AND carry a host venv (`.host-venv` marker), and test
-# on that venv.
+# collector (curves, ecb, fred, manual, plaid, practice, refdata, svb,
+# ubs-psn) builds its .venv from requirements.txt. schwab-api and
+# fidelity-web are hybrids: they Docker-build AND carry a host venv
+# (`.host-venv` marker), and test on that venv.
 # Collectors that ship no tests are a no-op for the test target. Each
 # test-<x> builds its <x> first when it changed, so testing always runs
 # current code.
@@ -59,8 +59,8 @@ export WEALTHDB_IMAGE_TAG
 TAG := $(WEALTHDB_IMAGE_TAG)
 NCPU = $(shell sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
 # The build locks, the Go caches, the demo test roots and the scratch
-# dirs of site-shots and of test-wealthdb's catalogue check live here:
-# paths Docker can mount.
+# dirs of site-shots and of test-wealthdb's catalogue check and practice
+# walk live here: paths Docker can mount.
 CACHE_ROOT := $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/wealthdb
 BUILD_LOCK_DIR := $(CACHE_ROOT)/build-locks
 # LOCKED NAME: a recipe prefix that holds the build lock NAME-$(TAG)
@@ -632,7 +632,12 @@ GO_TEST_TIMEOUT = 60m
 # under collectors/ that has a wrapper, and nothing else. The engine runs
 # on a scratch config and data root of its own, in the cache, removed
 # when the check ends.
+# Then the practice bank is walked from `wealthdb config` to a first
+# report, at a pseudo-terminal and with no network
+# (collectors/practice/tests/connect_path.py), in a setup of its own
+# that is removed when the walk ends.
 CATALOGUE_CHECK_ROOT := $(CACHE_ROOT)/catalogue-check-$(TAG)
+CONNECT_PATH_ROOT := $(CACHE_ROOT)/connect-path-$(TAG)
 
 test-wealthdb: build-wealthdb
 	@echo "==> test wealthdb (go test $(strip -timeout $(GO_TEST_TIMEOUT) $(GO_TEST_FLAGS) $(WEALTHDB_PKGS)))"
@@ -649,6 +654,9 @@ test-wealthdb: build-wealthdb
 	    echo "test-wealthdb: config-env collectors (+) differs from the collectors with a wrapper (-):"; \
 	    diff "$$root/want" "$$root/got"; exit 1; \
 	fi
+	@echo "==> walk the practice bank from the setup to a first report"
+	@root='$(CONNECT_PATH_ROOT)'; rm -rf "$$root"; trap 'rm -rf "$$root"' EXIT; \
+	$(PYTHON) collectors/practice/tests/connect_path.py $(WEALTHDB) "$$root"
 
 # Where wealthdb-go parks the containerised Go toolchain caches
 # (must mirror CACHE in wealthdb/wealthdb-go).

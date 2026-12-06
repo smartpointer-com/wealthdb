@@ -304,3 +304,34 @@ func TestSyntheticVocabularyIsTheTaxonomy(t *testing.T) {
 		}
 	}
 }
+
+// TestPracticeVocabularyPlacesEveryCategory holds the practice bank's two
+// maps to the taxonomy: a payment's category is a spending value, the
+// salary's and the interest's an income value, and neither translates on
+// the other side or counts as drift there.
+func TestPracticeVocabularyPlacesEveryCategory(t *testing.T) {
+	family := map[string]canonical.Family{}
+	for _, c := range canonical.SpendCategories {
+		family[c.Detailed] = c.Family
+	}
+	for value, want := range practiceCategories {
+		detailed, ok, drift := ProviderCategory("practice", "cash", value)
+		if !ok || drift || detailed != want || !family[want].InFamily(canonical.FamilySpending) {
+			t.Errorf("ProviderCategory(practice, %q) = (%q, %v, %v), want the spending value %q",
+				value, detailed, ok, drift, want)
+		}
+		if _, ok, drift := ProviderIncomeCategory("practice", "cash", value); ok || drift {
+			t.Errorf("the payment category %q translated or drifted on the income side", value)
+		}
+	}
+	for value, want := range practiceIncomeCategories {
+		detailed, ok, drift := ProviderIncomeCategory("practice", "cash", value)
+		if !ok || drift || detailed != want || !family[want].InFamily(canonical.FamilyIncome) {
+			t.Errorf("ProviderIncomeCategory(practice, %q) = (%q, %v, %v), want the income value %q",
+				value, detailed, ok, drift, want)
+		}
+		if _, ok, drift := ProviderCategory("practice", "cash", value); ok || drift {
+			t.Errorf("the income category %q translated or drifted on the spending side", value)
+		}
+	}
+}

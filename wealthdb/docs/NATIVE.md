@@ -413,8 +413,9 @@ runs:
   need no Docker.
 - It installs the copy to a prefix and walks it end to end
   (`shared/native/e2e.sh`): the demo household, the reports, both
-  locks, the MCP server, and the dashboards with every card run. Then
-  it uninstalls the copy.
+  locks, the practice bank from the setup to a first report, the MCP
+  server, and the dashboards with every card run. Then it uninstalls
+  the copy.
 - It also stages the copy for `/usr`, as a Debian package does,
   packages it (`shared/deb/package.sh`) and checks what the package
   holds.

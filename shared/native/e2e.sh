@@ -5,6 +5,8 @@
 #   - the database states the native engine, and refuses the other kind;
 #   - a load waits for a collector that writes, and skips the source;
 #   - a collector in plain Python runs with no venv of its own;
+#   - the practice bank walks from `wealthdb config` to a first report,
+#     in a setup of its own under WORKDIR;
 #   - the MCP server starts, asks for its token, answers, stops;
 #   - the dashboards start, are provisioned on the snapshot, take a
 #     refresh after a load, and stop.
@@ -133,6 +135,13 @@ fi
 step "a collector in plain Python"
 says "it runs with no Python environment of its own" "No bank is linked through Plaid yet" "$W" collect plaid banks
 says "the dispatcher lists the sources" "plaid" "$W" collect list
+
+step "the practice bank"
+# The whole connect path at a pseudo-terminal, with no network: the
+# setup, the typed credentials and code, the download, the loads and a
+# report.
+must "from the setup to a first report" "$PYTHON" "$TREE/collectors/practice/tests/connect_path.py" \
+    "$W" "$WORK/practice-bank"
 
 step "the MCP server"
 must "mcp start" "$W" mcp start
