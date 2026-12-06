@@ -17,8 +17,9 @@
 #
 # A setup of its own: with WEALTHDB_COLLECT and WEALTHDB_PROGRAM set, as
 # the engine launcher sets them, every command printed starts with their
-# words, and a text that names the default data root names the setup's
-# folder. Unset, every text is as the declaration writes it.
+# words, and a text or a wrapper's help banner that names the default
+# data root names the setup's folder, each time a line names it. Unset,
+# every text is as the declaration writes it.
 #
 # Fleet: every collector's `login` with an empty secrets folder prints
 # its instructions and starts nothing; plaid, manual, svb and curves
@@ -503,6 +504,7 @@ provider and wealthdb says the rest.
 signin To test the key, run: wealthdb collect testcol login --check
 signin   wealthdb config banks
 first Put the files in $XDG_DATA_HOME/wealthdb/testcol by default.
+first Keep $XDG_DATA_HOME/wealthdb/testcol apart from $XDG_DATA_HOME/wealthdb/old.
 first   wealthdb collect testcol link --item <name>
 then wealthdb collect testcol link --item <name>   # wealthdb collect runs it once for each bank.
 then wealthdb collect testcol download [--item <name>] --lookback all
@@ -549,10 +551,33 @@ first_lines() {
 out="$(own first_lines)"
 has "a first line names the setup's folder, not the default data root" \
     "testcol: Put the files in $TMP/my try/testcol by default." "$out"
+has "...each time a line names it" \
+    "testcol: Keep $TMP/my try/testcol apart from $TMP/my try/old." "$out"
 has "...and its command carries the config" "testcol:   $OWN collect testcol link --item <name>" "$out"
+# A wrapper's help banner names the folder the same way.
+printf '#!/bin/sh\n# Bronze: $XDG_DATA_HOME/wealthdb/testcol, silver: $XDG_DATA_HOME/wealthdb/silver.\nexit 0\n' \
+    > "$TMP/banner.sh"
+banner() {
+    (
+        set -euo pipefail
+        cd "$TMP" || exit 1
+        HERE="$TMP/first-own"; NAME=testcol
+        # shellcheck disable=SC1091
+        source "$REPO/shared/wrappers/host-lib.sh"
+        host_print_banner "$TMP/banner.sh"
+    ) 2>&1
+}
+out="$(own banner)"
+[ "$out" = "Bronze: $TMP/my try/testcol, silver: $TMP/my try/silver." ] &&
+    ok "a help banner names the setup's folder each time a line names it" || bad "the banner: $out"
+out="$(banner)"
+[ "$out" = 'Bronze: $XDG_DATA_HOME/wealthdb/testcol, silver: $XDG_DATA_HOME/wealthdb/silver.' ] &&
+    ok "...and in the default config as the file writes it" || bad "the default banner: $out"
 out="$(first_lines)"
 has "the default config: a first line as the declaration writes it" \
     'testcol: Put the files in $XDG_DATA_HOME/wealthdb/testcol by default.' "$out"
+has "...the line with two mentions too" \
+    'testcol: Keep $XDG_DATA_HOME/wealthdb/testcol apart from $XDG_DATA_HOME/wealthdb/old.' "$out"
 has "...its command too" "testcol:   wealthdb collect testcol link --item <name>" "$out"
 rm -f "$SECRETS/testcol.env"
 out="$(docker_run docker "$TMP/own.txt" login)"

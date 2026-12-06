@@ -27,9 +27,9 @@ load -a` merges what changed. The collectors whose download reads gold
 (refdata's wanted list) run after that merge, with a second `load -a`.
 Then `wealthdb collect dedup` shares the identical files of each
 collector that loaded. The dashboards refresh next, when they are on and
-something loaded. Last, `wealthdb mcp restart --if-outdated` restarts an
-MCP server that still runs an older engine. One collector's failure
-never stops the others. The summary
+something loaded. Last, outside a dry run, `wealthdb mcp restart
+--if-outdated` restarts an MCP server that still runs an older
+engine. One collector's failure never stops the others. The summary
 names every collector, what happened, and the command for each one
 skipped; a last list names each one that needs a person to sign in
 again, its credentials or its device trust lapsed.
@@ -679,10 +679,11 @@ def main(argv: list[str]) -> int:
     p.add_argument(
         "--dry-run",
         action="store_true",
-        help="each ready collector's own dry run, and no loads; one whose dry run signs in is left out",
+        help="each ready collector's own dry run, and no loads or steps after them; "
+        "one whose dry run signs in is left out",
     )
     p.add_argument(
-        "--no-web", action="store_true", help="no dashboards' refresh at the end"
+        "--no-web", action="store_true", help="no dashboards' refresh"
     )
     args = p.parse_args(argv)
     os.umask(0o077)

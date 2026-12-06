@@ -626,6 +626,7 @@ build-wealthdb:
 WEALTHDB_PKGS = ./...
 GO_TEST_FLAGS =
 GO_TEST_TIMEOUT = 60m
+WEALTHDB_CHECKS = 1
 
 # After the Go tests, the built engine's catalogue (what `wealthdb
 # config` offers) is held to the collectors: it names every directory
@@ -636,12 +637,15 @@ GO_TEST_TIMEOUT = 60m
 # report, at a pseudo-terminal and with no network
 # (collectors/practice/tests/connect_path.py), in a setup of its own
 # that is removed when the walk ends.
+# WEALTHDB_CHECKS=0 leaves both out, for a run that tests only some
+# packages (CI's go legs run them in one leg).
 CATALOGUE_CHECK_ROOT := $(CACHE_ROOT)/catalogue-check-$(TAG)
 CONNECT_PATH_ROOT := $(CACHE_ROOT)/connect-path-$(TAG)
 
 test-wealthdb: build-wealthdb
 	@echo "==> test wealthdb (go test $(strip -timeout $(GO_TEST_TIMEOUT) $(GO_TEST_FLAGS) $(WEALTHDB_PKGS)))"
 	$(WEALTHDB_TEST) -timeout $(GO_TEST_TIMEOUT) $(GO_TEST_FLAGS) $(WEALTHDB_PKGS)
+ifeq ($(WEALTHDB_CHECKS),1)
 	@echo "==> check the engine's catalogue against collectors/"
 	@root='$(CATALOGUE_CHECK_ROOT)'; rm -rf "$$root"; mkdir -p "$$root" || exit 1; \
 	trap 'rm -rf "$$root"' EXIT; \
@@ -657,6 +661,7 @@ test-wealthdb: build-wealthdb
 	@echo "==> walk the practice bank from the setup to a first report"
 	@root='$(CONNECT_PATH_ROOT)'; rm -rf "$$root"; trap 'rm -rf "$$root"' EXIT; \
 	$(PYTHON) collectors/practice/tests/connect_path.py $(WEALTHDB) "$$root"
+endif
 
 # Where wealthdb-go parks the containerised Go toolchain caches
 # (must mirror CACHE in wealthdb/wealthdb-go).
@@ -1176,8 +1181,10 @@ help:
 	@echo "                          (SUITES=\"a b\" runs some of them)"
 	@echo "  make list-suites        the suites make test runs (list-collectors: the collectors)"
 	@echo "  make build-wealthdb     build the Go gold engine: its image, or the native program"
-	@echo "  make test-wealthdb      run go test ./... on the engine's toolchain"
-	@echo "                          (WEALTHDB_PKGS=, GO_TEST_FLAGS=, GO_TEST_TIMEOUT=60m)"
+	@echo "  make test-wealthdb      run go test ./... on the engine's toolchain, check the"
+	@echo "                          collector catalogue, walk the practice bank"
+	@echo "                          (WEALTHDB_PKGS=, GO_TEST_FLAGS=, GO_TEST_TIMEOUT=60m,"
+	@echo "                          WEALTHDB_CHECKS=1)"
 	@echo "  make build-web          build the optional Metabase BI image, or download Metabase"
 	@echo "                          for a native tree"
 	@echo "  make test-web           run the web unit tests (lifecycle script, provision.py)"

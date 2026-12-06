@@ -32,7 +32,7 @@
 # and WEALTHDB_PROGRAM (`wealthdb -c CFG`). With neither set, it is
 # printed as it is written. A text line that names the data root as
 # $XDG_DATA_HOME/wealthdb names the folder of a setup of its own instead
-# (_setup_text).
+# (_setup_own_line).
 #
 # bash 3.2 compatibility: no namerefs or associative arrays.
 
@@ -641,11 +641,10 @@ _setup_command() {
 # _setup_text LINE — set _S_LINE to the text LINE of a declaration as it
 # is printed. An indented line that is one command is printed as a
 # command (_setup_command). In any other line, each `wealthdb collect`
-# before a source gives way to WEALTHDB_COLLECT, when that is set. For a
-# setup of its own, `$XDG_DATA_HOME/wealthdb`, the default data root as
-# a text names it, gives way to the setup's folder. The pieces are
-# joined by hand: bash versions differ in how ${line//a/b} reads a
-# quote or an & in b.
+# before a source gives way to WEALTHDB_COLLECT, when that is set, and
+# the default data root gives way to a setup's own (_setup_own_line).
+# The pieces are joined by hand: bash versions differ in how
+# ${line//a/b} reads a quote or an & in b.
 _setup_text() {
     local line="$1" lead out=""
     lead="${line%%[! ]*}"
@@ -661,13 +660,26 @@ _setup_text() {
         done
         line="$out$line"
     fi
+    _setup_own_line "$line"
+}
+
+# _setup_own_line LINE — set _S_LINE to LINE with each
+# `$XDG_DATA_HOME/wealthdb`, the default data root as a text names it,
+# given way to the folder of a setup of its own (_setup_own_root). In
+# the default config LINE stays as it is. Joined by hand, as in
+# _setup_text.
+_setup_own_line() {
+    local line="$1" out=""
     if [[ "$line" == *'$XDG_DATA_HOME/wealthdb'* ]]; then
         _setup_own_root
         if [[ -n "$_S_OWN_ROOT" ]]; then
-            line="${line%%\$XDG_DATA_HOME/wealthdb*}${_S_OWN_ROOT%/}${line#*\$XDG_DATA_HOME/wealthdb}"
+            while [[ "$line" == *'$XDG_DATA_HOME/wealthdb'* ]]; do
+                out="$out${line%%\$XDG_DATA_HOME/wealthdb*}${_S_OWN_ROOT%/}"
+                line="${line#*\$XDG_DATA_HOME/wealthdb}"
+            done
         fi
     fi
-    _S_LINE="$line"
+    _S_LINE="$out$line"
 }
 
 # _setup_own_root — set _S_OWN_ROOT to the data root of a setup of its

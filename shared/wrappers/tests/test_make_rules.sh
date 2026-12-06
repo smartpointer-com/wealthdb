@@ -12,7 +12,7 @@
 #     test-wealthdb takes its packages, go test flags and package
 #     timeout from WEALTHDB_PKGS, GO_TEST_FLAGS and GO_TEST_TIMEOUT; its
 #     catalogue check and its walk of the practice bank leave no scratch
-#     folder in the cache;
+#     folder in the cache, and WEALTHDB_CHECKS=0 leaves both out;
 #   - test-demo's scratch roots are the image tag's own, and clean-demo
 #     removes that root only when it holds the tests' marker;
 #   - lint reinstalls ruff when its pin changes, a collector's venv
@@ -158,6 +158,13 @@ out="$(test_wealthdb STUB_CATALOGUE=ghost)"; rc=$?
 [ "$rc" != 0 ] && ok "a catalogue with a collector that has no wrapper fails" || bad "test-wealthdb passed: $out"
 has "...printing the difference" "> ghost" "$out"
 [ ! -e "$catroot" ] && ok "...and removing the scratch root too" || bad "a failed catalogue check left $catroot"
+rm -f "$TMP/cat-seen" "$TMP/walk-seen"
+out="$(cd "$TREE" && env WEALTHDB_IMAGE_TAG=t XDG_CACHE_HOME="$TMP/cache" STUB_ROOT_SEEN="$TMP/cat-seen" \
+    STUB_WALK_SEEN="$TMP/walk-seen" STUB_CATALOGUE=ghost STUB_WALK_EXIT=1 \
+    make --no-print-directory test-wealthdb WEALTHDB_CHECKS=0 2>&1)"; rc=$?
+[ "$rc" = 0 ] && ok "WEALTHDB_CHECKS=0 runs only the Go tests" || bad "test-wealthdb WEALTHDB_CHECKS=0 exit $rc: $out"
+[ ! -e "$TMP/cat-seen" ] && ok "...not the catalogue check" || bad "WEALTHDB_CHECKS=0 ran the catalogue check"
+[ ! -e "$TMP/walk-seen" ] && ok "...nor the practice walk" || bad "WEALTHDB_CHECKS=0 walked the practice bank"
 rm -f "$TREE/wealthdb/wealthdb" "$TREE/wealthdb/wealthdb-test"
 rm -rf "$TREE/collectors/practice"
 

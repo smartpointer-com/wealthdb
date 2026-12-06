@@ -301,20 +301,12 @@ host_login_probe() {
 # The banner names the data folder's default as the default config has
 # it, $XDG_DATA_HOME/wealthdb. In a setup of its own (wealthdb -c FILE
 # collect) that is FILE's folder, so the banner names that folder
-# instead, as the setup texts do (_setup_text). Joined by hand, as there.
+# instead, as the setup texts do (_setup_own_line).
 host_print_banner() {
-    local line out
-    _setup_own_root
+    local line
     while IFS= read -r line; do
-        if [[ -n "$_S_OWN_ROOT" ]]; then
-            out=""
-            while [[ "$line" == *'$XDG_DATA_HOME/wealthdb'* ]]; do
-                out="$out${line%%\$XDG_DATA_HOME/wealthdb*}${_S_OWN_ROOT%/}"
-                line="${line#*\$XDG_DATA_HOME/wealthdb}"
-            done
-            line="$out$line"
-        fi
-        printf '%s\n' "$line"
+        _setup_own_line "$line"
+        printf '%s\n' "$_S_LINE"
     done < <(awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$1")
 }
 

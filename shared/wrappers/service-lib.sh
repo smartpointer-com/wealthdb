@@ -20,6 +20,12 @@
 #                  the variables below are read from.
 #   WEALTHDB       the engine wrapper (`config-env` runs through it).
 #   ROOT           the tree's root.
+#   SERVING_FILE   where a native server records the program it runs
+#                  (_native_fingerprint), for _service_outdated.
+# Caller must DEFINE:
+#   _native_fingerprint
+#                  prints what tells the native server's program from
+#                  the one an upgrade or a build installs.
 # Caller MAY SET:
 #   SERVICE_CPORT  the port the server listens on inside the container;
 #                  unset, the published port.
@@ -33,10 +39,6 @@
 #   SERVICE_CONFIG the config file the server's container mounts, when
 #                  it mounts one (mcp). A start takes a container that
 #                  mounts it for this setup's server (_start_guard).
-#   SERVING_FILE   where a native server records the program it runs
-#                  (_native_fingerprint), for _service_outdated.
-# It defines _native_fingerprint, which prints what tells the native
-# server's program from the one an upgrade or a build installs.
 # The helpers read CONTAINER, DATA_DIR and IMAGE at call time, and
 # PROGRAM, the words a command to run starts with (wealthdb_engine_paths).
 #
@@ -468,6 +470,17 @@ _restartable() {
     case "$(cat "$(_service_howfile)" 2>/dev/null)" in
         terminal | service) return 1 ;;
     esac
+}
+
+# _restart_advice says how the running server comes to the current
+# program: `restart` from here where this command may restart it
+# (_restartable), else a restart where it was started.
+_restart_advice() {
+    if _restartable; then
+        echo "run '$PROGRAM $SERVICE restart'"
+    else
+        echo "restart it where it was started (a service, or a terminal)"
+    fi
 }
 
 # _service_outdated succeeds when the running server is not the current

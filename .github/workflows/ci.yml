@@ -4,7 +4,8 @@
 #   - pii: the privacy check;
 #   - lint: `make lint`;
 #   - go: the engine's Go tests, two jobs for internal/gold and one
-#     each for cmd/wealthdb and every other package;
+#     each for cmd/wealthdb and every other package; the cmd job also
+#     checks the collector catalogue and walks the practice bank;
 #   - demo: the demo household through the engine;
 #   - collectors: the shared base images and every collector's suite;
 #     base-camoufox is built without its browser, as every
@@ -153,8 +154,11 @@ jobs:
           - name: gold
             pkgs: ./internal/gold/
             flags: -skip ^TestM
+          # Only this leg runs test-wealthdb's catalogue check and
+          # practice walk (checks: 1); the others leave them out.
           - name: cmd
             pkgs: ./cmd/wealthdb/
+            checks: 1
           # Every package the entries above do not name.
           - name: rest
             pkgs: ""
@@ -174,6 +178,7 @@ jobs:
         env:
           PKGS: ${{ matrix.pkgs }}
           FLAGS: ${{ matrix.flags }}
+          CHECKS: ${{ matrix.checks || 0 }}
         run: |
           .github/retry.sh make build-wealthdb
           if [ -z "$PKGS" ]; then
@@ -185,7 +190,8 @@ jobs:
             PKGS=$(wealthdb/wealthdb-go list ./... | grep -vxF -e "$own" | tr '\n' ' ')
             [ -n "$PKGS" ] || { echo "no other package to test" >&2; exit 1; }
           fi
-          make test-wealthdb WEALTHDB_PKGS="$PKGS" GO_TEST_FLAGS="-count=1 -timeout 20m $FLAGS"
+          make test-wealthdb WEALTHDB_PKGS="$PKGS" GO_TEST_FLAGS="-count=1 -timeout 20m $FLAGS" \
+            WEALTHDB_CHECKS="$CHECKS"
       - name: Save the Go build cache
         if: always() && github.event_name == 'push'
         uses: ./.github/actions/go-cache
