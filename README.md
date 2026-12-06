@@ -270,8 +270,8 @@ rest of the suite is untouched.
 [NEW-COLLECTOR-PROMPT.md](NEW-COLLECTOR-PROMPT.md) is the playbook
 for building a collector with an AI coding agent. It has a kickoff
 prompt template, a phased build plan, the protocol for the person who
-drives the live banking sessions, and the lessons from the existing
-fleet. Almost every collector in this repository was built that way.
+drives the live banking sessions, a review checklist, and the lessons
+from the existing fleet. Almost every collector in this repository was built that way.
 The agent never sees a credential; the person answers the login and
 two-factor prompts.
 

@@ -228,7 +228,7 @@ an **executable `collectors/<name>/<name>`** — the wrapper that
 `wealthdb collect` dispatches to; everything else (Python scripts,
 migrations, Dockerfile, tests) is convention. The closest existing
 collector is usually the best starting point — pick it via the
-archetype table in
+archetype tables in
 [../NEW-COLLECTOR-PROMPT.md](../NEW-COLLECTOR-PROMPT.md), which also
 carries the build playbook and the kickoff-prompt template for
 building a collector with a coding agent.
