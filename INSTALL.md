@@ -298,7 +298,10 @@ the flags all collectors share, and
 
 - With Homebrew: `brew upgrade wealthdb`. If Homebrew warns that the
   tap `smartpointer-com/tap` is not trusted, run
-  `brew trust smartpointer-com/tap` once.
+  `brew trust smartpointer-com/tap` once. If `brew update` says
+  `mismatched algorithms` for the tap, delete Homebrew's copy of the
+  tap and add the tap again. wealthdb stays installed:
+  `rm -rf "$(brew --repo smartpointer-com/tap)" && brew tap smartpointer-com/tap`
 - On Ubuntu: `sudo apt update && sudo apt upgrade`. If you installed
   the package from a file, download the new release's package and
   install it the same way as the first one.
