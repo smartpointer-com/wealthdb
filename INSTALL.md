@@ -21,7 +21,7 @@ you how much it downloads. Nothing is compiled on your computer.
 ## Which way is right for you?
 
 - You have a Mac with Apple silicon: use Homebrew.
-- You run Ubuntu on an x86-64 machine: use the Debian package.
+- You run Ubuntu on an x86-64 machine: use apt.
 - You want to read or change the code, or run the newest commit: use
   a checkout. It is also the way to go if you want to trust nothing
   but code you have read yourself; see
@@ -55,7 +55,24 @@ describes the engine in more detail.
 
 ## On Ubuntu
 
-You need Ubuntu 22.04, 24.04 or 26.04 on an x86-64 machine. Download
+You need Ubuntu 22.04, 24.04 or 26.04 on an x86-64 machine. Add
+wealthdb's apt repository, then install wealthdb with apt:
+
+```sh
+sudo wget -qO /etc/apt/sources.list.d/wealthdb.sources \
+    https://apt.smartpointer.com/wealthdb.sources
+sudo apt update
+sudo apt install wealthdb
+```
+
+The first command saves one small file, `wealthdb.sources`. It names
+the repository and holds the key that signs the repository's index.
+apt installs a package from the repository only when that key signs
+it. apt also installs what the package depends on: Python 3 with
+`venv`, Java 21 and curl. From then on, `sudo apt upgrade` brings each
+new release of wealthdb with the rest of the system.
+
+You can also install the package without the repository. Download
 `wealthdb_<version>_amd64.deb` from the
 [latest release](https://github.com/smartpointer-com/wealthdb/releases/latest),
 open a terminal in the folder it landed in, and install it with apt:
@@ -65,10 +82,10 @@ sudo apt install ./wealthdb_*_amd64.deb
 ```
 
 The `./` matters: it tells apt to install the file in front of it,
-rather than to look for a package by that name. apt also installs what
-the package depends on: Python 3 with `venv`, Java 21 and curl. If you
-prefer `dpkg`, `sudo dpkg -i wealthdb_*_amd64.deb` installs the package
-too; run `sudo apt install -f` afterwards to add what it depends on.
+rather than to look for a package by that name. If you prefer `dpkg`,
+`sudo dpkg -i wealthdb_*_amd64.deb` installs the package too; run
+`sudo apt install -f` afterwards to add what it depends on. A package
+installed from a file gets no new release by itself.
 
 The collectors that run in a container need Docker. The package
 recommends it but does not require it, so you can add it when you are
@@ -123,6 +140,10 @@ or a digest, and a file that does not match is refused:
   GitHub's own runner and once by the release process, and it is
   published only when both builds produce the same file. GitHub shows
   the sha256 of each release file.
+- With apt, the repository's index is signed with the key that
+  `wealthdb.sources` holds. apt checks that signature, and holds each
+  package to the sha256 that the index names. The repository's commits
+  are signed too.
 - The collectors' images: `images.lock` names each by its sha256
   digest, and Docker fetches only the image that matches.
 - The Python packages a collector needs: each wheel is held to the
@@ -133,8 +154,8 @@ or a digest, and a file that does not match is refused:
 - The browser the collectors run in is held to the checksum its own
   release lists.
 
-Two things carry no signature of their own: the Debian package and the
-images. Their checksums are what holds them.
+Two things carry no signature of their own: a Debian package that you
+download by hand, and the images. Their checksums are what holds them.
 
 If you want to trust nothing but code you have read yourself, install
 from a checkout. Clone the repository, check the tag's signature, read
@@ -278,8 +299,9 @@ the flags all collectors share, and
 - With Homebrew: `brew upgrade wealthdb`. If Homebrew warns that the
   tap `smartpointer-com/tap` is not trusted, run
   `brew trust smartpointer-com/tap` once.
-- On Ubuntu: download the new release's package and install it the
-  same way as the first one.
+- On Ubuntu: `sudo apt update && sudo apt upgrade`. If you installed
+  the package from a file, download the new release's package and
+  install it the same way as the first one.
 - From a checkout: `git pull && make all`.
 
 After an upgrade, wealthdb catches up by itself:
@@ -304,7 +326,8 @@ Stop the servers first, if they run: `wealthdb web stop` and
 - With Homebrew: `brew uninstall wealthdb`. To remove the container
   engine and the images it fetched as well, run
   `colima delete --profile wealthdb`.
-- On Ubuntu: `sudo apt remove wealthdb`.
+- On Ubuntu: `sudo apt remove wealthdb`. To remove the repository
+  too, delete `/etc/apt/sources.list.d/wealthdb.sources`.
 - From a checkout: `make uninstall` removes the links it made, and a
   copy made with a prefix. Then delete the checkout folder.
 

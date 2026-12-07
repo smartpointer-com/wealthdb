@@ -366,8 +366,10 @@ a release:
   makes it again.
 
 `shared/deb/test-install.sh DEB` installs a package with apt on Ubuntu
-22.04, 24.04 and 26.04, and checks that it runs. It needs an x86-64
-machine. The release check (`release-check.yml`) runs both scripts.
+22.04, 24.04 and 26.04, and checks that it runs. It installs from an apt
+repository of the package, written and signed as a release's is, then
+from the file. It needs an x86-64 machine. The release check
+(`release-check.yml`) runs both scripts.
 
 A release's package is built twice:
 
@@ -379,6 +381,26 @@ The script writes the release's `images.lock` from GHCR. It reads three
 sha256 sums of the second build from GitHub: of the package, of its
 engine and of its lock. It refuses a lock or a package that differs.
 Then it prints the lines for the release notes.
+
+apt gets a release's package from the apt repository: the git
+repository `smartpointer-com/apt`, which GitHub Pages serves at
+`https://apt.smartpointer.com`. `shared/apt/apt.py` keeps it:
+
+- `apt.py write` adds the package to the repository's index, which
+  lists the newest three releases.
+- The index is signed with the key of the repository's `wealthdb.asc`.
+  The signature is checked against that key before the index is
+  committed.
+- The packages are not in git. The repository's Pages workflow
+  downloads each one from its release. It refuses a package whose size
+  or sha256 differs from the signed index (`apt.py site`).
+- `apt.py sources` prints the file a computer puts in
+  `/etc/apt/sources.list.d`: the address and the key.
+
+The last step of `shared/release/release.sh` does this for a release.
+It signs the index with gpg, through the gpg-agent that holds the
+secret key, and commits it signed. Then it waits until the site serves
+the new index.
 
 A release's Homebrew bottle is the built engine for a Mac, so that
 `brew install` compiles nothing and needs no Go:

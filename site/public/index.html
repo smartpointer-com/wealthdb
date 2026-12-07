@@ -1512,10 +1512,10 @@
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
                     </button>
                   </div>
-                  <p class="install-note">On Ubuntu 22.04, 24.04 or 26.04, with the package of the <a href="https://github.com/smartpointer-com/wealthdb/releases/latest">latest release</a></p>
+                  <p class="install-note">On Ubuntu 22.04, 24.04 or 26.04, with apt and wealthdb&#39;s apt repository</p>
                   <div class="install-line">
-                    <code><span class="p">❯ </span>sudo apt install ./wealthdb_*_amd64.deb</code>
-                    <button class="install-copy" type="button" aria-label="Copy command" data-copy="sudo apt install ./wealthdb_*_amd64.deb">
+                    <code><span class="p">❯ </span>sudo wget -qO /etc/apt/sources.list.d/wealthdb.sources https://apt.smartpointer.com/wealthdb.sources &amp;&amp; sudo apt update &amp;&amp; sudo apt install wealthdb</code>
+                    <button class="install-copy" type="button" aria-label="Copy command" data-copy="sudo wget -qO /etc/apt/sources.list.d/wealthdb.sources https://apt.smartpointer.com/wealthdb.sources &amp;&amp; sudo apt update &amp;&amp; sudo apt install wealthdb">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
                     </button>
                   </div>

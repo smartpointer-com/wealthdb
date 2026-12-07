@@ -130,7 +130,7 @@ endef
         build-web test-web clean-web cleanall-web test-mcp \
         build-collectors test-collectors \
         test-collectorkit clean-collectorkit cleanall-collectorkit \
-        test-wrappers test-pii pii pii-history \
+        test-wrappers test-pii test-apt pii pii-history \
         clean cleanall clean-wealthdb cleanall-wealthdb clean-build-locks \
         clean-collectors cleanall-collectors base-images camoufox-archive cleanall-bases \
         release-images build-docker-collectors native-test-image \
@@ -152,7 +152,7 @@ build: all
 # TEST_SUITES is every suite `make test` runs, in start order: each
 # names a test-<name> target. `make list-suites` prints it, and CI runs
 # each suite in exactly one job (.github/ci-suites.sh).
-TEST_SUITES := wealthdb demo web mcp site collectorkit wrappers pii $(COLLECTORS)
+TEST_SUITES := wealthdb demo web mcp site collectorkit wrappers pii apt $(COLLECTORS)
 # SUITES narrows `make test` to some of them (e.g. SUITES="web mcp").
 SUITES = $(TEST_SUITES)
 
@@ -530,6 +530,13 @@ test-wrappers:
 test-pii:
 	@echo "==> test pii (shared/pii/tests)"
 	@$(PYTHON) -m unittest discover -s shared/pii/tests
+
+# The apt repository's tool (shared/apt): stdlib only, on the host
+# interpreter. Its signature tests need gpg and gpgv, and are skipped
+# where there are none.
+test-apt:
+	@echo "==> test apt (shared/apt/tests)"
+	@$(PYTHON) -m unittest discover -s shared/apt/tests
 
 # The privacy check by hand. `pii` reads what a push would publish: every
 # commit since PII_BASE (default origin/main; a fork's upstream is often
@@ -1194,6 +1201,7 @@ help:
 	@echo "  make test-collectorkit  run the shared collectorkit test suite"
 	@echo "  make test-wrappers      run the shared wrapper tests and the Playwright pin check"
 	@echo "  make test-pii           run the privacy check's unit tests"
+	@echo "  make test-apt           run the apt repository tool's unit tests"
 	@echo "  make test-native        test the native engine in a container that holds its tools:"
 	@echo "                          NATIVE_SUITES of make test, then an install, a Debian"
 	@echo "                          package of it with its files checked, and a walk end to"

@@ -315,11 +315,13 @@ command, `wealthdb`.
 brew install smartpointer-com/tap/wealthdb
 ```
 
-**On Ubuntu 22.04, 24.04 or 26.04 (x86-64)**, with the package of the
-[latest release](https://github.com/smartpointer-com/wealthdb/releases/latest):
+**On Ubuntu 22.04, 24.04 or 26.04 (x86-64)**, with apt and wealthdb's
+apt repository:
 
 ```sh
-sudo apt install ./wealthdb_*_amd64.deb
+sudo wget -qO /etc/apt/sources.list.d/wealthdb.sources \
+    https://apt.smartpointer.com/wealthdb.sources
+sudo apt update && sudo apt install wealthdb
 ```
 
 **From a checkout**, to develop or to run the newest code:

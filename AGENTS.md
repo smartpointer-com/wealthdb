@@ -259,14 +259,16 @@ root, no `cd`-ing into subdirectories:
     then pushed to GHCR as one index of both
     ([collectors/README.md](collectors/README.md#release-images));
   - `deb`: the Debian package built, then installed with apt on each
-    Ubuntu release it supports. With a version, it is the second build
-    of the release's package
+    Ubuntu release it supports, from an apt repository of it and as a
+    file. With a version, it is the second build of the release's
+    package
     ([NATIVE.md](wealthdb/docs/NATIVE.md#installing-a-copy)).
 - `shared/release/release.sh VERSION` walks a release, from that check
-  to the Homebrew formula. Each run goes on from the first step not
-  done, and stops with what to do at a step a person takes (start the
-  check, make a new image public on GHCR, publish the release). It
-  signs the tag and the tap's commit, and asks before each push
+  to the Homebrew formula and the apt repository. Each run goes on from
+  the first step not done, and stops with what to do at a step a person
+  takes (start the check, make a new image public on GHCR, publish the
+  release). It signs the tag, the tap's commit, and the apt
+  repository's index (with gpg) and commit, and asks before each push
   (`--help`). It builds the release's Homebrew bottle in a macOS
   guest (`shared/brew/bottle.sh`), with the Go that `go.mod` names.
   With a token that may run the repository's Actions and cannot

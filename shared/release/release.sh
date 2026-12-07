@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # release.sh VERSION [--wait] — walk the release of vVERSION, from the
-# release check to the Homebrew formula. Each run checks every step in
+# release check to the Homebrew formula and the apt repository. Each run
+# checks every step in
 # order and goes on from the first one not done. A step that needs a
 # person stops the run with what to do; the next run goes on from there.
 # It asks before each push, and pushes nothing else.
@@ -23,10 +24,15 @@
 #   8. the release, published by a person with the notes and those
 #      files;
 #   9. the Homebrew formula (shared/brew/release-formula.sh), committed
-#      signed in the tap and pushed.
+#      signed in the tap and pushed;
+#  10. the apt repository: its index lists the package
+#      (shared/apt/apt.py), signed with gpg by the key of its
+#      wealthdb.asc, committed signed and pushed; then its site serves
+#      that index.
 #
 # --wait waits for a release check that is running, instead of stopping,
-# and for GitHub's API when it cannot be read. With a token it also runs
+# for GitHub's API when it cannot be read, and for the apt repository's
+# site to serve the new index. With a token it also runs
 # the failed jobs of a run's first attempt again by itself, once, when
 # each failed outside its tests (github.py check): a runner that never
 # came, a mirror or a registry that did not answer. A job that failed in
@@ -44,6 +50,9 @@
 #   RELEASE_OUT=DIR     each release's files, built into DIR/vVERSION,
 #                       under the home folder, which Docker's VM shares
 #   RELEASE_TAP=DIR     a checkout of the tap, smartpointer-com/homebrew-tap
+#   RELEASE_APT=DIR     a checkout of the apt repository, smartpointer-com/apt;
+#                       gpg here signs with the key of its wealthdb.asc,
+#                       through the gpg-agent that holds the secret key
 #   RELEASE_TOKEN=FILE  the token, alone in a file of mode 0600; optional
 #   RELEASE_BOTTLE=no   build no bottle: Homebrew then builds the release
 #                       from source on every Mac; optional
@@ -104,9 +113,9 @@ esac
 TAG="v$VERSION"
 
 cfg="${WEALTHDB_RELEASE_CFG:-${XDG_CONFIG_HOME:-$HOME/.config}/wealthdb-release.cfg}"
-[[ -f "$cfg" ]] || fail "no $cfg: it names RELEASE_NOTES, RELEASE_OUT and RELEASE_TAP (release.sh --help)"
+[[ -f "$cfg" ]] || fail "no $cfg: it names RELEASE_NOTES, RELEASE_OUT, RELEASE_TAP and RELEASE_APT (release.sh --help)"
 wealthdb_source_bash "$cfg" || fail "$cfg is no bash that parses"
-for k in RELEASE_NOTES RELEASE_OUT RELEASE_TAP; do
+for k in RELEASE_NOTES RELEASE_OUT RELEASE_TAP RELEASE_APT; do
     [[ -n "${!k:-}" ]] || fail "$cfg sets no $k"
 done
 # github.py and ci-sums.py send the token of this file: RELEASE_TOKEN's
@@ -284,7 +293,7 @@ step "7. the Homebrew bottle"
 # source is GitHub's archive of the tag: so after the tag's push. It is
 # a file of the release, so before the publish.
 tmp="$(mktemp)"
-trap 'rm -f "$tmp"' EXIT
+trap 'rm -f "$tmp" "$tmp".*' EXIT
 BOTTLE=
 bottles=("$OUT"/wealthdb-"$VERSION".*.bottle.tar.gz)
 if [[ "${RELEASE_BOTTLE:-}" == no ]]; then
@@ -357,6 +366,90 @@ else
     stop "The tap's commit is not pushed."
 fi
 
+step "10. the apt repository"
+aptpy() { py "$ROOT/shared/apt/apt.py" "$@"; }
+repo() { git -C "$RELEASE_APT" "$@"; }
+PACKAGES=dists/stable/main/binary-amd64/Packages
+INRELEASE=dists/stable/InRelease
+debsum="$(sha "$DEB")"
+# listed REV: the index at REV lists this release's package. With no
+# REV, the index as it is added for the next commit.
+listed() { repo show "$1:$PACKAGES" 2>/dev/null | grep -qx "SHA256: $debsum"; }
+# kept: the index of this release is written, signed and added, and
+# nothing else differs from HEAD. A run before this one signed it, and
+# its commit failed.
+kept() {
+    listed "" &&
+        [[ -z "$(repo status --porcelain --untracked-files=all | grep -v '^[AM]  ')" ]] &&
+        [[ -z "$(repo diff --cached --name-only |
+            grep -vx -e "$PACKAGES" -e "$INRELEASE" -e .github/workflows/pages.yml -e apt.py)" ]] &&
+        aptpy verify "$RELEASE_APT" "$RELEASE_APT/$INRELEASE" >/dev/null 2>&1
+}
+commit_index() {
+    echo "    Signing the apt repository's commit: touch your key when it asks."
+    repo commit -q -S -m "wealthdb $VERSION: the index of the release" ||
+        fail "the apt repository's commit could not be signed. The signed index is kept: run this again"
+}
+repo fetch -q origin main || fail "git could not fetch the apt repository"
+if listed origin/main; then
+    done_ "the apt index on GitHub lists $TAG"
+else
+    if listed HEAD; then
+        :
+    elif [[ "$(repo rev-parse HEAD)" != "$(repo rev-parse origin/main)" ]]; then
+        fail "the apt repository is not at main as GitHub has it"
+    elif kept; then
+        commit_index
+    else
+        # Untracked files too: what the write adds is all there is to
+        # commit, or to take back.
+        [[ -z "$(repo status --porcelain)" ]] || fail "the apt repository has changes"
+        command -v gpg >/dev/null || fail "no gpg here: the apt index is signed with it"
+        fpr="$(aptpy fingerprint "$RELEASE_APT")" || fail "no key in $RELEASE_APT/wealthdb.asc"
+        gpg --list-secret-keys "$fpr" >/dev/null 2>&1 ||
+            fail "gpg here has no secret key of $fpr. Import $RELEASE_APT/wealthdb.asc (gpg --import)," \
+                "and forward the gpg-agent that holds the secret key"
+        aptpy write "$DEB" "$RELEASE_APT" || fail "the apt index could not be written"
+        if [[ -n "$(repo status --porcelain --untracked-files=all -- "$PACKAGES")" ]]; then
+            aptpy release "$RELEASE_APT" > "$tmp.release" || fail "the apt index has no Release file"
+            echo "    Signing the apt index with $fpr: gpg asks for the key's passphrase."
+            gpg --yes --local-user "$fpr" --digest-algo SHA512 --output "$tmp.signed" \
+                --clearsign "$tmp.release" || fail "the apt index could not be signed"
+            aptpy verify "$RELEASE_APT" "$tmp.signed" || fail "the signature is not one wealthdb.asc checks"
+            mv "$tmp.signed" "$RELEASE_APT/$INRELEASE"
+            repo add -- dists .github/workflows/pages.yml apt.py
+            commit_index
+        else
+            # The index keeps the newest versions alone: this one is older.
+            repo checkout -q -- . && repo clean -fdq
+            done_ "$TAG is older than every version the apt index keeps"
+        fi
+    fi
+    if [[ "$(repo rev-parse HEAD)" == "$(repo rev-parse origin/main)" ]]; then
+        :
+    elif ask "Push the apt index of $TAG to GitHub?"; then
+        repo push -q origin HEAD:main || fail "the push failed"
+        done_ "the apt index pushed"
+    else
+        stop "The apt repository's commit is not pushed."
+    fi
+fi
+# GitHub Pages publishes a push within minutes, and its cache holds the
+# index it served before for a few more.
+while :; do
+    rc=0
+    aptpy served "$RELEASE_APT" 2>/dev/null || rc=$?
+    case "$rc" in
+        0) done_ "the apt site serves the index"; break ;;
+        1) [[ -n "$WAIT" ]] || stop "GitHub Pages publishes the index: https://github.com/$OWNER/apt/actions" \
+                "Or run this with --wait." ;;
+        *) [[ -n "$WAIT" ]] || fail "the apt site could not be read" ;;
+    esac
+    echo "    the apt site does not serve the index yet; asking again in ${POLL_S} s"
+    sleep "$POLL_S"
+done
+
 echo
 echo "$TAG is out. Homebrew offers it after: brew update"
+echo "apt offers it after: sudo apt update"
 echo "A checkout runs it after: make all, then wealthdb mcp restart"

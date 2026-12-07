@@ -33,6 +33,12 @@
 #     none;
 #   - the tag and the tap's commit are signed, and each push waits for
 #     a yes;
+#   - the apt repository's index lists the package, signed with gpg by
+#     the key of its wealthdb.asc (a throwaway key here), in a signed
+#     commit whose push waits for a yes; the walk then waits for a
+#     loopback stand-in of its site to serve the index; an apt
+#     repository with changes or behind its main, without the key, or
+#     with no secret key for it fails the run;
 #   - a run over a release that is out changes nothing.
 # Nothing leaves the host.
 set -uo pipefail
@@ -44,7 +50,9 @@ source "$HERE/lib.sh"
 
 TMP="$(mktemp -d)"
 srv=
-trap '[ -n "$srv" ] && kill "$srv" 2>/dev/null; rm -rf "$TMP"' EXIT
+trap '[ -n "$srv" ] && kill "$srv" 2>/dev/null
+    for h in gnupg nokey; do GNUPGHOME="$TMP/$h" gpgconf --kill gpg-agent 2>/dev/null; done
+    rm -rf "$TMP"' EXIT
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
 # git signs with ssh-keygen -Y sign -f KEY FILE, which writes FILE.sig;
 # the stand-in writes a signature block there, so a signed tag or commit
@@ -52,6 +60,7 @@ unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
 # /etc/passwd, which a container's user may not be).
 cat > "$TMP/sign" <<'STUB'
 #!/bin/sh
+[ -z "${STUB_SIGN_RC:-}" ] || exit "$STUB_SIGN_RC"
 for f in "$@"; do :; done
 printf -- '-----BEGIN SSH SIGNATURE-----\nc3RhbmQtaW4=\n-----END SSH SIGNATURE-----\n' > "$f.sig"
 STUB
@@ -73,9 +82,10 @@ export GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_CONFIG_NOSYSTEM=1
 
 # The tree: the walk and its helpers as they are, stand-ins for the rest.
 T="$TMP/tree"
-mkdir -p "$T/shared/release" "$T/shared/deb" "$T/shared/brew" "$T/shared/wrappers" \
+mkdir -p "$T/shared/release" "$T/shared/deb" "$T/shared/brew" "$T/shared/wrappers" "$T/shared/apt" \
     "$T/collectors/alpha" "$T/collectors/beta"
 cp "$ROOT/shared/release/release.sh" "$ROOT/shared/release/github.py" "$T/shared/release/"
+cp "$ROOT/shared/apt/apt.py" "$ROOT/shared/apt/pages.yml" "$T/shared/apt/"
 cp "$ROOT/shared/wrappers/envfile-lib.sh" "$T/shared/wrappers/"
 : > "$T/collectors/alpha/Dockerfile"
 : > "$T/collectors/beta/Dockerfile"
@@ -102,7 +112,7 @@ cat > "$T/shared/deb/release-deb.sh" <<'STUB'
 #!/bin/sh
 echo "release-deb $*" >> "$STUB_CALLS"
 mkdir -p "$2"
-printf 'a package' > "$2/wealthdb_$1_amd64.deb"
+cp "$STUB_DEB" "$2/wealthdb_$1_amd64.deb"
 printf 'a lock' > "$2/images.lock"
 STUB
 cat > "$T/shared/brew/release-formula.sh" <<'STUB'
@@ -126,34 +136,73 @@ echo "bottle $4/wealthdb-$1.arm64_test.bottle.tar.gz"
 echo "tag arm64_test"
 STUB
 chmod +x "$T/shared/deb/release-deb.sh" "$T/shared/brew/release-formula.sh" "$T/shared/brew/bottle.sh"
-git init -q --bare "$TMP/origin.git"
-git -C "$T" init -q && git -C "$T" add -A && git -C "$T" commit -q -m one &&
+git init -q --bare --object-format=sha1 "$TMP/origin.git"
+git -C "$T" init -q --object-format=sha1 && git -C "$T" add -A && git -C "$T" commit -q -m one &&
     git -C "$T" tag -a -m v1.2.2 v1.2.2 && echo two > "$T/two" && git -C "$T" add two &&
     git -C "$T" commit -q -m two && git -C "$T" remote add origin "$TMP/origin.git" &&
     git -C "$T" push -q origin main v1.2.2 || { bad "a git tree"; summary "release walk tests"; exit 1; }
 C="$(git -C "$T" rev-parse HEAD)"
 
-# The tap, with a formula of the release before.
-git init -q --bare "$TMP/tap.git"
+# The tap, with a formula of the release before. It and the apt
+# repository are SHA-256 git repositories here, and the tree above is
+# SHA-1: the walk works with a repository of either format.
+git init -q --bare --object-format=sha256 "$TMP/tap.git"
 TAP="$TMP/tap"
 mkdir -p "$TAP/Formula" && echo "formula of 1.2.2" > "$TAP/Formula/wealthdb.rb"
-git -C "$TAP" init -q && git -C "$TAP" add -A && git -C "$TAP" commit -q -m one &&
+git -C "$TAP" init -q --object-format=sha256 && git -C "$TAP" add -A && git -C "$TAP" commit -q -m one &&
     git -C "$TAP" remote add origin "$TMP/tap.git" && git -C "$TAP" push -q origin main
+
+# The package the stand-in release-deb.sh builds: a Debian package of
+# wealthdb 1.2.3, small, that apt.py reads as a release's.
+python3 -I - "$TMP/package.deb" <<'PY'
+import gzip, io, sys, tarfile
+def tar(files):
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w") as t:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+    return gzip.compress(b.getvalue(), mtime=0)
+def member(name, data):
+    head = f"{name + '/':<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(data):<10}`\n".encode()
+    return head + data + (b"\n" if len(data) % 2 else b"")
+control = (b"Package: wealthdb\nVersion: 1.2.3\nArchitecture: amd64\n"
+           b"Maintainer: Example <hello@example.invalid>\nDescription: the package of the test\n")
+open(sys.argv[1], "wb").write(b"!<arch>\n" + member("debian-binary", b"2.0\n")
+                              + member("control.tar.gz", tar({"./control": control})) + member("data.tar.gz", tar({})))
+PY
+
+# The apt repository, with the public half of a throwaway key that gpg
+# holds without a passphrase, as the forwarded agent holds the real one.
+export GNUPGHOME="$TMP/gnupg"
+mkdir -m 700 "$GNUPGHOME"
+gpg --batch -q --passphrase '' --quick-gen-key 'test <test@example.invalid>' ed25519 sign never ||
+    { bad "a gpg key"; summary "release walk tests"; exit 1; }
+git init -q --bare --object-format=sha256 "$TMP/apt.git"
+APT="$TMP/apt"
+mkdir -p "$APT" && gpg --batch --armor --export > "$APT/wealthdb.asc"
+git -C "$APT" init -q --object-format=sha256 && git -C "$APT" add -A && git -C "$APT" commit -q -m one &&
+    git -C "$APT" remote add origin "$TMP/apt.git" && git -C "$APT" push -q origin main
 
 mkdir -p "$TMP/notes" "$TMP/api"
 printf 'The notes of v1.2.3.\n' > "$TMP/notes/v1.2.3.md"
 # Most of the walk is tested with no bottle; "the bottle:" below has one.
-printf 'RELEASE_NOTES=%s\nRELEASE_OUT=%s\nRELEASE_TAP=%s\nRELEASE_BOTTLE=no\n' "$TMP/notes" "$TMP/out" "$TAP" > "$TMP/release.cfg"
+printf 'RELEASE_NOTES=%s\nRELEASE_OUT=%s\nRELEASE_TAP=%s\nRELEASE_APT=%s\nRELEASE_BOTTLE=no\n' \
+    "$TMP/notes" "$TMP/out" "$TAP" "$APT" > "$TMP/release.cfg"
 grep -v RELEASE_BOTTLE "$TMP/release.cfg" > "$TMP/bottle.cfg"
 sum_of() { printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1; }
-export STUB_PACKAGE="$(sum_of 'a package')" STUB_LOCK="$(sum_of 'a lock')" STUB_CALLS="$TMP/calls"
+export STUB_DEB="$TMP/package.deb" STUB_LOCK="$(sum_of 'a lock')" STUB_CALLS="$TMP/calls"
+STUB_PACKAGE="$({ sha256sum "$STUB_DEB" 2>/dev/null || shasum -a 256 "$STUB_DEB"; } | cut -d' ' -f1)"
+export STUB_PACKAGE
 export WEALTHDB_RELEASE_CFG="$TMP/release.cfg" WEALTHDB_RELEASE_POLL_S=0
 : > "$STUB_CALLS"
 
 # The API: release-check's runs from runs.json, a run's jobs from
 # jobs-ID.json, a release from release-TAG.json, main from main.json, a
 # job's log by a redirect to /blob/ID, which is log-ID.txt, an asset's
-# download /download/NAME from download-NAME; else 404. A request to
+# download /download/NAME from download-NAME, and the apt site's
+# /apt/dists/stable/InRelease from served-InRelease; else 404. A request to
 # start the check or to run failed jobs again does what the test wrote
 # as FILE.next: each becomes FILE. With a file "refuse" it is refused
 # with HTTP 403 and that file's words as GitHub's message. Every request
@@ -189,6 +238,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             name = f"log-{m.group(1)}.txt"
         elif m := re.fullmatch(r"/download/([A-Za-z0-9._-]+)", path):
             name = f"download-{m.group(1)}"
+        elif path == "/apt/dists/stable/InRelease":
+            name = "served-InRelease"
         f = os.path.join(api, name)
         if not name or not os.path.exists(f):
             self.send_error(404)
@@ -225,6 +276,10 @@ disown "$srv"
 for _ in $(seq 300); do [ -s "$TMP/port" ] && break; sleep 0.1; done
 [ -s "$TMP/port" ] || { echo "the fake API did not start" >&2; exit 1; }
 export WEALTHDB_GITHUB_API="http://127.0.0.1:$(cat "$TMP/port")"
+# The apt site serves what the apt repository holds, as Pages does once
+# it has published a push.
+export WEALTHDB_APT_URL="$WEALTHDB_GITHUB_API/apt"
+ln -s "$APT/dists/stable/InRelease" "$TMP/api/served-InRelease"
 
 # The API lists every run of the check, newest first, whatever the
 # query: run 7 on this commit, and a newer run 9 on another commit. Run
@@ -261,6 +316,18 @@ json.dump({"draft": False, "body": sys.argv[4] + "\r\n", "assets": [
 PY
 }
 walk() { (cd "$TMP" && "$T/shared/release/release.sh" "$@" 2>&1); }
+# waiting NEEDLE CHANGE ARG...: a walk with ARGs under --wait, its output
+# in $out and its status in $rc. CHANGE runs once the walk has printed
+# NEEDLE, or has ended, so no check depends on a clock.
+waiting() {
+    local needle="$1" change="$2" log="$TMP/waiting.out" pid; shift 2
+    rm -f "$log.end"; : > "$log"
+    (until grep -qF -- "$needle" "$log" || [ -e "$log.end" ]; do sleep 0.05; done; eval "$change") &
+    pid=$!
+    WEALTHDB_RELEASE_POLL_S=0.2 walk "$@" --wait </dev/null > "$log"; rc=$?
+    touch "$log.end"; wait "$pid"
+    out="$(cat "$log")"
+}
 
 echo "the release check:"
 printf '{"workflow_runs": []}\n' > "$TMP/api/runs.json"
@@ -292,9 +359,7 @@ out="$(walk 1.2.3 </dev/null)"; rc=$?
     "It is running (failed so far: native): https://example.invalid/run/7" "$out" || bad "exit $rc: $out"
 # With --wait the walk asks again until the run ends; it then goes on.
 runs native=success "images (amd64, ubuntu-24.04)=running"
-(sleep 1; passed) &
-out="$(WEALTHDB_RELEASE_POLL_S=0.2 STUB_PRIVATE=alpha walk 1.2.3 --wait </dev/null)"
-wait
+STUB_PRIVATE=alpha waiting "running; asking again" passed 1.2.3
 has "--wait asks again while the run goes on" "running; asking again in 0.2 s" "$out"
 has "...and goes on once it passed" "done: passed: https://example.invalid/run/7" "$out"
 # An API that cannot be read fails a walk, but a --wait asks again.
@@ -302,9 +367,8 @@ mv "$TMP/api/runs.json" "$TMP/api/runs.later"
 out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 1 ] && has "an API that cannot be read fails the walk" "GitHub's API could not be read" "$out" ||
     bad "an unread API exits $rc: $out"
-(sleep 1; mv "$TMP/api/runs.later" "$TMP/api/runs.json") &
-out="$(WEALTHDB_RELEASE_POLL_S=0.2 STUB_PRIVATE=alpha walk 1.2.3 --wait </dev/null)"
-wait
+STUB_PRIVATE=alpha waiting "GitHub's API could not be read; asking again" \
+    'mv "$TMP/api/runs.later" "$TMP/api/runs.json"' 1.2.3
 has "...and a --wait asks again" "GitHub's API could not be read; asking again in 0.2 s" "$out"
 has "...going on once it answers" "done: passed: https://example.invalid/run/7" "$out"
 runs native=success "images (amd64, ubuntu-24.04)=skipped" deb=success
@@ -639,7 +703,7 @@ out="$(walk 1.2.3 </dev/null)"; rc=$?
     bad "exit $rc: $out"
 lacks "...not as a release to publish" "Publish it" "$out"
 published "$STUB_PACKAGE"
-out="$(walk 1.2.3 <<<"y")"; rc=$?
+out="$(printf 'y\ny\n' | walk 1.2.3)"; rc=$?
 [ "$rc" = 0 ] && ok "a release with the notes and both files: the walk goes on" || bad "exit $rc: $out"
 has "...with no bottle for the formula" "release-formula 1.2.3" "$(tail -n 1 "$STUB_CALLS")"
 lacks "...so none is named" "bottle.tar.gz" "$(tail -n 1 "$STUB_CALLS")"
@@ -650,7 +714,24 @@ git -C "$TAP" cat-file commit HEAD | grep -q 'BEGIN SSH SIGNATURE' && ok "...in 
     ok "...named as the tap's commits are" || bad "the tap's commit: $(git -C "$TAP" log -1 --format=%s)"
 [ "$(git -C "$TAP" rev-parse HEAD)" = "$(git --git-dir="$TMP/tap.git" rev-parse main)" ] &&
     ok "...pushed on a yes" || bad "the tap's commit is not pushed"
+grep -qx "SHA256: $STUB_PACKAGE" "$APT/dists/stable/main/binary-amd64/Packages" &&
+    ok "the apt index lists the release's package" || bad "the apt index: $(ls -R "$APT")"
+python3 -I "$T/shared/apt/apt.py" verify "$APT" "$APT/dists/stable/InRelease" &&
+    ok "...signed with the key of wealthdb.asc" || bad "the apt index's signature"
+has "...which the walk says it signs" "Signing the apt index with" "$out"
+[ "$(git -C "$APT" show --name-only --format= HEAD | sort | tr '\n' ' ')" = \
+    ".github/workflows/pages.yml apt.py dists/stable/InRelease dists/stable/main/binary-amd64/Packages " ] &&
+    ok "...in a commit of the index, the workflow and the apt.py it runs" ||
+    bad "the apt commit holds: $(git -C "$APT" show --name-only --format= HEAD)"
+git -C "$APT" cat-file commit HEAD | grep -q 'BEGIN SSH SIGNATURE' && ok "...signed" || bad "the apt commit is not signed"
+[ "$(git -C "$APT" log -1 --format=%s)" = "wealthdb 1.2.3: the index of the release" ] &&
+    ok "...named as the tap's commits are" || bad "the apt commit: $(git -C "$APT" log -1 --format=%s)"
+has "...and asks before the push" "Push the apt index of v1.2.3 to GitHub? [y/N]" "$out"
+[ "$(git -C "$APT" rev-parse HEAD)" = "$(git --git-dir="$TMP/apt.git" rev-parse main)" ] &&
+    ok "...pushed on a yes" || bad "the apt commit is not pushed"
+has "...then the site serves it" "done: the apt site serves the index" "$out"
 has "...and the release is out" "v1.2.3 is out." "$out"
+has "...saying how apt gets it" "apt offers it after: sudo apt update" "$out"
 out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 0 ] && ok "a walk over a release that is out passes" || bad "exit $rc: $out"
 lacks "...asking nothing" "[y/N]" "$out"
@@ -670,6 +751,81 @@ out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 1 ] && has "a tap behind its main fails the walk" "the tap is not at main as GitHub has it" "$out" ||
     bad "exit $rc: $out"
 git -C "$TAP" reset -q --hard origin/main
+
+echo "the apt repository:"
+rm "$TMP/api/served-InRelease" && echo "an older index" > "$TMP/api/served-InRelease"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 0 ] && has "a site that does not serve the index yet stops the walk" \
+    "GitHub Pages publishes the index: https://github.com/smartpointer-com/apt/actions" "$out" || bad "exit $rc: $out"
+lacks "...which is not out yet" "is out." "$out"
+waiting "the apt site does not serve the index yet" \
+    'cp "$APT/dists/stable/InRelease" "$TMP/api/served-InRelease"' 1.2.3
+has "--wait asks again until the site serves it" "the apt site does not serve the index yet; asking again in 0.2 s" "$out"
+[ "$rc" = 0 ] && has "...then the release is out" "v1.2.3 is out." "$out" || bad "exit $rc: $out"
+out="$(WEALTHDB_APT_URL=http://127.0.0.1:9 walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a site that cannot be read fails the walk" "the apt site could not be read" "$out" ||
+    bad "exit $rc: $out"
+rm "$TMP/api/served-InRelease" && ln -s "$APT/dists/stable/InRelease" "$TMP/api/served-InRelease"
+# The apt repository as it was before the release.
+listed="$(git -C "$APT" rev-parse HEAD)"
+git -C "$APT" reset -q --hard HEAD~1 && git -C "$APT" push -q -f origin main
+out="$(printf 'n\n' | walk 1.2.3)"; rc=$?
+[ "$rc" = 0 ] && has "an apt push declined stops the walk" "The apt repository's commit is not pushed." "$out" ||
+    bad "exit $rc: $out"
+[ "$(git --git-dir="$TMP/apt.git" rev-parse main)" != "$(git -C "$APT" rev-parse HEAD)" ] &&
+    ok "...and pushes nothing" || bad "the apt commit was pushed on a no"
+commit="$(git -C "$APT" rev-parse HEAD)"
+out="$(printf 'y\n' | walk 1.2.3)"; rc=$?
+[ "$rc" = 0 ] && [ "$(git --git-dir="$TMP/apt.git" rev-parse main)" = "$commit" ] &&
+    ok "the next walk pushes that commit on a yes" || bad "exit $rc: $out"
+lacks "...signing nothing again" "Signing the apt index" "$out"
+git -C "$APT" reset -q --hard HEAD~1 && git -C "$APT" push -q -f origin main
+# A commit that cannot be signed keeps the signed index, and the next
+# walk commits it.
+out="$(STUB_SIGN_RC=1 walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a commit that cannot be signed fails the walk" \
+    "the apt repository's commit could not be signed. The signed index is kept" "$out" || bad "exit $rc: $out"
+echo "an edit" >> "$APT/wealthdb.asc"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "...and a change beside the kept index fails the next walk" \
+    "the apt repository has changes" "$out" || bad "exit $rc: $out"
+git -C "$APT" checkout -q -- wealthdb.asc
+out="$(printf 'n\n' | walk 1.2.3)"; rc=$?
+[ "$rc" = 0 ] && has "the next walk commits the index it kept" "The apt repository's commit is not pushed." "$out" ||
+    bad "exit $rc: $out"
+lacks "...signing the index once only" "Signing the apt index" "$out"
+[ "$(git -C "$APT" log -1 --format=%s)" = "wealthdb 1.2.3: the index of the release" ] &&
+    [ -z "$(git -C "$APT" status --porcelain)" ] && ok "...as the release's commit, the checkout clean" ||
+    bad "the kept index was not committed: $(git -C "$APT" status --porcelain)"
+git -C "$APT" reset -q --hard HEAD~1
+echo "an edit" >> "$APT/wealthdb.asc"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "an apt repository with changes fails the walk" "the apt repository has changes" "$out" ||
+    bad "exit $rc: $out"
+git -C "$APT" checkout -q -- wealthdb.asc
+echo "a note" > "$APT/untracked"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "...and so does one with a file git does not track" "the apt repository has changes" "$out" ||
+    bad "exit $rc: $out"
+rm "$APT/untracked"
+git -C "$APT" commit -q --allow-empty -m "a commit GitHub has, not this checkout"
+git -C "$APT" push -q origin main && git -C "$APT" reset -q --hard HEAD~1
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "an apt repository behind its main fails the walk" \
+    "the apt repository is not at main as GitHub has it" "$out" || bad "exit $rc: $out"
+git -C "$APT" reset -q --hard origin/main
+mkdir -m 700 "$TMP/nokey"
+out="$(GNUPGHOME="$TMP/nokey" walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "no secret key for wealthdb.asc fails the walk" "gpg here has no secret key of" "$out" ||
+    bad "exit $rc: $out"
+has "...saying what to import and forward" "forward the gpg-agent that holds the secret key" "$out"
+git -C "$APT" rm -q wealthdb.asc && git -C "$APT" commit -q -m "no key" && git -C "$APT" push -q origin main
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "an apt repository without the key fails the walk" "no key in $APT/wealthdb.asc" "$out" ||
+    bad "exit $rc: $out"
+lacks "...signing nothing" "Signing the apt index" "$out"
+# The apt repository as the release left it.
+git -C "$APT" reset -q --hard "$listed" && git -C "$APT" push -q -f origin main
 
 echo "the tag on GitHub:"
 pushed="$(git -C "$T" rev-parse refs/tags/v1.2.3)"
@@ -700,7 +856,7 @@ refused "a checkout off main as GitHub has it" "not at main as GitHub has it" 1 
 git -C "$T" push -q origin main
 refused "no notes" "no notes at $TMP/notes/v1.2.4.md" 1 1.2.4
 out="$(WEALTHDB_RELEASE_CFG="$TMP/none.cfg" walk 1.2.4 </dev/null)"
-has "no config" "it names RELEASE_NOTES, RELEASE_OUT and RELEASE_TAP" "$out"
+has "no config" "it names RELEASE_NOTES, RELEASE_OUT, RELEASE_TAP and RELEASE_APT" "$out"
 printf 'RELEASE_NOTES=%s\n' "$TMP/notes" > "$TMP/half.cfg"
 out="$(WEALTHDB_RELEASE_CFG="$TMP/half.cfg" walk 1.2.4 </dev/null)"
 has "a config without a folder" "sets no RELEASE_OUT" "$out"

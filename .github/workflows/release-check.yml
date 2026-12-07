@@ -24,10 +24,11 @@
 #   - images-index: the two joined into ghcr.io/<owner>/wealthdb-<name>:
 #     <version>, one index of both architectures;
 #   - deb: the Debian package built on x86-64 (shared/deb/build.sh) and
-#     installed with apt on each Ubuntu release it supports
-#     (shared/deb/test-install.sh). This build uploads nothing. A
-#     release's package is built outside CI (shared/deb/release-deb.sh),
-#     and this build is the second one, which must be the same file.
+#     installed with apt on each Ubuntu release it supports, from an apt
+#     repository of it and as a file (shared/deb/test-install.sh). This
+#     build uploads nothing. A release's package is built outside CI
+#     (shared/deb/release-deb.sh), and this build is the second one,
+#     which must be the same file.
 #     So the run takes the version the commit is to be tagged with. With
 #     a version the package holds the release's images.lock, which this
 #     job writes from GHCR (shared/release/lock.py). The sha256 of the
