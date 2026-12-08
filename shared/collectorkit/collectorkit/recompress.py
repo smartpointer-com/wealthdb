@@ -16,7 +16,7 @@ verify-before-unlink rule, and must never be wired into a schedule:
   corrupt manifest) dirs are never touched. Classification is the
   prune engine's, so the two verbs can never disagree.
 * **Quiescence guard.** A run dir touched within ``--min-age-hours``
-  is skipped, closing the race with a walk that just finalised.
+  is skipped, closing the race with a walk that just finalized.
 * **Symlinked run dirs are skipped; symlinked files are never
   compressed.** Patterns are validated to resolve inside the run dir.
 * **Verify-then-unlink.** The original is removed only after the
@@ -251,7 +251,7 @@ def build_parser(description: str,
     p.add_argument(
         "--min-age-hours", type=float, default=1.0,
         help=("Leave run dirs touched within this window alone — closes "
-              "the race with a download that just finalised. Default: 1."),
+              "the race with a download that just finalized. Default: 1."),
     )
     return p
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of a tree of the native engine (engine-mode.sh):
+# Behavior test of a tree of the native engine (engine-mode.sh):
 #   - ./configure records the kind of engine and the tools, and refuses
 #     what make or the wrappers could not read back;
 #   - the launcher runs the program beside it, tells it the paths and its

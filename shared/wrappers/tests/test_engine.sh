@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of shared/wrappers/engine-lib.sh, the container engine
+# Behavior test of shared/wrappers/engine-lib.sh, the container engine
 # an installed copy on a Mac keeps for itself, through wrapper_main, with
 # stand-ins for Colima, Docker, Homebrew, uname and the engine launcher:
 #   - who gets an engine of its own: an installed copy on a Mac that runs

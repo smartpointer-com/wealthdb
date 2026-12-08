@@ -44,7 +44,7 @@ No published API serves an individual buyer:
   an internal API exists and is monitored; it documents nothing about its
   surface or access rules.
 - **No investor-facing *published* API exists.** `developers.equityzen.com`
-  and `api.equityzen.com` do not accept connections; the help centre and web
+  and `api.equityzen.com` do not accept connections; the help center and web
   search surface no developer portal, SDK, or OpenAPI. The
   `github.com/EquityZen` org is a backend stack — Django + GraphQL
   (`graphene` / `graphene-django` forks), BlockScore (KYC), Modern
@@ -86,7 +86,7 @@ LLC that holds the shares), **company** = the pre-IPO issuer,
 | `getBuyerInvestments` | `buyerId, stage, isStageOngoing` | **The list.** `buyerDeals → node { deal, fund, company, primaryTransaction, sellOrders, actions }` — one node per offering held. Paginated. |
 | `getMyInvestmentDetails` | `buyerId, dealId` | **The rich per-offering view.** `deal, parentDeal, fund, company, security, primaryTransaction, transfers, distributedTransactions, buyerStageInfo, fundBankAccount, sellOrders, timeline, investmentUpdates, documents, summaryChart`. |
 | `getEquityDetails` | `equityBlockUuid` | The `/equity/<uuid>/` share-lot detail: `equityBlock → node { company, security, fund, alerts, userActions }`. |
-| `getBuyerDocuments` | `buyerId, company, documentType, group, isActive, year` | The document centre (paginated `documents → node { deal, fund }`). |
+| `getBuyerDocuments` | `buyerId, company, documentType, group, isActive, year` | The document center (paginated `documents → node { deal, fund }`). |
 | `getK1EquivalentDocuments` | `buyerId, company, documentType, isActive, year` | **K-1 (equivalent) tax docs** specifically — confirms the SPV/partnership pass-through. |
 | `getBuyerInfoForDocuments`, `getTaxCompletedDocumentsYearsEzConstant` | `buyerId` / `shortCode` | Supporting: buyer info + the list of available tax years for filtering. |
 | `submitLogIn`, `loginTotp` | `input` | **Auth mutations** (see §4). The only mutations the collector issues. |
@@ -128,7 +128,7 @@ order operation. See [AGENTS.md](AGENTS.md).
 
 `explore.py` launches Camoufox in the container's Xvfb display, opens
 `/accounts/login/`, pre-fills the credentials (origin- and login-path-
-gated; never submits), and records three artefact channels under
+gated; never submits), and records three artifact channels under
 `/debug/<UTC-ts>/`: **HAR** + a crash-safe `network.jsonl` (the primary
 signal — this is where the GraphQL operations in §2 are read from), an
 opt-in **Playwright trace** (`--trace`; DOM + screenshots), and a
@@ -136,7 +136,7 @@ opt-in **Playwright trace** (`--trace`; DOM + screenshots), and a
 API). Credentials + password fields are redacted from `network.jsonl`,
 and the HAR is rewritten with its credentials, cookies and query-string
 tokens out once the context close has written it. The trace is the one
-artefact nothing redacts: it cannot be cleaned after the fact, because
+artifact nothing redacts: it cannot be cleaned after the fact, because
 its DOM snapshots store every input's value — which is why it is off by
 default. The persistent Camoufox profile carries the post-TOTP session
 between runs.
@@ -144,7 +144,7 @@ between runs.
 The explore capture is the source of the login selectors (§4), the
 GraphQL surface (§2), the page route map (§4), the cookie and CSRF auth,
 and the document set: statement and K-1-equivalent PDFs plus some zip
-bundles from the document and tax centre.
+bundles from the document and tax center.
 
 ## 4. Login and download
 
@@ -243,7 +243,7 @@ query text is reconstructed. Two mechanics matter:
     to a real fetch), realizing the fetch-avoidance win at zero silver-
     correctness risk. This is an explicit, curated allow-list defined in
     `_document_class`; anything not named in it is fetched, not linked.
-  - **fetch-verify** (the default) any other / unrecognised `documentType`:
+  - **fetch-verify** (the default) any other / unrecognized `documentType`:
     always fetched, and a byte-identical prior is still deduped. Deduping an
     identical copy is always safe, so there is no reason to fetch a document
     without verifying it — link is the only opt-in, everything else defaults
@@ -251,7 +251,7 @@ query text is reconstructed. Two mechanics matter:
 
   fetch-verify reclaims exactly the same disk as link on an unchanged document
   (both collapse to one hardlinked copy); it only pays the *fetch*. So the link
-  allow-list is purely a **fetch-cost** optimisation for documents load never
+  allow-list is purely a **fetch-cost** optimization for documents load never
   parses — it buys nothing for silver, and picking it wrong on a parsed doc
   would cost correctness, which is why only the never-parsed executed-legal set
   is opted in.
@@ -264,7 +264,7 @@ query text is reconstructed. Two mechanics matter:
 
 Page routes: `/welcome/` (landing), `/portfolio/` (list, tabbed),
 `/portfolio/<N>/` (detail), `/equity/<uuid>/` (share lot, not captured;
-see below), `/documents/` (doc + tax centre).
+see below), `/documents/` (doc + tax center).
 
 Layout (`collectorkit.bronze`; deal-slug = `sha256(deal.id)[:16]` so no
 company name ever appears in a path): `$XDG_DATA_HOME/wealthdb/equityzen/<UTC-ts>/` with
@@ -279,11 +279,11 @@ and writes nothing. It never signs in.
 #### run.json status lifecycle + prune
 
 The fleet rules are in
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 The equityzen specifics:
 
 - `download` writes `{"status": "in-progress"}` as the run dir's first
-  artefact, right before `investments.json`. The terminal manifest with
+  artifact, right before `investments.json`. The terminal manifest with
   `"status": "complete"` overwrites it at the very end.
 - `--dry-run` returns before it creates the run dir, so it leaves nothing
   behind.
@@ -348,7 +348,7 @@ SQLite + JSON1, source-shaped, owned by `load.py` (via
 `snapshot_at` is INTEGER Unix-seconds-UTC; source *dates* (purchase /
 tender / deal start) stay as their source ISO TEXT; stable filter columns
 promoted, rest in `payload`.
-**Normalized into immutable vs time-varying** (a modelling call):
+**Normalized into immutable vs time-varying** (a modeling call):
 identity + entry terms live once in `offerings` (keyed by
 `deal_external_id`, no `snapshot_at`); only what moves between snapshots
 lives in `positions`; the ledgers key by stable source id.
@@ -436,7 +436,7 @@ exist in gold.
   places no trades — not a trading `brokerage`). `tax_wrapper =
   taxable_personal`, `management_style = self_directed` — the holder chooses
   *which* interests to hold; the GP management *inside* each vehicle is not
-  modelled (the carta/angellist consensus). Overridable via gold
+  modeled (the carta/angellist consensus). Overridable via gold
   `account_overrides`.
 - **One instrument per offering**, keyed by the raw `deal_external_id`
   (matching angellist's use of `position_external_id`), `asset_class = spv |

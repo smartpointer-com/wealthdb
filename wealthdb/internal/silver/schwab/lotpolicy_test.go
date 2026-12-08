@@ -17,8 +17,8 @@ func TestCorporateActionReadsTheActionThenTheDescription(t *testing.T) {
 		{"Litigation", "EXAMPLE CORP", canonical.TxActionCashOnly},
 		{"", "Exchange CALL EXAMPLE CORP $10", canonical.TxActionCashOnly},
 		{"", "Removed due to Expiration CALL EXAMPLE", canonical.TxActionExpiry},
-		{"Reverse Split", "EXAMPLE CORP", canonical.TxActionReorganisation},
-		{"", "EXAMPLE FUND FORWARD SPLIT WITH STOCK SPLIT SHARES", canonical.TxActionReorganisation},
+		{"Reverse Split", "EXAMPLE CORP", canonical.TxActionReorganization},
+		{"", "EXAMPLE FUND FORWARD SPLIT WITH STOCK SPLIT SHARES", canonical.TxActionReorganization},
 	}
 	for _, c := range cases {
 		if got := lotAction(canonical.TxKindCorporateAction, "", c.action, c.desc); got != c.want {
@@ -38,7 +38,7 @@ func TestCashInLieuReadsAlikeInBothFeeds(t *testing.T) {
 		{"JOURNAL", "", "Cash In Lieu EXAMPLE HOLDINGS INC", canonical.TxActionCashInLieu},
 		{"JOURNAL", "", "CASH IN LIEU OF FRACTIONAL SHARES", canonical.TxActionCashInLieu},
 		{"", "Cash In Lieu", "EXAMPLE HOLDINGS INC", canonical.TxActionCashInLieu},
-		{"", "Reverse Split", "EXAMPLE HOLDINGS INC", canonical.TxActionReorganisation},
+		{"", "Reverse Split", "EXAMPLE HOLDINGS INC", canonical.TxActionReorganization},
 	}
 	for _, c := range cases {
 		if got := lotAction(canonical.TxKindCorporateAction, c.typ, c.action, c.desc); got != c.want {
@@ -58,7 +58,7 @@ func TestLotActionLeavesATradeWithoutCashAlone(t *testing.T) {
 		{canonical.TxKindOther, "TRADE", canonical.TxActionIgnore},
 		{canonical.TxKindSell, "TRADE", ""},
 		{canonical.TxKindOther, "MEMORANDUM", ""},
-		{canonical.TxKindCorporateAction, "RECEIVE_AND_DELIVER", canonical.TxActionReorganisation},
+		{canonical.TxKindCorporateAction, "RECEIVE_AND_DELIVER", canonical.TxActionReorganization},
 	}
 	for _, c := range cases {
 		if got := lotAction(c.kind, c.typ, "", ""); got != c.want {

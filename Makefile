@@ -59,7 +59,7 @@ export WEALTHDB_IMAGE_TAG
 TAG := $(WEALTHDB_IMAGE_TAG)
 NCPU = $(shell sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
 # The build locks, the Go caches, the demo test roots and the scratch
-# dirs of site-shots and of test-wealthdb's catalogue check and practice
+# dirs of site-shots and of test-wealthdb's catalog check and practice
 # walk live here: paths Docker can mount.
 CACHE_ROOT := $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/wealthdb
 BUILD_LOCK_DIR := $(CACHE_ROOT)/build-locks
@@ -469,7 +469,7 @@ camoufox-archive:
 	fi; \
 	chmod 0644 "$$tmp" && mv "$$tmp" "$$out" && echo "    checksum $$sum, as pinned"
 
-# clean    = build artefacts (pycache, pytest and ruff caches, Go build cache,
+# clean    = build artifacts (pycache, pytest and ruff caches, Go build cache,
 #            test-demo's scratch roots, the build locks)
 # cleanall = clean + the heavy outputs (docker images, venvs, the native
 #            program, the images of test-native and the package build,
@@ -635,7 +635,7 @@ GO_TEST_FLAGS =
 GO_TEST_TIMEOUT = 60m
 WEALTHDB_CHECKS = 1
 
-# After the Go tests, the built engine's catalogue (what `wealthdb
+# After the Go tests, the built engine's catalog (what `wealthdb
 # config` offers) is held to the collectors: it names every directory
 # under collectors/ that has a wrapper, and nothing else. The engine runs
 # on a scratch config and data root of its own, in the cache, removed
@@ -646,15 +646,15 @@ WEALTHDB_CHECKS = 1
 # that is removed when the walk ends.
 # WEALTHDB_CHECKS=0 leaves both out, for a run that tests only some
 # packages (CI's go legs run them in one leg).
-CATALOGUE_CHECK_ROOT := $(CACHE_ROOT)/catalogue-check-$(TAG)
+CATALOG_CHECK_ROOT := $(CACHE_ROOT)/catalog-check-$(TAG)
 CONNECT_PATH_ROOT := $(CACHE_ROOT)/connect-path-$(TAG)
 
 test-wealthdb: build-wealthdb
 	@echo "==> test wealthdb (go test $(strip -timeout $(GO_TEST_TIMEOUT) $(GO_TEST_FLAGS) $(WEALTHDB_PKGS)))"
 	$(WEALTHDB_TEST) -timeout $(GO_TEST_TIMEOUT) $(GO_TEST_FLAGS) $(WEALTHDB_PKGS)
 ifeq ($(WEALTHDB_CHECKS),1)
-	@echo "==> check the engine's catalogue against collectors/"
-	@root='$(CATALOGUE_CHECK_ROOT)'; rm -rf "$$root"; mkdir -p "$$root" || exit 1; \
+	@echo "==> check the engine's catalog against collectors/"
+	@root='$(CATALOG_CHECK_ROOT)'; rm -rf "$$root"; mkdir -p "$$root" || exit 1; \
 	trap 'rm -rf "$$root"' EXIT; \
 	for d in collectors/*/; do n="$${d%/}"; n="$${n##*/}"; \
 	    if [ -f "$$d$$n" ] && [ -x "$$d$$n" ]; then echo "$$n"; fi; \
@@ -670,7 +670,7 @@ ifeq ($(WEALTHDB_CHECKS),1)
 	$(PYTHON) collectors/practice/tests/connect_path.py $(WEALTHDB) "$$root"
 endif
 
-# Where wealthdb-go parks the containerised Go toolchain caches
+# Where wealthdb-go parks the containerized Go toolchain caches
 # (must mirror CACHE in wealthdb/wealthdb-go).
 GO_CACHE := $(CACHE_ROOT)/go
 
@@ -802,7 +802,7 @@ clean-demo:
 # site-shots retakes the screenshots:
 #   - it rebuilds the demo at the pinned seed and date, so a reshoot
 #     moves only what the code changed;
-#   - it shoots every dashboard in both colour schemes in the Camoufox
+#   - it shoots every dashboard in both color schemes in the Camoufox
 #     image, as the caller, with the date pickers pinned to that date;
 #   - it converts the shots into site/public/shots;
 #   - it prints the figures the page's text quotes, each report that
@@ -1189,7 +1189,7 @@ help:
 	@echo "  make list-suites        the suites make test runs (list-collectors: the collectors)"
 	@echo "  make build-wealthdb     build the Go gold engine: its image, or the native program"
 	@echo "  make test-wealthdb      run go test ./... on the engine's toolchain, check the"
-	@echo "                          collector catalogue, walk the practice bank"
+	@echo "                          collector catalog, walk the practice bank"
 	@echo "                          (WEALTHDB_PKGS=, GO_TEST_FLAGS=, GO_TEST_TIMEOUT=60m,"
 	@echo "                          WEALTHDB_CHECKS=1)"
 	@echo "  make build-web          build the optional Metabase BI image, or download Metabase"
@@ -1227,7 +1227,7 @@ help:
 	@echo "  make uninstall          remove those symlinks and the hooks; with a prefix, the links"
 	@echo "                          and the copy. A native tree's servers are stopped first"
 	@echo ""
-	@echo "  make clean              remove build artefacts (pycache, caches, demo test roots,"
+	@echo "  make clean              remove build artifacts (pycache, caches, demo test roots,"
 	@echo "                          build locks)"
 	@echo "  make cleanall           also remove docker images + venvs, the native program,"
 	@echo "                          test-native's cache; the account's Metabase cache"

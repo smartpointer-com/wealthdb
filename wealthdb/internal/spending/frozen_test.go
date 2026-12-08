@@ -70,7 +70,7 @@ func frozenSnapshot(t *testing.T, db *sql.DB, ctx context.Context) string {
 }
 
 // seedFrozenFixture reaches every tier the pass has, and each row says
-// which one it is there for. Narratives are synthetic and modelled on
+// which one it is there for. Narratives are synthetic and modeled on
 // the shapes the tier tests above already prove fire.
 func seedFrozenFixture(t *testing.T, db *sql.DB, ctx context.Context) Options {
 	t.Helper()

@@ -6,7 +6,7 @@ American Express card UI, and records every action taken in the VNC
 session. login.py + download.py were written from the traces it produced
 (DESIGN.md §A–§H), and it is retained for the next question the surface
 raises. It records the HAR, the network and click logs, downloads, and a
-DOM snapshot of every distinct screen (the artefacts are described in
+DOM snapshot of every distinct screen (the artifacts are described in
 collectorkit.explore). With `AMEX_USERNAME` / `AMEX_PASSWORD` set (sourced
 from `/secrets/amex.env`) the login form is pre-filled; sign-in and the
 passcode challenge are still driven by hand.
@@ -25,7 +25,7 @@ product the login may also expose.
 
 Recording stops when the last browser window is closed (Camoufox's
 persistent context fires `close`) or after `--max-duration` (default 1h) as
-a safety net. Artefacts land under `/debug/<UTC-ts>/` so the bronze + silver
+a safety net. Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver
 tree under `/data` stays clean.
 """
 from __future__ import annotations
@@ -64,7 +64,7 @@ HOST_RE = re.compile(r"(^|\.)americanexpress\.com$", re.I)
 # conventions rather than the ids the captures named (§B), which keeps the
 # fill — reused by login.py — working across a rename of the form's ids. The
 # sign-in is username-keyed (an email is also accepted), hence the name/id
-# substring hooks lead and the email conventions trail as defence.
+# substring hooks lead and the email conventions trail as defense.
 USER_SELECTOR = (
     "input[autocomplete='username'], "
     "input[name*='user' i], "

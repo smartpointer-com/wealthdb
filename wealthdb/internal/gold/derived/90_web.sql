@@ -4,7 +4,7 @@
 --
 -- An account's own name is what the institution calls it and nothing
 -- more — a product nickname, a masked card number, an IBAN. Read on a
--- chart, a bar labelled by it alone does not say which institution it
+-- chart, a bar labeled by it alone does not say which institution it
 -- belongs to, nor whether the money left a deposit account or a credit
 -- card; and product nicknames are generic, so two institutions'
 -- accounts can wear the same one. An account with no name would
@@ -14,14 +14,14 @@
 -- each view:
 --
 --   * account_display_name is the fallback: an account with no name of
---     its own is labelled by its id, the way the CLI's `account` column
+--     its own is labeled by its id, the way the CLI's `account` column
 --     does it.
 --   * account_label annotates that with the source and the kind, as
 --     `<name> (<source> <kind>)`.
 --
 -- Name FIRST. A row chart truncates a long label from the end, so
 -- putting the identity in front means what gets clipped in a narrow
--- tile is the annotation, not the thing being labelled.
+-- tile is the annotation, not the thing being labeled.
 --
 -- Both views keep `display_name` and `account_external_id` beside the
 -- label, so a consumer that wants the institution's own name, or the

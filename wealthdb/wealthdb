@@ -278,7 +278,7 @@ else
     set -- "$IMAGE" "$@"
 fi
 
-# NO_COLOR, when the host sets it, turns the engine's colours off too.
+# NO_COLOR, when the host sets it, turns the engine's colors off too.
 if [ -n "${NO_COLOR+x}" ]; then
     set -- -e NO_COLOR="$NO_COLOR" "$@"
 fi

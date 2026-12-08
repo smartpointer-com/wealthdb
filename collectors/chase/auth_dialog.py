@@ -10,7 +10,7 @@ network and no browser, so it is unit-tested on its own and driven from a
 `--demo` that replays the dialog against synthetic data. login.py clicks the
 matching MDS controls, and the page's own JS makes the challenge calls.
 
-The `challenge-options` body carries (DESIGN.md "Source behaviour" §A holds
+The `challenge-options` body carries (DESIGN.md "Source behavior" §A holds
 the whole wire contract):
 
   - `challengeMethodsDisplay.showAll`, the offered factors;

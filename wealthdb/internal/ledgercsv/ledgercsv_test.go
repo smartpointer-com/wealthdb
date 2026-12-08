@@ -39,10 +39,10 @@ func TestOpenWrapsAHeaderReadError(t *testing.T) {
 	}
 }
 
-// TestColumnsAreTheNormalisedHeader pins what a ledger's unknown-column
+// TestColumnsAreTheNormalizedHeader pins what a ledger's unknown-column
 // check reads: every header cell, trimmed and lower-cased, in order,
 // with an empty trailing cell as an empty name.
-func TestColumnsAreTheNormalisedHeader(t *testing.T) {
+func TestColumnsAreTheNormalizedHeader(t *testing.T) {
 	lr, err := Open(strings.NewReader("Silver_Source_ID, Amount ,note,\n"), nil)
 	if err != nil {
 		t.Fatalf("Open: %v", err)

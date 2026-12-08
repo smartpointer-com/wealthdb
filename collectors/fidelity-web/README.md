@@ -73,9 +73,9 @@ site is the one channel open to an individual.
 
 Akamai Bot Manager guards the sign-in. Stock Playwright Chromium is
 blocked at credential submit. Camoufox with a macOS fingerprint, a
-geoip-matched locale and humanised cursor movement gets through. See
+geoip-matched locale and humanized cursor movement gets through. See
 [DESIGN.md §1.1](DESIGN.md#11-why-a-web-scraper) and
-[§6](DESIGN.md#6-anti-bot-configuration-camoufox--behavioural-mimicry).
+[§6](DESIGN.md#6-anti-bot-configuration-camoufox--behavioral-mimicry).
 
 ## Sessions and MFA
 
@@ -141,7 +141,7 @@ wealthdb collect fidelity-web prune --dry-run              # preview the disk re
 ```
 
 `wealthdb collect fidelity-web help` lists the verbs, and
-`download --help` the flags. A few behaviours worth knowing:
+`download --help` the flags. A few behaviors worth knowing:
 
 - `--mode` picks one phase: `positions`, `activity`, `documents`,
   `balances` or `performance`. `all` (the default) runs every phase.
@@ -246,7 +246,7 @@ wealthdb collect fidelity-web load --force           # silver must come out unch
 `prune` removes `screenshots/` from complete dumps, whole unfinished
 dumps, and old entries of the `/debug` cache. It never touches a `load`
 input. See
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 
 `recompress` compresses the plain HTML and CSV files that complete
 dumps still hold. It rewrites `load` inputs, so it is

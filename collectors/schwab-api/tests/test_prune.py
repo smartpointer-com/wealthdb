@@ -45,7 +45,7 @@ def make_dump(root: Path, slug: str, *, status: str | None = "complete",
 
     ``run_json`` toggles the manifest (``status`` its status field, or
     a statusless ``{}`` when ``status is None``); ``open_orders`` toggles
-    the terminal ``open_orders.json`` artefact (the legacy completeness
+    the terminal ``open_orders.json`` artifact (the legacy completeness
     signal); ``screenshots`` adds the ``--debug`` HTTP trace, off by
     default to mirror a download without ``--debug``. ``age_s`` backdates
     every file/dir mtime (and the run dir's own) to now-age_s so the
@@ -98,7 +98,7 @@ def _inputs_intact(d: Path) -> bool:
 
 def test_complete_dump_debug_trace_pruned_inputs_kept(tmp_path):
     # The --debug HTTP trace is a diagnostic, not a load input, so prune
-    # reclaims it while every artefact beside it survives.
+    # reclaims it while every artifact beside it survives.
     d = make_dump(tmp_path, OLD_TS, screenshots=True)
     assert run_main(tmp_path) == 0
     assert not (d / "screenshots").exists()
@@ -107,7 +107,7 @@ def test_complete_dump_debug_trace_pruned_inputs_kept(tmp_path):
 
 def test_legacy_complete_dump_no_manifest_kept(tmp_path):
     # No run.json at all (meta is None); the terminal signal is
-    # open_orders.json, the last unconditional artefact a complete run
+    # open_orders.json, the last unconditional artifact a complete run
     # writes. Present ⇒ COMPLETE, kept.
     d = make_dump(tmp_path, OLD_TS, run_json=False, open_orders=True,
                   age_s=STALE_S)
@@ -127,7 +127,7 @@ def test_statusless_manifest_with_open_orders_kept(tmp_path):
 
 
 def test_legacy_complete_dump_compressed_open_orders_kept(tmp_path):
-    # Regression: a dump with no run.json whose terminal artefact
+    # Regression: a dump with no run.json whose terminal artifact
     # open_orders.json was recompressed to open_orders.json.zst must
     # still classify COMPLETE. _is_complete resolves the on-disk variant,
     # so the `recompress` sweep does not turn a complete dump into a
@@ -177,7 +177,7 @@ def test_statusless_manifest_without_open_orders_deleted(tmp_path):
 
 def test_in_progress_status_wins_over_present_open_orders(tmp_path):
     # Forward status is authoritative: even with open_orders.json present
-    # (crash after the terminal artefact but before the terminal
+    # (crash after the terminal artifact but before the terminal
     # manifest), status="in-progress" ⇒ NON_COMPLETE. The terminal
     # manifest is the completeness signal — this mirrors the fleet
     # convention (a clean finish always overwrites the marker).

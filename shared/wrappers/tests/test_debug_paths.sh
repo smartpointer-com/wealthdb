@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of wrapper_map_debug_paths: a `--screenshot-dir` names a
+# Behavior test of wrapper_map_debug_paths: a `--screenshot-dir` names a
 # folder inside the container, which sees only the debug folder at
 # /debug. A host path inside it maps onto /debug, a path under /debug
 # stays, and any other folder is refused with the folder to use.

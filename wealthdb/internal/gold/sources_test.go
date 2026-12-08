@@ -244,7 +244,7 @@ func TestSourcesHistoryCarryForward(t *testing.T) {
 		if err := rows.Scan(&d, &tot); err != nil {
 			t.Fatalf("scan: %v", err)
 		}
-		// The macro emits an untrimmed DECIMAL ("1000.0000"); canonicalise
+		// The macro emits an untrimmed DECIMAL ("1000.0000"); canonicalize
 		// the way the CLI's trimmedDecimalPtr would.
 		val := tot.String
 		if dec, err := canonical.NewDecimalFromString(val); err == nil {

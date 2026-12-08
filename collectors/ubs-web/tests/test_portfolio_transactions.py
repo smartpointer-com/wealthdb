@@ -77,7 +77,7 @@ def _seed(root: Path, text: str) -> Path:
 
 
 # ----------------------------------------------------------------
-# Identifier canonicalisation
+# Identifier canonicalization
 # ----------------------------------------------------------------
 
 def test_product_becomes_the_id_the_sibling_feed_uses():
@@ -129,7 +129,7 @@ def test_loads_trades_with_signs_valor_and_isin(tmp_path):
 
     sell = rows["PM00000002"]
     # The export signs a disposal negative on both columns; the parser
-    # keeps that rather than normalising, so the direction survives.
+    # keeps that rather than normalizing, so the direction survives.
     assert sell["quantity"] == -500.0
     assert sell["trans_value"] == -10500.0
     assert sell["realized_pl"] == 450.25

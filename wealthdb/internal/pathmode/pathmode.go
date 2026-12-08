@@ -32,10 +32,10 @@ type Reason string
 
 const (
 	ReasonExplicitFlag     Reason = "-r/--read-only flag set"
-	ReasonDirNotWriteable  Reason = "parent directory is not writeable"
-	ReasonFileNotWriteable Reason = "gold database file is not writeable"
+	ReasonDirNotWritable   Reason = "parent directory is not writable"
+	ReasonFileNotWritable  Reason = "gold database file is not writable"
 	ReasonDBMissingForInit Reason = "gold database does not exist (init will create)"
-	ReasonDBWriteable      Reason = "gold database and parent directory are writeable"
+	ReasonDBWritable       Reason = "gold database and parent directory are writable"
 	ReasonDBMissingForRO   Reason = "gold database does not exist"
 )
 
@@ -87,16 +87,16 @@ func Detect(path string, forceReadOnly, subcommandIsInit bool) (Decision, error)
 // decidePermissionMode runs the two unix.Access probes that
 // determine writeability. DuckDB needs to write the WAL sidecar
 // and lock file alongside the DB, so the parent dir is probed
-// FIRST — a writeable file under a read-only mount still can't
+// FIRST — a writable file under a read-only mount still can't
 // be opened RW.
 func decidePermissionMode(path string) Decision {
 	if err := unix.Access(filepath.Dir(path), unix.W_OK); err != nil {
-		return Decision{Mode: ModeReadOnly, Reason: ReasonDirNotWriteable, DBExists: true}
+		return Decision{Mode: ModeReadOnly, Reason: ReasonDirNotWritable, DBExists: true}
 	}
 	if err := unix.Access(path, unix.W_OK); err != nil {
-		return Decision{Mode: ModeReadOnly, Reason: ReasonFileNotWriteable, DBExists: true}
+		return Decision{Mode: ModeReadOnly, Reason: ReasonFileNotWritable, DBExists: true}
 	}
-	return Decision{Mode: ModeReadWrite, Reason: ReasonDBWriteable, DBExists: true}
+	return Decision{Mode: ModeReadWrite, Reason: ReasonDBWritable, DBExists: true}
 }
 
 func pathExists(path string) bool {

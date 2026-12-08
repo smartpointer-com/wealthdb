@@ -141,7 +141,7 @@ type schwabAccountPayload struct {
 // window. Schwab accounts are brokerage-kind; the silver
 // account_external_id is the Schwab hashValue. DisplayName is set
 // to the plaintext accountNumber from the payload so user-facing
-// output can show something more recognisable than the hash. The
+// output can show something more recognizable than the hash. The
 // optional `nickname` column (schwab silver v3+) carries the
 // user-set label from /userPreference, forwarded as Nickname.
 // AccountCategory stays nil — Schwab's `account_type` is CASH or

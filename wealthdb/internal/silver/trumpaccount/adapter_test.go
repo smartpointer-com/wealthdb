@@ -414,7 +414,7 @@ func seedLedger(t *testing.T, db *sql.DB) {
             ('sell', '`+acct+`', '`+inst+`', 'sell', 'filled', '0.5', '110', '55.00', '0.02', 'USD', 1300, 1400, 5000, '{}'),
             ('queued', '`+acct+`', '`+inst+`', 'buy', 'queued', '0', NULL, NULL, '0', 'USD', 1500, NULL, 5000, '{}'),
             ('odd', '`+acct+`', '`+inst+`', 'swap', 'filled', '1', '100', '100.00', '0', 'USD', 1600, 1600, 5000, '{}'),
-            ('part', '`+acct+`', '`+inst+`', 'buy', 'cancelled', '0.25', '100', '25.00', '0', 'USD', 1700, 1710, 5000, '{}'),
+            ('part', '`+acct+`', '`+inst+`', 'buy', 'canceled', '0.25', '100', '25.00', '0', 'USD', 1700, 1710, 5000, '{}'),
             ('bare', '`+acct+`', '`+inst+`', 'buy', 'filled', '1', NULL, NULL, NULL, 'USD', 1800, 1810, 5000, '{}');
         INSERT INTO transfers (transfer_external_id, account_external_id, transfer_type, direction, flow,
                                state, amount, net_amount, currency, created_at, completed_at,
@@ -434,7 +434,7 @@ func seedLedger(t *testing.T, db *sql.DB) {
 
 // TestTransactionsMapTheLedger covers the signs and quantities of a buy
 // and a sale with its fee, an order that filled nothing, an order of
-// another side, a cancelled order that filled in part, a fill that states
+// another side, a canceled order that filled in part, a fill that states
 // no amount, the deposit with its contribution year, a withdrawal, a
 // pending transfer, a transfer of no direction, a transfer between two
 // accounts, and the dividends: reinvested with tax withheld, paid with no

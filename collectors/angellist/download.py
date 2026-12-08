@@ -41,7 +41,7 @@ Bronze layout (collectorkit.bronze conventions):
     captures.jsonl     one line per captured GraphQL exchange:
                        {"op","variables","data"}
     run.json           manifest (status, ops + counts), written LAST —
-                       "in-progress" while artefacts serialise, atomically
+                       "in-progress" while artifacts serialize, atomically
                        overwritten with "complete" at the end. That
                        terminal status is the signal `prune` keys on to
                        tell a finished dump from a crashed one.
@@ -315,12 +315,12 @@ def main(argv: list[str]) -> int:
 
     # The run dir's slug is fixed here rather than after the walk: --debug
     # captures are written while the browser is still open, and they must
-    # land in the same dir the artefacts below eventually do.
+    # land in the same dir the artifacts below eventually do.
     run_dir = bronze.run_dir(args.bronze_dir)
 
     # --dry-run and --check both write no bronze, so neither has a run dir
     # to capture into; --debug degrades to a warning rather than
-    # materialising one for diagnostics alone. Otherwise the dir is created
+    # materializing one for diagnostics alone. Otherwise the dir is created
     # up front: a run that captures nothing (a stale session) is exactly the
     # one worth having screenshots of, and it would never reach the write
     # below. Such a dir holds screenshots and no captures.jsonl, so `load`
@@ -374,7 +374,7 @@ def main(argv: list[str]) -> int:
     # The run's own credential. This walk is handed no password — it is
     # handed the lifted session in the BYO cookie file — so the jar is what
     # a capture could leak, and a SPA that echoes its session into a meta
-    # tag or a bootstrap script puts it in the markup a capture serialises.
+    # tag or a bootstrap script puts it in the markup a capture serializes.
     redact = debugcap.session_redactor(cookies)
 
     def capture(page, name: str) -> None:

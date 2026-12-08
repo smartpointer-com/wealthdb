@@ -30,7 +30,7 @@ maps the adapters' intermediate 1-D labels onto the pair.
    so allocation views show net property equity.
 6. **Look-through stops at one level**: a private-equity fund is
    `private_equity × fund`; the companies inside the fund are not
-   modelled. The private-market adapters follow the same rule.
+   modeled. The private-market adapters follow the same rule.
 
 ## 2. `asset_class` values (13)
 

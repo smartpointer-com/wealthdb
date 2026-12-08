@@ -16,7 +16,7 @@ import (
 // incremental.
 
 // ProvenanceSignatureOnly tags a row the pass could reach but not
-// categorise. It is not a failure: it is how the model tier finds its
+// categorize. It is not a failure: it is how the model tier finds its
 // backlog, and it is why a signature is recorded even when no category
 // can be.
 const ProvenanceSignatureOnly = "signature-only"
@@ -413,7 +413,7 @@ func enrichFamily(ctx context.Context, tx *sql.Tx, fam family, in familyInput, o
 
 // syncAccountScope replaces one account-scope table with what the
 // config declares, on the SetFxPriorities precedent: configuration is stamped
-// into gold so the SQL layer can honour it without a runtime injection
+// into gold so the SQL layer can honor it without a runtime injection
 // point, and a whole re-stamp means removing an entry from the config
 // removes it from gold rather than leaving it behind to haunt a later
 // report. It returns the rows stamped and how many of them name an

@@ -65,7 +65,7 @@ DEFAULT_SILVER_DB = Path("/data/viac.db")
 # ============================================================
 
 # VIAC's top-level assetsByClasses key → wealthdb canonical
-# asset_class. Anything VIAC adds that is not catalogued here
+# asset_class. Anything VIAC adds that is not cataloged here
 # falls through to 'other'; the original VIAC label is preserved
 # on positions.viac_asset_class for downstream review.
 VIAC_ASSET_CLASS_MAP: dict[str, str] = {
@@ -107,7 +107,7 @@ VIAC_DECIMAL_TYPE = "VIAC_DECIMAL"
 def viac_decimal(value: Any) -> float | None:
     """One VIAC decimal field as a float, from either wire shape.
 
-    Absent stays absent. An unrecognised shape raises rather than
+    Absent stays absent. An unrecognized shape raises rather than
     returning None, so a new wire shape stops the load instead of
     writing a run of silent nulls. The message names the shape only;
     the value is a real balance. The column is REAL, so the envelope's
@@ -616,7 +616,7 @@ def _upsert_report_instrument(
     first_seen_at, raises last_seen_at — and leaves etf_link_en /
     payload untouched, so a richer live row is never clobbered by an
     older report row. This is how an ISIN held only in the past (sold
-    before the first live scrape) enters the catalogue, while a
+    before the first live scrape) enters the catalog, while a
     still-held instrument keeps its live metadata and gains an earlier
     first_seen_at.
 

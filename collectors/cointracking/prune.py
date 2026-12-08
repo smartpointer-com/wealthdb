@@ -24,7 +24,7 @@ timestamped run dir under ``--bronze-dir``, ``prune`` removes:
 
 Completeness signal: the ``run.json`` ``status`` field (``"in-progress"``
 at run-dir creation, atomically overwritten with ``"complete"`` at the
-end). ``--dry-run`` materialises no run dir, so no ``"dry-run"`` shell is
+end). ``--dry-run`` materializes no run dir, so no ``"dry-run"`` shell is
 ever produced. A manifest with no ``status`` key predates the field and
 is classified COMPLETE: such a dump only ever got a ``run.json`` at the
 very end, so its presence alone means the walk finished. An unreadable or

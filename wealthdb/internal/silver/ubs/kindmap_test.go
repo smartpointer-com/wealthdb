@@ -40,7 +40,7 @@ func TestCashMovementUnchanged(t *testing.T) {
 		{"FRAIS BANCAIRES", "D", canonical.TxKindFee},
 		{"IMPOT ANTICIPE", "D", canonical.TxKindTax},
 		{"DIVIDENDE", "C", canonical.TxKindDividend},
-		// Unrecognised narrative still falls through to deposit/withdrawal by
+		// Unrecognized narrative still falls through to deposit/withdrawal by
 		// sign — genuine wires must remain external-capital kinds.
 		{"VIREMENT RECU", "C", canonical.TxKindDeposit},
 		{"PAIEMENT", "D", canonical.TxKindWithdrawal},

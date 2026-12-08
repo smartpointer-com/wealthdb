@@ -75,7 +75,7 @@ func checkGoldenPrompt(t *testing.T, name, got string) {
 
 // TestGoldenCategorizePrompts runs both families of categorize through
 // runCategorizeFamilies at the transaction level, so a prompt carries
-// narratives, amounts and neighbours. The stand-in answers the second
+// narratives, amounts and neighbors. The stand-in answers the second
 // candidate of a batch with a non-value on the first attempt and
 // everything on the second.
 func TestGoldenCategorizePrompts(t *testing.T) {
@@ -87,7 +87,7 @@ func TestGoldenCategorizePrompts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open gold: %v", err)
 	}
-	// Each row its own second, so the neighbour scan's order has no
+	// Each row its own second, so the neighbor scan's order has no
 	// ties to break.
 	if _, err := db.ExecContext(ctx, `
         INSERT INTO silver_sources(silver_source_id, silver_kind, silver_path,
@@ -107,7 +107,7 @@ func TestGoldenCategorizePrompts(t *testing.T) {
             ('bank', 'S4', 950460, 'CASH1', 'withdrawal', 'USD', -200,   'Zelle Payment To Jordan Rivers'),
             ('bank', 'S5', 950520, 'CARD1', 'purchase',   'USD', -61.75, 'Northwind Hardware'),
             ('bank', 'S6', 1036800, 'CARD1', 'purchase',  'USD', -32,    'Elmfield Garage'),
-            ('bank', 'I1', 864120, 'CASH1', 'deposit',    'USD', 900,    'Blue Harbour Studio'),
+            ('bank', 'I1', 864120, 'CASH1', 'deposit',    'USD', 900,    'Blue Harbor Studio'),
             ('bank', 'I2', 864180, 'CASH1', 'deposit',    'USD', 450,    'Example Letting Agent Ltd'),
             ('bank', 'I3', 864240, 'BRK1',  'dividend',   'USD', 40,     'Example Depot AG'),
             ('bank', 'I4', 950580, 'CASH1', 'deposit',    'USD', 120,    'Greystone Lending Club');

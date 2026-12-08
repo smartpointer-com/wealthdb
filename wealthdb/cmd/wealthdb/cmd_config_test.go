@@ -135,7 +135,7 @@ func TestConfigValidate(t *testing.T) {
 // of the source with no data, for the config the run read.
 func TestConfigThenInitThenStatus(t *testing.T) {
 	pick := ""
-	for i, c := range silver.Catalogue() {
+	for i, c := range silver.Catalog() {
 		if c.Name == "viac" {
 			pick = fmt.Sprint(i + 1)
 		}
@@ -311,8 +311,8 @@ func TestConfigEnvCollectors(t *testing.T) {
 	if !slices.Contains(got, "viac") || !slices.Contains(got, "svb") || slices.Contains(got, "synthetic") {
 		t.Errorf("collectors = %v", got)
 	}
-	if len(got) != len(silver.Catalogue()) {
-		t.Errorf("%d lines for %d collectors", len(got), len(silver.Catalogue()))
+	if len(got) != len(silver.Catalog()) {
+		t.Errorf("%d lines for %d collectors", len(got), len(silver.Catalog()))
 	}
 }
 

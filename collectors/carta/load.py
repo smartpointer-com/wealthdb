@@ -244,7 +244,7 @@ def load_run(conn, run: loader.Run) -> tuple[int, ...]:
     """Load one bronze dump as an event-dated snapshot series (DESIGN.md §5).
     A single download is reconstructed into a snapshot per capital event /
     statement date: each cap-table entity gets a 'held' snapshot at
-    held_since and (if exited) a 'cancelled' snapshot at the acquisition
+    held_since and (if exited) a 'canceled' snapshot at the acquisition
     date; each fund entity gets a snapshot at the LP statement's effective
     (sharing) date. Returns the run's counts, in RUN_COUNTS order."""
     manifest, run_dir = run.manifest, run.dir
@@ -289,7 +289,7 @@ def load_run(conn, run: loader.Run) -> tuple[int, ...]:
                     (snap, eid, "statement", sharing,
                      "capital-account statement / NAV")])
             else:
-                # Cap-table: reconstruct the held -> cancelled lifecycle.
+                # Cap-table: reconstruct the held -> canceled lifecycle.
                 cancel_s = _entity_canceled_date(edir)
                 cancel_ts = _date_ts(cancel_s)
                 exercises = _read_exercises(edir)
@@ -314,7 +314,7 @@ def load_run(conn, run: loader.Run) -> tuple[int, ...]:
                     if cancel_ts is not None and cancel_ts > first_ts:
                         events.append((cancel_ts, eid, "disposition",
                                        cancel_s,
-                                       "acquisition: securities cancelled"))
+                                       "acquisition: securities canceled"))
                     n_evt += load_capital_events(conn, events)
                 else:
                     # No override: value held shares at the FMV at the last
@@ -337,7 +337,7 @@ def load_run(conn, run: loader.Run) -> tuple[int, ...]:
                                                  exercises=matched)
                         events.append((cancel_ts, eid, "disposition",
                                        cancel_s,
-                                       "acquisition: securities cancelled"))
+                                       "acquisition: securities canceled"))
                     n_evt += load_capital_events(conn, events)
                 n_vest += load_vesting(conn, dump_snap, eid, edir)
 

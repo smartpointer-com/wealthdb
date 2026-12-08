@@ -14,14 +14,14 @@ import (
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/spending"
 )
 
-// neighbourWindowDays is how far either side of a transaction the
+// neighborWindowDays is how far either side of a transaction the
 // `transaction` context level looks for company. One day: a purchase's
-// useful neighbours are the ones on the same outing, and a wider band
+// useful neighbors are the ones on the same outing, and a wider band
 // just dilutes the signal with unrelated merchants.
-const neighbourWindowDays = 1
+const neighborWindowDays = 1
 
-// maxNeighbours caps the nearby signatures shown per sample.
-const maxNeighbours = 3
+// maxNeighbors caps the nearby signatures shown per sample.
+const maxNeighbors = 3
 
 // merchantSample is one transaction standing behind a candidate
 // signature, carrying the material the wider context levels send.
@@ -34,7 +34,7 @@ type merchantSample struct {
 	Currency    string
 	Amount      float64
 	Descriptor  string
-	Neighbours  []string
+	Neighbors   []string
 }
 
 // merchantCandidate is one merchant signature offered to the model,
@@ -64,7 +64,7 @@ func (c merchantCandidate) DominantSource() string {
 // skippedSignatures counts what candidacy refused, by reason. Each is
 // a count of DISTINCT signatures, not rows, and each is reported so
 // a gate that fired is visible rather than leaving it unclear why
-// a row stayed uncategorised.
+// a row stayed uncategorized.
 type skippedSignatures struct {
 	Fenced        int // transfer-shaped: a person or an account where a merchant would be
 	PersonShaped  int // a bare person's name on a non-card account, when the option is on
@@ -96,7 +96,7 @@ type merchantAnchor struct {
 // DEFAULT: every counterparty signature with at least one row whose
 // RESOLVED category is still NULL — read from the family's resolution
 // macro, the lattice's one definition (SPENDING.md §3), so this command
-// cannot drift from what a report would call categorised. A resolved
+// cannot drift from what a report would call categorized. A resolved
 // category covers both halves at once: a signature the store already
 // answers is paid for, and a signature every one of whose rows a rule
 // or the provider map placed has nothing left to ask about.
@@ -271,7 +271,7 @@ SELECT c.` + fam.signatureColumn + `,
 	sort.Slice(out, func(i, j int) bool { return out[i].Signature < out[j].Signature })
 
 	if level == config.SpendContextTransaction {
-		if err := attachNeighbours(ctx, db, fam, out, refused); err != nil {
+		if err := attachNeighbors(ctx, db, fam, out, refused); err != nil {
 			return nil, skippedSignatures{}, err
 		}
 	}
@@ -289,7 +289,7 @@ SELECT c.` + fam.signatureColumn + `,
 
 // printNeverSent reports what candidacy refused, one line per gate
 // that fired. It prints beside the plan, so why a
-// row will stay uncategorised before deciding to wait on the run.
+// row will stay uncategorized before deciding to wait on the run.
 func printNeverSent(w io.Writer, skipped skippedSignatures) {
 	if skipped.Fenced > 0 {
 		fmt.Fprintf(w, "categorize: %d signature(s) fenced as transfer-shaped and never sent\n", skipped.Fenced)
@@ -341,7 +341,7 @@ func (f fencedSignatures) Refuses(sig string) bool {
 // be a private individual's name — so the key is refused whichever
 // other row would have carried it in. The same set answers all three
 // places a signature leaves the machine: the candidate list, the
-// neighbour lists and the anchor block.
+// neighbor lists and the anchor block.
 //
 // The PERSON arm is the same construction over a different question,
 // and it is read here rather than at the candidate scan for the same
@@ -359,7 +359,7 @@ func (f fencedSignatures) Refuses(sig string) bool {
 // reads.
 //
 // The population read here is exactly the one the candidate scan and
-// the neighbour scan read, so a single pass covers all of them rather
+// the neighbor scan read, so a single pass covers all of them rather
 // than each site re-testing its own rows and missing what is written
 // on the rows it does not see.
 func rowFencedSignatures(ctx context.Context, db *sql.DB, fam categorizeFamily, fencePersonNames bool) (fencedSignatures, error) {
@@ -393,22 +393,22 @@ SELECT c.`+fam.signatureColumn+`, p.account_kind,
 	return out, rows.Err()
 }
 
-// attachNeighbours fills in the nearby-transaction context the
+// attachNeighbors fills in the nearby-transaction context the
 // `transaction` level sends: for each sample, the signatures of what
 // else the same source booked within a day. It is what lets a model
 // place an otherwise opaque counterparty from its company — a name
 // that means nothing between an airline and a hotel means something.
 //
 // Per family: a run asks about one vocabulary and must send only that
-// family's neighbours.
+// family's neighbors.
 //
-// Neighbours are fenced like everything else — on the row, through the
+// Neighbors are fenced like everything else — on the row, through the
 // set rowFencedSignatures read over this same population, so a rail
-// written only in a neighbour's provider filing or raw narrative
+// written only in a neighbor's provider filing or raw narrative
 // fences it here too, and the key-only reading needs no second call:
-// the set already refuses everything it would. A neighbour equal to
+// the set already refuses everything it would. A neighbor equal to
 // the sample's own signature is dropped as uninformative.
-func attachNeighbours(ctx context.Context, db *sql.DB, fam categorizeFamily, cands []merchantCandidate, refused fencedSignatures) error {
+func attachNeighbors(ctx context.Context, db *sql.DB, fam categorizeFamily, cands []merchantCandidate, refused fencedSignatures) error {
 	type dayedSig struct {
 		day int64
 		sig string
@@ -421,10 +421,10 @@ func attachNeighbours(ctx context.Context, db *sql.DB, fam categorizeFamily, can
 	// never saw its row and could leave the machine unfenced.
 	//
 	// The family's KIND gate applies here too, and for the same reason
-	// it applies to the candidate list: a neighbour is a signature that
+	// it applies to the candidate list: a neighbor is a signature that
 	// LEAVES THE MACHINE, and a kind the family never asks about has no
 	// business leaving it as context for one it does. Without this, a
-	// deposit's neighbour list at the `transaction` level would carry
+	// deposit's neighbor list at the `transaction` level would carry
 	// the signatures of every dividend booked within a day of it —
 	// which on the income side is the holdings list, and is exactly
 	// what the candidate gate exists to keep out of a prompt.
@@ -438,7 +438,7 @@ SELECT p.silver_source_id, p.occurred_at, c.`+fam.signatureColumn+`
    AND c.`+fam.signatureColumn+` <> ''`+fam.candidateKindFilter()+`
  ORDER BY p.silver_source_id, p.occurred_at`, int64(0), gold.MaxEpoch)
 	if err != nil {
-		return fmt.Errorf("categorize: read neighbour context: %w", err)
+		return fmt.Errorf("categorize: read neighbor context: %w", err)
 	}
 	defer rows.Close()
 
@@ -447,7 +447,7 @@ SELECT p.silver_source_id, p.occurred_at, c.`+fam.signatureColumn+`
 		var source, sig string
 		var occurredAt int64
 		if err := rows.Scan(&source, &occurredAt, &sig); err != nil {
-			return fmt.Errorf("categorize: scan neighbour context: %w", err)
+			return fmt.Errorf("categorize: scan neighbor context: %w", err)
 		}
 		if refused.Refuses(sig) {
 			continue
@@ -463,15 +463,15 @@ SELECT p.silver_source_id, p.occurred_at, c.`+fam.signatureColumn+`
 			s := &cands[i].Samples[j]
 			seen := map[string]bool{cands[i].Signature: true}
 			for _, n := range bySource[s.Source] {
-				if n.day < s.Day-neighbourWindowDays || n.day > s.Day+neighbourWindowDays {
+				if n.day < s.Day-neighborWindowDays || n.day > s.Day+neighborWindowDays {
 					continue
 				}
 				if seen[n.sig] {
 					continue
 				}
 				seen[n.sig] = true
-				s.Neighbours = append(s.Neighbours, n.sig)
-				if len(s.Neighbours) == maxNeighbours {
+				s.Neighbors = append(s.Neighbors, n.sig)
+				if len(s.Neighbors) == maxNeighbors {
 					break
 				}
 			}
@@ -483,7 +483,7 @@ SELECT p.silver_source_id, p.occurred_at, c.`+fam.signatureColumn+`
 // collectMerchantAnchors samples verdicts already in the store.
 //
 // Newest first, because the vocabulary worth converging on is the one
-// most recently used. Signatures currently up for categorisation are
+// most recently used. Signatures currently up for categorization are
 // skipped (under --all they are all in the store, and showing a
 // candidate its own previous answer would just re-assert it), and so
 // is any stored verdict outside the vendored vocabulary — an anchor
@@ -564,11 +564,11 @@ func totalCandidateTxns(cands []merchantCandidate) int {
 	return n
 }
 
-// uncategorisedCandidates returns the candidates that ended the run
+// uncategorizedCandidates returns the candidates that ended the run
 // without a verdict — rows the model skipped and rows it answered
-// invalidly alike. A candidate counts as categorised only if a verdict
+// invalidly alike. A candidate counts as categorized only if a verdict
 // is about to be stored for it.
-func uncategorisedCandidates(cands []merchantCandidate, valid []categorization) []merchantCandidate {
+func uncategorizedCandidates(cands []merchantCandidate, valid []categorization) []merchantCandidate {
 	done := make(map[string]bool, len(valid))
 	for _, v := range valid {
 		done[v.Signature] = true

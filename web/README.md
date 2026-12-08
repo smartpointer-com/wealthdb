@@ -127,7 +127,7 @@ web/
 ├── models.py      # the report models
 ├── pickers.py     # every dashboard picker
 ├── layout.py      # a dashboard's declaration and its grid
-├── colors.py      # each source's colour
+├── colors.py      # each source's color
 ├── retired.py     # the retired model, card and dashboard names
 ├── dashboards/    # one file per dashboard's cards; __init__.py declares the dashboards
 ├── tile_timings.py  # times each tile's query on the DuckDB the driver bundles
@@ -150,7 +150,7 @@ $XDG_DATA_HOME/wealthdb/web/
 ├── snapshot/wealthdb.db       # read-only gold snapshot Metabase serves
 ├── snapshot/wealthdb-<n>.db   # the same file, under the name Metabase reads it by
 ├── spill/                     # DuckDB spill space for capped queries
-├── source-colors.json         # each source's chart colour, kept across refreshes
+├── source-colors.json         # each source's chart color, kept across refreshes
 ├── admin-password.txt         # generated admin password (chmod 600), unless set via env
 ├── plugins/                   # the folder Metabase loads its drivers from (native server)
 ├── web.pid                    # the server's process (native server)

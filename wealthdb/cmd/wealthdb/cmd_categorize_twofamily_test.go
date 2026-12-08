@@ -22,7 +22,7 @@ import (
 // carried has to ask the same question the prompt answered.
 func candidateHeaderFor(fam categorizeFamily) string {
 	plural := fam.plural()
-	return fmt.Sprintf("%s to categorise — %s_signature,transaction_count:",
+	return fmt.Sprintf("%s to categorize — %s_signature,transaction_count:",
 		strings.ToUpper(plural[:1])+plural[1:], fam.counterparty)
 }
 
@@ -103,7 +103,7 @@ func (f *familyAwareAnswers) storeRowCounts(t *testing.T) map[string]int {
 // one unplaced candidate per family, neither of them fenced: a shop on
 // a card for spending, an employer on a bank account for income. A file
 // is what makes the run's close-and-reopen real, since an in-memory
-// database honours no access mode and so cannot be closed against a
+// database honors no access mode and so cannot be closed against a
 // reader.
 func seedTwoFamilyGold(t *testing.T, ctx context.Context, goldPath string) *sql.DB {
 	t.Helper()
@@ -123,7 +123,7 @@ func seedTwoFamilyGold(t *testing.T, ctx context.Context, goldPath string) *sql.
         INSERT INTO transactions(silver_source_id, transaction_external_id, occurred_at,
             account_external_id, kind, currency, net_amount, counterparty) VALUES
             ('bank', 'T-SHOP', 1000, 'CARD1', 'purchase', 'USD', -25, 'Northwind Hardware'),
-            ('bank', 'T-PAY',  1000, 'CASH1', 'deposit',  'USD', 900, 'Blue Harbour Payroll');
+            ('bank', 'T-PAY',  1000, 'CASH1', 'deposit',  'USD', 900, 'Blue Harbor Payroll');
 
         INSERT INTO spend_txn_enrichment(silver_source_id, transaction_external_id,
             merchant_signature, signature_version, spend_detailed, provenance, assigned_at)
@@ -131,7 +131,7 @@ func seedTwoFamilyGold(t *testing.T, ctx context.Context, goldPath string) *sql.
 
         INSERT INTO income_txn_enrichment(silver_source_id, transaction_external_id,
             payer_signature, signature_version, income_detailed, provenance, assigned_at)
-        VALUES ('bank', 'T-PAY', 'BLUE HARBOUR PAYROLL', 1, NULL, 'signature-only', 1);
+        VALUES ('bank', 'T-PAY', 'BLUE HARBOR PAYROLL', 1, NULL, 'signature-only', 1);
     `); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestCategorizeRunsBothFamiliesEndToEnd(t *testing.T) {
 	}
 	for _, tc := range []struct{ table, sig, want string }{
 		{"spend_merchant_categories", "NORTHWIND HARDWARE", "HOME_IMPROVEMENT_HARDWARE"},
-		{"income_payer_categories", "BLUE HARBOUR PAYROLL", "INCOME_SALARY"},
+		{"income_payer_categories", "BLUE HARBOR PAYROLL", "INCOME_SALARY"},
 	} {
 		col := "spend_detailed"
 		key := "merchant_signature"
@@ -376,7 +376,7 @@ func TestPersonFenceReachesCandidacyFromConfig(t *testing.T) {
 
 			// The employer is asked about either way, so a run that
 			// asked about nothing at all cannot pass by accident.
-			if !asked["BLUE HARBOUR PAYROLL"] {
+			if !asked["BLUE HARBOR PAYROLL"] {
 				t.Fatalf("the run asked about nothing:\n%s", out.String())
 			}
 			if asked[bare] != tc.wantAsked {

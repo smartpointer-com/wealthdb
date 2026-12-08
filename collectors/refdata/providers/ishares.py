@@ -495,11 +495,11 @@ def point_figures(points: list) -> dict:
     data points state: the raw `value` where it is a number, else the
     formattedValue, whose unit counts either way. A figure's day is its
     asOfDate. A point named for a figure (NAMES) wins over one only
-    labelled so: a benchmark's point can carry the fund's label."""
-    named, labelled = {}, {}
+    labeled so: a benchmark's point can carry the fund's label."""
+    named, labeled = {}, {}
     for p in points:
         name = NAMES.get(str(p.get("name")))
-        out, name = (named, name) if name else (labelled, LABELS.get(fundpage.label(p.get("label"))))
+        out, name = (named, name) if name else (labeled, LABELS.get(fundpage.label(p.get("label"))))
         if name is None:
             continue
         number, unit = fundpage.number(p.get("formattedValue"))
@@ -509,7 +509,7 @@ def point_figures(points: list) -> dict:
         if got is not None:
             day = table.parse_day(p.get("asOfDate")) or table.parse_day(p.get("formattedAsOfDate"))
             _keep(out, name, (*got, day, {"source": "page", "name": p.get("name")}))
-    return {**labelled, **named}
+    return {**labeled, **named}
 
 
 def page_items(page: str) -> list:
@@ -527,15 +527,15 @@ def item_figures(items: list) -> dict:
     page's data items (page_items) state. An item named for a figure (its
     `col-<name>` in NAMES) wins over one only captioned so. A dash or an
     item without data is no figure."""
-    named, labelled = {}, {}
+    named, labeled = {}, {}
     for item in items:
         caption, when, data = (item[k] for k in _Items.PARTS)
         name = NAMES.get(item["name"])
-        out, name = (named, name) if name else (labelled, LABELS.get(fundpage.label(caption)))
+        out, name = (named, name) if name else (labeled, LABELS.get(fundpage.label(caption)))
         got = fundpage.figure(name, *fundpage.number(data)) if name else None
         if got is not None:
             _keep(out, name, (*got, table.parse_day(when), {"source": "page", "name": item["name"] or caption}))
-    return {**labelled, **named}
+    return {**labeled, **named}
 
 
 def _display(value):

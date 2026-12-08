@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of the git hooks (.githooks), through real commits in a
+# Behavior test of the git hooks (.githooks), through real commits in a
 # scratch repository whose privacy check and make are stubs:
 #   - pre-commit runs the privacy check on the staged change with HEAD's
 #     rules, then the lint on the staged tree;

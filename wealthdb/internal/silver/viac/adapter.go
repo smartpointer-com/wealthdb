@@ -22,7 +22,7 @@
 //     docs/DESIGN.md §7.4). VIAC states no lots and no
 //     acquisition date.
 //
-//   - Transactions are already canonicalised at silver: the
+//   - Transactions are already canonicalized at silver: the
 //     `kind` column carries 'buy' / 'sell' / 'fee' / 'interest'
 //     / 'dividend' / 'corporate_action' / 'deposit'. The adapter
 //     maps those strings to the canonical TxKind enum without

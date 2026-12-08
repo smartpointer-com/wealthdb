@@ -5,9 +5,9 @@ download.py writes ``{"status": "in-progress"}`` at run-dir creation
 and atomically overwrites run.json with the terminal
 ``status == "complete"`` manifest at the end. A dir with no run.json,
 or one still carrying the in-progress marker, is a crashed, interrupted
-or still-running download; loading its partial artefacts would leak a
+or still-running download; loading its partial artifacts would leak a
 partial snapshot into silver. The load skips such a dir without a
-dump_runs row, so it loads once its walk finalises. An unreadable
+dump_runs row, so it loads once its walk finalizes. An unreadable
 run.json skips its dump with a warning and no dump_runs row, and the
 dumps around it still load (prune keeps such a dir).
 
@@ -45,7 +45,7 @@ def _loaded(bronze: Path) -> set[int]:
 
 class PendingDumpsTests(unittest.TestCase):
     def test_dir_without_run_json_neither_loaded_nor_recorded(self):
-        # Only a stray artefact, no run.json: a download that crashed
+        # Only a stray artifact, no run.json: a download that crashed
         # before its first manifest write, or one still writing.
         with tempfile.TemporaryDirectory() as tmp:
             bronze = Path(tmp)

@@ -196,7 +196,7 @@ func railLeg(owner, id string, day int64, amt float64, rail, partner string) Tra
 // date alone it will pair with any debit of about the right size in the
 // window — a utility bill, a payment to a person — and the pair then removes
 // BOTH legs from spending, so the debit is real spending that disappears.
-func TestMatchTransferLegsHonoursRequiredPartnerRail(t *testing.T) {
+func TestMatchTransferLegsHonorsRequiredPartnerRail(t *testing.T) {
 	t.Parallel()
 	const (
 		payment = "card_payment"
@@ -364,7 +364,7 @@ func TestEveryPairNamesThePhaseThatAssertedIt(t *testing.T) {
 // movement this pool can resolve, and the phase refuses rather than guessing
 // which two legs were meant. Refusing is not a lost match: a false pair
 // withdraws BOTH legs, so the spending line the debit stood for is not
-// mislabelled but deleted.
+// mislabeled but deleted.
 func TestSharedReferenceRefusesWhatItCannotResolve(t *testing.T) {
 	t.Parallel()
 	opts := TransferMatchOpts{}
@@ -939,7 +939,7 @@ func TestALedgerLineBindsCoinLegsAtAnyGap(t *testing.T) {
 // TestALedgerLineNamesTheNearestCoinLeg: two withdrawals of one coin on one
 // day lie inside each other's coin-rule bound, so a selector answers to
 // both. It names the nearer alone: an exact amount binds its own leg, never
-// its neighbour, for a match and for a one-legged unmatch alike.
+// its neighbor, for a match and for a one-legged unmatch alike.
 func TestALedgerLineNamesTheNearestCoinLeg(t *testing.T) {
 	t.Parallel()
 	legs := []TransferLeg{
@@ -951,7 +951,7 @@ func TestALedgerLineNamesTheNearestCoinLeg(t *testing.T) {
 		return &TransferOverrideSelector{Source: "wallets", Account: owner, Day: day * SecondsPerDay, Amount: amount, Currency: "BTC"}
 	}
 	if !legs[0].answers(-1.0) {
-		t.Fatal("fixture is wrong: the neighbour must answer to the exact amount too")
+		t.Fatal("fixture is wrong: the neighbor must answer to the exact amount too")
 	}
 	idx := indexLegs(legs)
 	if got := idx.legsAt(*sel("wallet", 100, -1.0)); len(got) != 1 || got[0].ID != "exact" {

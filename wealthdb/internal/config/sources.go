@@ -131,7 +131,7 @@ func (s *SilverSource) ToSilverOpenSpec() silver.OpenSpec {
 
 // Feed is one silver file of a source: its path, the subsource kind it
 // is listed under (empty in the path form), the collector that writes
-// it (empty when the catalogue names none, silver.CollectorOf) and, for
+// it (empty when the catalog names none, silver.CollectorOf) and, for
 // a collector with one silver per linked login, that login's name.
 type Feed struct {
 	Path      string

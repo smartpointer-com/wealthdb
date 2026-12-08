@@ -180,15 +180,15 @@ func TestALoadTakesTheCollectorsLock(t *testing.T) {
 		t.Errorf("the lock of the folder that was free is still held after the busy one failed: %v", err)
 	}
 
-	// A wait that is cancelled ends at once.
-	cancelled, cancel := context.WithCancel(ctx)
+	// A wait that is canceled ends at once.
+	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	began := time.Now()
-	if _, err := lockSilverForRead(cancelled, []string{silver}, time.Minute); !errors.Is(err, context.Canceled) {
-		t.Errorf("a cancelled wait: %v", err)
+	if _, err := lockSilverForRead(canceled, []string{silver}, time.Minute); !errors.Is(err, context.Canceled) {
+		t.Errorf("a canceled wait: %v", err)
 	}
 	if time.Since(began) > 5*time.Second {
-		t.Errorf("a cancelled wait took %v", time.Since(began))
+		t.Errorf("a canceled wait took %v", time.Since(began))
 	}
 
 	t.Setenv(engineKindEnv, engineContainer)

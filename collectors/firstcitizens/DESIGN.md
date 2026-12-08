@@ -32,7 +32,7 @@ the runtime (§4).
 
 `explore.py` runs the shared harness
 ([`collectorkit.explore`](../../shared/collectorkit/collectorkit/explore.py)),
-which documents its artefacts and redaction. This collector adds only
+which documents its artifacts and redaction. This collector adds only
 what is particular to the source:
 
 - the entry URL and a host gate, so the login pre-fill touches only
@@ -42,7 +42,7 @@ what is particular to the source:
 - the in-page detector script for clicks, the login form and the OTP
   field.
 
-For this source the **HAR and network log are the decisive artefacts**.
+For this source the **HAR and network log are the decisive artifacts**.
 The data is a clean REST API, mapped straight from the traffic. The
 harness never submits a form; sign-in and 2FA are done by hand over VNC.
 The opt-in `--trace` is off by default, because the pinned
@@ -144,7 +144,7 @@ password but fires no `accessCode` call. So:
   gives account detail.
 - **Export:** `POST …/mobilews/accountExport/<acctId>/<Format>` where
   **`Format` ∈ {`Csv`, `Xls`, `Ofx`, `QFX_1_0_2`, `Qbo`}**. The request
-  is `multipart/form-data` carrying **only a `q2token`**. It honours the
+  is `multipart/form-data` carrying **only a `q2token`**. It honors the
   same `postedDate` window as a URL query parameter. Without it, an
   export returns the full history back to `oldestTransactionDate`.
 - **The JSON history is the ledger.** It carries a stable
@@ -321,7 +321,7 @@ that still listed an unchanged account is visible.
   stops listing ends at the first run that leaves it out
   ([wealthdb/docs/DESIGN.md](../../wealthdb/docs/DESIGN.md) §10.7). A
   listed account with no roster balance is not covered at that run;
-- every transaction: interest and fee recognised from the description,
+- every transaction: interest and fee recognized from the description,
   else deposit or withdrawal by sign;
 - each statement's rate, as `interest_rate`, `interest_side` `credit`
   and `interest_valid_from` the statement's closing day, on a closing

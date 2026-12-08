@@ -353,7 +353,7 @@ def test_a_segment_with_no_balance_pair_does_not_reconcile():
 #   * the `Table Summary` / `empty cell` artifacts one render generation
 #     sprinkles through the page;
 #   * the blocks that must be skipped whole — the minimum-payment
-#     amortisation table, the rewards summary, the legal pages, the
+#     amortization table, the rewards summary, the legal pages, the
 #     year-to-date totals, the APR table and the promotional block.
 #
 # Figures: previous 100.00, payments -40.00, purchases +79.99, fees +3.00,

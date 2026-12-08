@@ -280,7 +280,7 @@ func TestCashflowCLIEndToEnd(t *testing.T) {
 		}
 		// Only the value column moves: the nodes are vocabulary and the
 		// shares are proportions, which is why the twin is
-		// normalisation alone.
+		// normalization alone.
 		if strings.Count(plain, "\n") != strings.Count(redacted, "\n") {
 			t.Errorf("-p changed the edge count:\n%s\n%s", plain, redacted)
 		}
@@ -481,7 +481,7 @@ func TestPlanTagsReachBothFrontEnds(t *testing.T) {
 	t.Parallel()
 	maturity := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	rows := gold.CashflowPlan(gold.PlanLookback{Months: 1, Mortgages: []gold.PlanMortgage{{Source: "s", Account: "a",
-		Instalment: 1}}}, map[[2]string]*time.Time{{"s", "a"}: &maturity},
+		Installment: 1}}}, map[[2]string]*time.Time{{"s", "a"}: &maturity},
 		[]gold.PlanMonth{{Start: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)}}, 1, false)
 	var listed []string
 	usage := cashflowUsage()

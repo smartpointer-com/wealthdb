@@ -8,11 +8,11 @@ import (
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
 )
 
-// TestCatalogue holds every collector the adapters state to a
+// TestCatalog holds every collector the adapters state to a
 // registered kind and, where it is a subsource, to one of the kind's
 // subsource kinds, and pins the collectors the setup offers.
-func TestCatalogue(t *testing.T) {
-	cat := silver.Catalogue()
+func TestCatalog(t *testing.T) {
+	cat := silver.Catalog()
 	var names []string
 	seen := map[string]bool{}
 	for _, c := range cat {
@@ -48,7 +48,7 @@ func TestCatalogue(t *testing.T) {
 		"fidelity-web", "firstcitizens", "fred", "manual", "plaid", "practice", "raiffeisen_at", "refdata",
 		"relevate", "schwab-api", "schwab-web", "svb", "swissquote", "trumpaccount", "ubs-psn", "ubs-web", "viac"}
 	if got := slices.Sorted(slices.Values(names)); !slices.Equal(got, want) {
-		t.Errorf("catalogue = %v\nwant       %v", got, want)
+		t.Errorf("catalog = %v\nwant       %v", got, want)
 	}
 	// Grouped: the banks first, then the market data, and the practice
 	// bank last, in a group of its own.
@@ -59,7 +59,7 @@ func TestCatalogue(t *testing.T) {
 	}
 	last := cat[len(cat)-1]
 	if last.Name != "practice" || last.Group != silver.GroupTesting || last.Group.String() != "Testing" {
-		t.Errorf("the catalogue ends with %s under %q, not the practice bank under Testing", last.Name, last.Group)
+		t.Errorf("the catalog ends with %s under %q, not the practice bank under Testing", last.Name, last.Group)
 	}
 	for _, c := range cat[:len(cat)-1] {
 		if c.Group == silver.GroupTesting {

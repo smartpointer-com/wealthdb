@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of the docker argv wrapper_main composes:
+# Behavior test of the docker argv wrapper_main composes:
 #   - a non-secrets cache dir is mounted for the browsers' relocated
 #     startupCache, and WEALTHDB_STARTUPCACHE_DIR points the container at
 #     it, so Firefox's regenerable compiled-bytecode cache lands there

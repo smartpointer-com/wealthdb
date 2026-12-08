@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared dispatch and browser bootstrap for the containerised collector
+# Shared dispatch and browser bootstrap for the containerized collector
 # entrypoints.
 #
 # Baked into every base image at /opt/entrypoint-lib.sh and SOURCED (not
@@ -43,7 +43,7 @@ fi
 # version-independent ready signal); returns non-zero if Xvfb never comes up.
 #
 # Xvfb is started directly, not via `xvfb-run`. The Ubuntu Noble
-# xvfb-run script's SIGUSR1 ready-signalling hangs when the parent shell
+# xvfb-run script's SIGUSR1 ready-signaling hangs when the parent shell
 # is non-root: it sets the parent's SIGUSR1 handler to `:` rather than
 # SIG_IGN, so Xvfb never sends the ready signal and the parent waits
 # forever.

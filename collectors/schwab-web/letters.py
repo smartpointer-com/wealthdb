@@ -24,7 +24,7 @@ log = logging.getLogger("schwab-web.letters")
 # OUT of an account to a third party. These are the ONLY record of
 # securities transferred out — gifts to people / DAFs, transfers to
 # other custodians or accounts. The brokerage statements show such a
-# move only as an unexplained position drop; the letter itemises it.
+# move only as an unexplained position drop; the letter itemizes it.
 #
 # Three known layout families, all OUT, all single-confirmation:
 #   1. Wire transfer(s) — cash leaving by wire. Recipient rendered as
@@ -139,12 +139,12 @@ def _distribution_securities(lines: list[str]) -> list[tuple[str, float, float]]
 
 def parse_distribution_text(text: str, filename: str | None = None) -> list[dict]:
     """Parse the extracted text of a 3rd-Party-Distribution letter into
-    normalised silver rows (source='third_party_distribution').
+    normalized silver rows (source='third_party_distribution').
 
     One row per security line for a securities transfer; one row for a
     cash transfer. Rows carry the counterparty, direction, method, and
     (for securities) symbol / quantity / market value. Returns [] for
-    an unrecognised layout (logged) so an unseen format drops
+    an unrecognized layout (logged) so an unseen format drops
     cleanly instead of corrupting the load."""
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     joined = "\n".join(lines)
@@ -208,13 +208,13 @@ def parse_distribution_text(text: str, filename: str | None = None) -> list[dict
         })
     else:
         log.warning("3rd-party-distribution %s: no securities table or cash "
-                    "amount recognised (method=%s) — emitting no rows",
+                    "amount recognized (method=%s) — emitting no rows",
                     filename or "<text>", method)
     return rows
 
 
 def parse(extracted: Extracted, filename: str | None = None) -> list[dict]:
-    """An extracted 3rd-Party-Distribution letter as normalised silver
+    """An extracted 3rd-Party-Distribution letter as normalized silver
     rows (parse_distribution_text). `filename` is the letter's file
     name, whose date stands in for a body date that does not read."""
     return parse_distribution_text(extracted.text(), filename=filename)

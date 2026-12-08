@@ -16,9 +16,9 @@ control, because it issues no interaction at all. AGENTS.md §1 lists what the
 hand-driven walk must stay out of.
 
 It records the network and click logs, the HAR, downloads, and a DOM
-snapshot of every distinct screen across the UBS frames (the artefacts are
+snapshot of every distinct screen across the UBS frames (the artifacts are
 described in collectorkit.explore). The network log is the primary
-artefact: UBS's SPA reads its own JSON, and the endpoint shapes behind each
+artifact: UBS's SPA reads its own JSON, and the endpoint shapes behind each
 screen are read off it.
 
 The session is the one thing the harness does touch. An existing state file is
@@ -33,7 +33,7 @@ Where that value is masked, stated exactly: ``network.jsonl``,
 ``dom/*/screen.png`` — a rendered page cannot be edited without destroying
 what it is for, and a trace is a zip of driver-written blobs.
 
-Artefacts carry real financial data and unredacted account identifiers. They
+Artifacts carry real financial data and unredacted account identifiers. They
 land in the ``/debug`` mount, outside bronze and outside the repo, under the
 same NEVER-commit contract as the screenshots.
 

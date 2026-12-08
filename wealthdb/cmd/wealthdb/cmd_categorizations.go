@@ -107,7 +107,7 @@ Flags:
 The flags may appear before or after the family positional.
 
 signature_version records which revision of the signature
-normalisation produced the key. When that version is bumped the
+normalization produced the key. When that version is bumped the
 enrichment pass carries a verdict onto the new key only if every row
 that carried the old key moved to the same new one; a verdict whose
 rows split across several new keys is left behind, unreachable, and

@@ -32,7 +32,7 @@ func TestTransactionSpendColumns(t *testing.T) {
 	}
 
 	merchant, primary, detailed := "Corner Market", "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"
-	categorised := gold.TransactionRow{
+	categorized := gold.TransactionRow{
 		MerchantName: &merchant, SpendPrimary: &primary, SpendDetailed: &detailed,
 	}
 	for name, want := range map[string]string{
@@ -43,7 +43,7 @@ func TestTransactionSpendColumns(t *testing.T) {
 			t.Errorf("column %q did not resolve", name)
 			continue
 		}
-		if got := c.Extract(categorised); got != want {
+		if got := c.Extract(categorized); got != want {
 			t.Errorf("column %q = %q, want %q", name, got, want)
 		}
 		if got := c.Extract(gold.TransactionRow{}); got != "" {
@@ -200,12 +200,12 @@ func TestTransactionsCarriesTheIncomeTrio(t *testing.T) {
 	}
 }
 
-// TestTransactionCheckNumberColumn pins the cheque-number column of
+// TestTransactionCheckNumberColumn pins the check-number column of
 // report_transactions through to the CLI: opt-in,
 // rendered verbatim, empty on the overwhelming majority of rows that
-// carry no cheque, and masked by -p.
+// carry no check, and masked by -p.
 //
-// The privacy class is the part worth pinning. A cheque number names no
+// The privacy class is the part worth pinning. A check number names no
 // third party, so it is not free text — but it IS an identifier tied to
 // the holder's own account, and printing it beside a masked account in
 // a redacted readout would undo the masking around it.
@@ -239,9 +239,9 @@ func TestTransactionCheckNumberColumn(t *testing.T) {
 
 	number := "9042"
 	if got := spec.Extract(gold.TransactionRow{CheckNumber: &number}); got != number {
-		t.Errorf("check_no on a cheque = %q, want %q", got, number)
+		t.Errorf("check_no on a check = %q, want %q", got, number)
 	}
 	if got := spec.Extract(gold.TransactionRow{}); got != "" {
-		t.Errorf("check_no on a row with no cheque = %q, want empty", got)
+		t.Errorf("check_no on a row with no check = %q, want empty", got)
 	}
 }

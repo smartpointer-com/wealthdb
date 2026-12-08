@@ -3,7 +3,7 @@ Unit tests for prune.py (viac).
 
 tmp_path bronze trees, synthetic fixtures only (placeholder portfolio
 numbers / doc ids / bytes — no real holdings or account data). viac drives
-no browser, so its only bronze-resident debug artefact is the HTTP trace
+no browser, so its only bronze-resident debug artifact is the HTTP trace
 `download --debug` writes under <run>/screenshots/ (``debug_subdirs``).
 The shared engine's own suite (shared/collectorkit/tests/test_prune.py)
 covers the age guard, symlinks, corrupt manifests and --dry-run. These
@@ -127,7 +127,7 @@ def _load_inputs_present(d: Path) -> bool:
 
 def test_main_reclaims_debug_trace_and_noncomplete_dumps(tmp_path):
     # The --debug HTTP trace is a diagnostic, not a load input, so prune
-    # reclaims it while every artefact beside it survives. A stale dump
+    # reclaims it while every artifact beside it survives. A stale dump
     # with no run.json is not complete and goes whole.
     d = make_dump(tmp_path, OLD_TS, status="complete", screenshots=True)
     crashed = make_dump(tmp_path, "20260102T010000Z", run_json=False,

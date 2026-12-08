@@ -240,7 +240,7 @@ through.
   `consumer_cyclical`, `consumer_staples`, `health_care`, `financials`,
   `technology`, `communication`, `utilities`, `real_estate`. A bond
   counts under who issued it: `government`, `municipal`, `corporate`,
-  `securitised`. A holding that is not a company's security takes its
+  `securitized`. A holding that is not a company's security takes its
   asset class: `cash`, `metal`, `crypto`, `real_estate`. A private equity
   fund nothing looks through reads `diversified` (§5).
 - **Countries** are ISO 3166 alpha-2 codes, each in one of five
@@ -257,7 +257,7 @@ words mean something else in the generic map has a map of its own: EDGAR
 writes `DE` for Delaware, so its state and country codes read through
 EDGAR's code list (`edgarcodes.go`), never the generic one. OpenFIGI's
 type of a bond has a map too. `Govt`, `Muni` and `Corp` read as the
-bond sectors of those names, and `Mtge` and `Pool` as `securitised`.
+bond sectors of those names, and `Mtge` and `Pool` as `securitized`.
 `Muni` also places a bond in the US, a territory's bond too. The map is
 coarse. `Corp` holds supranational and covered bonds as well. A label
 no map knows is **unmapped**: the leaf keeps no value for that field, the row
@@ -316,7 +316,7 @@ without one reads as a fund with no composition.
   credit line. The negative remainder is a cash leaf in the fund's
   currency, like the leverage leg. Gross exposure then exceeds the
   holding's value, and the total still equals it. Nothing finer is
-  modelled: a fund's own cash is not stated. Weights more than 3 above
+  modeled: a fund's own cash is not stated. Weights more than 3 above
   100 still flag the leaf `partial` (§8).
 - **Swap funds.** A provider marks a swap fund's substitute basket as
   `collateral`. The look-through reads the index lines where the

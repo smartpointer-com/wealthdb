@@ -20,7 +20,7 @@ import (
 //
 // Other kinds depend on context: Interest can be received
 // (positive, cash sweep / coupon-like) or paid (negative,
-// margin / overdraft). CapitalGain can be a realised gain
+// margin / overdraft). CapitalGain can be a realized gain
 // (positive) or loss (negative). Fx / FxForward / FxSwap have one
 // leg in each currency. CorporateAction can bring cash in (cash in
 // lieu), move none (a stock split), or move shares valued at a price
@@ -124,8 +124,8 @@ func CashSignedKinds() []SignedKindPin {
 	return cashSigned.list()
 }
 
-// ApplyCanonicalSign returns `amount` with its sign normalised
-// to the canonical convention for `kind`. Behaviour:
+// ApplyCanonicalSign returns `amount` with its sign normalized
+// to the canonical convention for `kind`. Behavior:
 //
 //   - nil in → nil out (NULL passes through).
 //   - Zero amount: returned unchanged.
@@ -146,7 +146,7 @@ func CashSignedKinds() []SignedKindPin {
 // (e.g. a `Dividend;Reversal` MT940 entry where the bank is
 // clawing back a duplicate-booked dividend — the source sign is
 // already correctly negative, and forcing positive would mask
-// the correction). Adapters that recognise a reversal marker in
+// the correction). Adapters that recognize a reversal marker in
 // their silver should bypass this helper for those rows and
 // assign the source-signed amount directly.
 func ApplyCanonicalSign(kind TxKind, amount *Decimal) *Decimal {

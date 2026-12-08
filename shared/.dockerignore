@@ -12,7 +12,7 @@
 # re-run its whole Dockerfile.
 #
 # None of this belongs in an image regardless: the venv is a host-side
-# artefact built against the host's interpreter, and the container installs
+# artifact built against the host's interpreter, and the container installs
 # collectorkit itself.
 #
 # wealthdb_inputs_hash (shared/wrappers/image-tag.sh) skips the same

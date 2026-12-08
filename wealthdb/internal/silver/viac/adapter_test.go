@@ -119,7 +119,7 @@ func TestSnapshotsTaxWrapperMapping(t *testing.T) {
 }
 
 // TestHistoricalSnapshotsSpanWindow covers the PDF-backfill
-// behaviour (silver schema v3): positions tagged
+// behavior (silver schema v3): positions tagged
 // source='report:<docid>' carry a PAST as-of snapshot_at, and the
 // adapter must surface them as additional position snapshots so a
 // gold as-of query before live scraping began still finds holdings.

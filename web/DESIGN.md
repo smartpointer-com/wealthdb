@@ -346,12 +346,12 @@ line first, and both legends read largest first. The series' name
 breaks a tie, so every load gives one order. A picked benchmark's rows
 come last, so its line lies over the others and they keep their places.
 The statement's net cash flow takes no rank, so the legend ends with
-it. A series keeps its colour as well as its place where it is a
-source ([A source keeps its colour](#a-source-keeps-its-colour)).
+it. A series keeps its color as well as its place where it is a
+source ([A source keeps its color](#a-source-keeps-its-color)).
 Each dashboard but Gains also gets a **privacy twin** (linked from the
 dashboard's top row): same layout and filters, but every card shows
 shares (%) instead of money. Gains has none. Its tiles are gains on
-named positions. A twin would normalise the money, and what would
+named positions. A twin would normalize the money, and what would
 remain is the percent columns the tables carry already.
 
 A twin hides money and identifiers, never what is held. A holding's name
@@ -404,7 +404,7 @@ hide every distinction a reader opens the dashboard for. The **Income**
 twin redacts the way the Spending twin does: shares of the window's own
 net income or of its biggest month, the payer list ranked unnamed, and
 no card projecting a payer or an account in any projection it renders.
-The uncategorised share is a proportion of ROWS, so its FIGURE needs no
+The uncategorized share is a proportion of ROWS, so its FIGURE needs no
 twin — but it is built twice anyway, once per dashboard. A native card
 carries its own field-filter template tags wherever it is opened, and
 the base card's include an `account` filter, which Metabase renders as a
@@ -418,7 +418,7 @@ It reads in this order:
 
 - net worth by asset class beside net worth by sector, both as bars;
 - the classes over time;
-- a world map of the countries, each coloured by its share;
+- a world map of the countries, each colored by its share;
 - the regions as bars, beside a table of every region and the countries
   inside it;
 - the regions over time;
@@ -452,7 +452,7 @@ the four debt cards below. Each tile computes its share over the rows
 it reads. So every figure is a share of the
 selection's net worth, or of the class a chart counts, and of net worth
 itself with nothing picked; either way scale-free. So the Exposure twin
-needs no normalisation. Each breakdown plots the shares, and a bar
+needs no normalization. Each breakdown plots the shares, and a bar
 carries its percentage. The base card shows the value on hover, and its
 privacy card drops the value column.
 Every chart over time except the currencies chart shows shares alone.
@@ -643,7 +643,7 @@ interest received"), as is the twin's yield on their value ("Holdings'
 income yield").
 
 The by-month chart has a band per type and status. The six types keep
-their colours. The other lines band by their class: `web_income`'s
+their colors. The other lines band by their class: `web_income`'s
 `income_class`, from gold's `income_line_class`, the statement's
 operating-in class (`cashflow_txn_nodes`). The cash flow projection
 keeps its other income by the same macro. The classes are salary and
@@ -734,7 +734,7 @@ the withholding reads 0.
 The calendar lists the position the *Position* picker names, by
 symbol, name or position key, and every position while it is empty. A
 click on a position's symbol or name in the positions table sets that
-picker (Metabase's crossfilter click behaviour) to the value the cell
+picker (Metabase's crossfilter click behavior) to the value the cell
 shows. A class row of the positions table holds an account's other
 lines; a run-rate is no payment, so a click on it lists none.
 
@@ -824,12 +824,12 @@ paid in. It has none where it has no NAV or no cost.
   `filtered`.
 - *Multiples by holding*: one bar per holding, DPI stacked under what
   is still marked per unit paid in, so the bar's height is its TVPI.
-  A bar is labelled by the holding's name and source. Where a source
+  A bar is labeled by the holding's name and source. Where a source
   holds two of one name, such as one fund in two portfolios, a number
   by their accounts tells them apart. The Holding picker reads the name,
   so it leaves out every holding of that name.
 - *Gain against multiple*: one dot per holding, its gain against its
-  TVPI, sized by what it paid in. Each status has a colour: held,
+  TVPI, sized by what it paid in. Each status has a color: held,
   partially exited and exited. The TVPI axis is logarithmic, so one
   holding at many times its cost leaves the others readable. A TVPI of 0
   has no place on it, so a holding written off is left out. It shows the
@@ -938,7 +938,7 @@ not return. A click whose card has not run yet has no stored columns.
 The script counts it as not checked.
 
 On both spending views the merchant list ranks merchants only: a line whose resolved
-category is a delta — a gift, a bill on a card not itemised, cash out of an
+category is a delta — a gift, a bill on a card not itemized, cash out of an
 ATM — is not a merchant transaction, and neither is a line nothing has
 resolved, so both are left out of the ranking. The predicate is the delta
 categories themselves (a delta is primary-level, so the two category columns
@@ -1118,13 +1118,13 @@ variable, never on the command line, where `ps` would show it.
 The container runs as root (temurin default), so it reads the mode-600
 gold snapshot without loosening the snapshot's permissions.
 
-### A source keeps its colour
+### A source keeps its color
 
-Metabase colours a series by its place among the card's series. It also
+Metabase colors a series by its place among the card's series. It also
 changes palette when a chart goes from eight series to nine. So a picked
-benchmark, or a narrowed Source picker, would recolour every line. A
+benchmark, or a narrowed Source picker, would recolor every line. A
 card that draws one series per source therefore names each source's
-colour in its `series_settings`:
+color in its `series_settings`:
 
 - The cards: Net worth over time and its twin, Card balances over time
   (privacy), Cumulative, Monthly, Quarterly and Annual returns (TWR), and
@@ -1135,23 +1135,23 @@ colour in its `series_settings`:
   `silver_sources` that hold an account, oldest first, with `declared`
   last.
 - `source-colors.json` in the web data directory keeps the assignment.
-  First come, first served: a kept source keeps its colour, and a new one
+  First come, first served: a kept source keeps its color, and a new one
   takes the first free slot of `SOURCE_PALETTE`. A source gone from gold
-  keeps its slot. So a load never recolours a source, and adding one
-  recolours none. A hash of the id could collide, and an order over the
+  keeps its slot. So a load never recolors a source, and adding one
+  recolors none. A hash of the id could collide, and an order over the
   sorted ids moves when a source is added.
-- `SOURCE_PALETTE` holds 24 colours, so no two of a household's first
+- `SOURCE_PALETTE` holds 24 colors, so no two of a household's first
   24 sources share one. Each reads at 3:1 or more on a light and on a
-  dark theme. The order is farthest first: each slot is the colour
+  dark theme. The order is farthest first: each slot is the color
   farthest from all slots before it, under normal vision and under
-  simulated red-green colour blindness. A household with few sources gets
+  simulated red-green color blindness. A household with few sources gets
   the strongest contrast. Past 24 sources a slot is shared, the one the
   fewest hold.
 - `(all sources)` is a fixed slate (`ALL_SOURCES_COLOR`), solid. The
-  benchmark keeps its grey, dashed line: a setting a card names for a
-  series wins over the colour.
+  benchmark keeps its gray, dashed line: a setting a card names for a
+  series wins over the color.
 - A probe of the snapshot that does not answer, or whose query fails,
-  adds no source, not even `declared`. The cards keep the colours
+  adds no source, not even `declared`. The cards keep the colors
   already kept.
 
 ## 7. Memory discipline (DuckDB runs in-process)
@@ -1450,7 +1450,7 @@ opened at all (wealthdb/docs/DESIGN.md §4.10), with DuckDB's own
 single-writer file lock behind it. Either way a concurrent load makes
 `web-materialize` fail rather than wait — exit 5, which means retry —
 and refresh aborts *before* the snapshot is touched, while the previous
-snapshot keeps serving. The sidecar is an expected artefact beside the
+snapshot keeps serving. The sidecar is an expected artifact beside the
 gold DB: the kernel drops the lock when the process ends, the empty
 file stays, and a copy or a backup may ignore it. The web container
 itself still never sees anything but the `:ro` snapshot (AGENTS.md §1).
@@ -1468,8 +1468,8 @@ legend entry on Exposure's bars:
 
 - A chart adds the benchmark's rows. Under None there are none. A line
   chart labels them `Benchmark`, whichever is picked, and a card's
-  `series_settings` draws that label grey, dashed and heavy
-  (`BENCHMARK_LINE`). The grey reads on a light and on a dark theme.
+  `series_settings` draws that label gray, dashed and heavy
+  (`BENCHMARK_LINE`). The gray reads on a light and on a dark theme.
   Monthly, Quarterly and Annual returns have no legend at their size,
   so the look alone tells the line from the sources'. Under None no
   series has the label, and the setting does nothing.
@@ -1484,14 +1484,14 @@ legend entry on Exposure's bars:
   no column, and the tooltip then shows nothing more.
 - Exposure's bars carry a value for the tooltip, so they keep the
   `series` column under None, with `Portfolio` alone in it. Metabase
-  colours a bar with no breakout by its metric's column. `series_settings`
-  gives `Portfolio` that colour (`EXPOSURE_BAR_COLORS`), and `Benchmark`
-  a fixed grey. So under None the bars keep their colour, and the card
+  colors a bar with no breakout by its metric's column. `series_settings`
+  gives `Portfolio` that color (`EXPOSURE_BAR_COLORS`), and `Benchmark`
+  a fixed gray. So under None the bars keep their color, and the card
   adds only a legend of one entry.
 - A card's display type is fixed, and a ring takes no second bar. So
   the Exposure class and currency cards are bars whatever is picked.
 - Yield's yield and duration charts add the benchmark as one more
-  line: a column on the household's axis, in the card's own colours.
+  line: a column on the household's axis, in the card's own colors.
   [YIELD.md §12](../wealthdb/docs/YIELD.md#12-benchmarks) says what it
   reads.
 - A table's or a Yield line chart's benchmark columns go the same way
@@ -1564,7 +1564,7 @@ definitions are pure functions of their declarations, so the filter
 columns, the model SQL, the card and dashboard defs, the parameter ids
 and the picker → template-tag wiring all check statically. Against a
 fake API it checks that an unchanged card or dashboard is not sent
-again and that a changed one is. Three behaviours are worth naming:
+again and that a changed one is. Three behaviors are worth naming:
 
 - the privacy twins render no merchant or account label;
 - the Yield twin, the Income twin's cards of received and expected

@@ -4,7 +4,7 @@ Exercises the pieces the live document walk builds on — the per-(type,
 subType) class mapping, the disk-driven extract hook, and the (docid,)
 keying — plus the end-to-end mode dispatch through the real
 ``download.fetch_pdf`` (with a fake streaming client). The engine's own
-per-class behaviour is tested in collectorkit (test_docdedup.py). The class
+per-class behavior is tested in collectorkit (test_docdedup.py). The class
 mapping asserts each document class gets the correctness-safe mode:
 
   * executed-once, immutable, unparsed docs — contracts, investment
@@ -16,7 +16,7 @@ mapping asserts each document class gets the correctness-safe mode:
     SECURITY_FUSION PDF → ALWAYS fetched and content-compared (unchanged one
     hardlinked, a restated/corrected one KEPT — the re-issue case a
     link-everything scheme would serve stale);
-  * an unrecognised type → always fetched (fail-safe);
+  * an unrecognized type → always fetched (fail-safe);
   * a real fetch failure → an error; the audit block carries viac's
     `skipped` bucket.
 
@@ -44,7 +44,7 @@ from collectorkit import docdedup  # noqa: E402
 # on-disk stem, so any stable string works.
 REPORT_ID = "SYN-REPORT-0001"       # INVESTMENT_REPORTING (parsed → fetch-verify)
 CONTRACT_ID = "SYN-CONTRACT-0001"   # PROVISION_CONTRACT (immutable → link)
-OTHER_ID = "SYN-OTHER-0001"         # unrecognised subtype (fail-safe → fetch-verify)
+OTHER_ID = "SYN-OTHER-0001"         # unrecognized subtype (fail-safe → fetch-verify)
 
 BODY = b"%PDF-1.4 synthetic statement body " + b"x" * 200
 BODY2 = b"%PDF-1.4 corrected synthetic body " + b"y" * 200
@@ -88,12 +88,12 @@ def test_document_class_mapping():
         assert download._document_class(
             {"type": "REPORT", "subType": st}) == docdedup.CLASS_MUTABLE
     # TAX (Bescheinigung) → tax → fetch-verify (keyed on the type, so an
-    # uncatalogued tax subtype still fetch-verifies).
+    # uncataloged tax subtype still fetch-verifies).
     assert download._document_class(
         {"type": "TAX", "subType": "TAX_REPORT"}) == docdedup.CLASS_TAX
     assert download._document_class(
         {"type": "TAX", "subType": "SOMETHING_NEW"}) == docdedup.CLASS_TAX
-    # A not-yet-catalogued REPORT subtype still fetch-verifies (type fallback).
+    # A not-yet-cataloged REPORT subtype still fetch-verifies (type fallback).
     assert download._document_class(
         {"type": "REPORT", "subType": "SOMETHING_NEW"}) == docdedup.CLASS_MUTABLE
     # SECURITY_FUSION (data-bearing) → mutable → fetch-verify.

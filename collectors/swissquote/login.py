@@ -9,7 +9,7 @@ Swissquote invalidates the session.
 
 The `--check` mode validates an existing state file against a live
 landmark URL without re-logging in (no MFA push). See AGENTS.md §2:
-non-check invocations must be explicitly authorised.
+non-check invocations must be explicitly authorized.
 
 Usage:
     login.py [--state-path <file>] [--username <name>] [--env-file <file>]
@@ -666,7 +666,7 @@ def main(argv: list[str] | None = None) -> int:
     # --trace must be paired with --screenshot-dir. The trace bundle
     # lands inside that directory; there is no implicit fallback to
     # the state-file's directory (which would pollute the secrets
-    # dir with debug artefacts).
+    # dir with debug artifacts).
     if args.trace and not args.screenshot_dir:
         raise SystemExit(
             "--trace requires --screenshot-dir. The trace bundle is "

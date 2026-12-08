@@ -60,8 +60,8 @@ def test_continuation_lines_survive_page_breaks_and_the_units_banner():
     for p in lst.postings:
         assert p.counterparty == "ACME GmbH"
         assert p.description == "RENT JANUARY"
-        assert p.labelled("Zahlungsempfänger") == ("ACME GmbH", "TESTSTRASSE 1")
-        assert p.labelled("Mandat") == ("M0000 vom 01.01.20",)
+        assert p.labeled("Zahlungsempfänger") == ("ACME GmbH", "TESTSTRASSE 1")
+        assert p.labeled("Mandat") == ("M0000 vom 01.01.20",)
 
 
 def test_a_label_split_across_two_lines_is_rejoined():
@@ -69,7 +69,7 @@ def test_a_label_split_across_two_lines_is_rejoined():
              (7, "geber: TEST PAYER")]
     p = _parse([Posting(D(2024, 1, 2), -1_000, lines=lines, herk="DT")]).postings[0]
     assert p.counterparty == "TEST PAYER"
-    assert p.labelled("geber") is None
+    assert p.labeled("geber") is None
     assert p.lines[-1] == "Auftraggeber: TEST PAYER"
     assert p.lines[1].endswith("EUR 10,00")
 

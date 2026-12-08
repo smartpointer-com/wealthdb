@@ -1,5 +1,5 @@
 """Unit tests for download.py's browserless helpers — the roster reducers,
-the statement-year window, filename sanitising, coverage and manifest — plus
+the statement-year window, filename sanitizing, coverage and manifest — plus
 the browser-side helpers whose failure is silent: the statement row-save
 driver, the statement pass's failure accounting, and the export form's
 account-picker, window and format guards, all exercised against a stub page. The stub models sync Playwright's
@@ -74,7 +74,7 @@ def test_parse_download_options_keeps_deposit_accounts():
     out = download.parse_download_options(body)
     assert [a["account_external_id"] for a in out] == ["900001", "900002"]
     assert [a["account_type"] for a in out] == ["CHK", "SAV"]
-    assert out[0]["mask"] == "…1234"          # normalised to last-4
+    assert out[0]["mask"] == "…1234"          # normalized to last-4
     assert out[0]["currency"] == "USD"
     assert [a["product"] for a in out] == ["dda", "dda"]
 
@@ -266,7 +266,7 @@ def test_deposit_record_carries_no_card_only_fields():
                         "mask", "currency", "product", "balance"}
 
 
-def test_ymd_normalises_and_rejects_sentinels():
+def test_ymd_normalizes_and_rejects_sentinels():
     assert download._ymd("20260828") == "2026-08-28"
     assert download._ymd(None) is None
     assert download._ymd("") is None
@@ -450,7 +450,7 @@ def test_collect_accounts_from_detail_only():
     assert sorted(a["account_external_id"] for a in roster) == ["900001", "900002"]
 
 
-def test_mask_normalisation():
+def test_mask_normalization():
     assert download._mask("1234") == "…1234"
     assert download._mask("…1234") == "…1234"
     assert download._mask(None) is None

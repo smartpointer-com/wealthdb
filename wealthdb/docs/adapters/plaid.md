@@ -332,7 +332,7 @@ transfer kind would leave the spending and the income population.
 `description` is the institution's own text, else Plaid's name.
 `counterparty` is Plaid's merchant name, verbatim: it is the input to
 the merchant signature. `provider_category` is Plaid's detailed
-category, verbatim. A cheque number is kept on an outflow only. A
+category, verbatim. A check number is kept on an outflow only. A
 pending row goes out like any other, with Plaid's `pending` in the
 payload. When the charge posts under a new id, the next read of the
 ledger drops the pending row from silver.
@@ -392,7 +392,7 @@ the sign would book it twice.
   payload. Gold cannot value it.
 - A trade's gross amount is its net amount before Plaid's fees.
 - A cancel nets against the row it cancels, inside one kind. A
-  cancelled deposit is a negative `deposit`.
+  canceled deposit is a negative `deposit`.
 - Nothing maps to `contribution`, which is a capital call.
 - A row of kind `other`, and a row kinded by Plaid's type alone, keep
   Plaid's type and subtype in `payload.source_kind`. Kinding by type is
@@ -451,7 +451,7 @@ categories, version 2, under one key for every account kind.
   income side.
 - **Loans.** Twelve loan values translate to a delta (SPENDING.md §2):
   - a card bill, `LOAN_PAYMENTS_CREDIT_CARD_PAYMENT`, is `card_spend`;
-  - a mortgage instalment is `mortgage_transfer`;
+  - a mortgage installment is `mortgage_transfer`;
   - a student, personal, cash-advance or car payment is
     `debt_repayment`;
   - an auto, cash-advance, personal, student or other loan disbursed
@@ -472,7 +472,7 @@ categories, version 2, under one key for every account kind.
   rule on the plan's name places it there.
 - **Left untranslated:**
   - the transfers, whose far side is the matcher's to find;
-  - buy-now-pay-later instalments;
+  - buy-now-pay-later installments;
   - `LOAN_PAYMENTS_OTHER_PAYMENT`, which can be a card bill or a loan
     payment;
   - a wage advance, `LOAN_DISBURSEMENTS_EWA`, and its repayment,
@@ -496,8 +496,8 @@ categories, version 2, under one key for every account kind.
   as one account closed and another opened.
 - **Cancel rows.** Which institutions send a `cancel` row, and for what,
   is unknown.
-- **Mortgage instalments.** A payment to the Item's own mortgage is not
+- **Mortgage installments.** A payment to the Item's own mortgage is not
   linked to that mortgage. Plaid states no counter account, and the
   loan's own ledger is not booked. Cash flow therefore draws each
-  instalment whole as `Mortgage interest`. Gold does hold the balance
+  installment whole as `Mortgage interest`. Gold does hold the balance
   series that the interest and principal split reads.

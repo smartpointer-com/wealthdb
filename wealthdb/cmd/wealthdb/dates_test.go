@@ -9,7 +9,7 @@ import (
 // every command that takes one is read-only — so a dependency bump
 // that reinterprets an input moves a window silently and prints a
 // confident wrong answer rather than failing. go-dateparser v1.4.3 did
-// exactly that: it taught the relative parser to honour a leading
+// exactly that: it taught the relative parser to honor a leading
 // sign, reversing "+1 year" from a year back to a year ahead. Nothing
 // here noticed, because nothing here passed the library a string.
 //

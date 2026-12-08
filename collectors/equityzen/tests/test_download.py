@@ -10,7 +10,7 @@ Camoufox). Asserts each document class behaves per the class mapping:
   * parsed / restatement-prone docs — capital-account statements, K-1s, reports
     — → ALWAYS fetched and content-compared (unchanged one hardlinked, a
     restated/corrected one KEPT — the re-issue case that link-mode would miss);
-  * an unrecognised type → always fetched (fail-safe);
+  * an unrecognized type → always fetched (fail-safe);
   * a document node with no downloadUrl → NO_BLOB (null-blob-by-design, not an
     error); a real fetch failure → an error;
   * --documents-force bypasses the index.
@@ -272,7 +272,7 @@ def test_tax_k1_corrected_is_kept(tmp_path):
 def test_unknown_type_is_fetch_verified(tmp_path):
     # An unclassified type is fetch-verified (the safe default): ALWAYS fetched
     # (never fetch-avoided by a link), but a byte-identical prior is still
-    # deduped to a hardlink — same behaviour as a statement / K-1.
+    # deduped to a hardlink — same behavior as a statement / K-1.
     prior = _prior_run(tmp_path, OTHER_SLUG, BODY)
     run = bronze.run_dir(tmp_path, CUR)
     run.mkdir()

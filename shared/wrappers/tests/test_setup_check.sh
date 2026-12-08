@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of the setup check (shared/wrappers/setup-lib.sh) and
+# Behavior test of the setup check (shared/wrappers/setup-lib.sh) and
 # of every collector's setup declaration (collectors/<name>/setup.txt).
 #
 # Declarations: each one parses, names only keywords, verbs and README
@@ -458,15 +458,15 @@ has "no --item: the part goes" "  2.  wealthdb collect testcol download --lookba
 has "no --item: load alone" "  3.  wealthdb collect testcol load
 " "$out"
 lacks "no --item: no bracket is left" "[--item" "$out"
-# Colours, as wealthdb config shows them: only when asked for here, the
+# Colors, as wealthdb config shows them: only when asked for here, the
 # commands in cyan and what each does dimmed.
 out="$(WEALTHDB_SETUP_NEXT=1 WEALTHDB_SETUP_COLOR=1 docker_run docker "$DECL" login)"
-has "colours: a command in cyan" $'\033[36mwealthdb collect testcol download\033[0m' "$out"
-has "colours: the title in bold" $'\033[1mWhat to do now\033[0m' "$out"
-lacks "no colours without a terminal" $'\033[' "$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" login)"
-lacks "NO_COLOR: no colours" $'\033[' "$(NO_COLOR= WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" login)"
+has "colors: a command in cyan" $'\033[36mwealthdb collect testcol download\033[0m' "$out"
+has "colors: the title in bold" $'\033[1mWhat to do now\033[0m' "$out"
+lacks "no colors without a terminal" $'\033[' "$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" login)"
+lacks "NO_COLOR: no colors" $'\033[' "$(NO_COLOR= WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" login)"
 out="$(WEALTHDB_SETUP_COLOR=1 docker_run docker "$TMP/decl2" login)"
-has "colours: the key files' step in bold, as every numbered step" \
+has "colors: the key files' step in bold, as every numbered step" \
     $'\033[1m3. Put these files in the secrets folder:\033[0m' "$out"
 rm -f "$SECRETS/testcol.env"
 # A verb that names a login is named back with it.

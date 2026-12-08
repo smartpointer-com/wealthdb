@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of angellist's `login --check` (its entrypoint.sh): the
+# Behavior test of angellist's `login --check` (its entrypoint.sh): the
 # exit status says what the probe found.
 #   - a session cookie the server accepts: 0;
 #   - no session cookie, or one the server rejects: 1;

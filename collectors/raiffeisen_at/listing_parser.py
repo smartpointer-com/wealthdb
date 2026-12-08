@@ -71,7 +71,7 @@ _ROW_RE = re.compile(
     r"^ (?P<butag>\d{2}\.\d{2}\.\d{4}| {10}) (?P<codes>.{1,26}?) "
     r"(?P<val>\d{2}\.\d{2})(?P<tail>\s.*)$")
 _MONEY_RE = re.compile(r"^\d{1,3}(?:\.\d{3})*,\d{2}-?$")
-# The row's tail is tokenised by pattern, not by whitespace: a negative SALDO
+# The row's tail is tokenized by pattern, not by whitespace: a negative SALDO
 # prints its minus in the column right before DRUCKDATUM, with no space.
 _TAIL_TOKEN_RE = re.compile(r"\d{1,3}(?:\.\d{3})*,\d{2}-?|\d{2}\.\d{2}\.\d{4}|\S+")
 _DATE_RE = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
@@ -131,7 +131,7 @@ class Posting:
                 out.extend(lines[1:])
         return tuple(out)
 
-    def labelled(self, label: str) -> tuple[str, ...] | None:
+    def labeled(self, label: str) -> tuple[str, ...] | None:
         for lab, lines in self.fields:
             if lab == label:
                 return lines
@@ -141,7 +141,7 @@ class Posting:
     def counterparty(self) -> str | None:
         """The payee / payer: the first line of the first counterparty field."""
         for label in _COUNTERPARTY_LABELS:
-            lines = self.labelled(label)
+            lines = self.labeled(label)
             if lines and lines[0]:
                 return lines[0]
         return None
@@ -149,12 +149,12 @@ class Posting:
     @property
     def description(self) -> str | None:
         """The purpose: the customer-data and purpose fields, else the payment
-        reference, else the unlabelled booking text (closing entries, cash
+        reference, else the unlabeled booking text (closing entries, cash
         withdrawals, standing orders)."""
         parts = [" ".join(lines) for lab, lines in self.fields
                  if lab in _PURPOSE_LABELS and lines]
         if not parts:
-            ref = self.labelled("Zahlungsreferenz")
+            ref = self.labeled("Zahlungsreferenz")
             parts = [" ".join(ref)] if ref else []
         if not parts:
             parts = [" ".join(lines) for lab, lines in self.fields if lab is None]
@@ -231,7 +231,7 @@ def _parse_day(token: str) -> date:
 
 def value_date(butag: date, val: str) -> date:
     """VAL. prints 'dd.mm' with no year. It lies within weeks of the booking
-    day, so a month more than six away belongs to the neighbouring year: a
+    day, so a month more than six away belongs to the neighboring year: a
     January value date on a December booking is next year's, a December one
     on a January booking last year's."""
     day, month = int(val[:2]), int(val[3:5])
@@ -395,7 +395,7 @@ def _fields(block: list[tuple[int, str]]) -> tuple:
     """Group a posting's continuation lines: a `Label:` line at the block's
     base indent opens a field, deeper-indented lines continue the field above
     (wrapped addresses and purposes), and other base-indent lines are
-    unlabelled booking text."""
+    unlabeled booking text."""
     block = _repair_split_labels(block)
     if not block:
         return ()

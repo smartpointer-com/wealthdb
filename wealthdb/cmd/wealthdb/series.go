@@ -113,7 +113,7 @@ func seriesPeriodMonths(name string) int {
 }
 
 // seriesPoints are the periods of `period` that meet the window [from,
-// to], each taken at its end (gold.PeriodEnds) and labelled by it. None
+// to], each taken at its end (gold.PeriodEnds) and labeled by it. None
 // when from is after to.
 func seriesPoints(from, to int64, period string) []seriesPoint {
 	var out []seriesPoint
@@ -161,7 +161,7 @@ func parseSeries(cmd string, fs *flag.FlagSet, view, period string, views []stri
 	return points, nil
 }
 
-// checkSeriesOptions refuses what a series cannot honour, the CLI and
+// checkSeriesOptions refuses what a series cannot honor, the CLI and
 // the MCP server alike: a view not of views, and one as-of day. has says
 // an option is given ("as_of" for the day); flag spells an option as the
 // front-end does.

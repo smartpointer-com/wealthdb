@@ -92,7 +92,7 @@ Taxonomy — spend_detailed values you may emit, with the primary bucket each be
 
 Emit nothing outside that list. In particular NEVER emit internal_transfer, cash_withdrawal, card_spend, gift, investment, other, debt_repayment, retirement_transfer, education_transfer, health_transfer, trust_transfer, mortgage_transfer, deposit_transfer: those are assigned elsewhere from information you do not have, and emitting one will be rejected.
 
-Reference examples — merchants from this same dataset, already categorised. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.
+Reference examples — merchants from this same dataset, already categorized. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.
 
 INPUT rows:
 NORTHWIND HARDWARE
@@ -100,7 +100,7 @@ NORTHWIND HARDWARE
 CORRECT OUTPUT rows (3 columns, this is the format your response must use):
 NORTHWIND HARDWARE,Northwind Hardware,HOME_IMPROVEMENT_HARDWARE
 
-Merchants to categorise — merchant_signature,transaction_count:
+Merchants to categorize — merchant_signature,transaction_count:
 ASHGROVE BAKERY,1
 CEDAR POINT PHARMACY,1
 
@@ -218,7 +218,7 @@ Taxonomy — spend_detailed values you may emit, with the primary bucket each be
 
 Emit nothing outside that list. In particular NEVER emit internal_transfer, cash_withdrawal, card_spend, gift, investment, other, debt_repayment, retirement_transfer, education_transfer, health_transfer, trust_transfer, mortgage_transfer, deposit_transfer: those are assigned elsewhere from information you do not have, and emitting one will be rejected.
 
-Reference examples — merchants from this same dataset, already categorised. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.
+Reference examples — merchants from this same dataset, already categorized. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.
 
 INPUT rows:
 NORTHWIND HARDWARE
@@ -226,7 +226,7 @@ NORTHWIND HARDWARE
 CORRECT OUTPUT rows (3 columns, this is the format your response must use):
 NORTHWIND HARDWARE,Northwind Hardware,HOME_IMPROVEMENT_HARDWARE
 
-Merchants to categorise — merchant_signature,transaction_count:
+Merchants to categorize — merchant_signature,transaction_count:
 ASHGROVE BAKERY,1
 CEDAR POINT PHARMACY,1
 
@@ -349,7 +349,7 @@ Taxonomy — spend_detailed values you may emit, with the primary bucket each be
 
 Emit nothing outside that list. In particular NEVER emit internal_transfer, cash_withdrawal, card_spend, gift, investment, other, debt_repayment, retirement_transfer, education_transfer, health_transfer, trust_transfer, mortgage_transfer, deposit_transfer: those are assigned elsewhere from information you do not have, and emitting one will be rejected.
 
-Reference examples — merchants from this same dataset, already categorised. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.
+Reference examples — merchants from this same dataset, already categorized. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.
 
 INPUT rows:
 ASHGROVE BAKERY
@@ -361,7 +361,7 @@ ASHGROVE BAKERY,ashgrove bakery,FOOD_AND_DRINK_COFFEE
 CEDAR POINT PHARMACY,cedar point pharmacy,FOOD_AND_DRINK_COFFEE
 NORTHWIND HARDWARE,Northwind Hardware,HOME_IMPROVEMENT_HARDWARE
 
-Merchants to categorise — merchant_signature,transaction_count:
+Merchants to categorize — merchant_signature,transaction_count:
 DUNMORE BOOKS,1
 ELMFIELD GARAGE,1
 
@@ -479,7 +479,7 @@ Taxonomy — spend_detailed values you may emit, with the primary bucket each be
 
 Emit nothing outside that list. In particular NEVER emit internal_transfer, cash_withdrawal, card_spend, gift, investment, other, debt_repayment, retirement_transfer, education_transfer, health_transfer, trust_transfer, mortgage_transfer, deposit_transfer: those are assigned elsewhere from information you do not have, and emitting one will be rejected.
 
-Reference examples — merchants from this same dataset, already categorised. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.
+Reference examples — merchants from this same dataset, already categorized. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.
 
 INPUT rows:
 ASHGROVE BAKERY
@@ -491,7 +491,7 @@ ASHGROVE BAKERY,ashgrove bakery,FOOD_AND_DRINK_COFFEE
 CEDAR POINT PHARMACY,cedar point pharmacy,FOOD_AND_DRINK_COFFEE
 NORTHWIND HARDWARE,Northwind Hardware,HOME_IMPROVEMENT_HARDWARE
 
-Merchants to categorise — merchant_signature,transaction_count:
+Merchants to categorize — merchant_signature,transaction_count:
 DUNMORE BOOKS,1
 ELMFIELD GARAGE,1
 

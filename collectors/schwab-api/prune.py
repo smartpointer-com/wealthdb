@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Prune debug artefacts and non-complete dumps from the schwab-api bronze
+Prune debug artifacts and non-complete dumps from the schwab-api bronze
 tree.
 
 A run dir holds the JSON load inputs (``account_numbers``,
@@ -34,17 +34,17 @@ from collectorkit import compress, prune
 
 from collector import SPEC
 
-# The terminal artefact of a complete run: the last file `download.py`
+# The terminal artifact of a complete run: the last file `download.py`
 # writes unconditionally (before the optional, load-optional
 # instruments.json). Its presence is the statusless completeness signal.
-TERMINAL_ARTEFACT = "open_orders.json"
+TERMINAL_ARTIFACT = "open_orders.json"
 
 
 def _is_complete(run_dir, meta):
     # run.json status ("in-progress" -> "complete") is authoritative and
     # resolved by status_classification first. The fallback below fires
-    # only for a dump carrying no status: the terminal artefact
-    # open_orders.json. It is a compressible DATA artefact, so the
+    # only for a dump carrying no status: the terminal artifact
+    # open_orders.json. It is a compressible DATA artifact, so the
     # `recompress` sweep may leave it as open_orders.json.zst — resolve
     # the on-disk variant rather than probing the plain name, or a
     # recompressed dump would flip to NON_COMPLETE and get pruned. It is
@@ -53,7 +53,7 @@ def _is_complete(run_dir, meta):
     return prune.status_classification(
         meta, run_dir=run_dir,
         legacy_complete=lambda rd, m: (
-            compress.resolve_variant(rd / TERMINAL_ARTEFACT) is not None))
+            compress.resolve_variant(rd / TERMINAL_ARTIFACT) is not None))
 
 
 CONFIG = prune.spec_config(SPEC, _is_complete)

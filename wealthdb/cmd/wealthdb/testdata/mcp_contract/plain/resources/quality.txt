@@ -129,7 +129,7 @@ Their quality column gives the share of the reinvested income each way of reinve
 On cashflow's projection, quality lists what a row rests on:
 - projected: investment_income, principal_returned and vehicles_income are the income projection's.
 - trailing: the other parts are monthly averages of the look-back.
-- terms: a mortgage's instalments end at its terms' maturity.
+- terms: a mortgage's installments end at its terms' maturity.
 - thin: the look-back holds under 6 months.
 
 On spending view=categories with vs_last_year, quality says what the comparison misses:

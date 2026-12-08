@@ -232,11 +232,11 @@ var reversalWords = map[string]bool{
 
 // cancelReversed pairs each reversal with the sale it cancels: the
 // first sale, in the order given, with the same figures that no
-// reversal has cancelled yet. A key given twice is one booking, so a
+// reversal has canceled yet. A key given twice is one booking, so a
 // sale or a reversal two statements print counts once. It returns the
-// index of the cancelling reversal per cancelled sale's key.
+// index of the canceling reversal per canceled sale's key.
 func cancelReversed(sales, reversals []booking) map[string]int {
-	open := map[string][]string{} // figures → sale keys not yet cancelled
+	open := map[string][]string{} // figures → sale keys not yet canceled
 	seen := map[string]bool{}
 	for _, s := range sales {
 		if !seen[s.key] {

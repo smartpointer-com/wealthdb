@@ -25,7 +25,7 @@ Subcommands:
               wrapper picks; printed at handoff). Pass `--mode none`
               to skip the walk and just seed cookies.
   load        Parse bronze into the silver SQLite database.
-  prune       Delete debug artefacts and non-complete dumps from
+  prune       Delete debug artifacts and non-complete dumps from
               the bronze tree, and aged entries of the /debug cache.
               --dry-run prints the plan first.
   recompress  Convert the pre-compression bronze backlog: replace
@@ -64,7 +64,7 @@ Subcommands:
               wrapper picks; printed at handoff). Pass `--mode none`
               to skip the walk and just seed cookies.
   load        Parse bronze into the silver SQLite database.
-  prune       Delete debug artefacts and non-complete dumps from
+  prune       Delete debug artifacts and non-complete dumps from
               the bronze tree, and aged entries of the /debug cache.
               --dry-run prints the plan first.
   recompress  Convert the pre-compression bronze backlog: replace

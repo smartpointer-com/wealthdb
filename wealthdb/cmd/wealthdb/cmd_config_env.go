@@ -28,7 +28,7 @@ var configEnvBlocks = map[string]func(cfg *config.Config, stdout io.Writer){
 	"containers": containersEnv,
 	"sources":    sourcesEnv,
 	"refresh":    refreshEnv,
-	// collectors reads no config: it is the catalogue.
+	// collectors reads no config: it is the catalog.
 	"collectors": nil,
 }
 
@@ -78,7 +78,7 @@ a host script to eval. The blocks:
 		return errs.Newf(errs.ExitUsage, "config-env: unknown block %q (want %s)", fs.Arg(0), names)
 	}
 	if emit == nil {
-		for _, c := range silver.Catalogue() {
+		for _, c := range silver.Catalog() {
 			fmt.Fprintln(stdout, c.Name)
 		}
 		return nil
@@ -161,7 +161,7 @@ func sourcesEnv(cfg *config.Config, stdout io.Writer) {
 
 // refreshEnv prints, for `wealthdb refresh`, one line per collector whose
 // silver the config reads, the first time the config names it: the
-// collector, the start the catalogue states for it (`login` when it
+// collector, the start the catalog states for it (`login` when it
 // states none) and, for a collector with one silver per linked login,
 // those logins, a blank apart. A source whose kind no collector writes
 // (a file edited by hand) is left out.

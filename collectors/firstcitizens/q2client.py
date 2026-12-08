@@ -323,7 +323,7 @@ def parse_accounts(body: dict) -> list[dict]:
 
 
 def _balances(ext: dict) -> list[dict]:
-    """The up-to-three labelled balances the roster carries (Available /
+    """The up-to-three labeled balances the roster carries (Available /
     Current / …), as `{description, value}` pairs, dropping empty slots."""
     out = []
     for i in (1, 2, 3):

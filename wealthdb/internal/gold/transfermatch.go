@@ -94,7 +94,7 @@ type TransferLeg struct {
 	// debit and one credit pairs nothing — but it cannot check a reference
 	// space it is only shown two rows of, and the cost of a false identity
 	// here is the cost of every false pair: a real spending line deleted,
-	// not merely mislabelled.
+	// not merely mislabeled.
 	Ref string
 
 	// CounterCcy and CounterAmt are the OTHER leg as the source DESCRIBES
@@ -125,7 +125,7 @@ type TransferLeg struct {
 	// only when their signatures agree — the same movement booked out and
 	// back, like a wire returned — or when either leg is a Reversal, marked
 	// so by the words a bank uses for undoing an entry. Signature is the
-	// caller's normalised narrative, and the matcher only ever compares it
+	// caller's normalized narrative, and the matcher only ever compares it
 	// for equality. Without them, a payment out and a transfer in that share
 	// an account and a size would pair and delete each other.
 	Signature string
@@ -214,7 +214,7 @@ type TransferMatchPair struct {
 // It is carried because an audit of the matcher cannot be read without it. A
 // reader checking a pair has always asked one question — do these two legs
 // agree in amount and currency? — and for a reference pair the answer is
-// supposed to be NO. Unlabelled, a correct conversion is indistinguishable on
+// supposed to be NO. Unlabeled, a correct conversion is indistinguishable on
 // the page from the matcher bug such a listing exists to catch.
 type TransferMatchPhase string
 

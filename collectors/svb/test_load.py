@@ -102,7 +102,7 @@ _CANNED = {
             "activity": [], "activity_totals": {},
         }],
     },
-    "Annual 0000000002/2022": {          # recognised, counted, not parsed
+    "Annual 0000000002/2022": {          # recognized, counted, not parsed
         "family": D.FAMILY_ANNUAL_LOAN,
         "accounts": [],
     },
@@ -321,7 +321,7 @@ def test_zero_is_not_a_closure(tmp_path, monkeypatch):
 def test_every_row_names_where_it_came_from(tmp_path, monkeypatch):
     """A row carries either its statement's sha256 or the marker of the one
     other source allowed to supply a value — the performance workbook. Nothing
-    is synthesised from thin air; telling the two apart at row level is covered
+    is synthesized from thin air; telling the two apart at row level is covered
     by test_derived_marks_fill_the_archive_gaps."""
     conn = _build(tmp_path, monkeypatch)
     shas = {r[0] for r in conn.execute(
@@ -331,7 +331,7 @@ def test_every_row_names_where_it_came_from(tmp_path, monkeypatch):
     assert all(len(s) == 64 for s in shas)
 
 
-def test_masters_synthesised_neutral(tmp_path, monkeypatch):
+def test_masters_synthesized_neutral(tmp_path, monkeypatch):
     conn = _build(tmp_path, monkeypatch)
     accts = dict(conn.execute(
         "SELECT account_external_id, portfolio_external_id FROM accounts"))
@@ -833,7 +833,7 @@ def _build_statements(tmp_path, monkeypatch, canned):
 
 def test_a_corrected_booking_leaves_only_the_fill_booked_again(
         tmp_path, monkeypatch):
-    # Booked, cancelled and booked again on one statement: the account
+    # Booked, canceled and booked again on one statement: the account
     # bought once, so silver holds one purchase, which the holdings prove.
     got = _build_statements(tmp_path, monkeypatch, {"SVM-000000/2099-01": _statement(
         "01", {"AAAA": 10.0}, [
@@ -843,9 +843,9 @@ def test_a_corrected_booking_leaves_only_the_fill_booked_again(
     assert got == [("2099-01-05", "BUY", 10.0, -1004.0, "AAAA")]
 
 
-def test_a_booking_cancelled_a_statement_later_is_left_out_too(
+def test_a_booking_canceled_a_statement_later_is_left_out_too(
         tmp_path, monkeypatch, caplog):
-    # Sold in February, cancelled and sold again on March's statement, whose
+    # Sold in February, canceled and sold again on March's statement, whose
     # holdings no longer carry the security.
     import logging
 
@@ -862,7 +862,7 @@ def test_a_booking_cancelled_a_statement_later_is_left_out_too(
         got = _build_statements(tmp_path, monkeypatch, canned)
     assert got == [("2099-01-05", "BUY", 10.0, -1000.0, "AAAA"),
                    ("2099-02-10", "SELL", -10.0, 1200.0, "AAAA")]
-    assert any("cancelled trades: 1 booking(s) left out" in r.message
+    assert any("canceled trades: 1 booking(s) left out" in r.message
                for r in caplog.records)
     assert any("instrument links by quantity: 2 row(s) linked, 0 not"
                in r.message for r in caplog.records)
@@ -876,7 +876,7 @@ def test_a_cancellation_whose_booking_is_not_in_the_archive_is_kept(
         got = _build_statements(tmp_path, monkeypatch, {
             "SVM-000000/2099-01": _statement("01", {}, [
                 _trade("2099-01-05", "CANCELLED SELL", 10.0, -1200.0, 0),
-                # A booking the other way is not the one cancelled.
+                # A booking the other way is not the one canceled.
                 _trade("2099-01-06", "YOU BOUGHT", 10.0, -1200.0, 1),
                 _trade("2099-01-07", "YOU SOLD", -10.0, 1200.0, 2)])})
     assert [kind for _, kind, *_ in got] == ["ADJUSTMENT", "BUY", "SELL"]
@@ -963,7 +963,7 @@ def test_a_verbless_other_activity_row_reverses_the_booking_of_its_date(
         got = _book(tmp_path, monkeypatch, canned)
     assert got == [("2099-03-10", "TAX", -37.0, "NON-RESIDENT TAX")]
     # Explained, so not reported as a row with no verb.
-    assert not any("no recognised transaction verb" in r.message
+    assert not any("no recognized transaction verb" in r.message
                    for r in caplog.records)
 
 
@@ -1019,7 +1019,7 @@ def test_undated_and_verbless_rows_are_not_booked(tmp_path, monkeypatch, caplog)
         ])
     assert conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 0
     # The verbless dated row is reported by statement name rather than guessed at.
-    assert any("no recognised transaction verb" in r.message
+    assert any("no recognized transaction verb" in r.message
                for r in caplog.records)
 
 
@@ -1139,7 +1139,7 @@ def test_a_loans_row_is_dated_the_morning_after_its_statement(
         tmp_path, monkeypatch):
     # The statement's balance is the end of its date, after that day's
     # payments; gold's mortgage split reads a loan's row as the balance
-    # before the day's instalments, so the loan's row is the next day's.
+    # before the day's installments, so the loan's row is the next day's.
     deposit, mortgage = _loan_and_ledger(tmp_path, monkeypatch, [])
     (loan_day,) = mortgage.execute(
         "SELECT date(as_of_date, 'unixepoch') FROM "

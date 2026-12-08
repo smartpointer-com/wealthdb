@@ -210,7 +210,7 @@ class BronzeTest(unittest.TestCase):
                          '{"a":2,"b":1}')
 
     def test_canonical_json_default_str(self):
-        # Decimal / date serialise via default=str rather than raising.
+        # Decimal / date serialize via default=str rather than raising.
         from decimal import Decimal
         from datetime import date
         self.assertEqual(
@@ -230,7 +230,7 @@ class BronzeTest(unittest.TestCase):
             # small chunk size yields the same digest
             self.assertEqual(bronze.sha256_file(p, chunk_size=7)[0], digest)
 
-    def test_sha256_file_memoises_by_identity(self):
+    def test_sha256_file_memoizes_by_identity(self):
         import hashlib as _h
         from unittest import mock
         # Distinct mtimes (also distinct at second resolution, so the test
@@ -677,7 +677,7 @@ class DefaultDataRootTest(unittest.TestCase):
     def test_falls_back_to_local_share_when_unset(self):
         self.assertEqual(self._resolve(None), Path.home() / ".local" / "share" / "wealthdb")
 
-    def test_honours_xdg_data_home(self):
+    def test_honors_xdg_data_home(self):
         self.assertEqual(self._resolve("/custom/xdg"), Path("/custom/xdg") / "wealthdb")
 
 
@@ -700,7 +700,7 @@ class ParseTest(unittest.TestCase):
                     "2026/01/01", "2026-13-99"):
             self.assertIsNone(parse.iso_date_to_epoch(bad), bad)
 
-    def test_iso_timestamp_to_epoch_honours_the_offset(self):
+    def test_iso_timestamp_to_epoch_honors_the_offset(self):
         noon = 1704112496  # 2024-01-01T12:34:56Z
         for inp in ("2024-01-01T12:34:56+00:00", "2024-01-01T13:34:56+01:00",
                     "2024-01-01T13:34:56.000+01:00", "2024-01-01T12:34:56Z",

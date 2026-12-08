@@ -1286,7 +1286,7 @@ func TestADividendReversalIsNoOffsetLeg(t *testing.T) {
 func TestAWithdrawnConfirmationNamesTheSecurityAndNothingElse(t *testing.T) {
 	const corrected = "mt566:0000KE0000013"
 	paid := dividendConfirmation("0000KE0000011", divAcctID, "CHF850,", "CHF1000,", "CHF150,", divDay)
-	cancelled := confirmationAs(t, paid, "0000KE0000012", "", "CANC", "0000KE0000011")
+	canceled := confirmationAs(t, paid, "0000KE0000012", "", "CANC", "0000KE0000011")
 	// A cancellation need not repeat every figure of what it withdraws.
 	bare := confirmationAs(t, dividendConfirmation("0000KE0000011", divAcctID, "CHF850,", "", "", divDay),
 		"0000KE0000012", "", "CANC", "0000KE0000011")
@@ -1294,9 +1294,9 @@ func TestAWithdrawnConfirmationNamesTheSecurityAndNothingElse(t *testing.T) {
 		name, cancellation string
 		corrected          bool
 	}{
-		{"withdrawn", cancelled, false},
+		{"withdrawn", canceled, false},
 		{"withdrawn by a cancellation stating no gross", bare, false},
-		{"withdrawn and corrected", cancelled, true},
+		{"withdrawn and corrected", canceled, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := newDividendSilver(t)

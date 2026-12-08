@@ -145,7 +145,7 @@ func swiftExchange(value string) *caExchange {
 
 // swiftUnits reads a `:QUAL//UNIT/[N]quantity` value: a number of units,
 // negative after the N (parseSwiftSigned). A face amount (FAMT) or an
-// amortised value is no number of shares.
+// amortized value is no number of shares.
 func swiftUnits(value string) *canonical.Decimal {
 	_, rest, _ := strings.Cut(value, "//")
 	kind, figure, found := strings.Cut(rest, "/")

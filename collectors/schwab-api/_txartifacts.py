@@ -1,8 +1,8 @@
-"""Shared resolution of per-run `transactions_*.json` bronze artefacts.
+"""Shared resolution of per-run `transactions_*.json` bronze artifacts.
 
 Both the downloader (symbol harvesting for the default instrument lookup) and the
 silver loader need the same enumeration of numbered transactions
-artefacts in a run dir, resolving compressed variants. Extracting it here
+artifacts in a run dir, resolving compressed variants. Extracting it here
 keeps the two entry points byte-identical and avoids a download<->load
 import cycle (this module depends only on `collectorkit.compress`).
 """
@@ -14,14 +14,14 @@ from pathlib import Path
 
 from collectorkit import compress
 
-# Logical name of a numbered transactions artefact — matched after any
+# Logical name of a numbered transactions artifact — matched after any
 # compression suffix (.zst/.gz) is stripped, so the .json.zst form
 # download writes resolves alongside the plain .json.
 TRANSACTIONS_FILE_RE = re.compile(r"^transactions_.*\.json$")
 
 
 def transaction_files(run_dir: Path) -> list[Path]:
-    """On-disk `transactions_*.json` artefacts in a run dir, resolving
+    """On-disk `transactions_*.json` artifacts in a run dir, resolving
     compressed variants.
 
     download / recompress may write each numbered transactions file as

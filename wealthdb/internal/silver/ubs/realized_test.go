@@ -24,7 +24,7 @@ const (
 	rlYear = int64(1893456000)
 )
 
-// newRealizedWeb is a web silver with the documents catalogue, the
+// newRealizedWeb is a web silver with the documents catalog, the
 // statements' transaction lists and the portfolio export.
 func newRealizedWeb(t *testing.T) *webReader {
 	t.Helper()

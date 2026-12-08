@@ -53,7 +53,7 @@ def default_data_root() -> Path:
     --data-dir / --bronze-dir / --silver-db flag is given: the XDG data dir
     ($XDG_DATA_HOME/wealthdb, falling back to ~/.local/share/wealthdb per
     the XDG Base Directory spec). The wrappers normally pass an explicit
-    path (which also honours WEALTHDB_DATA_ROOT); this is the bare
+    path (which also honors WEALTHDB_DATA_ROOT); this is the bare
     fallback for direct script invocation. Append the collector name,
     e.g. ``cli.default_data_root() / "schwab-api"``.
     """
@@ -332,7 +332,7 @@ def resolve_lookback(args: argparse.Namespace, *,
 
     ``min_days`` is the collector's declared ``min_lookback_days``: a
     shorter window starts that many days back instead. ``--lookback`` names
-    the least a run covers, so a wider window still honours it.
+    the least a run covers, so a wider window still honors it.
     """
     today = _today_utc()
     if args.lookback is None:
@@ -348,7 +348,7 @@ def resolve_lookback(args: argparse.Namespace, *,
 
 def _add_full_download_lookback_arg(parser: argparse.ArgumentParser) -> None:
     """``--lookback`` on a collector that always fetches its full
-    history and structurally cannot honour a narrower window.
+    history and structurally cannot honor a narrower window.
 
     A fleet orchestrator forwards ``--lookback`` to every collector's
     ``download``; the ones that can bound their fetch get

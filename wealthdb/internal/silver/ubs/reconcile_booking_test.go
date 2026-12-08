@@ -467,7 +467,7 @@ func TestStatementCopyKeepsACrossEraReversalApart(t *testing.T) {
 // signed correctly by the projection and then flipped straight back. Both
 // now ask webReversal, and this test fails if either stops.
 //
-// A cancelled withdrawal is money coming BACK, so the emitted amount is
+// A canceled withdrawal is money coming BACK, so the emitted amount is
 // positive while the kind stays the base kind — that is what lets the pair
 // net to zero when summed. Every value is synthetic.
 func TestStatementReversalKeepsItsSignEndToEnd(t *testing.T) {
@@ -499,7 +499,7 @@ func TestStatementReversalKeepsItsSignEndToEnd(t *testing.T) {
 		t.Errorf("booking NetAmount = %s, want negative (money out)", booking.NetAmount)
 	}
 	if !cancellation.NetAmount.IsPositive() {
-		t.Errorf("cancellation NetAmount = %s, want positive — a cancelled withdrawal is money coming back, "+
+		t.Errorf("cancellation NetAmount = %s, want positive — a canceled withdrawal is money coming back, "+
 			"and forcing it back to the kind's direction makes it a second copy of the booking it cancels",
 			cancellation.NetAmount)
 	}

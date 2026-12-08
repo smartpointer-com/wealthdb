@@ -83,7 +83,7 @@ except the login sequence itself):
   credit limit and available credit, pay-over-time balance, due date,
   minimum payment, a rewards points *balance* — is read as displayed.
   Reading a card reads a liability; nothing here may submit, schedule,
-  enrol, or change anything.
+  enroll, or change anything.
 - **Statements and documents:** the `view: "STATEMENTS"` listing, the
   statement PDF fetch
   `GET /api/servicing/v1/documents/statements/<token>`, the year-end
@@ -107,24 +107,24 @@ unless it is named in the login list above.
 Forbidden — do not navigate to, click, or scrape:
 
 - **Anything that moves money** — card payments one-off or scheduled,
-  autopay enrolment or changes, Send & Split, bank-account linking or
+  autopay enrollment or changes, Send & Split, bank-account linking or
   verification, balance transfers, cash advances, and any "Pay",
   "Transfer", "Send", "Schedule", "Confirm" control.
 - **Membership Rewards redemption** in every form — redeeming for travel,
   statement credits, gift cards, merchandise, or checkout with points;
-  transferring points to a partner programme. The points *balance* is a
+  transferring points to a partner program. The points *balance* is a
   read; spending it is not.
-- **Offers and enrolment** — Amex Offers ("Add to Card"), promotions,
-  benefit or credit enrolment, subscription and membership sign-ups.
+- **Offers and enrollment** — Amex Offers ("Add to Card"), promotions,
+  benefit or credit enrollment, subscription and membership sign-ups.
 - **Plan It / pay-over-time** — creating, previewing-then-accepting, or
-  cancelling a plan; opting a charge into any instalment or
+  canceling a plan; opting a charge into any installment or
   pay-over-time product.
 - **Travel and booking surfaces** — Amex Travel, Fine Hotels + Resorts,
   trip booking, ticketing, and any reservation flow.
 - **Account lifecycle & card management** — applying for or closing an
-  account, replacing / freezing / unfreezing / cancelling a card,
+  account, replacing / freezing / unfreezing / canceling a card,
   activating a card, PIN changes, adding or removing supplementary or
-  authorized-user cards, credit-limit requests, digital-wallet enrolment,
+  authorized-user cards, credit-limit requests, digital-wallet enrollment,
   travel notices.
 - **Disputes** — disputing or "reporting a problem with" a charge, and
   anything that opens a case.
@@ -136,7 +136,7 @@ Forbidden — do not navigate to, click, or scrape:
 - **The message center** — composing or sending anything.
 - **Any other product the same login may expose** — deposit / savings
   accounts, personal or business loans, business and corporate card
-  programmes, expense-management surfaces, and any investment or trust
+  programs, expense-management surfaces, and any investment or trust
   console. This collector observes the credit and charge cards only.
 - Any "confirm" / "submit" / "send" / "save" control outside the sign-in
   + 2FA forms themselves.
@@ -209,7 +209,7 @@ The debug tree (`~/.cache/wealthdb/debug/amex/`) holds `explore`'s full
 response bodies, DOM snapshots and downloaded statements. It also holds the
 sign-in diagnostics `download` and `vnc-login` write under `--debug`. The
 captures are redacted as described in
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 Everything else in the tree is real account data. Treat the dir as
 sensitive, and never commit anything derived from it without stripping
 identifiers first.

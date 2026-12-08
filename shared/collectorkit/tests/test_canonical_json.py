@@ -54,12 +54,12 @@ def test_ascii_flag_escapes_non_ascii(obj, escaped, literal):
 
 
 @pytest.mark.parametrize("ascii", [False, True])
-def test_non_json_scalars_serialise_as_their_string(ascii):
+def test_non_json_scalars_serialize_as_their_string(ascii):
     obj = {"mix": [Decimal("0"), Decimal("12345.6789"), date(2026, 7, 12),
                    datetime(2026, 7, 12, 13, 45, 30), None]}
     assert silver.canonical_json(obj, ascii=ascii) == (
         '{"mix":["0","12345.6789","2026-07-12","2026-07-12 13:45:30",null]}')
 
 
-def test_bronze_serialises_with_the_same_function():
+def test_bronze_serializes_with_the_same_function():
     assert bronze.canonical_json is silver.canonical_json

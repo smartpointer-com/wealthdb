@@ -13,7 +13,7 @@ import (
 //
 // A CATEGORICAL vocabulary (a card issuer's) files every row, so a value the
 // map does not hold is unreviewed DRIFT: counted, never guessed into a
-// neighbour, and the row falls through to the model tier. A BOOKING-TYPE
+// neighbor, and the row falls through to the model tier. A BOOKING-TYPE
 // vocabulary (a bank's) mostly names a rail, so an unmapped value is the
 // normal case and is not counted. A translation may be a delta where the
 // provider's word names the movement rather than a merchant — cash out of an
@@ -173,7 +173,7 @@ func providerCategoryKey(s string) string {
 //	                      rail
 //
 // Separating the last two keeps the unmapped counter meaningful:
-// without it every uncategorised row from every non-card source, and
+// without it every uncategorized row from every non-card source, and
 // every payment order at a bank, would inflate a number that is
 // supposed to mean "the issuer said something this build does not
 // understand".

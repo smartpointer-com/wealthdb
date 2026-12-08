@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: the demo root a checkout builds into. WEALTHDB_DEMO_ROOT
+# Behavior test: the demo root a checkout builds into. WEALTHDB_DEMO_ROOT
 # wins; unset, the checkout's .demo-root names it, else ~/wealthdb-demo;
 # a variable or a .demo-root that names no directory stops make. The
 # demo's containers take their name from the root. The Makefile runs

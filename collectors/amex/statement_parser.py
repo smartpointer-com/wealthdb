@@ -131,7 +131,7 @@ _HEADING_RE = re.compile(r"^\s*([A-Za-z][A-Za-z /]*[A-Za-z])\s*$")
 # bare whenever a per-card-member breakdown stands where its total would. So
 # the bare word is the SUMMARY's and the titled one is the section's, and
 # dropping the title is what lets the detail heading correct a section the
-# summary already set. Without it a statement that itemises its credits stamps
+# summary already set. Without it a statement that itemizes its credits stamps
 # every payment below as a credit — invisible to the reconciliation, because
 # payments and credits share one summary figure.
 _COLUMN_TITLE_RE = re.compile(r"\s+Amount$", re.IGNORECASE)
@@ -215,7 +215,7 @@ def _summary(text: str) -> dict:
     that appears followed by an amount before the summary does, since the
     first `<label> <amount>` in the document wins.
     """
-    found = statement.labelled_amounts(_norm(text), CARD_SUMMARY_LABELS,
+    found = statement.labeled_amounts(_norm(text), CARD_SUMMARY_LABELS,
                                        _SUMMARY_AMOUNT)
     return {name: None if raw is None else _dec(raw)
             for name, raw in found.items()}

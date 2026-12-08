@@ -177,7 +177,7 @@ CREATE TABLE card_accounts (
     balance                  REAL,
     available                REAL,               -- remaining spending power
     credit_limit             REAL,
-    -- Authorised-but-unposted activity, from the roster: each card's
+    -- Authorized-but-unposted activity, from the roster: each card's
     -- `balanceIncludingReserved` less its `balance`. NOT summed from
     -- the ledger's RESERVED rows — those carry no id and cannot be
     -- stored individually (see card_transactions). This is the whole
@@ -360,7 +360,7 @@ CREATE TABLE advices (
     stamp_duty              REAL,
     -- The cash the booking takes from the account: a contract note's
     -- debit, a call's total payable (the called amount plus any
-    -- equalisation interest).
+    -- equalization interest).
     settlement_amount       REAL,
     settlement_currency_iso TEXT,
     -- The conversion rate a contract note states, with its pair as

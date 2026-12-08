@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: the debug/trace cache defaults follow the XDG Base
+# Behavior test: the debug/trace cache defaults follow the XDG Base
 # Directory spec — ${XDG_CACHE_HOME:-~/.cache}/wealthdb/debug/<name> —
 # namespaced under wealthdb/ like the startupCache, and resolved
 # identically by the docker wrappers (wrapper-lib) and the host-venv
@@ -43,7 +43,7 @@ export XDG_CACHE_HOME="$TMP/xdgcache"
 want="$TMP/xdgcache/wealthdb/debug/testcol"
 
 if [[ "$(resolve_debug wrapper)" == "$want" ]]; then
-    ok "wrapper-lib honours \$XDG_CACHE_HOME"
+    ok "wrapper-lib honors \$XDG_CACHE_HOME"
 else
     bad "wrapper-lib: got $(resolve_debug wrapper), want $want"
 fi

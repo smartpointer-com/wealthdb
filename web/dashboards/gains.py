@@ -244,7 +244,7 @@ def gains_cards(f):
         "  FROM e\n WHERE unrealized_end IS NOT NULL AND cost_basis > 0"
         "\n ORDER BY silver_source_id, account_external_id, instrument_key",
         # The second dimension splits the dots into one series, and
-        # so one colour, per asset class.
+        # so one color, per asset class.
         {"graph.dimensions": ["unrealized_pct", "asset_class"],
          "graph.metrics": ["unrealized"],
          "scatter.bubble": "value", **tooltip_viz("symbol", "name", "account"),

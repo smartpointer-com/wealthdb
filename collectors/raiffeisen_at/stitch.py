@@ -213,9 +213,9 @@ def _connection(cand: Candidate, new_days: list[date],
     connects, 'island' when it touches nothing, else the problem."""
     anchored = False
     for first, last in day_ranges(new_days):
-        for boundary, neighbour in ((first - _DAY, first - _DAY),
+        for boundary, neighbor in ((first - _DAY, first - _DAY),
                                     (last, last + _DAY)):
-            owner = owner_of.get(neighbour)
+            owner = owner_of.get(neighbor)
             if owner is None:
                 continue
             mine, theirs = cand.closing(boundary), sources[owner].closing(boundary)

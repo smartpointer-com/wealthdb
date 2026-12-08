@@ -543,7 +543,7 @@ def click_next_page(page, pagination_id: str) -> bool:
 def _current_page_num(page) -> int | None:
     """Page number from the `<a aria-current="page"
     id="pagination-N-link">` marker, or None when no pagination (or an
-    unrecognised id scheme) is rendered. Attribute reads only — the
+    unrecognized id scheme) is rendered. Attribute reads only — the
     marker can be display-hidden inside the Stencil wrapper."""
     current = page.locator(
         'a[aria-current="page"][id^="pagination-"]'
@@ -794,7 +794,7 @@ def download_one(page, row: dict, target_dir: Path) -> list[dict]:
 
         sha256, size = bronze.sha256_file(target)
         # A download button's label can disagree with the file it
-        # serves: a row labelled "PDF" can serve a CSV. Trust the
+        # serves: a row labeled "PDF" can serve a CSV. Trust the
         # actual file extension over the label, so the manifest
         # matches what the loader reads.
         actual_ext = target.suffix.lstrip(".").lower()
@@ -990,7 +990,7 @@ def _export_tx_history(page, account_suffix: str, out_dir: Path) -> list[dict]:
         # `change` reaches Stencil's <sdps-list-item-selectable>
         # host handler the same way a real click would — and
         # works even when the radio is scrolled out of view (the
-        # case for the lower options under list-virtualisation).
+        # case for the lower options under list-virtualization).
         ok = page.evaluate(
             """(rid) => {
                 const el = document.getElementById(rid);
@@ -1105,7 +1105,7 @@ def _recover_tx_page(page, reapply) -> bool:
 
 def _scroll_tx_table(page) -> None:
     """Scroll the tx-history table's scrollable parent to the
-    bottom repeatedly to force virtualised rows into the DOM.
+    bottom repeatedly to force virtualized rows into the DOM.
     Stops when the table's scrollHeight stops growing.
     """
     last_height = -1
@@ -1170,7 +1170,7 @@ def _scrape_more_details(page, account_suffix: str,
                          reapply=None,
                          screenshot_dir: Path | None = None) -> list[dict]:
     """Walk every pagination page of the tx-history table,
-    scroll-load all virtualised rows, click each row's "More"
+    scroll-load all virtualized rows, click each row's "More"
     link, capture the per-row detail modal contents.
 
     Returns a list of `{row_key, row_cells, fields, raw_text}`
@@ -1400,7 +1400,7 @@ def capture_transactions(page, account: dict, dest_dir: Path,
     reclaimed by `prune`).
 
     When `with_more_detail=True`, additionally walks every
-    pagination page, scrolls the virtualised table to force-load
+    pagination page, scrolls the virtualized table to force-load
     each row, clicks the row's "More" link if present, and
     captures the per-row detail modal contents (Settle Date,
     CUSIP, Principal, Commission, Industry Fee, etc.) into a
@@ -1442,7 +1442,7 @@ def capture_transactions(page, account: dict, dest_dir: Path,
 
     # Drive the "Export Transactions Data" modal — Schwab hands
     # back CSV + JSON + XML of the full filtered set, side-stepping
-    # the table's row-virtualisation. CSV/JSON/XML all carry the
+    # the table's row-virtualization. CSV/JSON/XML all carry the
     # full row set; JSON/XML add `AcctgRuleCd`. None carry the
     # per-row "More" modal extras (Settle Date / CUSIP /
     # Principal / Commission / Industry Fee) — those come from
@@ -1569,7 +1569,7 @@ def run_transactions(page, accounts: list[dict], dest_dir: Path,
 
 @contextlib.contextmanager
 def _open_run_dir(dest_root: Path, run_ts: str, *, dry_run: bool):
-    """Yield the directory the walk persists its bronze artefacts into.
+    """Yield the directory the walk persists its bronze artifacts into.
 
     Real run:  ``<dest_root>/<run_ts>/`` — created under the caller's
     bronze root and left in place for `load` / `prune`.

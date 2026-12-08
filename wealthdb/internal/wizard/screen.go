@@ -7,16 +7,16 @@ import (
 	"unicode/utf8"
 )
 
-// Palette colours the kinds of text the setup prints, so that a title,
+// Palette colors the kinds of text the setup prints, so that a title,
 // a help line, an option, a command to run and a question each read as
 // what they are. The zero value leaves text as it is: a pipe, a test, a
-// terminal that sets NO_COLOR or cannot do colours.
+// terminal that sets NO_COLOR or cannot do colors.
 type Palette struct{ on bool }
 
-// Colors is the palette that colours when on.
+// Colors is the palette that colors when on.
 func Colors(on bool) Palette { return Palette{on: on} }
 
-// paint wraps each line of s in the SGR code, so that no colour runs
+// paint wraps each line of s in the SGR code, so that no color runs
 // across a line break.
 func (p Palette) paint(code, s string) string {
 	if !p.on || s == "" {

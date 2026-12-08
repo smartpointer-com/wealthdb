@@ -1,4 +1,4 @@
-# Python, test, editor and OS artefacts are ignored by the root
+# Python, test, editor and OS artifacts are ignored by the root
 # .gitignore. This file adds what this collector must never commit.
 
 # Silver DB (SQLite) — lives under the host data tree, never in the repo.
@@ -9,7 +9,7 @@
 *.sqlite
 *.duckdb
 
-# The REAL hand-maintained CSVs are the most sensitive artefact this
+# The REAL hand-maintained CSVs are the most sensitive artifact this
 # collector touches — they name real properties, private companies, CLA
 # counterparties, ownership stakes, and exact valuations/amounts. They live
 # OUTSIDE the repo under $XDG_DATA_HOME/wealthdb/manual/. Block any stray in-tree drop:

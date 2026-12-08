@@ -2,7 +2,7 @@
 # Host-side wrapper around `docker run` for the firstcitizens container.
 # Mounts ~/.secrets/ (RW; persistent Camoufox profile + env file + session
 # state), the bronze tree (RW), and a /debug dir for explore/login
-# artefacts. Single-writer: the session cookie + 2FA prompts can't tolerate
+# artifacts. Single-writer: the session cookie + 2FA prompts can't tolerate
 # concurrent invocations, and the safety guard refuses to evict a container
 # hosting a live VNC session.
 #

@@ -4,7 +4,7 @@ The harness issues no navigation and no clicks of its own, so there is no
 route policy to pin here. What is worth pinning is what this collector
 decides about what reaches disk: that the contract number is masked in the
 DOM captures, the host test that selects which frames are captured, and
-the CLI defaults that keep artefacts out of bronze. The shared recording
+the CLI defaults that keep artifacts out of bronze. The shared recording
 machinery (collectorkit.explore) is tested in collectorkit.
 """
 from __future__ import annotations
@@ -21,12 +21,12 @@ from collectorkit import explore as kit
 
 
 # --------------------------------------------------------------------
-# Redaction — the contract number must not reach an artefact
+# Redaction — the contract number must not reach an artifact
 # --------------------------------------------------------------------
 
 # collectorkit's SecretRedactorTest owns the redactor's contract — every
 # wire spelling, longest-secret-first, the falsy identity. What belongs
-# here is only that this collector's own artefacts route through it.
+# here is only that this collector's own artifacts route through it.
 
 
 # --------------------------------------------------------------------
@@ -88,7 +88,7 @@ def test_env_file_falls_back_to_the_bank_level_file(monkeypatch, tmp_path):
 # CLI defaults
 # --------------------------------------------------------------------
 
-def test_artefacts_default_to_the_debug_mount_not_bronze():
+def test_artifacts_default_to_the_debug_mount_not_bronze():
     args = explore.parse_args([])
     assert args.debug_dir is None          # resolved to a stamped /debug subdir
     assert kit.DEFAULT_DEBUG_ROOT == Path("/debug")
@@ -184,7 +184,7 @@ def test_not_authenticated_when_the_context_is_dead():
 def test_dom_capture_redacts_the_contract_number(tmp_path):
     # The contract number rides in the post-auth URL as well as in the
     # login form, so a DOM capture would otherwise carry the one value
-    # every other artefact masks.
+    # every other artifact masks.
     contract = "987-654-321"
     redact = debugcap.secret_redactor(contract)
 

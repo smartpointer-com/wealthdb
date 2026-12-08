@@ -142,7 +142,7 @@ def _export_movement_fingerprint(row: dict) -> str:
     under. The bank restates a security's name on rows it has already
     exported (a company renamed, a share class retitled), so the same
     movement can come back under a different Description1; this is what
-    still recognises it."""
+    still recognizes it."""
     return "|".join((
         row["booking_date_raw"], row["value_date_raw"],
         row["debit_raw"], row["credit_raw"],

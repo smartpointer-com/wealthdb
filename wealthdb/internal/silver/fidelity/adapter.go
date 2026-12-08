@@ -16,7 +16,7 @@
 //     sources.
 //
 //   - Portfolios. Fidelity's selector groups accounts under
-//     labelled sections; silver promotes the label as
+//     labeled sections; silver promotes the label as
 //     portfolio_external_id and a kind classifier ('529' /
 //     'trust_managed' / 'daf' / 'other'). The adapter emits one
 //     PortfolioChange per silver portfolio so `wealthdb holdings

@@ -17,7 +17,7 @@
 //     aggregates.
 //
 //   - CASH BALANCES, not positions or instruments — cash is not an instrument.
-//     They land in gold's cash_balances table (report_cash synthesises a
+//     They land in gold's cash_balances table (report_cash synthesizes a
 //     read-time cash position from them, so they still surface in holdings):
 //     a CLOSING balance for every day the balance moved, valued at that day's
 //     end-of-day running balance from the transaction ledger (the exact cash
@@ -144,10 +144,10 @@ func providerCategory(class string) *string {
 
 // txKind maps a First Citizens deposit transaction to a canonical TxKind.
 // Unlike chase there is no OFX TRNTYPE in silver (the coarse silver `kind` is
-// only DEBIT/CREDIT from `isDebit`), so interest and fees are recognised from
+// only DEBIT/CREDIT from `isDebit`), so interest and fees are recognized from
 // the description text; everything else is a deposit or withdrawal by the
 // (canonical) sign of the amount, which is the faithful classification for a
-// deposit account with no richer categorisation.
+// deposit account with no richer categorization.
 //
 // A fee is a service charge, or FEE or FEES as a word of its own. A longer
 // word that only starts with the letters (a payee's name) names no fee.

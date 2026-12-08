@@ -251,6 +251,8 @@ func TestDeclarationLeaves(t *testing.T) {
 		// states nothing.
 		`"sector":{"technology":33.3,"health_care":33.3,"financials":33.3,"energy":0}`: "0.333000 - - - technology -\n" +
 			"0.333000 - - - health_care -\n0.333000 - - - financials -\n0.001000 - - - unknown -\n",
+		// A sector's former spelling reads as the sector.
+		`"sector":{"securitised":100}`: "1.000000 - - - securitized -\n",
 		// What they take beyond it too, as a negative part.
 		`"country":{"US":60.2,"unknown":40.1}`: "0.602000 - US - - -\n0.398000 - unknown - - -\n",
 		`"country":{"US":50.2,"CA":50.1}`:      "0.502000 - US - - -\n0.501000 - CA - - -\n-0.003000 - unknown - - -\n",

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import card_parsers  # local module
 from collectorkit import bronze
-from load_rows import _NEWER_DUMP_LOADED, _read_artefact_json, _written_by_a_newer_dump
+from load_rows import _NEWER_DUMP_LOADED, _read_artifact_json, _written_by_a_newer_dump
 
 log = logging.getLogger("ubs-web.load")
 
@@ -84,8 +84,8 @@ def _warn_orphan_card_rows(conn: sqlite3.Connection) -> None:
 
 
 def _read_card_json(path: Path) -> dict:
-    """Read one bronze card artefact; an unreadable one reads as empty."""
-    payload = _read_artefact_json(path, "card")
+    """Read one bronze card artifact; an unreadable one reads as empty."""
+    payload = _read_artifact_json(path, "card")
     return {} if payload is None else payload
 
 

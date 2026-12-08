@@ -14,19 +14,19 @@ import (
 
 // The run report.
 //
-// A categorisation run's own numbers — counterparties asked, rows rejected,
+// A categorization run's own numbers — counterparties asked, rows rejected,
 // verdicts stored — say whether the model behaved. They say nothing
 // about whether the PICTURE is right, and that is the question actually
 // being asked. Those counters, and the stratified sample of what is
-// still uncategorised, print per family.
+// still uncategorized, print per family.
 //
 // The four canaries below do not. They read the SPENDING population, so
 // they are collected once and printed with the spending family; an
 // income run prints its own counters and nothing here. Each is aimed at
 // a way the picture can be quietly wrong:
 //
-//   - the per-source categorisation rate says whether one source is
-//     falling behind the others, which is usually a normalisation or
+//   - the per-source categorization rate says whether one source is
+//     falling behind the others, which is usually a normalization or
 //     an adapter problem rather than a model one;
 //   - provider-map misses say a card issuer's categorical vocabulary
 //     has moved and the map in internal/spending has not. A bank's
@@ -59,11 +59,11 @@ const canaryListLimit = 10
 // surface and therefore worth more lines than the others.
 const pairListLimit = 20
 
-// sourceRate is one source's share of categorised spending rows.
+// sourceRate is one source's share of categorized spending rows.
 type sourceRate struct {
 	Source      string
 	Total       int
-	Categorised int
+	Categorized int
 }
 
 // providerMiss is one value a source with a categorical provider
@@ -159,12 +159,12 @@ func splitPairsBySpending(pairs []spending.Pair) (listed []spending.Pair, outsid
 // population has a category at all. The resolved category comes from
 // spend_txn_categories(), the lattice's one definition (SPENDING.md
 // §3), so the rate counts exactly what a report would call
-// categorised — whichever scope answered.
+// categorized — whichever scope answered.
 func collectSourceRates(ctx context.Context, db *sql.DB) ([]sourceRate, error) {
 	rows, err := db.QueryContext(ctx, `
 SELECT p.silver_source_id,
        COUNT(*)                 AS total,
-       COUNT(c.spend_detailed)  AS categorised
+       COUNT(c.spend_detailed)  AS categorized
   FROM spend_enrichment_population(?, ?) p
   LEFT JOIN spend_txn_categories() c
     ON c.silver_source_id        = p.silver_source_id
@@ -172,14 +172,14 @@ SELECT p.silver_source_id,
  GROUP BY p.silver_source_id
  ORDER BY p.silver_source_id`, int64(0), gold.MaxEpoch)
 	if err != nil {
-		return nil, fmt.Errorf("categorize: read categorisation rates: %w", err)
+		return nil, fmt.Errorf("categorize: read categorization rates: %w", err)
 	}
 	defer rows.Close()
 	var out []sourceRate
 	for rows.Next() {
 		var r sourceRate
-		if err := rows.Scan(&r.Source, &r.Total, &r.Categorised); err != nil {
-			return nil, fmt.Errorf("categorize: scan categorisation rate: %w", err)
+		if err := rows.Scan(&r.Source, &r.Total, &r.Categorized); err != nil {
+			return nil, fmt.Errorf("categorize: scan categorization rate: %w", err)
 		}
 		out = append(out, r)
 	}
@@ -314,8 +314,8 @@ func printCategorizeSummary(
 		len(candidates), totalCandidateTxns(candidates))
 	fmt.Fprintf(w, "  LLM attempts:       %d over %d batch(es)\n", attempts, batches)
 	fmt.Fprintf(w, "  rejected rows:      %d (failed validation across all attempts)\n", totalInvalid)
-	fmt.Fprintf(w, "  categorised:        %d %s(s), covering %d transaction(s)\n", len(valid), fam.counterparty, coveredTxns)
-	fmt.Fprintf(w, "  left uncategorised: %d %s(s)\n", len(leftovers), fam.counterparty)
+	fmt.Fprintf(w, "  categorized:        %d %s(s), covering %d transaction(s)\n", len(valid), fam.counterparty, coveredTxns)
+	fmt.Fprintf(w, "  left uncategorized: %d %s(s)\n", len(leftovers), fam.counterparty)
 	if len(byCategory) > 0 {
 		fmt.Fprintf(w, "  distinct categories used: %d\n", len(byCategory))
 	}
@@ -325,7 +325,7 @@ func printCategorizeSummary(
 		line := func(c merchantCandidate) string {
 			return fmt.Sprintf("    %s [%s, %d txn(s)]", c.Signature, c.DominantSource(), c.Txns)
 		}
-		fmt.Fprintf(w, "  sample of uncategorised %s (%d of %d, mixed across sources):\n", fam.plural(), len(sample), len(leftovers))
+		fmt.Fprintf(w, "  sample of uncategorized %s (%d of %d, mixed across sources):\n", fam.plural(), len(sample), len(leftovers))
 		for _, c := range sample {
 			fmt.Fprintln(w, line(c))
 		}
@@ -338,7 +338,7 @@ func printCategorizeSummary(
 }
 
 // printSpendCanaries writes the four canaries. Printed even when there
-// was nothing to categorise: they describe gold, not the run — and they
+// was nothing to categorize: they describe gold, not the run — and they
 // are read BEFORE the run's own verdicts are stored, so a rate here is
 // the one this run started from, not the one it leaves behind.
 func printSpendCanaries(w io.Writer, c *spendCanaries) {
@@ -348,17 +348,17 @@ func printSpendCanaries(w io.Writer, c *spendCanaries) {
 	fmt.Fprintln(w, "categorize: canaries")
 
 	if len(c.Rates) == 0 {
-		fmt.Fprintln(w, "  categorisation rate: (no spending population — no account in scope, or nothing spend-side in the window)")
+		fmt.Fprintln(w, "  categorization rate: (no spending population — no account in scope, or nothing spend-side in the window)")
 	} else {
 		parts := make([]string, 0, len(c.Rates))
 		for _, r := range c.Rates {
 			pct := 0.0
 			if r.Total > 0 {
-				pct = 100 * float64(r.Categorised) / float64(r.Total)
+				pct = 100 * float64(r.Categorized) / float64(r.Total)
 			}
-			parts = append(parts, fmt.Sprintf("%s=%.1f%% (%d/%d)", r.Source, pct, r.Categorised, r.Total))
+			parts = append(parts, fmt.Sprintf("%s=%.1f%% (%d/%d)", r.Source, pct, r.Categorized, r.Total))
 		}
-		fmt.Fprintf(w, "  categorisation rate by source: %s\n", strings.Join(parts, ", "))
+		fmt.Fprintf(w, "  categorization rate by source: %s\n", strings.Join(parts, ", "))
 	}
 
 	if len(c.ProviderMisses) == 0 {

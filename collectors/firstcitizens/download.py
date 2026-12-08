@@ -282,7 +282,7 @@ def _resolve_formats(raw: list[str] | None) -> tuple[str, ...]:
 def run_download(args: argparse.Namespace) -> int:
     # Bounded collector: `accountHistory` and `accountExport` narrow
     # server-side to the `--lookback` window via `postedDate` (DESIGN.md §3),
-    # so resolve_standard's (since, until) is honoured at the source. The
+    # so resolve_standard's (since, until) is honored at the source. The
     # default window (~90 days) suits routine refreshes; `--lookback all`
     # pulls the account's complete history for the initial backfill.
     since, until = cli.resolve_standard(args, verb="download", log=log)

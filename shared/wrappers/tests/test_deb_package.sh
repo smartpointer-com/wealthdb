@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of shared/deb/package.sh over a small staged install:
+# Behavior test of shared/deb/package.sh over a small staged install:
 #   - the control file names the package, its version, its architecture,
 #     its maintainer (SmartPointer AG, whoever builds) and what it
 #     depends on, with no Metabase; its Installed-Size counts the files'

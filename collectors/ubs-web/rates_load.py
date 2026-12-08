@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 
 import rate_parsers  # local module
-from load_rows import _read_artefact_json, normalize_payload
+from load_rows import _read_artifact_json, normalize_payload
 
 log = logging.getLogger("ubs-web.load")
 
@@ -37,23 +37,23 @@ def _load_rates(conn: sqlite3.Connection, snapshot_at: int,
         return 0
     by_account: dict[str, tuple[str, list[dict]]] = {}
     for path in sorted(rates_dir.glob("*.json")):
-        payload = _read_artefact_json(path, "rate")
+        payload = _read_artifact_json(path, "rate")
         if payload is None:
             continue
         if not rate_parsers.api_states_conditions(payload):
-            log.warning("rate artefact %s states no conditions; skipped",
+            log.warning("rate artifact %s states no conditions; skipped",
                         path.name)
             continue
         iban = rate_parsers.api_iban(payload)
         if iban is None:
-            log.warning("rate artefact %s states no IBAN; skipped", path.name)
+            log.warning("rate artifact %s states no IBAN; skipped", path.name)
             continue
         by_account[iban] = ("api", rate_parsers.api_conditions(payload))
     for path in sorted(rates_dir.glob("legacy-*.html")):
         try:
             html = path.read_text(encoding="utf-8")
         except OSError as e:
-            log.warning("unreadable rate artefact %s: %s", path.name, e)
+            log.warning("unreadable rate artifact %s: %s", path.name, e)
             continue
         iban = rate_parsers.legacy_iban(html)
         if iban is None:

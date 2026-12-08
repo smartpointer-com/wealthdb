@@ -2,11 +2,11 @@
 
 Design notes for the Erste Bank und Sparkassen (George, Austria) retail
 collector. Sections: scope (§1), the discovery harness (§2), the
-discovery walk (§3), the source's behaviour (§3-Surface, with lettered
+discovery walk (§3), the source's behavior (§3-Surface, with lettered
 parts §A–§H), the runtime (§4), the silver (§5) and the gold
 adapter (§6). The layout follows
 [raiffeisen_at](../raiffeisen_at/DESIGN.md). Everything below is the
-source's behaviour as mapped; §H lists what is still open.
+source's behavior as mapped; §H lists what is still open.
 
 ## 1. Scope
 
@@ -39,7 +39,7 @@ source's behaviour as mapped; §H lists what is still open.
 
 `explore.py` runs the shared harness
 ([`collectorkit.explore`](../../shared/collectorkit/collectorkit/explore.py)),
-which documents its artefacts and redaction. This collector adds the
+which documents its artifacts and redaction. This collector adds the
 entry URL, a host gate and the detector's field selectors.
 
 - **Host gate.** `sparkasse.at` and its subdomains. The gate decides which
@@ -78,7 +78,7 @@ segment.
 4. **Credit cards.** Each card's overview, transactions and statements
    (§G).
 
-## 3-Surface — the source's behaviour
+## 3-Surface — the source's behavior
 
 Endpoints are masked: `<accountId>`, `<cardId>`, `<shadowAccountId>`,
 `<statementId>` and `<billId>` stand for elided values. Account numbers,
@@ -411,7 +411,7 @@ keys; this section says why they are what they are.
   rebuilt from the whole ledger on every load that ingests a run. The
   rows of one day can come back out of order, so a day's close is the
   one balance no other row of that day starts from. A day without a
-  single answer takes its close from its neighbour and the day's
+  single answer takes its close from its neighbor and the day's
   amounts. Days whose closes do not chain are counted in a warning, never
   patched.
 - **Statements** are listed in `statements` whether or not their PDF was

@@ -13,9 +13,9 @@ PDFs, not scraped on a schedule.
 | `pdf_parsers_svbdep.py` | Parser for the **SVB Private Bank deposit and mortgage** statement families. These carry no text layer at all, so they are rastered and OCRed (`collectorkit.pdf.extract_text_ocr` — Apple's Vision framework on macOS, RapidOCR everywhere else) before parsing. Every section is gated on the statement's own arithmetic: the balance summary must close to the cent, each ledger row's running balance must chain from the beginning balance to the stated ending one, and the rows must sort into the same four buckets the summary states — deposits, withdrawals, interest and charges — each to the cent. |
 | `pdf_parsers_svbwa.py` | Parser for the **SVB Wealth Advisory / NFS** statement family (a different statement layout from the supplied statements, whose parser is `fidelity-web/pdf_parsers_supplied.py` in the fidelity-web collector). Equity/ETP/fund, fixed-income (inline CUSIP, with the terms its sub-lines state), and **options** rows — with parens→negative for short legs — plus the no-positions/$0 closing form, the stated beginning value, and the Activity region, where an option leg's contract line rebuilds its OCC code. |
 | `statement_tokens.py` | How this bank writes a number and a date, shared by both parsers: parentheses mean negative, a two-digit year pivots the conventional way, and a separator may come through as a colon or a dot where OCR read a hyphen. The parsers each keep the SHAPE their own layout accepts; this is only what a token MEANS once one is found. |
-| `derived_marks.py` | Reads a performance workbook of month-end account values: one per BROKERAGE account for each month no statement covers — its sheets are keyed by the `SV[MRT]-NNNNNN` serial, and only the brokerage silver DB is passed to it, so the deposit and mortgage families are out of its reach. Used only to fill an INTERIOR gap, never to extend a series, and every row it produces is marked at row level so a statement that later joins the archive takes its month back. It also reads every sheet row in full into the brokerage DB's `stated_periods` (see *Modelling decisions*). |
-| `instrument_links.py` | Links each activity row that moves a position to the holding the statements' arithmetic proves it moved, and each dividend-like row, which names a security without moving it, to the one holding the account's statements leave its name to (see *Modelling decisions*). Pure functions, imported by neither parser, so it is outside the parse cache's fingerprint. |
-| `load.py` | Standalone host builder: discovers the bronze PDFs recursively, routes each to a parser by the document family its own text declares, and writes one silver DB per family (`svb.db`, `svb-deposit.db`, `svb-mortgage.db`) in the **fidelity-web silver schema** — holdings plus the statements' Activity rows as `transactions`, linked to their instruments — synthesising account/portfolio masters. Host venv, no docker: stdlib `sqlite3`, `collectorkit` (`cli`/`silver`/`srcfp`, and `pdf` for the OCR pass), and the two extraction stacks pinned in `requirements.txt`. |
+| `derived_marks.py` | Reads a performance workbook of month-end account values: one per BROKERAGE account for each month no statement covers — its sheets are keyed by the `SV[MRT]-NNNNNN` serial, and only the brokerage silver DB is passed to it, so the deposit and mortgage families are out of its reach. Used only to fill an INTERIOR gap, never to extend a series, and every row it produces is marked at row level so a statement that later joins the archive takes its month back. It also reads every sheet row in full into the brokerage DB's `stated_periods` (see *Modeling decisions*). |
+| `instrument_links.py` | Links each activity row that moves a position to the holding the statements' arithmetic proves it moved, and each dividend-like row, which names a security without moving it, to the one holding the account's statements leave its name to (see *Modeling decisions*). Pure functions, imported by neither parser, so it is outside the parse cache's fingerprint. |
+| `load.py` | Standalone host builder: discovers the bronze PDFs recursively, routes each to a parser by the document family its own text declares, and writes one silver DB per family (`svb.db`, `svb-deposit.db`, `svb-mortgage.db`) in the **fidelity-web silver schema** — holdings plus the statements' Activity rows as `transactions`, linked to their instruments — synthesizing account/portfolio masters. Host venv, no docker: stdlib `sqlite3`, `collectorkit` (`cli`/`silver`/`srcfp`, and `pdf` for the OCR pass), and the two extraction stacks pinned in `requirements.txt`. |
 | `migrations/*.sql` | Copies of the fidelity-web silver schema migrations. svb copies 0001–0004, 0009–0012 and 0015, and deliberately skips 0005–0008, 0013 and 0014: 0005 (activity-id rehash) and 0006 (529 `management_style`) are data-only UPDATEs against rows svb does not have, 0007 only WIDENS the `portfolios.kind` CHECK to admit a value this build never writes (it writes the neutral `other`), and 0008 creates `parser_generations`, which only `collectorkit.silver`'s generation stamp writes — this loader never stamps one — and which the Fidelity gold adapter never reads; 0013 only clears a stamp in that table; 0014 only deletes export rows and the dump ledger so a fidelity-web load re-ingests them, and svb rebuilds every load anyway. 0009 adds the cost-basis columns to `historical_position_snapshots`, 0010 the `closed_lots` table (0012 renames its columns), and 0011 the `open_lots` table; svb statements print no basis and this build reads no 1099 and no lot table, so the columns stay NULL and the tables empty here. 0015 adds the `stated_periods` table, which the month-end workbook fills in the brokerage DB. These DBs are read by that adapter (`kind: "fidelity"`), so any fidelity-web migration that changes a shape svb WRITES or the adapter READS must be copied here — keep those in lockstep with `collectors/fidelity-web/migrations/`. |
 
 ## Why three gold sources, not one
@@ -60,10 +60,10 @@ its own. Per-account taxonomy (`tax_wrapper` /
 `management_style`) comes from `account_overrides[<id>]` in the config, one
 block per source id, since gold keys an account on `(silver_source_id,
 account_external_id)` and an entry under one id never reaches another's
-accounts; the synthesised masters are deliberately neutral (`kind: "other"`) so
+accounts; the synthesized masters are deliberately neutral (`kind: "other"`) so
 they default cleanly and the overrides set the precise values.
 
-## Modelling decisions
+## Modeling decisions
 
 - **Carry-forward over an empty unwind.** A statement whose holdings table is
   absent, and which states no portfolio total either, is **skipped**, so that
@@ -87,16 +87,16 @@ they default cleanly and the overrides set the precise values.
   the amount signed as the statement prints it (parens → negative). The
   exception is an in-kind row, which prints $0.00 in the Amount column and the
   moved figure on a following `TRAN VALUE:` line: that figure becomes the row's
-  amount, normalised to the value-flow convention the section totals are struck
+  amount, normalized to the value-flow convention the section totals are struck
   on — as printed on the 2022+ `MISC. & CORPORATE ACTIONS` template, negated on
   the pre-2022 `MISCELLANEOUS & CORPORATE ACTIONS` one, which prints
-  cash-equivalent (a receipt of shares parenthesised). Without that negation an
+  cash-equivalent (a receipt of shares parenthesized). Without that negation an
   in-kind receipt books as an outflow of the same size. The trade blotter books
   too, as buy/sell — what moved the money inside the account, and the other half
   of a round trip that would otherwise read as capital appearing from nowhere
   when the proceeds are reinvested at another custodian. The two projection
   sections (pending distributions, trades pending settlement) are read and
-  labelled but not booked: a projection settles into a later statement, which
+  labeled but not booked: a projection settles into a later statement, which
   books it, so booking one double-counts.
 - **The statement checks the parse.** Each Activity section strikes its own
   total, and the build reconciles what it parsed against what the statement
@@ -159,13 +159,13 @@ they default cleanly and the overrides set the precise values.
     the brokerage verb but prints in the ledger and names no security, and
     every row of a statement whose period could not be read, which has no
     window to look in.
-- **A cancelled booking never happened.** The broker corrects a booking by
-  cancelling it — a `CANCELLED BUY` / `CANCELLED SELL` row printed in the
+- **A canceled booking never happened.** The broker corrects a booking by
+  canceling it — a `CANCELLED BUY` / `CANCELLED SELL` row printed in the
   reversed direction, sometimes a statement later — and booking the fill again.
   The cancellation and the booking it cancels (the latest earlier one of the
   same trade in the same account, under the same name, for exactly the opposite
   quantity and amount) both stay out of `transactions`, so the cash flow reads
-  as if the cancelled booking had never been made. Positions are unaffected
+  as if the canceled booking had never been made. Positions are unaffected
   either way, since they come from the holdings tables, and the reconciliation
   still counts both rows, since the section totals do. In the instrument links
   a cancellation moved its booking's instrument: on one statement the two drop
@@ -182,7 +182,7 @@ they default cleanly and the overrides set the precise values.
   undoes (the latest one in the same account for exactly the opposite
   amount, on or before it: under the verb it names and the same security,
   or for a fee refund any fee) both stay out of `transactions`, exactly as
-  a cancelled trade does, so the ledger reads as if the corrected booking
+  a canceled trade does, so the ledger reads as if the corrected booking
   had never been made. A verbless
   Other Activity row exactly opposite a booking of the same account and
   printed date is such a reversal too: it is how the statements credit back
@@ -196,7 +196,7 @@ they default cleanly and the overrides set the precise values.
   of those are short enough to match the opening of a security's description
   rather than the prose they were written for — dropping the holding silently.
   A line that parses as a holdings row therefore wins over those two. It does
-  NOT win over the rest, which are structural labels: a label tokenises like a
+  NOT win over the rest, which are structural labels: a label tokenizes like a
   data row often enough that admitting one would invent a holding out of a
   total, which is the failure the list exists to prevent.
 - **A bond's sub-lines are its terms.** The lines below a bond's row are no
@@ -246,16 +246,16 @@ they default cleanly and the overrides set the precise values.
 - **A loan's row is dated the morning after its statement.** The statement
   states the balance at the end of its date, after that day's payments;
   gold's mortgage split reads a mortgage snapshot as the balance before the
-  day's instalments post, and splits each payment into interest and principal
+  day's installments post, and splits each payment into interest and principal
   against what the next observation retired. Dated on the statement day, a
   payoff made that day would fall into the interval after the balance it
   retired and draw as interest.
 - **Anything the parser turns away is retried at a finer raster before it is
-  believed.** An unrecognised title, a registration that did not match, a
+  believed.** An unrecognized title, a registration that did not match, a
   statement whose account headings vanished, a section whose sums did not
   close: each says the recognition missed something rather than that the
   document is unreadable, and each earns the second read. A document is
-  rastered at most twice. The two recognisers do not need the same
+  rastered at most twice. The two recognizers do not need the same
   resolution: Vision
   reads a statement at the default raster, RapidOCR needs the finer one for
   poor 1-bit scans. The retry is paid only on a document that
@@ -351,7 +351,7 @@ they default cleanly and the overrides set the precise values.
   the archive never covers is not created; a month before the first statement
   or after the last is not filled.
 - **The annual loan statements are not parsed.** They are a dot-matrix form
-  whose digits do not survive OCR. They are recognised by title so they are
+  whose digits do not survive OCR. They are recognized by title so they are
   counted rather than mistaken for an unreadable monthly statement; everything
   on them is on the monthly statements in a legible form.
 - An Activity row whose Transaction column is blank, or holds a verb the parser
@@ -397,7 +397,7 @@ names, or in the dir `--parse-cache-dir` names.
   pypdfium2, ocrmac and rapidocr versions. An edit to either parser or to
   anything they import invalidates every entry. So does an upgrade of
   either extraction stack. A comment, formatting or docstring edit does not.
-- **Platform.** A recogniser that is not installed is recorded as
+- **Platform.** A recognizer that is not installed is recorded as
   unavailable, not skipped. So a macOS key and a Linux key differ, and a
   cache moved between them parses again.
 - **Signatures.** The digest is of the sorted set, so reordering
@@ -433,7 +433,7 @@ whatever folder layout the archive uses, with an optional `signature.txt` and
 an optional `derived-marks.xlsx` at the root. There are no timestamped
 `<UTC-ts>/` run dirs — svb has no `download.py`, the statements are
 hand-dropped — and no download stage that could leave a screenshot, trace, or
-other debug artefact. `build()` discovers the PDFs with `bronze_dir.rglob`,
+other debug artifact. `build()` discovers the PDFs with `bronze_dir.rglob`,
 ordered by relative path, and reads the guard from `<bronze>/signature.txt`;
 the workbook defaults to `<bronze>/derived-marks.xlsx` and `--derived-marks`
 overrides it.

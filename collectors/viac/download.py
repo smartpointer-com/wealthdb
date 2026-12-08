@@ -20,7 +20,7 @@ Bronze layout (mirrors the sibling toolkits):
     │   └── fees.json                     fee config
     ├── transactions/all.json             every transaction across portfolios
     └── documents/
-        ├── index.json                    document catalogue (one entry per document)
+        ├── index.json                    document catalog (one entry per document)
         └── <docid>.pdf                   PDF binaries (see gating below)
 
 PDF gating (in order):
@@ -67,7 +67,7 @@ per document class so the fetch-avoidance never serves a stale figure:
     number matches, and the fetch is skipped — the fetch-avoidance win at
     zero silver-correctness risk (any hardlink error falls through to a
     real fetch, so a document degrades to a fetch, never to a miss);
-  - any unrecognised document type is fetch-verified too (the safe
+  - any unrecognized document type is fetch-verified too (the safe
     default).
 Every run dir stays self-contained (a hardlink is a real in-run file),
 so load.py needs no cross-run fallback. --documents-force bypasses the
@@ -180,7 +180,7 @@ def _document_class(doc: dict) -> str | None:
     (``_LINK_SUBTYPES``) are ``immutable`` → link-mode. Anything else is
     left unclassified → the engine fetch-verifies it (the safe default).
     The safe classes trigger on ``type`` as well as ``subType`` so a
-    not-yet-catalogued tax/report subtype still fetch-verifies.
+    not-yet-cataloged tax/report subtype still fetch-verifies.
     """
     return (
         docdedup.classify(doc.get("type"),
@@ -303,7 +303,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
               "the bulk of the archive). These are downloaded by DEFAULT; "
               "pass this to "
               "skip them. This is the narrower per-event-receipt opt-out — "
-              "distinct from the always-on document centre. SECURITY_FUSION "
+              "distinct from the always-on document center. SECURITY_FUSION "
               "is downloaded regardless of this flag."),
     )
     p.add_argument(
@@ -336,7 +336,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     p.add_argument(
         "--debug", action="store_true",
-        help=("Capture debug artefacts into the bronze run dir (default "
+        help=("Capture debug artifacts into the bronze run dir (default "
               "off): an HTTP trace at <run>/screenshots/http-trace.jsonl, "
               "one line per VIAC request with its status, timing, size and "
               "rate-limit headers — including every transient retry, which "
@@ -675,12 +675,12 @@ def main(argv: list[str]) -> int:
         return cli.EXIT_FAILED
 
     # Stamp the terminal status and atomically (tmp + rename) overwrite
-    # the in-progress marker, so a prune racing the finalisation never
+    # the in-progress marker, so a prune racing the finalization never
     # reads a half-written manifest and the run's state is legible
     # throughout. status="complete" is the forward signal load and prune
     # key on. A --dry-run persists NOTHING under --bronze-dir (root AGENTS.md
     # §2 "export nothing"): the walk left no run dir, so there is no
-    # in-progress marker to finalise — skip the terminal write entirely
+    # in-progress marker to finalize — skip the terminal write entirely
     # rather than resurrect a "dry-run" shell that load/prune would then
     # have to reason about.
     if args.dry_run:

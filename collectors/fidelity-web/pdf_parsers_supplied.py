@@ -15,10 +15,10 @@ layout differs from the retail 529 statements parsed in
   ``Account #`` header is re-stamped on every page of the
   section). The parser glues consecutive same-account pages into
   one logical block before extracting holdings.
-* Holdings come in two flavours sharing one Holdings heading:
+* Holdings come in two flavors sharing one Holdings heading:
     - Equity / fund / core layout (7 trailing numerics:
       ``Qty | Price | MV | Cost | UnrealizedG/L | EAI | EY%``).
-      The instrument **ticker is parenthesised** at the end of
+      The instrument **ticker is parenthesized** at the end of
       the description, sometimes wrapping 1-2 continuation
       lines, which the parser glues forward.
     - Bond layout (also 7 trailing numerics: ``Qty | Price |
@@ -154,7 +154,7 @@ def parse_account_blocks(text):
 
 _HOLDINGS_START_RE = re.compile(r"^\s*Holdings\s*$", re.MULTILINE)
 
-# End-of-Holdings markers recognised inside an account section.
+# End-of-Holdings markers recognized inside an account section.
 # The first ``Assets Held Away`` line ends the in-scope rows even
 # if the Holdings table continues — those are not Fidelity-
 # custodied, so they are dropped by design.
@@ -231,7 +231,7 @@ class SuppliedHoldingRow:
     """One holdings line from a per-account section.
 
     ``instrument_key`` is the ticker for equities/funds (extracted
-    from the parenthesised tail of the description) or the CUSIP
+    from the parenthesized tail of the description) or the CUSIP
     for bonds (extracted from the metadata line below the data
     row). ``None`` when neither is available.
 
@@ -261,7 +261,7 @@ class SuppliedHoldingRow:
 # under `Exchanges In` / `Out`.
 #
 # What the feed does NOT carry is money entering or leaving the
-# account, or the fees charged for holding it — wires, cheques,
+# account, or the fees charged for holding it — wires, checks,
 # tax payments and account fees. The statement prints all of it
 # and the feed omits it, so this is the only route to it.
 #
@@ -411,7 +411,7 @@ def parse_activity_block(account_text, *, period=None,
             # re-stamped `Account #` header, the registration line, the
             # repeated column header. End the row at the FIRST of them:
             # everything after it then arrives with nothing pending, so the
-            # rest of the frame is inert whether or not it is recognised.
+            # rest of the frame is inert whether or not it is recognized.
             # Skipping instead would need every furniture line matched, and
             # the column header and period line match nothing.
             #
@@ -448,12 +448,12 @@ _BOUGHT_SOLD_HEADING_RE = re.compile(
 # The actions a sale prints under. `Cancelled Sell` is not a sale: it
 # reverses one, and `parse_sales_block` pairs it off.
 _SALE_ACTIONS = ("You Sold", "Redeemed")
-_CANCELLED_SALE = "Cancelled Sell"
+_CANCELED_SALE = "Cancelled Sell"
 
 _SALE_ROW_RE = re.compile(
     r"^(?P<ssid>s)?(?P<mm>\d{2})/(?P<dd>\d{2})\s+(?P<desc>.+?)\s+"
     r"(?P<symbol>\S+)\s+"
-    r"(?P<action>" + "|".join(map(re.escape, (*_SALE_ACTIONS, _CANCELLED_SALE)))
+    r"(?P<action>" + "|".join(map(re.escape, (*_SALE_ACTIONS, _CANCELED_SALE)))
     + r")\s+(?P<tail>.+)$")
 
 # Any trade row, sale or not: it ends the row above it.
@@ -564,7 +564,7 @@ def parse_sales_block(account_text, *, period=None):
     Bought & Sold listing. Returns [] when the section is absent or
     lists only purchases.
 
-    A cancelled sale prints twice: the sale, then a ``Cancelled Sell``
+    A canceled sale prints twice: the sale, then a ``Cancelled Sell``
     row with the opposite quantity and amount. Neither is a realized
     sale, so a pair matched on symbol, quantity and amount drops out
     together. A cancellation with no sale above it on the statement
@@ -630,16 +630,16 @@ def parse_sales_block(account_text, *, period=None):
                 pending.terms.append(
                     (t["term"].lower(), -v if t["sign"] == "loss" else v))
     flush()
-    return _drop_cancelled_sales(rows)
+    return _drop_canceled_sales(rows)
 
 
-def _drop_cancelled_sales(rows):
+def _drop_canceled_sales(rows):
     """Drop each sale together with the ``Cancelled Sell`` row that
     reverses it: same symbol, same quantity, same amount."""
     out = list(rows)
-    for cancel in [r for r in rows if r.action == _CANCELLED_SALE]:
+    for cancel in [r for r in rows if r.action == _CANCELED_SALE]:
         match = next(
-            (r for r in out if r.action != _CANCELLED_SALE
+            (r for r in out if r.action != _CANCELED_SALE
              and r.symbol == cancel.symbol and r.quantity == cancel.quantity
              and r.amount == cancel.amount),
             None)
@@ -665,7 +665,7 @@ def parse_holdings_block(account_text, *, expected_signature=None):
        the literal ``not applicable not applicable`` gap, so it
        gets its own branch.
     3. Description = tokens before the numeric tail. If no
-       ticker is parenthesised at the end of that description,
+       ticker is parenthesized at the end of that description,
        glue forward across non-data continuation lines (up to 4)
        until a ticker appears.
     4. If still no ticker, look ahead a few lines for a
@@ -724,7 +724,7 @@ def parse_holdings_block(account_text, *, expected_signature=None):
         # ADRs that read ``... ADR EACH REPR / 0.50 / ORD (TICKER)``
         # over three physical lines, with ``0.50`` mid-description);
         # only the appearance of another full 7-numeric data row
-        # or a recognised boilerplate line ends the glue window.
+        # or a recognized boilerplate line ends the glue window.
         while ticker is None and consumed_extra < 4:
             j = i + 1 + consumed_extra
             if j >= len(raw_lines):

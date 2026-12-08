@@ -61,8 +61,8 @@ func HasTables(ctx context.Context, db *sql.DB, names ...string) (bool, error) {
 	return hasAll(ctx, db, "HasTables", `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'`, nil, names)
 }
 
-// hasAll reports whether a catalogue holds every one of names. q counts
-// the catalogue's rows and ends in a WHERE clause, which hasAll narrows
+// hasAll reports whether a catalog holds every one of names. q counts
+// the catalog's rows and ends in a WHERE clause, which hasAll narrows
 // to the names. args bind q's own placeholders. what labels the error.
 func hasAll(ctx context.Context, db *sql.DB, what, q string, args []any, names []string) (bool, error) {
 	if len(names) == 0 {
@@ -179,7 +179,7 @@ func Extrema(ctx context.Context, db *sql.DB, what string, queries []string, arg
 func ScanRows(ctx context.Context, db *sql.DB, label, q string, fn func(*sql.Rows) error, args ...any) error {
 	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return labelled(label, err)
+		return labeled(label, err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -187,7 +187,7 @@ func ScanRows(ctx context.Context, db *sql.DB, label, q string, fn func(*sql.Row
 			return err
 		}
 	}
-	return labelled(label, rows.Err())
+	return labeled(label, rows.Err())
 }
 
 // Query is ScanRows collecting: the record scan reads from each row, in
@@ -205,9 +205,9 @@ func Query[T any](ctx context.Context, db *sql.DB, label, q string, scan func(*s
 	return out, err
 }
 
-// labelled prefixes err with label, a nil err and an empty label giving
+// labeled prefixes err with label, a nil err and an empty label giving
 // err as it is.
-func labelled(label string, err error) error {
+func labeled(label string, err error) error {
 	if err == nil || label == "" {
 		return err
 	}
@@ -458,7 +458,7 @@ func StrPtrIfNonEmpty(s string) *string {
 	return &s
 }
 
-// CheckNumberOnOutflow returns the cheque number only when the row is money
+// CheckNumberOnOutflow returns the check number only when the row is money
 // leaving the account. Gold's contract (migration 0075) is that the field
 // names an outgoing payment, so a number on an inflow or a zero-amount row is
 // dropped.

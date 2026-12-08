@@ -15,7 +15,7 @@ func TestParseTransferOverrideLedger(t *testing.T) {
 
 	t.Run("a one-leg unmatch isolates its row", func(t *testing.T) {
 		got, err := parseTransferOverrideLedger(strings.NewReader(header +
-			"unmatch,bank,CHECKING,2099-02-01,-1234.56,USD,,,,,,a cheque is spending\n"))
+			"unmatch,bank,CHECKING,2099-02-01,-1234.56,USD,,,,,,a check is spending\n"))
 		if err != nil {
 			t.Fatalf("parse: %v", err)
 		}
@@ -30,7 +30,7 @@ func TestParseTransferOverrideLedger(t *testing.T) {
 			r.A.Amount != -1234.56 || r.A.Currency != "USD" {
 			t.Errorf("first leg = %+v", r.A)
 		}
-		if r.Note != "a cheque is spending" {
+		if r.Note != "a check is spending" {
 			t.Errorf("note = %q", r.Note)
 		}
 	})

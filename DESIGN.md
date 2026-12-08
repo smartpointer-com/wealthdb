@@ -66,7 +66,7 @@ versioned with its own migrations.
 
 ## Canonical model (gold)
 
-Gold normalises every source into shared dimensions and facts. The
+Gold normalizes every source into shared dimensions and facts. The
 account taxonomy is **three orthogonal axes** so queries can slice
 without conflating them:
 

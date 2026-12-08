@@ -289,7 +289,7 @@ def test_activity_dedups_across_overlapping_windows(migrated, tmp_path):
 
 
 def test_activity_dedups_across_description_relabels(migrated, tmp_path):
-    """The same transaction whose security text Fidelity re-labelled
+    """The same transaction whose security text Fidelity re-labeled
     between exports (Action/Description drift, structural columns
     unchanged) must still collapse onto one row. Regression guard
     for the payload-hash identity, which split on any text change."""
@@ -587,7 +587,7 @@ def _seed_convergence_dump(root: Path, ts: str) -> Path:
     return dump
 
 
-# The compressible artefacts inside the seeded dump, relative to it.
+# The compressible artifacts inside the seeded dump, relative to it.
 _COMPRESSIBLE = (
     "positions/positions_summary.csv",
     "positions/positions_dividend.csv",
@@ -610,7 +610,7 @@ def test_compressed_bronze_converges_to_identical_silver(tmp_path):
                "--parse-cache-dir", str(tmp_path / "cache")])
     plain = incremental.silver_rows(db_plain)
 
-    # 2) Compress every compressible artefact IN PLACE (same dir), so
+    # 2) Compress every compressible artifact IN PLACE (same dir), so
     #    file_path converges too — PDFs and run.json stay untouched.
     for rel in _COMPRESSIBLE:
         f = dump / rel
@@ -1341,7 +1341,7 @@ def test_a_blank_symbol_takes_the_cusip_without_moving_the_id(
     identity = silver_retail._activity_identity(
         ACCT_TRUST, silver_retail.ts_from_mdy("03/04/2024"), "BUY", 1000.0,
         99.5, -995.0, silver_retail.ts_from_mdy("03/06/2024"))
-    assert activity_id == silver_retail._synthesise_activity_id(identity, 0)
+    assert activity_id == silver_retail._synthesize_activity_id(identity, 0)
 
 
 def test_a_printed_symbol_wins_over_the_action_text(migrated, tmp_path):
@@ -1385,7 +1385,7 @@ def test_migration_0014_reloads_the_feed_onto_one_row_per_activity(
             [ACCT_TRUST, silver_retail.ts_from_mdy("03/04/2024"), "BUY", symbol,
              1000.0, 99.5, -995.0, silver_retail.ts_from_mdy("03/06/2024")],
             separators=(",", ":"))
-        return silver_retail._synthesise_activity_id(identity, 0)
+        return silver_retail._synthesize_activity_id(identity, 0)
 
     for symbol in ("00000ZZ96", None):
         conn.execute(
@@ -1751,7 +1751,7 @@ def test_the_supplied_pass_masks_account_numbers_in_its_log(migrated, caplog):
             migrated, Path("p.PDF"), _PARSED_HOLDINGS, "sha0")
         assert load._synthesize_missing_account_masters(migrated) == 1
     assert "already in the scraped feed" in caplog.text
-    assert "synthesised accounts master" in caplog.text
+    assert "synthesized accounts master" in caplog.text
     assert "100000001" not in caplog.text
     assert load.bronze.log_id("100000001") in caplog.text
 

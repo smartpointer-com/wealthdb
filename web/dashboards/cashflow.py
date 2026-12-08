@@ -52,7 +52,7 @@ def cashflow_cards(f):
     pickers card for card: a twin tile stands in for a base tile, or a
     reader comparing the two would find one narrowed and the other not.
 
-    The twin is NORMALISATION ALONE, almost. The diagram's nodes are
+    The twin is NORMALIZATION ALONE, almost. The diagram's nodes are
     vocabulary — no node is ever a merchant, a payer, an account or an
     instrument — so with the hub at 100 there is nothing left to hide in
     it, and the twin's Sankey is the same edge list divided through.
@@ -188,7 +188,7 @@ def cashflow_cards(f):
                 _series_order(sql, "month", "class", "share_pct", "total"),
                 {"graph.dimensions": ["month", "class"],
                  "graph.metrics": ["share_pct"], **STACKED_VIZ})
-        # The one card that redacts rather than normalising: the base
+        # The one card that redacts rather than normalizing: the base
         # version names the account a line moved through and the payer
         # or merchant behind it, and the fix for a leaking column is to
         # drop it. Ranked, so the shape of "how concentrated was this
@@ -239,8 +239,8 @@ def cashflow_cards(f):
         "and rent.",
         _yield_share_sql(where_nosec, "yield_share"),
         _percent_viz("yield_share"))
-    # The diagram, and the centre of the dashboard. A native query in
-    # the three columns the BI layer's Sankey visualisation reads,
+    # The diagram, and the center of the dashboard. A native query in
+    # the three columns the BI layer's Sankey visualization reads,
     # over the LINE-grain serving view: a node's side is the sign of
     # its net over the filtered window, so the nets and the sides
     # have to be computed where the pickers apply.
@@ -399,7 +399,7 @@ def cashflow_plan_cards(f):
          _share_viz(name_of("net")) if privacy else {}, home="Cash Flow")
 
 
-# The net worth bridge's colours: a rise green, a fall red, a total grey
+# The net worth bridge's colors: a rise green, a fall red, a total gray
 # (BENCHMARK_COLOR).
 BRIDGE_RISE, BRIDGE_FALL = "#1BAF7A", "#E0533D"
 
@@ -564,7 +564,7 @@ def _cashflow_atoms_cte(where, sum_expr):
         # to imply — the backlog class IS its own leaf, and so is every
         # vehicle class, and both fall out of `class <> grp` without
         # being named. Financing takes a leaf stage, since a mortgage
-        # instalment splits into interest and amortisation.
+        # installment splits into interest and amortization.
         #
         # Investing stays out deliberately: the Investing picker rather
         # than a level is what opens it.
@@ -622,11 +622,11 @@ def _cashflow_sankey_sql(where, sum_expr, share=False):
     pre-netted table would be netted over the wrong window the moment a
     reader moved a picker. The stages, the hub and the swing rule are
     the `report_cashflow_sankey` macro's, in the three columns the BI
-    layer's Sankey visualisation reads.
+    layer's Sankey visualization reads.
 
     A class gets a leaf stage when it has something finer to say than
     its own name — the operating sections, and financing, whose
-    mortgage instalment splits into interest and amortisation. The
+    mortgage installment splits into interest and amortization. The
     vehicles and cash have nothing finer and attach to the hub directly;
     investing is held back deliberately, the Investing picker rather
     than a level being what opens it. A leaf whose net runs opposite to its class
@@ -649,7 +649,7 @@ def _cashflow_sankey_sql(where, sum_expr, share=False):
         #
         # It does NOT decide the diagram's layout. The renderer seeds
         # each column in the order the rows arrive and then RELAXES,
-        # pulling every node toward the weighted mean of its neighbours
+        # pulling every node toward the weighted mean of its neighbors
         # for a fixed number of iterations; the seed is forgotten, so
         # the rows in this order and in plain value order give the same
         # column. If the leaf column reads wrongly, the lever is

@@ -1,7 +1,7 @@
 """
 Unit tests for prune.py.
 
-tmp_path bronze trees, synthetic artefacts only (no real account
+tmp_path bronze trees, synthetic artifacts only (no real account
 tokens / IBANs / balances). ``debug_subdirs`` names ``screenshots/``
 (the ``download --debug`` landmark captures), so prune has two deletion
 categories: that subdir from a complete dump, and whole non-complete
@@ -127,7 +127,7 @@ def test_complete_dump_screenshots_pruned_inputs_kept(tmp_path):
 # ============================================================
 
 def test_partial_dump_kept_with_its_load_inputs(tmp_path):
-    # A `download --only` pass finalises as "partial". `load` reads it,
+    # A `download --only` pass finalizes as "partial". `load` reads it,
     # so prune keeps it like a complete dump and takes only screenshots/.
     d = make_dump(tmp_path, OLD_TS,
                   manifest={"status": "partial", "partial_pass": "cards",

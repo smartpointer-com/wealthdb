@@ -195,7 +195,7 @@ wealthdb collect schwab-web prune --dry-run                  # preview the disk 
 ```
 
 `wealthdb collect schwab-web help` lists the verbs, and
-`download --help` the flags. A few behaviours worth knowing:
+`download --help` the flags. A few behaviors worth knowing:
 
 - `--mode` is `statements`, `transactions` or `all` (the default).
 - `--lookback` sets where the window starts; the default is 90 days
@@ -259,7 +259,7 @@ $XDG_DATA_HOME/wealthdb/schwab-web/
 ```
 
 `<suffix>` is the account-number suffix Schwab shows beside the account
-name. [DESIGN.md §6](DESIGN.md#6-bronze-artefact-layout-for-reference)
+name. [DESIGN.md §6](DESIGN.md#6-bronze-artifact-layout-for-reference)
 has the full layout and what `load` parses from each file. Inside the
 container (`wealthdb collect schwab-web sh`),
 `python3 pdf_parsers.py <pdf>...` prints a statement's parse as JSON.
@@ -272,7 +272,7 @@ wealthdb collect schwab-web prune
 ```
 
 `prune` follows the fleet rules in
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 It removes `<run>/screenshots/` from complete dumps, whole unfinished
 dumps, and old entries of the `/debug` cache. For schwab-web it also
 removes `transactions/*/page-*.html`: landing-page HTML that some run

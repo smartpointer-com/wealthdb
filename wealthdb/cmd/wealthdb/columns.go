@@ -125,7 +125,7 @@ const (
 	PrivacyAccountID
 	// PrivacyFreeText: free-form strings that can carry a person's
 	// name and that the household did not type — a statement
-	// narrative and its folds (a wire, a P2P transfer, a cheque
+	// narrative and its folds (a wire, a P2P transfer, a check
 	// payee, a merchant) — and the instrument id of a holding no
 	// public key names, unless a person typed it (holdingKeyCol).
 	// Rendered as "***" verbatim, in every output format.
@@ -486,7 +486,7 @@ func columnNames[T any](registry []columnSpec[T]) []string {
 // rowsToTable assembles an output.Table from a typed row slice
 // and a column set. Every report funnels its rows through this on
 // the way to the formatter. The `format` drives privacy mode's
-// per-format behaviour:
+// per-format behavior:
 //
 //   - table        — redacted cells render as visible placeholders
 //     ("****1234" / "***" / "*****.**") so the
@@ -556,7 +556,7 @@ func rowsToTable[T any](rows []T, cols []columnSpec[T], privacy bool, format out
 					}
 					cell = names.of(prefix, source, cell)
 				} else {
-					// Defence-in-depth: mask structured bank
+					// Defense-in-depth: mask structured bank
 					// identifiers and addresses wherever they appear,
 					// including in PrivacyNone columns the per-column
 					// pass skips (e.g. a UBS account number surfacing
@@ -581,7 +581,7 @@ func rowsToTable[T any](rows []T, cols []columnSpec[T], privacy bool, format out
 // match's length + separators so column widths and scan-shape survive
 // (matching redactAccountID's contract).
 //
-// This is a content-based defence-in-depth layer over the per-column
+// This is a content-based defense-in-depth layer over the per-column
 // privacy machinery. The per-column pass reaches only the columns whose
 // class asks for it. It cannot reach an identifier or an address inside
 // a column that is PrivacyNone by design, notably position_key and

@@ -188,7 +188,7 @@ def _parse_very_old_position_block(block_lines: list[str]) -> dict | None:
 #   DEPOSIT ACCOUNTS X,Z 5,000.00
 # so their opening balance is unknown.
 # Per-category cash flow (deposits / withdrawals / etc.) is not
-# itemised in this layout; only opening/closing are surfaced and
+# itemized in this layout; only opening/closing are surfaced and
 # the per-category fields stay NULL.
 
 _VERY_OLD_CASH_SUBHEADER_RE = re.compile(

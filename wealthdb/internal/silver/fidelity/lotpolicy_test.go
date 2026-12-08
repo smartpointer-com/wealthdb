@@ -12,10 +12,10 @@ func TestCorporateActionReadsTheAction(t *testing.T) {
 		"RETURN OF CAPITAL EXAMPLE CORP":         canonical.TxActionReturnOfCapital,
 		"IN LIEU OF FRX SHARE EXAMPLE CORP":      canonical.TxActionCashInLieu,
 		"Expired call":                           canonical.TxActionExpiry,
-		"MERGER MER FROM 000000000 EXAMPLE":      canonical.TxActionReorganisation,
-		"REVERSE SPLIT R/S FROM 000000000":       canonical.TxActionReorganisation,
-		"DISTRIBUTION EXAMPLE CORP (XYZ) (Cash)": canonical.TxActionReorganisation,
-		"":                                       canonical.TxActionReorganisation,
+		"MERGER MER FROM 000000000 EXAMPLE":      canonical.TxActionReorganization,
+		"REVERSE SPLIT R/S FROM 000000000":       canonical.TxActionReorganization,
+		"DISTRIBUTION EXAMPLE CORP (XYZ) (Cash)": canonical.TxActionReorganization,
+		"":                                       canonical.TxActionReorganization,
 	} {
 		if got := lotAction(canonical.TxKindCorporateAction, desc); got != want {
 			t.Errorf("%q: %q, want %q", desc, got, want)
@@ -46,7 +46,7 @@ func TestAnOptionLegOnTheStockMovesNoLot(t *testing.T) {
 	if got := lotAction(canonical.TxKindSell, "YOU SOLD EXAMPLE CORP CL A @ 100.00"); got != "" {
 		t.Errorf("a share sale: %q", got)
 	}
-	if got := lotAction(canonical.TxKindCorporateAction, "CALLED BOND EXAMPLE 4.5% 2030"); got != canonical.TxActionReorganisation {
+	if got := lotAction(canonical.TxKindCorporateAction, "CALLED BOND EXAMPLE 4.5% 2030"); got != canonical.TxActionReorganization {
 		t.Errorf("a call of a bond is no option leg: %q", got)
 	}
 }

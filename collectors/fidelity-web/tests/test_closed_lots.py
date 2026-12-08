@@ -407,7 +407,7 @@ def test_every_1099_naming_is_filed_as_a_tax_form():
         "Statement_Jan_March_2026.pdf")["doc_kind"] == "statement"
 
 
-def test_migration_0010_refiles_1099s_catalogued_as_statements(tmp_path):
+def test_migration_0010_refiles_1099s_cataloged_as_statements(tmp_path):
     old = tmp_path / "migrations"
     old.mkdir()
     for f in sorted(MIGRATIONS_DIR.glob("000*.sql")):
@@ -431,7 +431,7 @@ def test_migration_0010_refiles_1099s_catalogued_as_statements(tmp_path):
     ).fetchall() == [("a", "tax_form"), ("b", "tax_form"), ("c", "statement")]
 
 
-def _catalogue(conn, dump):
+def _catalog(conn, dump):
     """File each PDF of ``dump`` into `documents` the way a dump load does."""
     for path in sorted((dump / "documents").glob("*.pdf")):
         silver_retail._ingest_document(conn, 1000, path,
@@ -461,7 +461,7 @@ def test_each_1099_copy_is_filed_under_the_account_and_year_it_states(
     _form(d1, "Consolidated_Form_1099__3.pdf", prepared="2026-02-15",
           lots=[], broken=True)
     (d1 / "documents" / "Form_1099_Q_Instructions.pdf").write_bytes(b"%PDF")
-    _catalogue(migrated, d1)
+    _catalog(migrated, d1)
 
     load._load_consolidated_1099s(migrated, [d1], rederive=True)
 
@@ -479,9 +479,9 @@ def test_a_copy_already_held_is_filed_by_a_later_pass(
         migrated, tmp_path, stub_1099):
     d1 = _form(tmp_path / "20260301T000000Z", "Consolidated_Form_1099.pdf",
                prepared="2026-02-15", lots=[_lot(100.0, 90.0)])
-    _catalogue(migrated, d1)
+    _catalog(migrated, d1)
     load._load_consolidated_1099s(migrated, [d1], rederive=True)
-    # A silver whose copies were catalogued before the pass filed them.
+    # A silver whose copies were cataloged before the pass filed them.
     migrated.execute("UPDATE documents SET account_external_id = NULL, "
                      "tax_year = NULL")
     migrated.commit()

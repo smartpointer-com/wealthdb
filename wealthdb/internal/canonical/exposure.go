@@ -34,7 +34,7 @@ const (
 	SectorGovernment  Sector = "government"
 	SectorMunicipal   Sector = "municipal"
 	SectorCorporate   Sector = "corporate"
-	SectorSecuritised Sector = "securitised"
+	SectorSecuritized Sector = "securitized"
 )
 
 // A holding that is not a company's security takes its asset class as
@@ -53,7 +53,7 @@ var equitySectors = []Sector{
 	SectorCommunication, SectorUtilities, SectorRealEstate,
 }
 
-var bondSectors = []Sector{SectorGovernment, SectorMunicipal, SectorCorporate, SectorSecuritised}
+var bondSectors = []Sector{SectorGovernment, SectorMunicipal, SectorCorporate, SectorSecuritized}
 
 var assetSectors = []Sector{SectorMetal, SectorCrypto, SectorCash, SectorDiversified}
 
@@ -78,6 +78,19 @@ var sectorSet = func() map[Sector]bool {
 // Valid reports whether s is in the sector vocabulary.
 func (s Sector) Valid() bool {
 	return sectorSet[s]
+}
+
+// formerSectors maps a sector's former spelling, which a config may
+// still name, to the sector.
+var formerSectors = map[string]Sector{"securitised": SectorSecuritized}
+
+// SectorSpelling is the sector a config's key names: the key itself, or
+// the sector a former spelling names.
+func SectorSpelling(key string) string {
+	if s, ok := formerSectors[key]; ok {
+		return string(s)
+	}
+	return key
 }
 
 // Region is the part of the world a country belongs to, from a fixed

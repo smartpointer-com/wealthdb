@@ -125,7 +125,7 @@ def test_load_accounts_positions_cash(tmp_path):
 
 
 def test_asset_class_mapping(tmp_path):
-    # The bronze→silver asset-class normalisation the loader applies.
+    # The bronze→silver asset-class normalization the loader applies.
     assert loader.asset_class_for("EQUITIES") == "equity"
     assert loader.asset_class_for("BONDS") == "bond"
     assert loader.asset_class_for(None) == "other"

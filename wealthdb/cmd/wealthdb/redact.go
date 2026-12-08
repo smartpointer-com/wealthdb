@@ -12,7 +12,7 @@ import (
 // applyPrivacy is the dispatcher for the per-column redaction
 // classes. Empty cells stay empty.
 //
-// Format-specific behaviour for Quantity / Money:
+// Format-specific behavior for Quantity / Money:
 //   - table:     visible placeholder ("***" / "*****.**")
 //   - csv*:      empty string ⇒ ",," between separators
 //   - json:      empty string (the caller in rowsToTable has

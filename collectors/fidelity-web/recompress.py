@@ -41,7 +41,7 @@ from collectorkit import recompress
 from prune import CONFIG as PRUNE_CONFIG
 
 CONFIG = recompress.RecompressConfig(
-    # The compressible bronze artefacts, and nothing else: HTML from the
+    # The compressible bronze artifacts, and nothing else: HTML from the
     # balances / performance surfaces, the positions / activity /
     # statement-companion CSVs, and the lot step's index and response
     # bundle. documents/*.pdf (already compressed) and run.json (the

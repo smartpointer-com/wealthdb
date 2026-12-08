@@ -163,7 +163,7 @@ run includes the source once `wealthdb.cfg` lists this silver DB under
 `complete`. A `run.json` without a `status` loads. `prune` deletes those
 skipped run dirs, and strips `screenshots/` (the `download --debug`
 captures) from complete dumps. The shared rules are in
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 
 ## Read-only
 

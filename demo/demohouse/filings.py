@@ -1,6 +1,6 @@
 """The companies' reported figures.
 
-A directly held US company that the catalogue gives `filings` reports
+A directly held US company that the catalog gives `filings` reports
 each quarter on a 10-Q, and each fiscal year on a 10-K that covers the
 fourth quarter too. A filing states the period's revenue, operating
 income, interest expense, net income, diluted earnings per share,
@@ -8,7 +8,7 @@ dividends per share, operating cash flow and capital spending, and the
 debt and cash on the period's last day, each under the us-gaap concept
 the SEC serves it as. A company that pays no dividend states none.
 
-The figures follow from the catalogue's terms at the start of history
+The figures follow from the catalog's terms at the start of history
 (price-earnings ratio, net margin, growth, debt, cash) and the
 instrument's price, payout and splits, jittered by keyed randomness.
 They never read the simulation. A share figure is per share on the
@@ -104,7 +104,7 @@ class _Company:
         self.splits = [(dates.parse(s["date"]), D(s["ratio"])) for s in inputs.splits if s["instrument"] == self.id]
         income = inst.get("income")
         self.payout = (price * D(income["yield"]), income["months"]) if income else None
-        # The fiscal year the history starts in pays the catalogue's payout.
+        # The fiscal year the history starts in pays the catalog's payout.
         self.first_year = self.anchor.year + (self.anchor.month > self.year_end)
 
     def _draw(self, name, end):

@@ -63,7 +63,7 @@ def load_state(path: Path) -> dict | None:
 def secure_file(path: Path, mode: int = STATE_FILE_MODE) -> bool:
     """Best-effort chmod for files written by external libraries
     (Playwright `storage_state`, schwab-py's token file). Returns True
-    on success, False on a platform that doesn't honour POSIX modes."""
+    on success, False on a platform that doesn't honor POSIX modes."""
     try:
         os.chmod(path, mode)
         return True

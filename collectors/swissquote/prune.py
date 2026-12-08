@@ -16,7 +16,7 @@ removed:
   ``--debug-dir``.)
 * whole run dirs that are not complete dumps: run.json is missing (a
   hard-kill / OOM / power-loss that bypassed download.py's
-  crash-cleanup trap before it could finalise) or its ``status`` is
+  crash-cleanup trap before it could finalize) or its ``status`` is
   anything other than ``"complete"`` (an ``"in-progress"`` marker from
   a crashed walk). ``load`` skips such dirs, so removing one never
   changes silver. ``download --debug`` deliberately leaves a crashed dump

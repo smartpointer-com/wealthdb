@@ -12,7 +12,7 @@ import (
 // README's "Gold-layer integration" section; keep the two
 // aligned when either side changes.
 //
-// Returns an empty TaxWrapper when the product is unrecognised
+// Returns an empty TaxWrapper when the product is unrecognized
 // or empty — the caller should leave AccountChange.TaxWrapper
 // nil in that case so a config-side override can supply a value
 // (or gold's account_wrapper reads it as 'taxable_personal').

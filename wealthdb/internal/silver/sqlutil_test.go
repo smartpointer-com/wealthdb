@@ -352,7 +352,7 @@ func TestQueryCollectsAndLabels(t *testing.T) {
 	}
 	if _, err := Query(ctx, db, "a read", `SELECT nope FROM a`, scan); err == nil ||
 		!strings.HasPrefix(err.Error(), "a read: ") {
-		t.Errorf("a failing query = %v, want it labelled", err)
+		t.Errorf("a failing query = %v, want it labeled", err)
 	}
 	errScan := errors.New("bad row")
 	_, err = Query(ctx, db, "a read", `SELECT x FROM a`, func(*sql.Rows) (int64, error) { return 0, errScan })

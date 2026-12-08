@@ -68,7 +68,7 @@ func TestTheDepositVocabularyIsPrincipalOnly(t *testing.T) {
 		"Call Deposit Decrease", "  fixed term deposit repayment  ",
 	} {
 		if !isDepositProductBooking(in) {
-			t.Errorf("%q is a principal movement and was not recognised", in)
+			t.Errorf("%q is a principal movement and was not recognized", in)
 		}
 	}
 	for _, in := range []string{

@@ -27,7 +27,7 @@ pattern below is binding):
   it (SMS code, voice call, push, security questions — exact
   factor depends on the user's configuration).
 - Read-only listing pages for: account summary, positions /
-  holdings, transaction history, realised gains / cost basis,
+  holdings, transaction history, realized gains / cost basis,
   statements & tax forms archive.
 - Date-range / period filter inputs and "Apply" / "Search" buttons
   on the above pages.

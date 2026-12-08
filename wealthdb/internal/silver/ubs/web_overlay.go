@@ -183,7 +183,7 @@ func bookingCents(amt *canonical.Decimal) (string, bool) {
 	return r.String(), true
 }
 
-// bookingCurrency normalises a currency for the key the way the adapter
+// bookingCurrency normalizes a currency for the key the way the adapter
 // itself does: trimmed and upper-cased, and an absent one read as ISO
 // 4217 "no currency involved", which is the fallback feedRow.transaction
 // stamps on a feed row that carries none.

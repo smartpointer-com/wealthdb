@@ -126,7 +126,7 @@ pair ([../TAXONOMY.md](../TAXONOMY.md)):
 | `O` Listed / `H` non-listed and complex options | `(public_equity, option)` |
 | `F` Futures | `(public_equity, future)` |
 | `J` Forwards | `(foreign_exchange, forward)`. The forward wrapper pairs only with FX in the taxonomy. |
-| `S` swaps · `I` spot · `K` strategies · `L` financing · `T` referential · `M` others · unrecognised | `(other, other)`. These are not custody holdings. `T` is reference data (UBS's per-currency reference rows carry `TC…` codes). |
+| `S` swaps · `I` spot · `K` strategies · `L` financing · `T` referential · `M` others · unrecognized | `(other, other)`. These are not custody holdings. `T` is reference data (UBS's per-currency reference rows carry `TC…` codes). |
 | empty CFI | The `UacAsstClsCd` fallback (`taxonomyPairForUAC`): `0100` → `(cash, fund)`, `0300` (Equities) → `(public_equity, stock)`, `0400` → `privateMarketsPair`, `0600` (Precious metals & commodities) → `(metal, physical)`, anything else → `(other, other)`. |
 
 ### Latest-known-instruments lookup
@@ -302,7 +302,7 @@ in order:
   mark is signed by its kind. So the stream, the reconcile table and the
   offset veto read one sign.
 - An `NSEC` line whose trade the MT515 rail also confirms never reaches
-  the floor. The reconcile table (§7) drops it in favour of the
+  the floor. The reconcile table (§7) drops it in favor of the
   confirmation, which names the security.
 
 ## 7. Transactions across the feeds
@@ -403,7 +403,7 @@ pins the other columns byte for byte).
     (`THANKS; e-banking payment order`). So the column splits at its
     last `; `, and the trailing part is the type.
   - A card-booked entry puts the card's number and expiry in that slot
-    (`<number>-<check> MM/YY; ATM Withdrawal`). It is recognised whole
+    (`<number>-<check> MM/YY; ATM Withdrawal`). It is recognized whole
     and dropped (§10.7).
 - `description`: the `Description1` caption without its ISIN tail.
   Gold's name lookups key on it. Without a caption: the booking type,
@@ -1063,7 +1063,7 @@ figures would otherwise book that cash a second time.
 - A cancellation or a reversal that names another cancellation or
   reversal withdraws nothing and restores nothing.
 - A withdrawn confirmation books no cash leg and states no gross.
-- A cancelled confirmation is no credit a reversal can take back. A
+- A canceled confirmation is no credit a reversal can take back. A
   reversed one still is: the bank paid it, then took the payment back,
   and its MT940 `RC` line is that take-back.
 
@@ -1470,7 +1470,7 @@ Two sources, disjoint by construction:
 | a billing period's closing figure | `closing` | `period_end` | `statement_closing` |
 
 The roster figure is emitted unchanged. It **already includes** the
-account's authorised-but-unposted spend: an account's balance equals the
+account's authorized-but-unposted spend: an account's balance equals the
 sum of its cards' `balanceIncludingReserved`, not of their `balance`. So
 `card_accounts.reserved_amount` records how much of the balance has not
 yet booked — a part of it, never an addition to it, and adding it back
@@ -1481,7 +1481,7 @@ roster carries a running balance, so without it a card would have exactly
 one balance in gold — today's. Only periods whose own figures reconcile
 (`card_invoices.reconciles = 1`) are emitted: a wrong balance is worse
 than a missing one, because gold's carry-forward rule fills a gap from
-the neighbouring observation but nothing corrects a figure that is
+the neighboring observation but nothing corrects a figure that is
 present and wrong.
 
 A period end is a billing date and need not fall on any dump time, so
@@ -1565,7 +1565,7 @@ ahead of its booking type in the same slot a payer's typed message uses:
 The split at the last `; ` reads the type correctly. The leading part is
 not a memo, though: a memo is the payer's own words, shown as such, and
 a config rule may key on it ([../SPENDING.md](../SPENDING.md) §3).
-`cardReferenceRe` recognises the reference whole and yields no memo for
+`cardReferenceRe` recognizes the reference whole and yields no memo for
 it.
 
 - The match is narrow: the check-digit suffix and the expiry together.
@@ -1685,7 +1685,7 @@ joins a position only when:
 
 The book value at a snapshot is the sum of the called `amount` of every
 call whose value date is on or before it. A snapshot before the first
-call has no book value. The placement fee and the equalisation
+call has no book value. The placement fee and the equalization
 interest are separate figures, and they stay out. A distribution paid
 back does not reduce the figure.
 

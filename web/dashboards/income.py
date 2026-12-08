@@ -7,12 +7,12 @@ from sqlkit import (_ccy_case, currency_tag, _donut, EARNING_VALUE, HORIZON_MONT
                     UNCATEGORIZED, view_tags)
 
 
-# The uncategorised-income card, which the Income dashboard and its
+# The uncategorized-income card, which the Income dashboard and its
 # privacy twin draw identically: a share of ROWS is already
 # privacy-safe, so the twin adds PRIVACY_DESC and changes nothing else.
 # Both the words and the SQL live here so the two cannot drift apart.
 IN_UNCATEGORIZED_DESC = (
-    f"The share of the window's income lines nothing placed, labelled '{UNCATEGORIZED}', in any currency.")
+    f"The share of the window's income lines nothing placed, labeled '{UNCATEGORIZED}', in any currency.")
 
 IN_UNCATEGORIZED_SQL = (
     "SELECT count(*) FILTER (WHERE income_label = "
@@ -159,10 +159,10 @@ def income_cards(f):
     income_projected_cards(f)
 
 
-# The projection's income types (yield.IncomeTypes), each with its colour
+# The projection's income types (yield.IncomeTypes), each with its color
 # on the by-month chart: received in it, expected in a lighter shade. The
-# hues are a categorical order checked for colour-blind separation of
-# neighbours.
+# hues are a categorical order checked for color-blind separation of
+# neighbors.
 INCOME_TYPE_COLORS = {"interest": "#2a78d6", "coupons": "#eb6834", "dividends": "#1baf7a",
                       "distributions": "#eda100", "rent": "#e87ba4", "pension": "#008300"}
 
@@ -172,9 +172,9 @@ INTEREST_TYPES = ("interest", "coupons")
 
 DIVIDEND_TYPES = ("dividends", "distributions")
 
-# The colour of each band an income line no holding pays draws in on the
+# The color of each band an income line no holding pays draws in on the
 # by-month chart (gold macro income_class_band, by its operating-in
-# class): received in it, its run-rate in a lighter shade. A greyer
+# class): received in it, its run-rate in a lighter shade. A grayer
 # palette than the six types', so the holdings' bands stay the ones that
 # read first.
 INCOME_CLASS_COLORS = {"salary and earnings": "#6f4fd8", "other yield": "#0b8aa8", "benefits": "#8c5a3c",
@@ -404,7 +404,7 @@ def income_projected_cards(f):
     income = "(SELECT income FROM li) + coalesce(sum(value), 0)"
     untyped = rows(due, taxed, every_line, typed=False)
     no_type = " A tax line has no Type."
-    withheld_desc = "Tax withheld, booked over the Time range and modelled over the Horizon." + no_type
+    withheld_desc = "Tax withheld, booked over the Time range and modeled over the Horizon." + no_type
     net_desc = "The income in the window less the withholding." + no_type
     if privacy:
         card("Withholding", "scalar", withheld_desc + " A share of the income.",
@@ -429,7 +429,7 @@ def income_projected_cards(f):
                  for t, c in INCOME_TYPE_COLORS.items() for s in ("received", "expected")},
               **{f"{k} ({s})": {"color": c if s == "received" else _tint(c)}
                  for k, c in INCOME_CLASS_COLORS.items() for s in ("received", "expected, run-rate")}}
-    month_desc = ("Income per month by type, received in full colour, expected lighter. A run-rate band "
+    month_desc = ("Income per month by type, received in full color, expected lighter. A run-rate band "
                   "expects the rest of this month. It ignores the Rate path, Maturing and Shift.")
     if privacy:
         sql = (rows(every, peak) + f"SELECT CAST(month_start AS TIMESTAMP) AS month, {series},\n"

@@ -4,7 +4,7 @@ Recompress the schwab-api bronze backlog to the .json.zst form.
 
 Thin wrapper over :mod:`collectorkit.recompress` (the shared,
 unit-tested backlog-recompression engine) with schwab-api's
-configuration. ``download`` compresses each bronze DATA artefact as it
+configuration. ``download`` compresses each bronze DATA artifact as it
 lands (``accounts_positions.json.zst``, ``transactions_NNN.json.zst``,
 etc.); this verb converts run dirs that still hold plain JSON,
 replacing every plain data JSON inside a **complete** dump with a
@@ -14,7 +14,7 @@ a ``load --force`` rebuild after the sweep.
 
 ``run.json`` is NEVER compressed: it is excluded from the patterns
 below (the run dir is flat, so a top-level ``*.json`` glob would wrongly
-match it — the artefacts are therefore enumerated exactly). It is the
+match it — the artifacts are therefore enumerated exactly). It is the
 status-lifecycle manifest ``prune`` and ``load`` read directly and must
 stay greppable.
 
@@ -45,7 +45,7 @@ from collectorkit import recompress
 from prune import CONFIG as PRUNE_CONFIG
 
 CONFIG = recompress.RecompressConfig(
-    # The six data artefacts, enumerated exactly — a top-level *.json
+    # The six data artifacts, enumerated exactly — a top-level *.json
     # glob would also match run.json (the status-lifecycle manifest that
     # must never be compressed), and compressed twins don't match a
     # *.json pattern, so already-converted runs drop out naturally.

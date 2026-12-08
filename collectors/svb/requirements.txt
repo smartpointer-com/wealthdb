@@ -10,7 +10,7 @@ pdfplumber>=0.11,<1
 # The deposit and mortgage statements are print-stream renderings with NO
 # text layer — every extractor returns zero characters — so they are rastered
 # and read by OCR instead, via collectorkit.pdf.extract_text_ocr. pypdfium2
-# rasters everywhere; the recogniser is per-platform, because macOS ships one
+# rasters everywhere; the recognizer is per-platform, because macOS ships one
 # and nowhere else does.
 #
 # ocrmac reaches Apple's Vision framework: nothing to download, and it reads

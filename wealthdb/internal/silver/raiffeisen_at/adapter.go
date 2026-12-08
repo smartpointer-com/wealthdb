@@ -205,7 +205,7 @@ func textColumns(desc, cp, payload string) (description, counterparty *string) {
 }
 
 // txKind maps a Raiffeisen deposit transaction to a canonical TxKind. Interest
-// and fees are recognised from the source category (kategorieCode) or the
+// and fees are recognized from the source category (kategorieCode) or the
 // description text — German and English tokens both, since the wire mixes them;
 // everything else is a deposit or withdrawal by the (canonical) sign of the
 // amount, the faithful classification for a deposit account. The full
@@ -216,7 +216,7 @@ func textColumns(desc, cp, payload string) (description, counterparty *string) {
 // still hits; the short, ambiguous ones (FEE) are matched only as whole slug /
 // word tokens, so "coffee" is not mistaken for a fee. Rows from a supplied
 // transaction listing carry no category, so their account-closing entries
-// are recognised from the booking text alone — "Kontoführung" (the account
+// are recognized from the booking text alone — "Kontoführung" (the account
 // maintenance charge) names no ENTGELT and needs its own token.
 func txKind(category, description string, amt canonical.Decimal) canonical.TxKind {
 	hay := strings.ToUpper(category + " " + description)

@@ -3,7 +3,7 @@
 
 Launches Camoufox in the container's Xvfb display on cointracking.info and
 records the session driven over VNC — the HAR, the network and click logs,
-and downloads (the artefacts are described in collectorkit.explore) — so
+and downloads (the artifacts are described in collectorkit.explore) — so
 login.py and download.py can be written from real traces. The HAR is the
 primary record of the internal REST endpoints the SPA hits.
 
@@ -13,7 +13,7 @@ are still driven by hand. `--no-prefill` skips the fill.
 
 Recording stops when the last browser window is closed
 (Camoufox's persistent context fires `close`) or after
-`--max-duration` (default 1h) as a safety net. Artefacts land under
+`--max-duration` (default 1h) as a safety net. Artifacts land under
 `/debug/<UTC-ts>/` so the bronze + silver tree under `/data` stays
 clean.
 """

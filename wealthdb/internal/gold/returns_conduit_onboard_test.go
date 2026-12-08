@@ -144,11 +144,11 @@ func TestUBSConduitGenuineExternalDebutOnboards(t *testing.T) {
 	}
 }
 
-// TestPerEntityOnceOffsetsCancelledFunding: a per-entity-once debut offsets what
-// netting cancelled as an inside move into it, as a per-constituent debut does,
+// TestPerEntityOnceOffsetsCanceledFunding: a per-entity-once debut offsets what
+// netting canceled as an inside move into it, as a per-constituent debut does,
 // besides a sibling's drop on the debut day. One move offsets once, and money
 // from outside onboards in full. Every case states the flow and the return.
-func TestPerEntityOnceOffsetsCancelledFunding(t *testing.T) {
+func TestPerEntityOnceOffsetsCanceledFunding(t *testing.T) {
 	t.Parallel()
 	wStart := dy(2023, time.January, 2)
 	debut := dy(2023, time.September, 30)

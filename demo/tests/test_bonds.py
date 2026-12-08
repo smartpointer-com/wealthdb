@@ -110,7 +110,7 @@ class TestCurveOn(unittest.TestCase):
 
 
 class TestRedemptions(unittest.TestCase):
-    """A build over a catalogue copy in which the household's zero matures
+    """A build over a catalog copy in which the household's zero matures
     in the first months, and its ladder has one note."""
 
     AS_OF = dt.date(2023, 12, 15)
@@ -119,16 +119,16 @@ class TestRedemptions(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = pathlib.Path(tempfile.mkdtemp(prefix="demo-bonds-"))
-        catalogue = cls.tmp / "catalogue"
-        shutil.copytree(spec.CATALOGUE_DIR, catalogue)
-        path = catalogue / "instruments.json"
+        catalog = cls.tmp / "catalog"
+        shutil.copytree(spec.CATALOG_DIR, catalog)
+        path = catalog / "instruments.json"
         cat = json.loads(path.read_text())
         (zero,) = [i for i in cat["instruments"] if i["id"] == cls.ZERO]
         zero["maturity"] = cls.ZERO_MATURES
         (ladder,) = cat["ladders"]
         ladder["issues"] = 1
         path.write_text(json.dumps(cat))
-        cls.inputs = spec.load(catalogue_dir=catalogue)
+        cls.inputs = spec.load(catalog_dir=catalog)
         generate.build(cls.tmp / "root", cls.AS_OF, SEED, inputs=cls.inputs)
         cls.txns, cls.held = [], {}
         for db in sorted((cls.tmp / "root" / "silver").glob("*.db")):

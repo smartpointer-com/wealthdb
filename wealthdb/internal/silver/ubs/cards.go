@@ -46,7 +46,7 @@ func (r *webReader) hasCardTables(ctx context.Context) (bool, error) {
 //
 // The balance is the roster's figure as reported, and `reserved_amount`
 // is NOT added to it. An account's roster balance already includes its
-// authorised-but-unposted spend: it matches the sum of its cards'
+// authorized-but-unposted spend: it matches the sum of its cards'
 // `balanceIncludingReserved`, not of their `balance`. Adding the
 // reserved figure back would count that spend twice.
 //
@@ -142,7 +142,7 @@ func cardDisplayName(product, accountNumber sql.NullString) string {
 // checks `balance_forward + total_debit + total_credit == due_amount`
 // and records the outcome per period; a period that fails that identity
 // has been mis-read somewhere, and a wrong balance is worse than a
-// missing one — the carry-forward rule fills a gap from the neighbouring
+// missing one — the carry-forward rule fills a gap from the neighboring
 // observation, but nothing corrects a figure that is present and wrong.
 func (r *webReader) appendCardStatementBalances(ctx context.Context,
 	w canonical.Window, byTime silver.Batches) error {
@@ -326,7 +326,7 @@ SELECT transaction_external_id, value_date, account_external_id, amount,
 			// re-key every merchant it touched.
 			Description:  silver.StrPtrIfNonEmpty(merchant.String),
 			Counterparty: silver.StrPtrIfNonEmpty(merchant.String),
-			// The MCC description, verbatim and un-normalised — the
+			// The MCC description, verbatim and un-normalized — the
 			// provider tier's input. Despite the API calling the field
 			// `merchantName`, it names a line of business.
 			ProviderCategory: silver.StrPtrIfNonEmpty(category.String),

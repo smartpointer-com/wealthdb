@@ -98,7 +98,7 @@ _abs_dir() {
 }
 
 # ----------------------------------------------------------------------
-# Initialisation + help-text helpers
+# Initialization + help-text helpers
 # ----------------------------------------------------------------------
 
 # wrapper_source_cfg PREFIX DEFAULT — source the collector's optional
@@ -470,7 +470,7 @@ wrapper_build() {
 # HOST_DEBUG is unset otherwise (see wrapper_init), and the rest have no
 # debug dir to reclaim.
 #
-# The uniform directory-override flags are honoured here too (the
+# The uniform directory-override flags are honored here too (the
 # dispatcher promises them on every verb): --data-dir retargets the
 # bronze root, and --secrets-dir, meaningless to a bronze file-walk, is
 # absorbed rather than forwarded. --silver-db is rejected, as on every

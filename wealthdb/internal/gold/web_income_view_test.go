@@ -12,7 +12,7 @@ import (
 var seededSeconds = map[int64]bool{1000: true, 9000: true, 2700000: true, 5300000: true}
 
 // TestWebIncomeViewShape pins what the Income dashboards read: UTC
-// epoch-milliseconds, the resolved account label, the uncategorised
+// epoch-milliseconds, the resolved account label, the uncategorized
 // fallback on the type columns — and its deliberate absence on the
 // payer, which a delta line has none of.
 func TestWebIncomeViewShape(t *testing.T) {
@@ -31,7 +31,7 @@ func TestWebIncomeViewShape(t *testing.T) {
 	}
 	defer rows.Close()
 
-	var n, uncategorised, blankPayer int
+	var n, uncategorized, blankPayer int
 	for rows.Next() {
 		var occurredAt time.Time
 		var displayName, accountLabel, incomeLabel, incomePrimary string
@@ -51,13 +51,13 @@ func TestWebIncomeViewShape(t *testing.T) {
 			t.Errorf("an account resolved to an empty name or label")
 		}
 		if incomeLabel == "(uncategorized)" {
-			uncategorised++
+			uncategorized++
 		}
 		if !payer.Valid {
 			blankPayer++
 		}
 		if incomeLabel == "" || incomePrimary == "" {
-			t.Error("a type column is empty rather than labelled uncategorised")
+			t.Error("a type column is empty rather than labeled uncategorized")
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -66,7 +66,7 @@ func TestWebIncomeViewShape(t *testing.T) {
 	if n == 0 {
 		t.Fatal("web_income is empty; the assertions prove nothing")
 	}
-	if uncategorised == 0 {
+	if uncategorized == 0 {
 		t.Error("no row labels as (uncategorized); the data-quality canary cannot fire")
 	}
 	if blankPayer == 0 {

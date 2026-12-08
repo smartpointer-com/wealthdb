@@ -206,7 +206,7 @@ func emit(t int64, held []silver.Holding) canonical.SnapshotBatch {
 // custodyAccount is the single EquityZen account's change record as of t.
 // management_style is self_directed: the holder chooses which interests to
 // buy/hold/sell — the GP management happening inside each vehicle is not
-// modelled. The per-position vehicle (spv / fund) carries the packaging
+// modeled. The per-position vehicle (spv / fund) carries the packaging
 // distinction.
 func custodyAccount(t int64) canonical.AccountChange {
 	a := silver.CustodyAccount(accountKey, t)

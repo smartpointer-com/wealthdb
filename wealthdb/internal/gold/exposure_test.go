@@ -23,7 +23,7 @@ import (
 // invented.
 //
 //	FUNDX   holdings: STKA 50, BBB 20, CNG 10, cash 18 (a 2% remainder)
-//	        and a keyless future at 0; CNG is labelled "Conglomerates",
+//	        and a keyless future at 0; CNG is labeled "Conglomerates",
 //	        which no map knows
 //	FOF     a fund of funds: FUNDX 60, a government bond 40
 //	LEV3    no composition; the config proxies it by IDX1 at leverage 3

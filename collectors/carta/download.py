@@ -52,7 +52,7 @@ quarterly financials, capital-call / distribution notices):
       from a prior complete run is HARDLINKED into the new run dir and the
       fetch is skipped (any hardlink error falls through to a real fetch — a
       document degrades to a fetch, never to a miss);
-    - any other / unrecognised document_type is fetch-verified too (the safe
+    - any other / unrecognized document_type is fetch-verified too (the safe
       default — always fetched, a byte-identical copy still deduped).
   Every run dir stays self-contained (a hardlink is a real in-run file), so the
   loader needs no cross-run fallback. --documents-force bypasses the cross-run
@@ -321,7 +321,7 @@ def _captable_accessible(hd) -> bool:
     SAFE-only stake without cap-table visibility) means those endpoints
     return a permanent 403 — an authorization boundary, not an error, so
     the walk skips them. Any other value, a missing key, or an unreadable
-    dashboard keeps the fetch-and-see behaviour."""
+    dashboard keeps the fetch-and-see behavior."""
     return not (isinstance(hd, dict)
                 and hd.get("captable_access_level") == "no access")
 
@@ -633,7 +633,7 @@ def run(context, args, bronze_run: bronze.Run, snapshot_at: int,
     # The run's own credential. This walk is handed no password — it is
     # handed a lifted session — so the jar is what a capture could leak,
     # and an SPA that echoes its session into a meta tag or a bootstrap
-    # script puts it in the markup a capture serialises.
+    # script puts it in the markup a capture serializes.
     # The session lives in the persistent profile, so the jar is the
     # browser's and is read at the capture below rather than here.
     mask = debugcap.SessionMask()
@@ -823,7 +823,7 @@ def main(argv: list[str]) -> int:
 
     # Captures live inside the run dir, and --dry-run deliberately creates
     # none (prune's contract: no dry-run shell to reclaim). Rather than
-    # materialise a dir for diagnostics alone, --debug --dry-run degrades to
+    # materialize a dir for diagnostics alone, --debug --dry-run degrades to
     # a warning — the landing page is reachable, but there is nowhere it
     # belongs.
     debug_dir: Path | None = bronze_run.dir if args.debug else None

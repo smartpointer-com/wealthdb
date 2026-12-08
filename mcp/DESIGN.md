@@ -91,7 +91,7 @@ none, so the stamp check in `gold.Open` cannot fire there).
 
 - **Streamable HTTP**, stateless, JSON responses: the detached
   container. Stateless means no session ids, so a restarted container
-  needs no client to initialise again. The server never pushes, so
+  needs no client to initialize again. The server never pushes, so
   there is no event stream.
 - **stdio**: `wealthdb mcp stdio` runs one container per client
   session, removed when the client closes stdin.
@@ -109,7 +109,7 @@ resolved dates, for a stdio session that outlives the day.
 
 ## 4. Life cycle
 
-`wealthdb mcp start|stop|status|restart|logs|stdio|url`, modelled on
+`wealthdb mcp start|stop|status|restart|logs|stdio|url`, modeled on
 `wealthdb web`: the wrapper delegates to `mcp/mcp`, which reads the
 settings back through the hidden `config-env mcp`
 ([DESIGN.md §4.1](../wealthdb/docs/DESIGN.md#41-subcommands)), the

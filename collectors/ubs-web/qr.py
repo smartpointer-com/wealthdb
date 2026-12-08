@@ -58,7 +58,7 @@ def render_qr_to_terminal(png_bytes: bytes, out=sys.stdout) -> None:
     px = img.load()
 
     # Threshold to 0/1 (dark = 1). UBS draws black QR modules on
-    # white; mid-grey antialiased edges are rare on these renders.
+    # white; mid-gray antialiased edges are rare on these renders.
     thresh = 128
     bits = [[1 if px[x, y] < thresh else 0 for x in range(w)] for y in range(h)]
 
@@ -72,8 +72,8 @@ def render_qr_to_terminal(png_bytes: bytes, out=sys.stdout) -> None:
         log.warning("could not detect QR module pitch; rendering raw")
         module_px = 1
 
-    # Downsample to one cell per module. Sample the centre pixel
-    # of each module to avoid edge-AA artefacts.
+    # Downsample to one cell per module. Sample the center pixel
+    # of each module to avoid edge-AA artifacts.
     modules_x = w // module_px
     modules_y = h // module_px
     half = module_px // 2
@@ -117,7 +117,7 @@ def _detect_module_pitch(bits, w: int, h: int) -> int | None:
     """Find the QR module size in source pixels.
 
     The top-left finder pattern is a 7-module dark square with a
-    5-module dark centre. Rows are scanned from the top until one is
+    5-module dark center. Rows are scanned from the top until one is
     found whose first dark pixel begins a long horizontal dark run;
     that run is exactly 7 modules wide (the outer black border of
     the finder pattern at the very top of the pattern).
@@ -142,12 +142,12 @@ def _detect_module_pitch(bits, w: int, h: int) -> int | None:
 # UBS renders the QR at 150x150 px, which Preview/QuickLook shows ~2 cm
 # wide on a retina display — too small for the Access App camera to
 # resolve modules. The PNG is upscaled this many times with
-# nearest-neighbour so modules stay crisp.
+# nearest-neighbor so modules stay crisp.
 QR_PNG_SCALE = 6
 
 
 def _upscale_qr_png(png_bytes: bytes, factor: int) -> bytes:
-    """Nearest-neighbour upscale of a QR PNG. Falls back to the raw
+    """Nearest-neighbor upscale of a QR PNG. Falls back to the raw
     bytes if Pillow can't be imported (shouldn't happen — render_qr_
     to_terminal already needs Pillow), so this is best-effort."""
     try:

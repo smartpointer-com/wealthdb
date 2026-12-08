@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of shared/release/release.sh and github.py, in a tree of
+# Behavior test of shared/release/release.sh and github.py, in a tree of
 # its own with a bare origin, a tap with a bare origin, a stand-in for
 # ssh-keygen's signer, a loopback stand-in for GitHub's API and stand-ins
 # for the scripts that build (release-deb.sh, bottle.sh,
@@ -546,7 +546,7 @@ cases = [
     ("a build that failed", job(("Set up job", "success"), ("Build", "failure")), True),
     ("a failed test", job(("Build", "success"), ("Test", "failure")), False),
     ("a test that ran out of time", job(("Build", "success"), ("Go tests", "cancelled")), False),
-    ("a job a person cancelled", job(("Build", "cancelled"), conclusion="cancelled"), False),
+    ("a job a person canceled", job(("Build", "cancelled"), conclusion="cancelled"), False),
 ]
 for what, j, want in cases:
     print("OK" if gh.outside_tests(j) == want else "BAD", what, "is" if want else "is not", "outside the tests")

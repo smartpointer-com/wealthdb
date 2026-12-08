@@ -4,7 +4,7 @@ the small value helpers the tax-form kinds share.
 Schwab renders monetary and numeric cells in a handful of shapes across
 its statement PDFs, tax forms and web exports: bare numbers (``1234.56``),
 thousands-separated (``1,234.56``), dollar-prefixed (``$1,234.56``),
-leading-minus negatives (``-$5.00``), and parenthesised negatives
+leading-minus negatives (``-$5.00``), and parenthesized negatives
 (``($1.00)``). Blank / ``None`` / non-numeric input yields ``None``.
 
 This function is the single implementation the surface-specific helpers
@@ -19,7 +19,7 @@ case shared by all of them:
   surrounding ``()`` / ``-`` characters generically (rather than peeling
   exactly one paren from each end).
 * ``dollar_first`` — the tax-form ordering: strip ``$`` and commas
-  *before* detecting a parenthesised negative, so ``($5)`` (a stray
+  *before* detecting a parenthesized negative, so ``($5)`` (a stray
   dollar inside the parens) is left non-numeric and returns ``None``.
 
 The result is advisory: silver keeps the raw string in its JSON payload;

@@ -12,7 +12,7 @@ from pdf_common import document_text, to_float, to_unix, undouble_bold
 
 # UBS issues one "Maturity notice" PDF per mortgage per fixed-rate
 # / SARON interest-roll period (typically quarterly). The PDF lays
-# the salient fields out as labelled lines:
+# the salient fields out as labeled lines:
 #
 #     UBS SARON Mortgage CHF
 #     Account no. <branch>-<base>.<MMM> <suffix>
@@ -28,7 +28,7 @@ from pdf_common import document_text, to_float, to_unix, undouble_bold
 #
 # The "Account no." in the maturity notice is the compact zero-
 # stripped form (`BBB-AAAAAA.MMM NNNN`); the live positions.csv
-# table normalises the same account to the padded 4-digit branch /
+# table normalizes the same account to the padded 4-digit branch /
 # 8-digit base form (`BBBB AAAAAAAA.MMM NNNN`).
 # The parser re-pads it, so the resulting account_external_id matches
 # `mortgages.account_external_id` exactly — gold's instruments/

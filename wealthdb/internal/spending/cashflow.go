@@ -12,7 +12,7 @@ import (
 // The cash flow statement's half of the enrichment pass.
 //
 // It is not a family and does not enrich anything. Cashflow adds no
-// categorisation tier and buys nothing from a model: it reads the
+// categorization tier and buys nothing from a model: it reads the
 // verdicts the two families already wrote and folds them into a
 // statement. What it needs from the pass is the one thing a macro
 // cannot reach — the boundary, which is half an engine default and
@@ -28,7 +28,7 @@ import (
 // the pool's exclusions, and the per-wrapper boundary overrides keyed
 // by tax wrapper and valued by destination. Both are already validated
 // — config.Validate refuses an unknown wrapper or destination — so a
-// value reaching here is one canonical recognises.
+// value reaching here is one canonical recognizes.
 type CashflowOptions struct {
 	Exclude  map[string][]string
 	Wrappers map[string]string

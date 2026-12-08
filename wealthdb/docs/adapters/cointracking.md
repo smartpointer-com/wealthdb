@@ -5,7 +5,7 @@ canonical gold schema. Implements the `silver.Connection` interface
 defined in [../DESIGN.md](../DESIGN.md) §6.
 
 cointracking.info is the aggregator-of-record for crypto holdings
-across centralised exchanges and on-chain wallets; the silver
+across centralized exchanges and on-chain wallets; the silver
 loader replays its trade history into a daily-holdings view per
 portfolio and into a `portfolio_prices` table that holds CT's
 own per-portfolio valuations in each portfolio's quote currency.

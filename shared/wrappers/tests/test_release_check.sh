@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of what the release check's steps run from
+# Behavior test of what the release check's steps run from
 # shared/release: check-version.sh, which lets a run with a version
 # start, and ghcr-lib.sh, which signs Docker in to GHCR and runs a
 # command again while the registry fails. Docker is a stand-in, and the

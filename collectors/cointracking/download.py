@@ -377,7 +377,7 @@ def write_manifest(run: bronze.Run, portfolios: list[dict], ts: str,
     visibility; the silver loader ignores this block).
 
     Its status="complete" is the terminal completeness signal: the walk
-    reached the end and finalised. Written atomically, overwriting the
+    reached the end and finalized. Written atomically, overwriting the
     "in-progress" marker dropped at run-dir creation. `load` skips a run
     dir whose status is not "complete"; `prune` reclaims one."""
     run_dir = run.dir
@@ -421,7 +421,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--dry-run", action="store_true",
         help=("Discover portfolios and walk the per-portfolio "
               "navigation, but skip every export-button click. "
-              "No downloads fire; no bronze tree is materialised. "
+              "No downloads fire; no bronze tree is materialized. "
               "Use to verify selectors + portfolio discovery "
               "without burning bandwidth or cluttering /data."),
     )
@@ -434,7 +434,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
               "when its download failed. Off by default so a routine "
               "dump holds only what `load` reads; `load` never reads "
               "these, and `prune` reclaims <run>/screenshots/. No-op "
-              "under --dry-run, which materialises no bronze tree. "
+              "under --dry-run, which materializes no bronze tree. "
               "External discovery diagnostics live in explore.py's "
               "/debug mount, never in a bronze run dir."),
     )
@@ -459,12 +459,12 @@ def main(argv: list[str]) -> int:
     run = bronze.open_run(args.bronze_dir, ts, dry_run=args.dry_run)
     snapshot_at = int(time.time())
 
-    # Captures live in the run dir, and --dry-run deliberately materialises
+    # Captures live in the run dir, and --dry-run deliberately materializes
     # no bronze tree, so --debug degrades to a warning there rather than
     # creating one for diagnostics alone.
     debug_dir: Path | None = run_dir if args.debug else None
     if args.debug and args.dry_run:
-        log.warning("--debug: --dry-run materialises no bronze tree; "
+        log.warning("--debug: --dry-run materializes no bronze tree; "
                     "no captures will be written")
         debug_dir = None
 

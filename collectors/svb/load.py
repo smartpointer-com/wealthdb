@@ -33,7 +33,7 @@ A trade reaches silver carrying the key of the holding its statements' own
 arithmetic proves it moved, and a row that names a security without moving
 it the key of the one holding its statements leave its name to
 (:mod:`instrument_links`); a row neither can settle keeps none and states
-what it was looked up by instead. A cancelled trade does not reach silver at
+what it was looked up by instead. A canceled trade does not reach silver at
 all (:func:`pair_cancellations`), nor does a reversed dividend, withholding
 or charge (:func:`pair_reversals`).
 
@@ -42,7 +42,7 @@ workbook reader pinned in requirements.txt. Idempotent and
 reproducible-from-bronze: re-running against the same bronze dir converges.
 
 Parsing the statement PDFs dominates the run and is CPU-bound, so it is fanned
-out across a process pool and memoised in collectorkit's parse cache; DESIGN.md
+out across a process pool and memoized in collectorkit's parse cache; DESIGN.md
 gives its key and what invalidates it. Since the bronze is a static
 archive, a warm run replays every parse from the cache and re-emits
 byte-identical silver. See :func:`parse_statements`.
@@ -139,7 +139,7 @@ _INSERT_SNAPSHOT = (
 
 # A loan statement states the balance at the END of its statement date,
 # after that day's payments have posted. Gold's mortgage split reads a
-# mortgage snapshot as the balance BEFORE the day's instalments post — it
+# mortgage snapshot as the balance BEFORE the day's installments post — it
 # splits each payment into interest and principal against the balance the
 # next observation retired (wealthdb docs/CASHFLOW.md) — so a loan's row is
 # dated the day after its statement date, the first morning that balance
@@ -298,7 +298,7 @@ _KIND_BY_VERB = {
     "YOU SOLD": "SELL",
     "SOLD": "SELL",
     "REDEEMED": "REDEMPTION",
-    # Trade cancellations print in the reversed direction — a cancelled buy is
+    # Trade cancellations print in the reversed direction — a canceled buy is
     # a credit — and are corrections like the reversals above. Only one whose
     # booking the archive does not hold is booked at all; see
     # pair_cancellations.
@@ -401,7 +401,7 @@ def booked_activity(parsed: dict):
     """Yield ``(account, row, kind)`` for every settled activity row the
     statement books — the one filter both the inserts and the instrument
     links read, so the rows linked are exactly the rows written. ``kind`` is
-    :data:`_UNKNOWN_KIND` for a row whose verb is not recognised, which is
+    :data:`_UNKNOWN_KIND` for a row whose verb is not recognized, which is
     reported rather than booked."""
     for acct in parsed.get("accounts", []):
         aid = acct.get("account_external_id")
@@ -470,13 +470,13 @@ _CANCELS = {"CANCELLED BUY": "BUY", "CANCELLED SELL": "SELL"}
 def pair_cancellations(results: list[tuple[str, dict]]) -> dict[tuple, tuple]:
     """Map each cancellation's ref to the ref of the booking it cancels.
 
-    The broker corrects a booking by cancelling it and booking the fill again,
+    The broker corrects a booking by canceling it and booking the fill again,
     so the pair is no trade and neither reaches silver: the cash flow reads as
-    if the cancelled booking had never been made. Positions come from the
+    if the canceled booking had never been made. Positions come from the
     holdings tables and are unaffected, and :func:`reconcile_activity` still
     counts both rows, as the statement's section totals do.
 
-    The booking cancelled is the latest earlier one of the same trade in the
+    The booking canceled is the latest earlier one of the same trade in the
     same account under the same name, for exactly the opposite quantity and
     amount — possibly on an earlier statement. A cancellation that finds none
     is booked as printed and reported, rather than dropped unexplained."""
@@ -551,7 +551,7 @@ def pair_reversals(results: list[tuple[str, dict]]) -> dict[tuple, tuple]:
     reversal stand in the ledger, and the reversal's kind is one the cash
     flow statement never draws, so left in, the corrected row counts twice. A
     reversal and the booking it undoes therefore leave silver together,
-    exactly as a cancelled trade and its booking do
+    exactly as a canceled trade and its booking do
     (:func:`pair_cancellations`).
 
     The booking undone is the latest one in the same account for exactly the
@@ -600,11 +600,11 @@ def pair_reversals(results: list[tuple[str, dict]]) -> dict[tuple, tuple]:
 
 
 def link_statements(results: list[tuple[str, dict]],
-                    cancelled: dict[tuple, tuple]) -> instrument_links.Links:
+                    canceled: dict[tuple, tuple]) -> instrument_links.Links:
     """Link each position-moving row to the holding its statements prove it
     moved, and each row that names a security without moving it to the one
     holding its statements leave the name to (see :mod:`instrument_links`),
-    over every parsed statement. ``cancelled`` is
+    over every parsed statement. ``canceled`` is
     :func:`pair_cancellations`'s result: a cancellation moved its booking's
     instrument, which can prove the booking made again.
 
@@ -627,7 +627,7 @@ def link_statements(results: list[tuple[str, dict]],
                     name=row.get("description") or "",
                     quantity=row["quantity"],
                     stated_key=row.get("stated_key"),
-                    reverses=cancelled.get(ref),
+                    reverses=canceled.get(ref),
                     day=day))
             elif _names_a_security(row):
                 named[aid].append(instrument_links.Named(
@@ -698,7 +698,7 @@ def insert_transactions(conn: sqlite3.Connection, parsed: dict, sha: str,
     `transaction_instruments` config entry closes it by; a row never
     looked up — a transfer, a fee, a sweep — carries neither.
 
-    `Action` is the row's narrative, which gold describes and categorises
+    `Action` is the row's narrative, which gold describes and categorizes
     the row by. The name is also kept unprefixed under `Description`, and
     `Section` says whether that name is a security at all (income / taxes /
     corporate actions) or a counterparty account (additions and withdrawals).
@@ -724,7 +724,7 @@ def insert_transactions(conn: sqlite3.Connection, parsed: dict, sha: str,
         verb = row.get("verb") or ""
         description = row.get("description") or ""
         payload = {
-            # `Action` is the narrative the gold adapter categorises a row
+            # `Action` is the narrative the gold adapter categorizes a row
             # by; it reads the verb and the counterparty together, exactly
             # as the live Fidelity feed's own Action column does.
             "Action": f"{verb} {description}".strip(),
@@ -945,11 +945,11 @@ def _parse_statement(job: tuple[str, tuple[str, ...]]) -> dict:
 
 
 # Both extraction stacks: pdfplumber reads the brokerage statements' text
-# layer, pypdfium2 plus a recogniser rasters and OCRs the families that have
+# layer, pypdfium2 plus a recognizer rasters and OCRs the families that have
 # none. A version change in any of them can shift what a parse produces for
 # identical input bytes, so all of them belong in the cache key.
 #
-# Both recognisers are listed although only one is installed on a given
+# Both recognizers are listed although only one is installed on a given
 # platform — which is the point. srcfp records an absent one as unavailable,
 # so a macOS key and a Linux key differ, and moving a cache between them
 # re-parses instead of replaying text the other engine produced.
@@ -1163,17 +1163,17 @@ def build(silver_db: Path, bronze_dir: Path, *, signatures: tuple[str, ...],
         # account's earlier statements.
         loaded = [(sha, res) for sha, res in zip(shas, results, strict=True)
                   if not res.get("_error") and res.get("family") in conns]
-        cancelled = pair_cancellations(loaded)
+        canceled = pair_cancellations(loaded)
         reversed_ = pair_reversals(loaded)
-        left_out = (set(cancelled) | set(cancelled.values())
+        left_out = (set(canceled) | set(canceled.values())
                     | set(reversed_) | set(reversed_.values()))
-        links = link_statements(loaded, cancelled)
+        links = link_statements(loaded, canceled)
         loans = loans_by_suffix(loaded)
         for ref in left_out:  # not written, so not counted
             links.keys.pop(ref, None)
             links.unlinked.pop(ref, None)
-        log.info("cancelled trades: %d booking(s) left out with their "
-                 "cancellation", len(cancelled))
+        log.info("canceled trades: %d booking(s) left out with their "
+                 "cancellation", len(canceled))
         log.info("reversed bookings: %d left out with their reversal",
                  len(reversed_))
         for named, how in ((False, "by quantity"), (True, "by name")):
@@ -1206,7 +1206,7 @@ def build(silver_db: Path, bronze_dir: Path, *, signatures: tuple[str, ...],
                 log.info("carry-forward (no holdings, no stated zero): %s",
                          pdf.name)
             if u:
-                log.warning("%d activity row(s) in %s carry no recognised "
+                log.warning("%d activity row(s) in %s carry no recognized "
                             "transaction verb and were not booked", u, pdf.name)
             for msg in reconcile_activity(res):
                 log.warning("activity does not reconcile in %s — %s",
@@ -1232,7 +1232,7 @@ def build(silver_db: Path, bronze_dir: Path, *, signatures: tuple[str, ...],
             "svb silver built: %d holdings rows + %d transactions from %d "
             "document(s) [%s], %d derived mark(s), %d stated period(s), "
             "%d unbooked activity row(s), "
-            "%d master(s) synthesised across %d silver DB(s)",
+            "%d master(s) synthesized across %d silver DB(s)",
             holdings, txns, len(pdfs),
             ", ".join(f"{k}={v}" for k, v in sorted(census.items())),
             derived, stated, unknown_verbs, synth, len(conns),

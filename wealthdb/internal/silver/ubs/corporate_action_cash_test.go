@@ -406,14 +406,14 @@ func TestAnUnnamedWithdrawalBeforeEveryConfirmationTakesTheFirstByID(t *testing.
 // whole silver.
 func TestACashLegLoadsWithItsPaymentDay(t *testing.T) {
 	paid := confirmationAs(t, caFields("DVCA", "CASH", "CRED", mirrorJPYAcctID, "JPY1234560,"), caSEME, caCorp, "NEWM", "")
-	for _, cancelled := range []bool{false, true} {
+	for _, canceled := range []bool{false, true} {
 		db := newCorporateActionSilver(t, paid)
-		if cancelled {
+		if canceled {
 			seedCorporateAction(t, db, caCancel, confirmationAs(t, paid, "0000KE0000002", caCorp, "CANC", caSEME), caPayDay+40*86400)
 		}
 		got := psnRowsIn(t, db, canonical.Window{Start: caPayDay, End: caPayDay, HasChanges: true}, psnHints{})
-		if _, ok := got[caEvent+":cash"]; ok == cancelled {
-			t.Errorf("cancelled %v: a leg booked %v, want %v", cancelled, ok, !cancelled)
+		if _, ok := got[caEvent+":cash"]; ok == canceled {
+			t.Errorf("canceled %v: a leg booked %v, want %v", canceled, ok, !canceled)
 		}
 	}
 }

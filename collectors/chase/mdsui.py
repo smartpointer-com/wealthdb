@@ -12,7 +12,7 @@ snapshots, DESIGN.md §A):
   own (empty) shadow. Playwright pierces an open shadow, so the reliable
   activation is a **real Playwright click** on that rendered element
   (`click_role` / a boxed descendant) — verified live. A native `.click()`, a
-  synthesised dispatch, keyboard, and coordinate clicks were all tried and did
+  synthesized dispatch, keyboard, and coordinate clicks were all tried and did
   not fire the handler.
 
 Shared by `login.py` (2FA) and `download.py` (the export/statement scrape).

@@ -25,7 +25,7 @@ func NewDecimalFromInt(n int64) Decimal {
 // (SQLite). The conversion uses shopspring/decimal's float
 // helper which does best-effort base-10 reconstruction; for
 // values that originated as text in silver, prefer
-// NewDecimalFromString to avoid float-precision artefacts.
+// NewDecimalFromString to avoid float-precision artifacts.
 func NewDecimalFromFloat(f float64) Decimal {
 	return decimal.NewFromFloat(f)
 }

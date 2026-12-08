@@ -10,7 +10,7 @@
 -- Rate direction convention (fx_rates): a row (base=X, quote=Y, mid=R)
 -- means "1 Y = R X". So Y->X multiplies by R; X->Y divides by R.
 
--- fx_norm: every stored rate normalised to a from->to multiply-rate,
+-- fx_norm: every stored rate normalized to a from->to multiply-rate,
 -- carrying the source's persisted priority rank. Both directions are
 -- emitted (direct = stored row; reciprocal = 1/mid_rate), so the macros
 -- never branch on direct-vs-reciprocal — a single nearest lookup per leg.

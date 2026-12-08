@@ -128,7 +128,7 @@ func (r *psnReader) Transactions(ctx context.Context, w canonical.Window, hints 
 		}
 		// Same-day offset veto, PSN half. The verdict rides the payload
 		// so the row keeps a truthful kind — the spending population
-		// reads the kind, and a returns-only judgement must not decide
+		// reads the kind, and a returns-only judgment must not decide
 		// whether a row is spending (see withReturnsFlow).
 		if hints.veto[eventID] &&
 			(tx.Kind == canonical.TxKindDeposit || tx.Kind == canonical.TxKindWithdrawal) {
@@ -212,7 +212,7 @@ type cashMovementPayload struct {
 	// prints as "Transaction no.". It is what lets the era text fold
 	// (merge.go) find the export's record of the same booking. Absent
 	// where the statement carried none, in which case the collector
-	// synthesises the event id from the entry's own fields instead.
+	// synthesizes the event id from the entry's own fields instead.
 	BankRef string `json:"bank_ref"`
 	// CustomerRef is the :61: reference for the account owner. On a
 	// dividend UBS writes the security's valor there (`VN <valor>`),

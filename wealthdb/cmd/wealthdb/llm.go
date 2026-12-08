@@ -28,7 +28,7 @@ import (
 
 // llmCall is the seam a retry loop calls through. Production passes a
 // closure over callLLM; a test passes a scripted responder, so a
-// loop's behaviour — retry with feedback, union across attempts, the
+// loop's behavior — retry with feedback, union across attempts, the
 // validation gauntlet — is testable without a model on the other end.
 type llmCall func(ctx context.Context, system, user string) (string, error)
 

@@ -9,7 +9,7 @@ import (
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/jsonedit"
 )
 
-// fieldLetter is the letter of the field labelled label in fields.
+// fieldLetter is the letter of the field labeled label in fields.
 func fieldLetter(t *testing.T, fields []field, label string) string {
 	t.Helper()
 	for i, f := range fields {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: the dispatch of wrapper_main and wrapper_wants_help.
+# Behavior test: the dispatch of wrapper_main and wrapper_wants_help.
 # wrapper_main sends build to wrapper_build and prune to
 # wrapper_host_prune, and every other verb to the docker-run path, which
 # resolves the directory flags (wrapper_resolve_dir_args), then checks

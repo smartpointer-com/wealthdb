@@ -1,5 +1,5 @@
 """
-Centralised DOM landmarks and URLs for the Swissquote e-banking and
+Centralized DOM landmarks and URLs for the Swissquote e-banking and
 Trading Platform UIs.
 
 Selectors are kept in one place so that a UI change touches one file.
@@ -214,7 +214,7 @@ PENDO_OVERLAY_SELECTOR = '#pendo-base, ._pendo-backdrop, [class*="_pendo-"]'
 # Portfolio Overview page (Trading Platform #portfoliooverview)
 # ============================================================
 
-# Three export-flavoured buttons live on this page, all used:
+# Three export-flavored buttons live on this page, all used:
 #   - `.ExportButton`  (aria-label "Export"), next to the Positions
 #                       table — downloads the Positions XLS.
 #   - `.CaptionButton` (aria-label "Export"), next to the Assets

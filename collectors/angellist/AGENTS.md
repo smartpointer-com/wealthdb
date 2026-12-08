@@ -24,7 +24,7 @@ Allowed — only these surfaces may be navigated or clicked:
 - Read-only LP reporting surfaces: portfolio / holdings summary,
   per-investment (SPV / fund) detail and capital-account statement,
   activity / transaction history (capital calls, distributions, fee
-  draws), and the documents / tax centre (K-1s, capital-account
+  draws), and the documents / tax center (K-1s, capital-account
   statements, quarterly reports).
 - Date-range / period filter inputs and "Apply" / "Search" buttons on
   the above pages.
@@ -77,7 +77,7 @@ appears in the allow-list above.
 The session cookie (`_angellist_v2`, domain-wide `.angellist.com`,
 ~27-day lifetime) is the keys to the kingdom — it can move money via the
 investing/funding flows above. `login` lifts it from a real Firefox
-into these `~/.secrets/` artefacts; treat each as a credential (0600/0700):
+into these `~/.secrets/` artifacts; treat each as a credential (0600/0700):
 
 - `angellist-cookies.json` — the extracted session cookie jar that
   `download` injects.
@@ -113,6 +113,6 @@ figures. SPV and fund names are themselves identifying. **Never** copy a
 real SPV / fund / manager name, LP name, commitment amount, or document
 into a tracked file (source, fixtures, comments, commit messages). Use
 synthetic placeholders only, such as "SPV Alpha", "Fund I" and round
-example figures. The raw artefacts live
+example figures. The raw artifacts live
 only under `$XDG_DATA_HOME/wealthdb/angellist/` and `~/.secrets/`, never
 in the repo.

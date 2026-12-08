@@ -52,7 +52,7 @@ port-forward; auth is Metabase's own login.
   collection. All of it is content-free *definitions* — SQL only,
   never source data — and what it builds is described in
   [DESIGN.md §6](DESIGN.md): the models, the dashboards, their privacy
-  twins and how each twin normalises. Read that before changing a card;
+  twins and how each twin normalizes. Read that before changing a card;
   it is not repeated here.
 - Provisioning leaves an unchanged pre-defined card or dashboard in
   place and updates one that differs in place. A differing dashboard

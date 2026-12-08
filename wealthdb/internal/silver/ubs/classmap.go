@@ -63,7 +63,7 @@ var currencyLinkedRe = regexp.MustCompile(`(?i)\bcurrenc(?:y|ies)\b|\bFX\b|\bfor
 //	                           forwards).
 //	S swaps · I spot · K strategies · L financing · T referential
 //	  (currencies / indices / rates — reference data, not a position) ·
-//	  M others · and any unrecognised or future ISO category
+//	  M others · and any unrecognized or future ISO category
 //	                         → other, other. wealthdb does not model
 //	                           these as custody holdings; an honest
 //	                           "other" beats forcing an equity or
@@ -124,8 +124,8 @@ func taxonomyPairForInstrument(cfi, uacAsstClsCd, name string) (canonical.AssetC
 	default:
 		// S swaps, I spot, K strategies, L financing, T referential
 		// (currencies / indices / rates — reference data, not a
-		// holding), M others, and any unrecognised or future ISO
-		// category. Not modelled as custody holdings: classify as
+		// holding), M others, and any unrecognized or future ISO
+		// category. Not modeled as custody holdings: classify as
 		// other rather than a misleading equity / structured-product
 		// guess.
 		return canonical.AssetClassOther, canonical.VehicleOther
@@ -334,7 +334,7 @@ func taxWrapperForAcctTp(known map[string]canonical.TaxWrapper, side, code, desc
 // must not inherit the safekeeping's advisory tag. Named-mandate
 // safekeeping accounts always carry an AcctDesc (a strategy
 // name such as "STRATEGY ALPHA"); their cash
-// siblings ARE part of the mandate (typically labelled in
+// siblings ARE part of the mandate (typically labeled in
 // silver as "Cash Account for investment solutions"), and
 // inheriting the safekeeping's style is correct. Cash staged in
 // a named-mandate portfolio to fund the mandate is likewise

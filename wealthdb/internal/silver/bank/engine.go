@@ -13,7 +13,7 @@
 //     deposit account, card for a credit card, in the taxable personal
 //     wrapper and self-directed (RosterRow.Account);
 //   - CASH BALANCES, never positions: cash is not an instrument. Gold's
-//     report_cash macro synthesises the read-time cash position from them.
+//     report_cash macro synthesizes the read-time cash position from them.
 //     A CURRENT balance from the roster's live figure, and a CLOSING series
 //     from the source's own history (Source.Closings);
 //   - TRANSACTIONS: the whole ledger.
@@ -99,7 +99,7 @@ type Source struct {
 	// constant, never user input: the query splices it in, in parentheses.
 	Where string
 	// TxKind kinds a ledger row of an account that is a card or not. known
-	// is false for a type the rule does not recognise: the raw kind then
+	// is false for a type the rule does not recognize: the raw kind then
 	// rides in the payload (canonical.PayloadSourceKind). resign forces
 	// the kind's canonical sign on the amount (canonical.ApplyCanonicalSign);
 	// without it the source sign is kept.
@@ -140,7 +140,7 @@ type LedgerCols struct {
 	Currency string
 	// Pending is nonzero on a row not yet posted.
 	Pending string
-	// CheckNumber is the row's cheque number.
+	// CheckNumber is the row's check number.
 	CheckNumber string
 }
 
@@ -483,7 +483,7 @@ SELECT ` + s.IDCol + `, posted_at, account_external_id, amount,
 			// input to gold's merchant signature, so any reformatting
 			// here would re-key every merchant it touched.
 			Counterparty: silver.StrPtrIfNonEmpty(r.Counterparty),
-			// The provider's own category, verbatim and un-normalised:
+			// The provider's own category, verbatim and un-normalized:
 			// what the spending provider tier translates without the
 			// model.
 			ProviderCategory: silver.StrPtrIfNonEmpty(r.Category),

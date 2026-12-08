@@ -5,7 +5,7 @@ import (
 )
 
 // TestStatusIncomeCounters pins the income half of `status -v`: the
-// backlog counter counts what a report SHOWS as uncategorised, and the
+// backlog counter counts what a report SHOWS as uncategorized, and the
 // catch-all counter is not duplicated per family.
 func TestStatusIncomeCounters(t *testing.T) {
 	t.Parallel()
@@ -47,7 +47,7 @@ func TestStatusIncomeCounters(t *testing.T) {
 		t.Fatalf("count the placed rows: %v", err)
 	}
 	if s.UncategorizedIncomeCount >= floored+want {
-		t.Error("the backlog counts placed rows; it must count only what a report shows as uncategorised")
+		t.Error("the backlog counts placed rows; it must count only what a report shows as uncategorized")
 	}
 
 	// The catch-all counter is the one number both families share, and

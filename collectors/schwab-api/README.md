@@ -65,7 +65,7 @@ venv.
 | `prune` | Reclaims disk: `download --debug` traces, unfinished dumps, and old login captures. |
 | `recompress` | A manual sweep that compresses plain-JSON dumps to the `.json.zst` form `download` writes. |
 
-`wealthdb collect schwab-api help` summarises the verbs. `wealthdb collect schwab-api <verb> --help`
+`wealthdb collect schwab-api help` summarizes the verbs. `wealthdb collect schwab-api <verb> --help`
 lists every flag of a verb. [DESIGN.md](DESIGN.md) holds the design
 rationale: the silver schema, the temporal model, and the login flow's
 failure discipline.
@@ -163,7 +163,7 @@ needed. It then fetches, in order:
 6. instrument metadata for every symbol seen in positions and
    transactions (`/marketdata/v1/instruments`).
 
-Every response is written verbatim. Nothing is parsed or normalised at
+Every response is written verbatim. Nothing is parsed or normalized at
 this stage. The code calls no write endpoint; [AGENTS.md](AGENTS.md) §1
 lists the allowed surface.
 
@@ -201,7 +201,7 @@ $XDG_DATA_HOME/wealthdb/schwab-api/
 ```
 
 - `run.json` follows the fleet's status lifecycle
-  ([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze)).
+  ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)).
   `load` skips a dump that is not complete. [prune](#prune) states the
   rule.
 - Each data file is zstd-compressed as it lands. If compression fails,
@@ -210,7 +210,7 @@ $XDG_DATA_HOME/wealthdb/schwab-api/
 - Transaction files are numbered, not named after the account hash. A
   directory listing shows no account identifier.
 - Open orders are filtered to non-terminal statuses (working, pending,
-  queued and so on). Filled, cancelled, rejected, expired and replaced
+  queued and so on). Filled, canceled, rejected, expired and replaced
   orders are dropped. Order history is not captured.
 - `--no-instruments` skips the instrument lookup. Schwab omits
   `description` on equity positions and transactions, and this lookup
@@ -281,7 +281,7 @@ semantics and the migration rules. How gold reads these tables is in the
 ## prune
 
 `prune` follows the fleet's safety envelope
-([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze)).
+([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)).
 For schwab-api it removes:
 
 - `screenshots/` from complete dumps, the HTTP trace `download --debug`

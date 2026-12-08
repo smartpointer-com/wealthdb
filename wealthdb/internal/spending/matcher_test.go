@@ -34,7 +34,7 @@ func TestLegRail(t *testing.T) {
 		{"a utility bill names no rail", "Example Power", "EXAMPLE POWER BILLPAY PPD ID", "", ""},
 		{"a payment to a person names no rail",
 			"", "QUICKPAY WITH ZELLE PAYMENT TO EXAMPLE PERSON", "", ""},
-		{"a cheque names no rail", "", "IF YOU SEE A DESCRIPTION IN THE CHECKS PAID SECTION", "", ""},
+		{"a check names no rail", "", "IF YOU SEE A DESCRIPTION IN THE CHECKS PAID SECTION", "", ""},
 		{"a blank narrative names no rail", "", "", "", ""},
 		// The counterparty column is read too: some feeds carry the wording
 		// there and leave the description empty.
@@ -85,7 +85,7 @@ func TestLegNames(t *testing.T) {
 // look alike. The wording is invented.
 func TestReversalWording(t *testing.T) {
 	for _, s := range []string{
-		"Example Fee Refund", "CANCELLED EXAMPLE PAYMENT", "CANC. EXAMPLE BOOKING; 000000",
+		"Example Fee Refund", "CANCELED EXAMPLE PAYMENT", "CANC. EXAMPLE BOOKING; 000000",
 		"STORNO VOM 01.01", "RETURNED ITEM", "Rückbuchung Lastschrift", "REVERSAL OF CHARGE",
 	} {
 		if !reversalRe.MatchString(s) {

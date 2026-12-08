@@ -1,7 +1,7 @@
 #!/bin/bash
 # Host-side wrapper around `docker run` for the raiffeisen_at container.
 # Mounts ~/.secrets/ (RW; persistent Camoufox profile + env file), the
-# bronze tree (RW), and a /debug dir for explore/login artefacts.
+# bronze tree (RW), and a /debug dir for explore/login artifacts.
 # Single-writer: the session + pushTAN prompts can't tolerate concurrent
 # invocations, and the safety guard refuses to evict a container hosting a
 # live VNC session.

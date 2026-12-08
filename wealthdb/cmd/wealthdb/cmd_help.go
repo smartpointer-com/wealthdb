@@ -52,7 +52,7 @@ func (c commandHelp) detail() string {
 // helpGroups are the listing's headings, in print order. A reader of
 // the help is far more often asking a question than loading data, so
 // the read-only reports come first and the write commands follow,
-// labelled as such.
+// labeled as such.
 var helpGroups = []struct{ key, title string }{
 	{"report", "reports (read-only):"},
 	{"load", "set up and load (write):"},
@@ -103,7 +103,7 @@ var commandHelps = []commandHelp{
 	{name: "lots", args: "rebuild", group: "load", short: "replay the trades into lots: the cost basis no source states (load runs it too)"},
 
 	{name: "categorize", args: "[spending|income]", group: "enrich",
-		short: "categorise the merchants and payers no rule could place"},
+		short: "categorize the merchants and payers no rule could place"},
 	{name: "categorizations", args: "[spending|income]", group: "enrich",
 		short: "list the stored merchant and payer verdicts, or forget one"},
 	{name: "resolve-symbols", group: "enrich", short: "back-fill missing instrument ticker symbols"},

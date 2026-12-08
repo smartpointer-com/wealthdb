@@ -70,7 +70,7 @@ def _run(root: Path, **kw) -> int:
 
 
 def _backdate(*paths: Path) -> None:
-    """Push a fixture artefact past the quiescence guard (planting a
+    """Push a fixture artifact past the quiescence guard (planting a
     twin after _seed_run gives it a fresh mtime, which the guard —
     correctly — reads as an active walk)."""
     past = time.time() - 6 * 3600

@@ -45,7 +45,7 @@ def test_a_single_target_is_chosen_without_prompting():
     assert any("Text Message" in line for line in out)
 
 
-def test_several_targets_are_offered_and_the_choice_honoured():
+def test_several_targets_are_offered_and_the_choice_honored():
     input_fn, output_fn, out = _io("2")
     assert auth_dialog.choose_target((SMS, EMAIL), input_fn=input_fn,
                                      output_fn=output_fn) is EMAIL

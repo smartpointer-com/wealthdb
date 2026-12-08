@@ -346,7 +346,7 @@ func TestSpendingCategoriesReconcileWithSummary(t *testing.T) {
 
 // TestSpendingCategoriesLevelsAndLabel pins the two grouping levels
 // against known amounts and the `(uncategorized)` label: the backlog is
-// a bucket of its own at BOTH levels, materialised before the GROUP BY
+// a bucket of its own at BOTH levels, materialized before the GROUP BY
 // so it can never render as a blank row.
 func TestSpendingCategoriesLevelsAndLabel(t *testing.T) {
 	t.Parallel()
@@ -420,7 +420,7 @@ func TestSpendingCategoriesLevelsAndLabel(t *testing.T) {
 }
 
 // TestSpendingInBaseDeltasAreLines pins the two deltas that stay IN
-// the reports. A card bill on a card wealthdb does not itemise is
+// the reports. A card bill on a card wealthdb does not itemize is
 // generic card spend, and a cash gift is spending with no merchant
 // behind it: each must reach the summary, appear as its own line at
 // BOTH grouping levels (a delta is its own primary), and be listed at
@@ -522,11 +522,11 @@ func TestSpendingInBaseDeltasAreLines(t *testing.T) {
 // not per signature, and the resolution underneath it does not move.
 //
 // And the one exception: a card bill the built-in
-// rule labelled with the issuer it was paid to shows that ISSUER,
+// rule labeled with the issuer it was paid to shows that ISSUER,
 // which comes off the enrichment row rather than the store. Two card
-// bills share one signature here, one labelled and one not, so the
+// bills share one signature here, one labeled and one not, so the
 // column is proved to follow the label rather than the key: the
-// labelled bill names its issuer, the unlabelled one names nothing,
+// labeled bill names its issuer, the unlabeled one names nothing,
 // and neither shows the store's name for the signature they share.
 //
 // Four surfaces are read in one test because inheritance is the
@@ -561,7 +561,7 @@ func TestSpendingDeltaLinesCarryNoMerchant(t *testing.T) {
 		label                 string // the card rule's issuer label, if any
 	}{
 		{"T-CARDBILL-JAN", "CASH1", "withdrawal", "CARD BILL", "sig-issuer", "card_spend", "rule", -250, ""},
-		// The same signature, labelled: the bill's narrative named the
+		// The same signature, labeled: the bill's narrative named the
 		// issuer it was paid to.
 		{"T-CARDBILL-NAMED", "CASH1", "withdrawal", "CARD BILL", "sig-issuer", "card_spend", "rule", -260,
 			"Example Card Issuer"},
@@ -720,7 +720,7 @@ func TestSpendingDeltaLinesCarryNoMerchant(t *testing.T) {
 		t.Errorf("web_spending lists %d gift lines, want 2 (the pinned row on the grocery signature among them)", gifts)
 	}
 	if issuers != 1 {
-		t.Errorf("web_spending lists %d issuer-named delta lines, want 1 (the labelled card bill)", issuers)
+		t.Errorf("web_spending lists %d issuer-named delta lines, want 1 (the labeled card bill)", issuers)
 	}
 
 	// The store is untouched: the names stay where `wealthdb
@@ -939,7 +939,7 @@ func TestSpendingLinesFallBackToTheirSignature(t *testing.T) {
 // TestSpendingTransactionsMacro pins the drill-down grain: exactly the
 // lines the aggregates are made of, with the merchant, the resolved
 // category and the tier that decided it, and the category left NULL
-// (not labelled) at this grain.
+// (not labeled) at this grain.
 func TestSpendingTransactionsMacro(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
@@ -1124,7 +1124,7 @@ func TestSpendingWronglyMatchedTransferStaysVisible(t *testing.T) {
 // TestTransactionsBetweenCarriesSpendCategory pins the F1 lockstep:
 // report_transactions gained the merchant and category columns and
 // TransactionsBetween scans it positionally, so a drifted projection
-// surfaces here rather than at runtime. The neighbouring fields are
+// surfaces here rather than at runtime. The neighboring fields are
 // checked too — a shifted scan lands a category in the description.
 func TestTransactionsBetweenCarriesSpendCategory(t *testing.T) {
 	t.Parallel()
@@ -1154,7 +1154,7 @@ func TestTransactionsBetweenCarriesSpendCategory(t *testing.T) {
 	if groc.SpendDetailed == nil || *groc.SpendDetailed != "FOOD_AND_DRINK_GROCERIES" {
 		t.Errorf("T-GROC-JAN spend_detailed = %v, want FOOD_AND_DRINK_GROCERIES", groc.SpendDetailed)
 	}
-	// Scan alignment: the neighbours on both sides must still be theirs.
+	// Scan alignment: the neighbors on both sides must still be theirs.
 	if groc.Description == nil || *groc.Description != "CORNER MARKET" {
 		t.Errorf("T-GROC-JAN description = %v (scan alignment)", groc.Description)
 	}

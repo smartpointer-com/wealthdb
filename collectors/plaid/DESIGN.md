@@ -415,14 +415,14 @@ Both ledgers are negated into the fleet sign: positive is money into the
 account. Balances keep Plaid's sign: a card or a loan states what is
 owed, positive. `payload` keeps each object as Plaid sent it.
 
-## 7. Sandbox behaviour
+## 7. Sandbox behavior
 
 ### Hosted Link
 
 The Hosted Link behaves as follows against `sandbox.plaid.com` with
 Plaid's test institution.
 
-- **The page lifetime is honoured.** The token's `expiration` equals its
+- **The page lifetime is honored.** The token's `expiration` equals its
   creation time plus `url_lifetime_seconds`.
 - **One session per visit.** Each opening of the URL adds a session to
   the same link token. Plaid lists them in no fixed order. `started_at`
@@ -434,7 +434,7 @@ Plaid's test institution.
 - **The Item exists before the page ends.** `results.item_add_results`
   appears when the account selection is confirmed. The page then shows
   two more screens. The session has no `finished_at` yet.
-- **Cancelling after that keeps the Item.** The session ends with an
+- **Canceling after that keeps the Item.** The session ends with an
   `exit`, and its public token still exchanges for a working Item with
   all three products.
 - **A completed update** sets `finished_at` with no `exit`, and ends with

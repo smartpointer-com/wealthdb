@@ -80,7 +80,7 @@ def camoufox(profile_dir: Path, fresh: bool = False):
     the entrypoint's Xvfb; the container exposes VNC only for vnc-login). The
     persistent profile is what carries the device-trust across runs
     (DESIGN.md §3). `fresh` wipes it first, so the next logon is treated as an
-    unrecognised device and the full Secure Access Code (2FA) challenge fires.
+    unrecognized device and the full Secure Access Code (2FA) challenge fires.
     Yields (context, page)."""
     kit_explore.prepare_profile(
         profile_dir, fresh=fresh, log=log,
@@ -693,7 +693,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--fresh", action="store_true",
                    help="Wipe the persistent Camoufox profile before "
                         "launching, so the login is treated as an "
-                        "unrecognised device and the full Secure Access Code "
+                        "unrecognized device and the full Secure Access Code "
                         "(2FA) challenge fires — the untrusted-device flow. "
                         "Pair with vnc-login to complete that 2FA by hand. "
                         "Not allowed with --check (a probe never wipes "

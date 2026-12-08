@@ -55,7 +55,7 @@ func snapsOf(ends []int64, vals ...int64) []snap {
 //
 //	January   a salary of 2000 arrives, and 300 goes on the card
 //	February  the card bill of 300 is paid
-//	March     a mortgage instalment of 1000, 700 of it principal
+//	March     a mortgage installment of 1000, 700 of it principal
 //	April     a new loan of 5000 arrives as cash
 //	May       a mortgage of 20000 is first observed, with no cash beside it
 //	June      a brokerage account joins, holding 3000
@@ -148,7 +148,7 @@ func TestBridgeReadsTheCommonCases(t *testing.T) {
 		"2024-01": {2000, -300, 0, 200, ""},
 		// The bill's payment leaves as a flow and comes back: the two cancel.
 		"2024-02": {-300, 300, 0, 100, ""},
-		// The instalment's principal comes back; its interest stays spent.
+		// The installment's principal comes back; its interest stays spent.
 		"2024-03": {-1000, 700, 0, 300, ""},
 		// A new loan: its cash and its debt cancel, and no tag.
 		"2024-04": {5000, -5000, 0, 0, ""},

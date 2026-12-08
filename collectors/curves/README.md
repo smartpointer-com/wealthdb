@@ -98,7 +98,7 @@ rate's compounding:
   [explanations](https://data.snb.ch/en/topics/ziredev/doc/explanations_ziredev)
   ("Calculation of yields on Swiss franc bonds") state that "the
   published bond yields for various maturities are spot rates". In its
-  price equation the spot rate is "the (annualised) interest rate of a
+  price equation the spot rate is "the (annualized) interest rate of a
   discount bond". The model itself works with "continuous compounded
   spot rates". The published rates are the annual ones: each equals
   e^(R/100) − 1, in percent, of the model's continuous rate R, computed
@@ -123,7 +123,7 @@ wealthdb collect curves load
 wealthdb collect curves prune --dry-run
 ```
 
-`download` honours the shared
+`download` honors the shared
 [`--lookback` window](../README.md#collector-cli-conventions). An early
 date such as `--lookback 1950-01-01` fetches each series' whole history,
 since each portal answers from its own start. The directory overrides
@@ -141,7 +141,7 @@ Each `download` writes one UTC-timestamped bronze run dir under
 CSV answer per portal asked: `ecb.csv`, `snb.csv`. The manifest records
 what each series is (its portal, currency, tenor, basis and compounding),
 so `load` rebuilds silver from bronze alone. It follows the
-[shared `status` lifecycle](../README.md#debug-artefacts-run-status-and-pruning-bronze),
+[shared `status` lifecycle](../README.md#debug-artifacts-run-status-and-pruning-bronze),
 so `load` never ingests a crashed walk. A run whose every portal fails
 ends `failed`: `load` skips it and `prune` reclaims it. The silver DB is
 `curves.db`, beside the run dirs.
@@ -182,7 +182,7 @@ wealthdb collect curves prune             # delete it
 ```
 
 `prune` works within the
-[shared safety envelope](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[shared safety envelope](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 It removes whole non-complete run dirs and the `screenshots/` trace that
 `--debug` leaves in a complete one. Every other file in a complete dump
 (`run.json` and each `<portal>.csv`) is a `load` input and stays.

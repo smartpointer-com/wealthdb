@@ -56,7 +56,7 @@ SUPPLIED_STMT_OF_ASSETS_DOC_TYPE = "Statement of assets"
 # leg the export already holds, and why `_assign_export_txn_ids` leaves that
 # number on the payment rather than on its fee — so from the id alone it is
 # indistinguishable from an export row, and a prefix delete would either
-# miss it or take the export with it. It is recognised by the marker the
+# miss it or take the export with it. It is recognized by the marker the
 # parser writes into its payload instead (`document` = `payment_advice_pdf`),
 # which no export row carries — an export payload being the CSV line
 # verbatim — and no statement row spells.
@@ -241,7 +241,7 @@ def _supplied_document_meta(pdf: Path, sha: str
 
     Returns (doc_type, doc_date, portfolio_external_id), or None when the
     document is not one this loader knows how to read. Only the Statement
-    of assets is recognised today; a type joins it once its own text
+    of assets is recognized today; a type joins it once its own text
     carries enough to identify it.
 
     Reading the PDF rather than a filename is the whole point: a hand-placed
@@ -259,15 +259,15 @@ def _supplied_document_meta(pdf: Path, sha: str
 
 def _load_supplied_documents(conn: sqlite3.Connection,
                              supplied_dir: Path) -> int:
-    """Index every recognised PDF in `supplied_dir` into the documents
+    """Index every recognized PDF in `supplied_dir` into the documents
     table. Returns how many rows were NEW.
 
     Identity is the content hash, so a re-run changes nothing and a
     statement delivered by hand and later published through the archive
     stays one document rather than two deriving the same positions.
 
-    An unrecognised PDF is named in a warning and left out of the table
-    entirely, rather than catalogued with no type — a row nothing can parse
+    An unrecognized PDF is named in a warning and left out of the table
+    entirely, rather than cataloged with no type — a row nothing can parse
     would sit there looking ingested.
 
     `snapshot_at` records when the copy was placed, there being no dump that
@@ -296,7 +296,7 @@ def _load_supplied_documents(conn: sqlite3.Connection,
         meta = _supplied_document_meta(pdf, sha)
         if meta is None:
             log.warning("supplied documents: %s is not a document this "
-                        "loader recognises; not indexed", pdf.name)
+                        "loader recognizes; not indexed", pdf.name)
             continue
         doc_type, doc_date, portfolio = meta
         try:

@@ -67,7 +67,7 @@ BENCHMARK_CCY_CLAUSE = ("\n     AND currency IN (SELECT currency FROM report_ret
 
 def _returns_source_union(granularity, value_col):
     """A UNION selecting one column from the per-source rows plus the global
-    grain relabelled as the toggleable '(all sources)' pseudo-source, for one
+    grain relabeled as the toggleable '(all sources)' pseudo-source, for one
     granularity's per-period buckets. Filtered to {{currency}} and to periods
     ending on/after {{start_year}} (0 = all). The Source field filter
     narrows the real sources but never the '(all sources)' line, so the

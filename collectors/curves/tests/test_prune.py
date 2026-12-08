@@ -1,7 +1,7 @@
 """
 Unit tests for the curves collector's prune.py.
 
-curves' only bronze-resident debug artefact is the HTTP trace `download
+curves' only bronze-resident debug artifact is the HTTP trace `download
 --debug` writes under <run>/screenshots/ (debug_subdirs); every other file
 in a complete run dir (run.json + each <portal>.csv) is a load input. The
 shared engine's own suite (shared/collectorkit/tests/test_prune.py)

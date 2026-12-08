@@ -5,7 +5,7 @@
 #   - lint: `make lint`;
 #   - go: the engine's Go tests, two jobs for internal/gold and one
 #     each for cmd/wealthdb and every other package; the cmd job also
-#     checks the collector catalogue and walks the practice bank;
+#     checks the collector catalog and walks the practice bank;
 #   - demo: the demo household through the engine;
 #   - collectors: the shared base images and every collector's suite;
 #     base-camoufox is built without its browser, as every
@@ -42,7 +42,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Each push to main is a group of its own, so none is cancelled or
+  # Each push to main is a group of its own, so none is canceled or
   # dropped from a queue: its run is the only one that reads its commits.
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -154,7 +154,7 @@ jobs:
           - name: gold
             pkgs: ./internal/gold/
             flags: -skip ^TestM
-          # Only this leg runs test-wealthdb's catalogue check and
+          # Only this leg runs test-wealthdb's catalog check and
           # practice walk (checks: 1); the others leave them out.
           - name: cmd
             pkgs: ./cmd/wealthdb/

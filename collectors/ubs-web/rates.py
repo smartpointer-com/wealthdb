@@ -486,7 +486,7 @@ def _account_page(surface: Surface, guard: RouteGuard, frame,
     if landed != ubs.LEGACY_DISPATCHER_PATH:
         raise RuntimeError(f"the details link led to "
                            f"{landed.rsplit('/', 1)[-1]}")
-    # Kept in bronze, so serialised as every captured DOM is.
+    # Kept in bronze, so serialized as every captured DOM is.
     return debugcap.scrub_dom(_framed(
         frame, guard, ubs.LEGACY_POSITION_DETAIL_PATH).content())
 

@@ -107,7 +107,7 @@ class Locator:
         if self.selector == george.SEL_CANCEL:
             if self.page.cancel_raises:
                 raise TimeoutError("the cancel click timed out")
-            self.page.state = "cancelled"
+            self.page.state = "canceled"
             return
         if self.selector == george.SEL_SUBMIT:
             self.page.submit()

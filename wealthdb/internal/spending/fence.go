@@ -189,10 +189,10 @@ var maskedContact = regexp.MustCompile(`[0-9]{2,4}\*{2,}[0-9]{2,4}`)
 // P2P narrative carries a counterparty's NAME where a merchant would
 // be, an IBAN carries an account number, and neither belongs in a
 // prompt sent to a third party — so the fence errs towards firing, and
-// a false positive costs nothing worse than one uncategorised row.
+// a false positive costs nothing worse than one uncategorized row.
 //
 // ATM narratives are deliberately NOT fenced. They name a bank and a
-// place, never a person, and the rule tier categorises them
+// place, never a person, and the rule tier categorizes them
 // (`cash_withdrawal`) without any model involvement — fencing them
 // would achieve nothing and would hide a rule-tier regression.
 //
@@ -262,7 +262,7 @@ func RowTransferShaped(signature, providerCategory, description string) bool {
 	return TransferShaped(narrative)
 }
 
-// organisationMarkers fence a signature as a BUSINESS when they appear
+// organizationMarkers fence a signature as a BUSINESS when they appear
 // as a whole token. They are the reason PersonShaped can be as blunt as
 // it is: a person's name is two or three words and nothing else, so the
 // way to spot one is to look for what a business puts in its name that
@@ -280,7 +280,7 @@ func RowTransferShaped(signature, providerCategory, description string) bool {
 // names share, less canonical.NameLikeLegalForms, which double as given
 // names) are the strongest signal there is: no natural person carries
 // one. INSTITUTIONAL WORDS (BANK, PENSION, TREASURY, IRS, FINANZAMT, …)
-// name what an organisation does, and the income side is full of them —
+// name what an organization does, and the income side is full of them —
 // an employer, a pension fund, a tax office and an insurer are exactly
 // the payers a household most wants named. TRADE WORDS (STORE, MARKET,
 // CAFE, …) are the card side's, where a two-word merchant name is the
@@ -294,16 +294,16 @@ func RowTransferShaped(signature, providerCategory, description string) bool {
 // fenced, which is why this table is a fence on top of the rail fence
 // rather than instead of it. An institutional or trade word extends it
 // by a token here; a legal form goes in canonical.LegalForms. A marker
-// that is also a common surname (say HOLDING) is a judgement call, and
+// that is also a common surname (say HOLDING) is a judgment call, and
 // the list errs towards fencing LESS. Both directions cost something: an
-// omitted marker quietly withholds a genuine organisation from the
+// omitted marker quietly withholds a genuine organization from the
 // model tier, and an ambiguous one lets a person who shares it through.
 // A deployment that cannot accept the second keeps its model endpoint
 // on this machine, where what leaves is nothing and the arm's setting
 // stops mattering.
-var organisationMarkers = func() map[string]bool {
+var organizationMarkers = func() map[string]bool {
 	m := map[string]bool{
-		// What an organisation does.
+		// What an organization does.
 		"BANK": true, "PAYROLL": true, "SALARY": true, "LOHN": true,
 		"GEHALT": true, "TREASURY": true, "PENSION": true,
 		"PENSIONSKASSE": true, "KASSE": true, "AMT": true, "OFFICE": true,
@@ -349,7 +349,7 @@ var organisationMarkers = func() map[string]bool {
 //   - EVERY token all letters, so a reference number, a date, a branch
 //     code or a house number clears it. A person's name written on its
 //     own carries no digit.
-//   - NO organisation marker (organisationMarkers).
+//   - NO organization marker (organizationMarkers).
 //   - NO rail token, so `WIRE JANE` is transfer-shaped rather than
 //     person-shaped and is refused by the fence that names it.
 //
@@ -375,7 +375,7 @@ func PersonShaped(s string) bool {
 		if !isAllLetters(tok) {
 			return false
 		}
-		if organisationMarkers[tok] || transferFenceTokens[tok] {
+		if organizationMarkers[tok] || transferFenceTokens[tok] {
 			return false
 		}
 	}
@@ -389,7 +389,7 @@ func PersonShaped(s string) bool {
 func isAllLetters(tok string) bool { return tok != "" && allUpperASCII(tok) }
 
 // Uninformative reports whether a signature carries nothing a model
-// could name: after normalisation it holds no all-letter token of at
+// could name: after normalization it holds no all-letter token of at
 // least wordMinLetters letters. A bare booking code, a two-digit
 // number, a code followed by a reference number — the shapes an MT940
 // :86: narrative reduces to when the bank wrote nothing but its own
@@ -430,8 +430,8 @@ func FilingOnly(signature, providerCategory string) bool {
 }
 
 // mechanismTokens name how money moved, never who sent or received it:
-// a cheque paid in by phone or at a remote scanner, a wire received, a
-// cheque written. A bank that prints `CHECK 1234` and nothing else has
+// a check paid in by phone or at a remote scanner, a wire received, a
+// check written. A bank that prints `CHECK 1234` and nothing else has
 // named the paper, not the payee.
 var mechanismTokens = map[string]bool{
 	"MOBILE": true, "REMOTE": true, "ONLINE": true, "DEPOSIT": true,

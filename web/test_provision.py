@@ -1003,7 +1003,7 @@ section("gold's spending label and the provisioner's constant")
 
 # The provisioner does not merely DISPLAY this label, it FILTERS on it
 # (the "Uncategorized share" card). Re-spelling either side would make
-# that card return zero and read as "nothing is uncategorised" — the most
+# that card return zero and read as "nothing is uncategorized" — the most
 # reassuring possible way to be wrong. Scanning every derived file rather
 # than one view keeps this correct when another view renders the label;
 # set equality fails from either direction, and from a third spelling
@@ -1703,7 +1703,7 @@ _income_sql = {n: sql_of(CARDS[n][2]) for n in INCOME_CARD_NAMES if n in CARDS}
 check("every Income tile is native over web_income",
       all("web_income" in q for q in _income_sql.values()),
       [n for n, q in _income_sql.items() if "web_income" not in q])
-# Every MONEY tile reads the currency variable; the uncategorised
+# Every MONEY tile reads the currency variable; the uncategorized
 # share is a share of rows and is the same in every currency, so it
 # declares no such variable rather than a required one it ignores.
 check("every Income money tile reads the currency variable",
@@ -1711,7 +1711,7 @@ check("every Income money tile reads the currency variable",
           if n != "Uncategorized income share"),
       [n for n, q in _income_sql.items()
        if n != "Uncategorized income share" and "{{currency}}" not in q])
-check("the uncategorised-share tile declares no currency variable",
+check("the uncategorized-share tile declares no currency variable",
       "{{currency}}" not in _income_sql["Uncategorized income share"])
 # ...and none of them negates: gold stores a receipt positive, and the
 # negation is the spending family's alone.
@@ -1762,7 +1762,7 @@ def _strip_sql_comments(q):
 
 
 def _strip_parens(q):
-    """`q` with every parenthesised group removed, so a scan for a
+    """`q` with every parenthesized group removed, so a scan for a
     top-level SELECT cannot land inside a subquery."""
     out, depth = [], 0
     for ch in q:
@@ -1776,7 +1776,7 @@ def _strip_parens(q):
 
 
 def _strip_subqueries(q):
-    """`q` with only the parenthesised groups that CONTAIN a SELECT
+    """`q` with only the parenthesized groups that CONTAIN a SELECT
     removed.
 
     _strip_parens is too blunt for reading a projection: it also deletes
@@ -1925,7 +1925,7 @@ check("...and it does not read a commented-out one",
       _projections("-- SELECT payer_name\nSELECT rank FROM m") == [" rank "],
       _projections("-- SELECT payer_name\nSELECT rank FROM m"))
 # A name wrapped in a function call is still a name. Dropping every
-# parenthesised group would delete the argument along with the parens
+# parenthesized group would delete the argument along with the parens
 # and see an empty projection.
 check("...and it reads through a CTE whose rows the query takes with `cte.*`",
       any("payer_name" in pr for pr in _output_projections(
@@ -2097,10 +2097,10 @@ check("...and names its currency through the variable",
 # the investing section is GROUPED, and a field filter can only narrow a
 # population. The tiles that draw investing must read it.
 for _n in ("Cash flow", "Investing by month"):
-    check(f"'{_n}' honours the Investing picker",
+    check(f"'{_n}' honors the Investing picker",
           "{{investing}}" in _cf_sql.get(_n, ""), _cf_sql.get(_n, "")[:200])
 
-# The diagram is what the dashboard is for, and a Sankey visualisation
+# The diagram is what the dashboard is for, and a Sankey visualization
 # reads three named columns.
 _sankey_viz = CARD_DEFS["Cash flow"].viz
 check("the diagram is wired as a Sankey over source/target/value",
@@ -2143,7 +2143,7 @@ check("the Cash Flow twin has a card for every base tile",
 
 # THE TWIN PROJECTS NO LABEL AT ANY GRAIN. The diagram's nodes are
 # vocabulary — no node is ever a merchant, a payer, an account or an
-# instrument — so the twin needs normalisation rather than redaction;
+# instrument — so the twin needs normalization rather than redaction;
 # the one card that DID name an account and a counterparty drops both
 # columns and ranks instead. This is the assertion that keeps it true.
 _cf_twin_sql = {p.privacy_name(n): sql_of(CARDS[p.privacy_name(n)][2])
@@ -2204,8 +2204,8 @@ for _n in ("Operating in (privacy)", "Operating out (privacy)",
 #
 # The rule is asserted as the rule, not as a list of section and class
 # names, which would have to be kept in step with the taxonomy by hand.
-# Financing takes a leaf stage, since a mortgage instalment splits into
-# interest and amortisation.
+# Financing takes a leaf stage, since a mortgage installment splits into
+# interest and amortization.
 for _n, _q in (("Cash flow", _cf_sql["Cash flow"]),
                ("Cash flow (privacy)", _cf_twin_sql["Cash flow (privacy)"])):
     check(f"'{_n}' keeps a class that is its own leaf out of the leaf stage",
@@ -2720,7 +2720,7 @@ check("...but the currencies over time plot the value alone, their twin the shar
 # figure on the bar and a percent sign; the base card keeps the value for
 # the tooltip, where the privacy card has none to show.
 _ex_bars = {n: VIZ[n] for n in _ex_tiles if n in CARDS and CARDS[n][0] in ("bar", "row")}
-check("every Exposure bar plots a share, labelled, with the value in its tooltip",
+check("every Exposure bar plots a share, labeled, with the value in its tooltip",
       bool(_ex_bars) and all(
           v.get("graph.metrics") in (["share_pct"], ["class_share_pct"])
           and v.get("graph.show_values") is True
@@ -3416,7 +3416,7 @@ check("...whose types are the projection's", set(income.INCOME_TYPE_COLORS) == s
     re.findall(r'Type\w+\s+IncomeType = "(\w+)"', _yield_go)), sorted(income.INCOME_TYPE_COLORS))
 check("...and the headline figures' interest and dividends are among them",
       {*income.INTEREST_TYPES, *income.DIVIDEND_TYPES} <= set(income.INCOME_TYPE_COLORS))
-check("a lighter shade is the colour mixed toward white", income._tint("#000000", 0.5) == "#808080")
+check("a lighter shade is the color mixed toward white", income._tint("#000000", 0.5) == "#808080")
 _in_layout, _in_body = _tile_layout("Income")
 _pos_dc = [dc for dc in _in_body["dashcards"] if dc["card_id"] == card_ids["Received and expected by position"]][0]
 _clicks = _pos_dc["visualization_settings"].get("column_settings", {})
@@ -3491,11 +3491,11 @@ _view_inc = _view_body("web_income")
 check("...the columns gold's macros over the line's detailed type",
       "income_line_class(i.income_detailed) AS income_class" in _view_inc
       and "income_projected_types(i.income_detailed) AS projected_types" in _view_inc, _view_inc)
-# Each class and each type the macros give has its band and its colour.
+# Each class and each type the macros give has its band and its color.
 _classes = set(re.findall(r"(?:THEN|ELSE) '([^']+)'", _latest_definition("income_line_class")))
 _types = set(re.findall(r"'(\w+)'", "".join(re.findall(r"\[([^\]]*)\]",
                                                         _latest_definition("income_projected_types")))))
-check("...each class with its band and colour, each projected type with its colour",
+check("...each class with its band and color, each projected type with its color",
       _classes == set(re.findall(r"WHEN '([^']+)' THEN", _latest_definition("income_class_band")))
       and set(re.findall(r"THEN '([^']+)'", _latest_definition("income_class_band"))) == set(income.INCOME_CLASS_COLORS)
       and _types == set(income.INCOME_TYPE_COLORS), (_classes, _types))
@@ -3603,7 +3603,7 @@ check("the walk is a waterfall of the changes: saved, tracking, gain, in that or
       and "'Start'" not in _walk and "'End'" not in _walk)
 check("...and tracking changes only when it is not zero", "WHERE tracked <> 0" in _walk)
 _wviz = VIZ["Why net worth moved"]
-check("...a rise green, a fall red, the total grey, each step's value printed",
+check("...a rise green, a fall red, the total gray, each step's value printed",
       (_wviz["waterfall.increase_color"], _wviz["waterfall.decrease_color"], _wviz["waterfall.total_color"])
       == (cashflow.BRIDGE_RISE, cashflow.BRIDGE_FALL, sqlkit.BENCHMARK_COLOR)
       and _wviz["waterfall.show_total"] is True and _wviz["graph.show_values"] is True)
@@ -3966,7 +3966,7 @@ for _name, (_sql, _cols) in sorted(_PCT_CARDS.items()):
               not _scaled, _sql[:300])
 
 # The declared accounts' reserved source has no feed and no snapshot, so
-# its latest snapshot reads as the epoch. The colours give it a place of
+# its latest snapshot reads as the epoch. The colors give it a place of
 # its own. Checked against the engine's own constant, read off disk.
 _types_go = open(os.path.join(_REPO, "wealthdb", "internal", "canonical", "types.go"),
                 encoding="utf-8").read()
@@ -6083,7 +6083,7 @@ check("...the rows themselves carry it, not only the sort",
 check("...and draws in the one style, whichever benchmark is picked",
       all(VIZ[n].get("series_settings") == returns.BENCHMARK_LINE["series_settings"] for n in _b_lines), sorted(_b_lines))
 _b_style = returns.BENCHMARK_LINE["series_settings"][sqlkit.BENCHMARK_SERIES]
-check("...a style that needs no colour vision to tell it from a source's line",
+check("...a style that needs no color vision to tell it from a source's line",
       _b_style["line.style"] == "dashed" and _b_style["line.size"] == "L", _b_style)
 
 _b_dashes = ("Returns", "Allocation", "Exposure", "Yield")
@@ -6164,7 +6164,7 @@ for _n, _metric in _b_bars.items():
         check(f"'{_name}' sets the benchmark's bars beside the household's, whatever benchmark is picked",
               "benchmark_exposure" in _q and f"'{sqlkit.BENCHMARK_SERIES}' AS series" in _q
               and f"'{sqlkit.PORTFOLIO_SERIES}' AS series" in _q and "{{benchmark}} AS series" not in _q, _q[:200])
-        check("...and keeps one colour per side, the household's the colour of its bars with no benchmark",
+        check("...and keeps one color per side, the household's the color of its bars with no benchmark",
               VIZ[_name]["graph.dimensions"][1:] == ["series"]
               and VIZ[_name]["series_settings"] == {sqlkit.PORTFOLIO_SERIES: {"color": exposure.EXPOSURE_BAR_COLORS[_metric]},
                                                     sqlkit.BENCHMARK_SERIES: {"color": sqlkit.BENCHMARK_COLOR}},
@@ -6208,14 +6208,14 @@ check("a card over a family's tags takes the Benchmark tag only where it reads i
        and ("benchmark" in q["native"]["template-tags"]) != ("{{benchmark}}" in sql_of(q))])
 
 
-section("a source keeps its colour")
+section("a source keeps its color")
 _pal = colors.SOURCE_PALETTE
-check("the palette holds 24 distinct colours, none the fixed ones",
+check("the palette holds 24 distinct colors, none the fixed ones",
       len(set(_pal)) == len(_pal) == 24 and colors.ALL_SOURCES_COLOR not in _pal and sqlkit.BENCHMARK_COLOR not in _pal)
 
 
 def _contrast(a, b):
-    """The WCAG contrast ratio of two #rrggbb colours."""
+    """The WCAG contrast ratio of two #rrggbb colors."""
     def lum(h):
         c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
         c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
@@ -6224,22 +6224,22 @@ def _contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
-check("every slot and the '(all sources)' colour read at 3:1 on a light and on a dark surface",
+check("every slot and the '(all sources)' color read at 3:1 on a light and on a dark surface",
       all(_contrast(c, bg) >= 3 for c in _pal + (colors.ALL_SOURCES_COLOR,) for bg in ("#fcfcfb", "#1a1a19")),
       [c for c in _pal if min(_contrast(c, "#fcfcfb"), _contrast(c, "#1a1a19")) < 3])
 _first = colors.assign_source_colors({}, ["src-b", "src-a", "src-c"])
 check("first come, first served: the slots go in the order the sources come",
       [_first[s] for s in ("src-b", "src-a", "src-c")] == list(_pal[:3]), _first)
 _more = colors.assign_source_colors(_first, ["src-a", "src-new", "src-b", "src-c"])
-check("adding a source recolours none, and the new one takes the next slot",
+check("adding a source recolors none, and the new one takes the next slot",
       all(_more[s] == _first[s] for s in _first) and _more["src-new"] == _pal[3], _more)
-check("a load in another order gives the same colours",
+check("a load in another order gives the same colors",
       colors.assign_source_colors(_more, ["src-c", "src-new", "src-a", "src-b"]) == _more)
 _gone = colors.assign_source_colors({"src-gone": _pal[0]}, ["src-x"])
 check("a source gone from gold keeps its slot, so a new one does not take it",
       _gone == {"src-gone": _pal[0], "src-x": _pal[1]}, _gone)
 _many = colors.assign_source_colors({}, [f"src-{i:02d}" for i in range(26)])
-check("24 sources take 24 distinct colours",
+check("24 sources take 24 distinct colors",
       len({_many[f"src-{i:02d}"] for i in range(24)}) == 24, _many)
 check("...and the 25th shares the least-held slot, the first of those",
       _many["src-24"] == _pal[0] and _many["src-25"] == _pal[1], _many)
@@ -6247,7 +6247,7 @@ _held = {f"src-{i:02d}": _pal[i] for i in range(24)}
 _held["extra"] = _pal[0]
 check("...which is the slot the fewest hold, not always the first",
       colors.assign_source_colors(_held, ["late"])["late"] == _pal[1])
-check("a kept colour outside the palette is assigned anew",
+check("a kept color outside the palette is assigned anew",
       colors.assign_source_colors({"src-a": "#000000"}, ["src-a"]) == {"src-a": _pal[0]})
 
 with tempfile.TemporaryDirectory() as _tmpdir:
@@ -6321,7 +6321,7 @@ with tempfile.TemporaryDirectory() as _tmpdir:
     check("...and on a first run it gives declared no slot and writes no file",
           _none == {} and not os.path.exists(_fresh), _none)
     _unkept, _ = _colors_from((202, {"data": {"rows": [["src-a"]]}}), "")
-    check("with no file named, the colours are assigned and nothing is written",
+    check("with no file named, the colors are assigned and nothing is written",
           _unkept == {"src-a": _pal[0], sqlkit.DECLARED_SOURCE: _pal[1]} and os.listdir(_tmpdir) == ["source-colors.json"],
           (_unkept, os.listdir(_tmpdir)))
 
@@ -6334,13 +6334,13 @@ check("the cards that draw a series per source are the ones expected",
                           "Annual returns (TWR)", "Net worth over time", "Net worth over time (privacy)",
                           "Card balances over time (privacy)", "Unrealized gain over time"}, sorted(_by_source))
 _colored = {n: p.with_source_colors(v, _colors) for n, v in _by_source.items()}
-check("each takes every source's colour and the fixed '(all sources)' colour",
+check("each takes every source's color and the fixed '(all sources)' color",
       all(c["series_settings"]["src-a"]["color"] == _pal[0] and c["series_settings"]["src-b"]["color"] == _pal[1]
           and c["series_settings"][sqlkit.ALL_SOURCES_SERIES]["color"] == colors.ALL_SOURCES_COLOR
           for c in _colored.values()))
-check("...so the same source has the same colour on every such card",
+check("...so the same source has the same color on every such card",
       len({json.dumps(c["series_settings"]["src-a"]) for c in _colored.values()}) == 1)
-check("...and the benchmark keeps its own grey, dashed line",
+check("...and the benchmark keeps its own gray, dashed line",
       all(c["series_settings"][sqlkit.BENCHMARK_SERIES] == returns.BENCHMARK_LINE["series_settings"][sqlkit.BENCHMARK_SERIES]
           for n, c in _colored.items() if sqlkit.BENCHMARK_SERIES in (_by_source[n].get("series_settings") or {})))
 check("...without changing the shared benchmark style",
@@ -6354,7 +6354,7 @@ check("the '(all sources)' line every per-source card draws carries the fixed la
       all(sqlkit.ALL_SOURCES_SERIES in sql_of(CARDS[n][2]) for n in _by_source
           if n.startswith(("Cumulative", "Monthly", "Quarterly", "Annual", "Unrealized"))))
 
-# The colours reach the payloads ensure_cards saves.
+# The colors reach the payloads ensure_cards saves.
 _saved = {}
 
 
@@ -6370,7 +6370,7 @@ try:
 finally:
     p.upsert_cards = _real_upsert
 _nw = _saved.get("Net worth over time", {}).get("visualization_settings", {}).get("series_settings", {})
-check("ensure_cards saves each per-source card with the sources' colours",
+check("ensure_cards saves each per-source card with the sources' colors",
       _nw.get("src-a", {}).get("color") == _pal[0] and _nw.get("src-b", {}).get("color") == _pal[1]
       and all(_saved[n]["visualization_settings"]["series_settings"]["src-a"]["color"] == _pal[0]
               for n in _by_source), _nw)

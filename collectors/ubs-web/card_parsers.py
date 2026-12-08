@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from collectorkit.silver import canonical_json
 
 # The status that means "this is a settled ledger row". Everything else
-# the ledger returns is an authorisation that has not posted.
+# the ledger returns is an authorization that has not posted.
 STATUS_BOOKED = "BOOKED"
 
 # Tolerance for the invoice identity, in the invoice's own currency.
@@ -312,7 +312,7 @@ def parse_accounts(roster: dict, reserved_counts: dict | None = None,
             "account_number": node.get("accountNumber"),
             "currency_iso": currency or node.get("currency"),
             # As the roster reports it, and it already INCLUDES the
-            # account's authorised-but-unposted spend: an account's
+            # account's authorized-but-unposted spend: an account's
             # `balance` matches its card's `balanceIncludingReserved`,
             # not the card's `balance`. `reserved_amount` beside it is
             # the part of this figure that has not booked, recorded so a
@@ -437,7 +437,7 @@ def card_account_map(roster: dict) -> dict[str, str]:
 
 
 def roster_reserved(roster: dict) -> dict[str, float]:
-    """account id -> its authorised-but-unposted amount, in the account's
+    """account id -> its authorized-but-unposted amount, in the account's
     own currency.
 
     Keyed, like everything this module returns, by the identity silver

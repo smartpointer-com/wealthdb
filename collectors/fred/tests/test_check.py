@@ -4,7 +4,7 @@ login --check`.
 FRED mints no session — the API key is the credential — so the fleet's
 "probe the stored session without minting a new one" contract becomes the
 cheapest possible authenticated read. The network call is mocked out: these
-assert the probe's verdict mapping, not FRED's behaviour. A key that is
+assert the probe's verdict mapping, not FRED's behavior. A key that is
 merely *present* must not pass; only one FRED accepts does.
 """
 from __future__ import annotations
@@ -178,7 +178,7 @@ def test_env_file_is_sourced_before_the_credential_resolves(tmp_path,
     assert seen["key"] == "FROM_FILE"
 
 
-def test_env_file_env_var_is_honoured(tmp_path, monkeypatch):
+def test_env_file_env_var_is_honored(tmp_path, monkeypatch):
     env = tmp_path / "fred.env"
     env.write_text("FRED_API_KEY=FROM_ENV_VAR_FILE\n")
     monkeypatch.setenv("FRED_ENV_FILE", str(env))

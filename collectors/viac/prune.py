@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Prune debug artefacts and non-complete dumps from the viac bronze tree.
+Prune debug artifacts and non-complete dumps from the viac bronze tree.
 
 Thin wrapper over :mod:`collectorkit.prune` (the shared, unit-tested
 prune engine) with viac's configuration. Two categories are reclaimed:

@@ -149,7 +149,7 @@ notes. [DESIGN.md §7](DESIGN.md#7-silver-schema) lists their keys and
 columns.
 
 `prune` follows the
-[fleet rules](../README.md#debug-artefacts-run-status-and-pruning-bronze);
+[fleet rules](../README.md#debug-artifacts-run-status-and-pruning-bronze);
 the relevate specifics are in [DESIGN.md §6](DESIGN.md#6-bronze-layout).
 
 ## Read-only

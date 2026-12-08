@@ -244,7 +244,7 @@ class SecretRedactorTest(unittest.TestCase):
         self.assertEqual(redact(body), "pw=" + debugcap.REDACTED)
 
     def test_masks_the_html_entity_spelling(self):
-        # A serialized DOM is the artefact that always spells it this way.
+        # A serialized DOM is the artifact that always spells it this way.
         self.assertIn(html.escape(self.SECRET, quote=False),
                       debugcap.secret_variants(self.SECRET))
 
@@ -457,10 +457,10 @@ class CollectorRedactionTest(unittest.TestCase):
     # `.content()`, which a capture written with the `outerHTML` fallback —
     # the spelling three SPA collectors already use for a page whose
     # `content()` times out — would slip straight past.
-    DOM_SERIALISERS = (".content()", "outerHTML", "inner_html(", "innerHTML")
+    DOM_SERIALIZERS = (".content()", "outerHTML", "inner_html(", "innerHTML")
 
-    def test_every_dom_serialising_module_scrubs(self):
-        # Keyed on the BEHAVIOUR — serialising a DOM — not on a file name.
+    def test_every_dom_serializing_module_scrubs(self):
+        # Keyed on the BEHAVIOR — serializing a DOM — not on a file name.
         # Any module that can serialize a page can serialize a sign-in form,
         # and that markup carries the typed password.
         #
@@ -470,17 +470,17 @@ class CollectorRedactionTest(unittest.TestCase):
         scanned = 0
         for path in self._collector_sources():
             text = path.read_text(encoding="utf-8")
-            if not any(k in text for k in self.DOM_SERIALISERS):
+            if not any(k in text for k in self.DOM_SERIALIZERS):
                 continue
             scanned += 1
             self.assertIn(
                 "debugcap.scrub_dom(", text,
-                f"{path} serialises a DOM (content() / outerHTML / "
+                f"{path} serializes a DOM (content() / outerHTML / "
                 f"innerHTML) without collectorkit.debugcap.scrub_dom() — a "
                 f"sign-in form captured there carries the typed password")
-        self.assertTrue(scanned, "no DOM-serialising module found to scan")
+        self.assertTrue(scanned, "no DOM-serializing module found to scan")
 
-    def test_the_serialiser_set_reaches_past_content(self):
+    def test_the_serializer_set_reaches_past_content(self):
         # The scan above is only as wide as this tuple, and every file it
         # currently reaches happens to spell `.content()` somewhere too —
         # so narrowing the tuple back to that one spelling would leave the
@@ -494,11 +494,11 @@ class CollectorRedactionTest(unittest.TestCase):
                          "html = await el.innerHTML"):
             with self.subTest(spelling):
                 self.assertTrue(
-                    any(k in spelling for k in self.DOM_SERIALISERS),
-                    "a DOM serialiser this set no longer recognises")
+                    any(k in spelling for k in self.DOM_SERIALIZERS),
+                    "a DOM serializer this set no longer recognizes")
         self.assertFalse(
-            any(k in "page.goto(url)" for k in self.DOM_SERIALISERS),
-            "the set matches a line that serialises nothing")
+            any(k in "page.goto(url)" for k in self.DOM_SERIALIZERS),
+            "the set matches a line that serializes nothing")
 
     def test_every_har_recording_harness_redacts_it(self):
         # Playwright writes the HAR itself and writes it whole — the login
@@ -766,7 +766,7 @@ class TracedGetTest(unittest.TestCase):
 
 
 class CapturePageTest(unittest.TestCase):
-    """The browser capture: two independent artefacts, neither fatal."""
+    """The browser capture: two independent artifacts, neither fatal."""
 
     def setUp(self):
         import tempfile

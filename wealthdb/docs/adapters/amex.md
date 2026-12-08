@@ -16,7 +16,7 @@ deposit half. It is simpler in three ways, all set by the source:
 - One stable transaction id is shared by every channel. No
   content-derived id and no export join is needed.
 - A modern-era row carries a spend category, except the rows Amex
-  leaves uncategorised. The spending provider tier places those rows
+  leaves uncategorized. The spending provider tier places those rows
   without the model. Deep-era rows carry none and fall to the model.
 - No channel carries a running balance. The balance history is
   monthly, not daily.
@@ -119,15 +119,15 @@ the spend category:
 
 | Row | Kind | Why |
 | --- | --- | --- |
-| `DEBIT`, categorised under fees | `fee` | The bucket Amex bills annual fees, late fees and interest into. |
+| `DEBIT`, categorized under fees | `fee` | The bucket Amex bills annual fees, late fees and interest into. |
 | `DEBIT`, otherwise | `purchase` | |
-| `CREDIT`, **no** category | `card_payment` | Amex leaves the monthly bill uncategorised — the same tell Chase has. |
-| `CREDIT`, categorised | `refund` | A statement credit or a merchant refund, which nets against the spend it reverses. |
+| `CREDIT`, **no** category | `card_payment` | Amex leaves the monthly bill uncategorized — the same tell Chase has. |
+| `CREDIT`, categorized | `refund` | A statement credit or a merchant refund, which nets against the spend it reverses. |
 | no usable direction | `purchase` / `card_payment` by sign, `source_kind` in payload | Keeps the row on the side of the ledger silver already signed it onto; `other` reaches neither the spending base nor the matcher. |
 
-The uncategorised-credit rule is what makes the whole source pay off
+The uncategorized-credit rule is what makes the whole source pay off
 for spending (§7), and it inherits chase's stated cost: an
-uncategorised merchant refund is kinded `card_payment` and leaves the
+uncategorized merchant refund is kinded `card_payment` and leaves the
 spending base. The converse mapping would mis-state every monthly bill
 instead, which is the larger and more frequent error.
 
@@ -151,7 +151,7 @@ as its own section — and the period's own figure is in silver's
 
 `TxKindReward` has no producer. Amex marks the rows that EARN cash
 back, on the purchases themselves, and a redemption arrives as an
-ordinary categorised credit — there is no reward transaction to map.
+ordinary categorized credit — there is no reward transaction to map.
 
 `OccurredAt` is the **post** date in the modern era. The charge date
 rides along in `payload.txn_date` rather than substituting for it — and a
@@ -181,14 +181,14 @@ building it:
    category**, which the provider tier translates without the model
    (`internal/spending/vocab_amex.go`, `amexCardCategories`). Two
    rows it will not place, and neither is a gap: the monthly bill,
-   which Amex leaves uncategorised — the tell §5's kind rule turns on —
+   which Amex leaves uncategorized — the tell §5's kind rule turns on —
    and Amex's own residual bucket, listed as `untranslatable`:
    reviewed, so not counted as drift, and left for the model tier,
    which is exactly the row the model exists for.
 2. **The bills net out.** An Amex bill paid from a collected cash
    account is placed by the built-in card-payment rule as `card_spend`,
    a placeholder meaning "real consumption on a card this deployment
-   does not itemise" ([../SPENDING.md](../SPENDING.md) §2). Once this
+   does not itemize" ([../SPENDING.md](../SPENDING.md) §2). Once this
    source is loaded, the card's own `card_payment` leg exists and the
    internal-transfer matcher pairs the two, marking both
    `internal_transfer`. The matcher outranks the rule, so the
@@ -199,7 +199,7 @@ building it:
    source, not a sibling product of the paying bank — which is the
    commoner arrangement and the one the placeholder was written for.
    `TestPassAmexBillPairsWithTheCollectedCard` pins it, and pins the
-   uncategorised-credit mapping with it: kind the bill `refund` and the
+   uncategorized-credit mapping with it: kind the bill `refund` and the
    pair never forms.
 
    The `American Express` entry in the rule's issuer table needs no

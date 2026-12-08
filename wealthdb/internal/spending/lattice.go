@@ -64,7 +64,7 @@ type enrichmentRow struct {
 	// farSource and farAccount identify the account on the OTHER side
 	// of an own-account move: the matcher's partner leg, or the account
 	// a rule or the source names. They record what was SEEN, not a
-	// verdict, so they stay on a row a later tier re-categorises.
+	// verdict, so they stay on a row a later tier re-categorizes.
 	farSource, farAccount string
 	// statedAssetClass is what the holder said the capital went INTO,
 	// carried beside an investing verdict by a config rule or a pin
@@ -151,7 +151,7 @@ func (r candidate) ruleRow() RuleRow {
 //
 // Rows outside a family's population get a verdict only when the
 // matcher paired them, a pin named them, or the other family's rule
-// said where they went; nothing else has any business categorising a
+// said where they went; nothing else has any business categorizing a
 // row the family does not chart. On the income side only the pin route
 // exists, the matcher's legs and the far accounts being the spending
 // pass's to emit.

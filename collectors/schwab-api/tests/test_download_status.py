@@ -5,7 +5,7 @@ creation and atomically overwrites it with ``{"status": "complete", ...}``
 at the end. These tests drive run() with the Schwab client and every
 network fetch stubbed (no network), asserting:
   * a clean run leaves run.json status=complete + all load inputs, each
-    data artefact zstd-compressed in place (.json.zst) while run.json
+    data artifact zstd-compressed in place (.json.zst) while run.json
     itself stays uncompressed
   * a mid-walk crash leaves run.json status=in-progress (so prune can
     reclaim the dump once quiescent) and no terminal manifest, and so
@@ -63,7 +63,7 @@ def _stub_schwab(monkeypatch, *, open_orders_raises: bool = False) -> None:
 def _argv(token: Path, dest: Path, *extra: str) -> list[str]:
     # --no-instruments: the instrument lookup is default-on, but these tests
     # cover the run-status lifecycle, not the marketdata fetch — skip it so
-    # they stay offline and their terminal-artefact assertions hold.
+    # they stay offline and their terminal-artifact assertions hold.
     return ["--token-path", str(token), "--bronze-dir", str(dest),
             "--client-id", "synthetic-id",
             "--no-instruments", *extra]
@@ -88,10 +88,10 @@ def test_complete_run_writes_status_complete(tmp_path, monkeypatch):
     meta = json.loads((run_dir / "run.json").read_text())
     assert meta["status"] == "complete"
     assert meta["accounts"] == 1
-    # Each data artefact is zstd-compressed in place as it lands: the
+    # Each data artifact is zstd-compressed in place as it lands: the
     # .json.zst twin exists, the plain .json does not, and load resolves
     # the on-disk variant transparently. open_orders.json is the terminal
-    # data artefact (last one a complete run writes unconditionally).
+    # data artifact (last one a complete run writes unconditionally).
     from collectorkit import compress
     for name in ("account_numbers.json", "user_preference.json",
                  "accounts_positions.json", "transactions_000.json",
@@ -104,7 +104,7 @@ def test_complete_run_writes_status_complete(tmp_path, monkeypatch):
     # uncompressed + greppable for prune/load to read directly.
     assert (run_dir / "run.json").is_file()
     assert not (run_dir / "run.json.zst").exists()
-    # No --debug ⇒ no capture dir: debug artefacts are opt-in.
+    # No --debug ⇒ no capture dir: debug artifacts are opt-in.
     assert not (run_dir / "screenshots").exists()
 
 

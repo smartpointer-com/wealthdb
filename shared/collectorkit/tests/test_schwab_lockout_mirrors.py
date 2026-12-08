@@ -8,7 +8,7 @@ in its landmarks module; the helpers that find the notice and read its
 text, in its login.py. A fix that lands in one copy only would leave the
 other collector retrying past a lock notice.
 
-The copies are compared as docstring-stripped ASTs, the normalisation
+The copies are compared as docstring-stripped ASTs, the normalization
 `collectorkit.srcfp` fingerprints parsers with, so a comment or docstring
 may differ while the code may not. The login.py helpers name the
 landmarks module and one launch helper by each collector's own alias; the

@@ -2,7 +2,7 @@
 # Host-side wrapper around `docker run` for the angellist
 # container. Mounts ~/.secrets/ (RW; persistent browser profile + env
 # file), the bronze tree (RW), and a /debug dir for explore-phase
-# artefacts. Single-writer: the Investor Portal session cookie + 2FA
+# artifacts. Single-writer: the Investor Portal session cookie + 2FA
 # prompts can't tolerate concurrent invocations.
 #
 # `explore` and `login` forward a free 5900-6000 host port so the live

@@ -11,7 +11,7 @@ one CLI and an optional set of dashboards answer:
 - what is really owned, every fund looked through to what it holds;
 - what the holdings yield, and how they move with interest rates;
 - what each account, each portfolio and the whole returned;
-- what came in and what went out, typed and categorised;
+- what came in and what went out, typed and categorized;
 - where the cash went, as a cash flow statement with the household's
   own internal moves taken out.
 

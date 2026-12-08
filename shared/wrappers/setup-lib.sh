@@ -548,7 +548,7 @@ setup_print_instructions() {
 }
 
 # _setup_colors — set _S_COLOR to 1 when what goes to stderr is
-# coloured, as `wealthdb config` colours: a terminal, with no NO_COLOR
+# colored, as `wealthdb config` colors: a terminal, with no NO_COLOR
 # and a TERM that is not dumb. WEALTHDB_SETUP_COLOR=1 or 0 decides it.
 _setup_colors() {
     _S_COLOR=0
@@ -559,7 +559,7 @@ _setup_colors() {
     return 0
 }
 
-# _setup_paint CODE TEXT — print TEXT, in the SGR colour CODE when
+# _setup_paint CODE TEXT — print TEXT, in the SGR color CODE when
 # _S_COLOR is 1: 1 a title, 2 help, 36 a command to run.
 _setup_paint() {
     if [[ "${_S_COLOR:-0}" == 1 ]]; then

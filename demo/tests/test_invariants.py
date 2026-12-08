@@ -421,7 +421,7 @@ class TestVocabulary(Built):
         for _, t in self.all("transactions"):
             self.assertIn(t["kind"], tx)
 
-    def test_catalogue_categories_are_specific_values(self):
+    def test_catalog_categories_are_specific_values(self):
         spend = goref.spending_values()
         for m in self.inputs.merchants.values():
             self.assertIn(m["category"], spend, m["id"])
@@ -504,7 +504,7 @@ class TestCalendar(Built):
 
 class TestReference(Built):
     """The reference source: compositions that add up, on the bases and
-    with the gaps the catalogue gives, keyed the way gold keys the
+    with the gaps the catalog gives, keyed the way gold keys the
     holdings they describe."""
 
     @classmethod
@@ -544,7 +544,7 @@ class TestReference(Built):
             self.assertLessEqual(day, AS_OF)
             self.assertIn(c["basis"], bases)
 
-    def test_the_catalogue_exercises_every_rule(self):
+    def test_the_catalog_exercises_every_rule(self):
         swap = [f for f in self.cat["funds"] if f.get("basis") == "collateral"]
         self.assertTrue(swap and all("index" in f for f in swap), "a swap fund with index lines")
         self.assertTrue(any(a.get("hedged_currency") for f in self.cat["funds"] for a in [f.get("attributes", {})]))
@@ -608,7 +608,7 @@ class TestReference(Built):
         self.assertEqual(situs, ["emberwright/fund-ii"], "the private fund declares its situs")
 
     def isins(self):
-        """Every ISIN the catalogues state or the generator numbers, and so
+        """Every ISIN the catalogs state or the generator numbers, and so
         every one a line or a holding carries."""
         isins = [s["isin"] for s in self.cat["securities"] if s.get("isin")]
         isins += [i["isin"] for i in self.inputs.instruments.values() if i.get("isin")]
@@ -650,7 +650,7 @@ class TestReference(Built):
                 self.assertFalse(inst.get("isin") and "isin" in s, s["id"])
 
     def test_the_yield_records_name_only_the_demos_own_identifiers(self):
-        """Every fund a risk row or a characteristic names is a catalogue
+        """Every fund a risk row or a characteristic names is a catalog
         fund, and every company figure a demo instrument's; a label is a
         rating bucket or Not Rated."""
         funds = {reference.fund_ref(self.inputs.instruments[f["instrument"]])
@@ -864,7 +864,7 @@ class TestBondFund(Built):
 class TestFundYields(Built):
     def test_a_fund_with_a_payout_states_its_distribution_yield(self):
         """Every month-end it has a composition, near the payout rate the
-        instruments catalogue gives; a fund that pays nothing states
+        instruments catalog gives; a fund that pays nothing states
         none."""
         ref = self.rows[silver.REFERENCE_SOURCE]
         days = collections.defaultdict(set)
@@ -1086,7 +1086,7 @@ class TestHeldBonds(Built):
                 want = (face * Decimal(stated["interest_rate"]) / 100 / len(cp["months"])).quantize(Decimal("0.01"))
                 self.assertEqual(Decimal(t["net_amount"]), want, t["transaction_id"])
 
-    def test_a_bond_that_states_its_terms_states_the_catalogues(self):
+    def test_a_bond_that_states_its_terms_states_the_catalogs(self):
         """In the keys the yield pass reads from an instrument's record."""
         self.assertLessEqual({"interest_rate", "maturity_date"}, goref.payload_term_keys())
         stating = [iid for iid in self.held if self.bonds[iid].get("states_terms")]

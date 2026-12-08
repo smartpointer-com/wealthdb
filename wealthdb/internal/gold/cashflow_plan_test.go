@@ -106,10 +106,10 @@ func TestThePlansOtherIncomeSplitsByClassAndAccount(t *testing.T) {
 	}
 }
 
-// A mortgage's instalment is what the look-back paid into it per month,
+// A mortgage's installment is what the look-back paid into it per month,
 // interest and amortization together, over its months from its first
-// instalment ever: MORT's began before the window, MORT2's inside it.
-// An instalment that names no mortgage the product holds counts among
+// installment ever: MORT's began before the window, MORT2's inside it.
+// An installment that names no mortgage the product holds counts among
 // the other financing outflows. The fixture's days are arbitrary
 // ordinals in an impossible era.
 func TestThePlansLookbackCarriesEachMortgage(t *testing.T) {
@@ -129,14 +129,14 @@ func TestThePlansLookbackCarriesEachMortgage(t *testing.T) {
 	seedMortgagePayment(t, db, ctx, "M2-B", 300, -1000, "MORT2")
 	seedMortgagePayment(t, db, ctx, "M-SERVICER", 250, -350, "")
 	// From 1970-05-31 to 1970-11-27: seven months, M2-A's first
-	// instalment in the fourth from the end.
+	// installment in the fourth from the end.
 	lb, err := CashflowPlanLookback(ctx, db, 150*mortDay, 330*mortDay, "USD")
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]float64{}
 	for _, m := range lb.Mortgages {
-		got[m.Account] = m.Instalment
+		got[m.Account] = m.Installment
 	}
 	if lb.Months != 7 || len(got) != 2 || math.Abs(got["MORT"]-(44000+5000+2200)/7.0) > 1e-6 || math.Abs(got["MORT2"]-500) > 1e-6 {
 		t.Errorf("%d months, mortgages %v", lb.Months, got)
@@ -148,7 +148,7 @@ func TestThePlansLookbackCarriesEachMortgage(t *testing.T) {
 
 // The cash flow projection sets the income projection's months against
 // the look-back: each month the averages, a standing mortgage's
-// instalment to the month its maturity falls in, none for one the book
+// installment to the month its maturity falls in, none for one the book
 // no longer holds; net leaves the vehicles' income out, and the
 // principal under the roll rule; a quarter sums its months, a window's
 // first quarter perhaps short; the tags say what each part rests on.

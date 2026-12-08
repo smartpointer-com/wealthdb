@@ -50,7 +50,7 @@ of looking like a real browser. On a clean Firefox close,
 writes the session to `~/.secrets/angellist-cookies.json` (0600) — no
 manual export/copying. The key cookie is `_angellist_v2` (domain-wide
 `.angellist.com`, ~27-day expiry → re-login roughly monthly). Firefox
-stores cookie expiry in **milliseconds**; extract_cookies normalises to
+stores cookie expiry in **milliseconds**; extract_cookies normalizes to
 the seconds Playwright expects.
 
 Injecting those cookies (`context.add_cookies`) lands a headless browser
@@ -104,7 +104,7 @@ spelling loads.
   input). Holds PII, so it stays out of the repo.
 - `run.json` — manifest (`status`, ops + counts), written last. It
   follows the
-  [shared `status` lifecycle](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+  [shared `status` lifecycle](../README.md#debug-artifacts-run-status-and-pruning-bronze).
   All GraphQL capture completes in memory first, so the `in-progress`
   window covers only the `captures.jsonl` write loop. `had_errors` does
   not gate completeness: a dump with GraphQL errors still finished. A
@@ -121,7 +121,7 @@ bronze-ROOT sibling `angellist-documents/`, and the silver DB is
 
 `prune.py` hands the shared `collectorkit.prune` engine its config. The
 engine's safety envelope is in
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 It deletes whole **non-complete** run dirs: a `download` that crashed
 leaves `status: "in-progress"` or no `run.json` at all.
 
@@ -136,7 +136,7 @@ run dirs, so `angellist-documents/` and `angellist.db` stay untouched.
 
 Because `--debug` writes while the browser is still open, `download`
 fixes the run dir's slug up front and creates the dir before the walk. A
-run that captures nothing (a stale cookie) never reaches the artefact
+run that captures nothing (a stale cookie) never reaches the artifact
 write, and it is exactly the run whose screenshots are worth having. Such
 a dir carries no terminal
 `run.json`, so prune reclaims it as non-complete and `load` skips it: the same
@@ -233,7 +233,7 @@ unrealized gains" line — which the K-1 (tax basis only) never shows.
 `statements.py` parses that page (`pdftotext -layout`) and `load.py`
 emits a `statement` event with `valuation_basis='fmv'` at each report's
 period end, matched to a `kind='fund'` offering by the longest
-normalised name (company or fund-legal) in the filename; a year-end
+normalized name (company or fund-legal) in the filename; a year-end
 fair-value statement replaces the same-dated tax-basis K-1 mark. SPVs
 get no financial reports, so their marks come from the K-1s alone.
 

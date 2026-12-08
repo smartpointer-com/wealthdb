@@ -47,9 +47,9 @@ func TestStatusVerbosePrintsBothFamilies(t *testing.T) {
 
 	for _, want := range []string{
 		"  spending:",
-		"    uncategorised:           5 spending lines",
+		"    uncategorized:           5 spending lines",
 		"  income:",
-		"    uncategorised:           7 income lines",
+		"    uncategorized:           7 income lines",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("status -v is missing %q:\n%s", want, got)

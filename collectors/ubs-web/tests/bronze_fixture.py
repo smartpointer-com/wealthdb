@@ -63,14 +63,14 @@ def _soa(base_ccy: str, market_value: str) -> bytes:
 
 
 # The ledger's columns, by the x of each header word's left edge, and
-# the x a figure in that column is centred on.
+# the x a figure in that column is centered on.
 _HEADER = (("Date", 42), ("Information", 85), ("Debits", 302),
            ("Credits", 384), ("Value", 430), ("date", 457), ("Balance", 520))
-_CENTRE = {"debit": 315.8, "credit": 396.6, "value": 439.0, "balance": 532.6}
+_CENTER = {"debit": 315.8, "credit": 396.6, "value": 439.0, "balance": 532.6}
 
 
 def _at(column: str, text: str, top: float) -> tuple[float, float, str]:
-    return (_CENTRE[column] - len(text) * 1.8, top, text)
+    return (_CENTER[column] - len(text) * 1.8, top, text)
 
 
 def _info(text: str, top: float) -> list[tuple[float, float, str]]:

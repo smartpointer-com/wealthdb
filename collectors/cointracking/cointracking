@@ -1,7 +1,7 @@
 #!/bin/bash
 # Host-side wrapper around `docker run` for the cointracking container.
 # Mounts ~/.secrets/ (RW; persistent Firefox profile + env file), the
-# bronze tree (RW), and a /debug dir for explore-phase artefacts.
+# bronze tree (RW), and a /debug dir for explore-phase artifacts.
 # Lives in single-writer mode because cointracking's session cookie
 # + 2FA prompts can't tolerate concurrent invocations.
 #

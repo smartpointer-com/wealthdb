@@ -45,7 +45,7 @@ func TestExposureLabelsAreConsistent(t *testing.T) {
 	for field, want := range map[[2]string]string{
 		{"sector", "information technology"}: "technology",
 		{"sector", "consumer defensive"}:     "consumer_staples",
-		{"sector", "securitized"}:            "securitised",
+		{"sector", "securitized"}:            "securitized",
 		{"sector", "health_care"}:            "health_care",
 		{"sector", "consumer_cyclical"}:      "consumer_cyclical",
 		{"country", "korea (south)"}:         "KR",
@@ -79,8 +79,8 @@ func TestExposureLabelsAreConsistent(t *testing.T) {
 	// OpenFIGI's bond types, in its own map only; a stock's type is none.
 	for k, want := range map[[2]string]string{
 		{"security_type", "muni"}: "municipal", {"security_type", "govt"}: "government",
-		{"security_type", "corp"}: "corporate", {"security_type", "mtge"}: "securitised",
-		{"security_type", "pool"}: "securitised", {"security_type", "common stock"}: "",
+		{"security_type", "corp"}: "corporate", {"security_type", "mtge"}: "securitized",
+		{"security_type", "pool"}: "securitized", {"security_type", "common stock"}: "",
 		{"security_type_country", "muni"}: "US", {"security_type_country", "govt"}: "",
 	} {
 		if got := seen[[3]string{openFigiProvider, k[0], k[1]}]; got != want {

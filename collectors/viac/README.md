@@ -94,7 +94,7 @@ and `load` applies the window recorded in `run.json`. A dump whose
 of DESIGN.md §5.1 need the old statements, so a first run uses
 `--lookback all`.
 
-The document centre always downloads inside the window.
+The document center always downloads inside the window.
 `--no-transaction-documents` skips only the per-event receipt PDFs
 (TRADE_REPORT, DIVIDEND, FEE_CHARGE, INTEREST, DIVIDEND_CANCELLATION).
 `SECURITY_FUSION` PDFs always download, because they hold the only old→new
@@ -129,7 +129,7 @@ $XDG_DATA_HOME/wealthdb/viac/
 │   │   └── fees.json                    fee config
 │   ├── transactions/all.json            every transaction, keyed by portfolio
 │   └── documents/
-│       ├── index.json                   document catalogue (one entry per document)
+│       ├── index.json                   document catalog (one entry per document)
 │       └── <docid>.pdf                  PDF binaries
 └── viac.db                              silver SQLite
 ```
@@ -140,7 +140,7 @@ The silver tables are `accounts`, `positions`, `cash_balances`,
 §7 lists the columns the gold adapter reads.
 
 `prune` follows the
-[fleet rules](../README.md#debug-artefacts-run-status-and-pruning-bronze);
+[fleet rules](../README.md#debug-artifacts-run-status-and-pruning-bronze);
 the viac specifics are in
 [DESIGN.md §5.2](DESIGN.md#52-run-status--reclaiming-disk).
 

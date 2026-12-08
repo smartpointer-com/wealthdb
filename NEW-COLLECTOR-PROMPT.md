@@ -141,7 +141,7 @@ conventions, collectorkit), NEW-COLLECTOR-PROMPT.md (the build
 playbook — its "Fleet lessons" bind this build, and its review
 checklist is asked of the finished collector), and the docs + source
 of the template collectors: <newest validated sibling(s) of the same
-archetype — read their AGENTS.md and DESIGN.md source-behaviour sections>.
+archetype — read their AGENTS.md and DESIGN.md source-behavior sections>.
 Copy the newest sibling's shape, including the site half of its explore
 harness (the recording is collectorkit.explore's), and diverge only
 where a capture proves this source differs.
@@ -149,7 +149,7 @@ where a capture proves this source differs.
 ## What is already known (user-provided — do not re-derive, do verify)
 
 Treat every item as a hypothesis to confirm during explore; record
-confirmations and refutations in the DESIGN.md source-behaviour
+confirmations and refutations in the DESIGN.md source-behavior
 sections. Wrong entries are cheap when framed this way — correct them
 and move on.
 
@@ -213,7 +213,7 @@ and move on.
    `debugcap.landmark_capturer` (sign-in landmarks) or
    `debugcap.page_capturer` (a walk that holds a session), which mask
    and scrub; the collectorkit suite enforces `scrub_dom` on any module
-   that serialises a page. A
+   that serializes a page. A
    Playwright trace cannot be rewritten at all and holds the credential
    verbatim. Dockerfile on the matching
    shared base image (Camoufox for unknown or hostile bot defense — it
@@ -238,7 +238,7 @@ and move on.
    before committing it.
 2. **Explore** (live, user-triggered) — verify the knowns and answer
    the open questions, recorded in DESIGN.md sections that state the
-   source's behaviour as fact (no dates, no session counts): bot-defense
+   source's behavior as fact (no dates, no session counts): bot-defense
    stack, and which endpoints carry the sensor headers (that one fact
    decides browser-for-login-only vs browser-everywhere); web
    technology; login form shape; the 2FA
@@ -324,7 +324,7 @@ and move on.
    Flags and exit statuses:
    - Wire the standard flags via collectorkit.cli (add_standard_args /
      resolve_standard). The conventions table in collectors/README.md
-     is binding. A standard flag the source cannot honour parses
+     is binding. A standard flag the source cannot honor parses
      cleanly and warns loudly. It never silently no-ops.
    - Exit statuses are collectorkit.cli's. A usage error exits 2. A
      probe that could not run exits 3, never 1 ("dead"). A download
@@ -446,7 +446,7 @@ and move on.
    canonical golden file (`silvertest.Golden`; `-update-canonical`
    rewrites it).
    Map accounts and transactions into the canonical
-   enums; unrecognised values fall through to `other` with the raw
+   enums; unrecognized values fall through to `other` with the raw
    value in payload. Never fail the load. wealthdb/docs/DESIGN.md
    §6.8 states the rule and its departures.
 
@@ -610,7 +610,7 @@ endpoints that no scripted walk would visit.
 
 ## The user protocol
 
-The division of labour is strict: the agent writes and tests code
+The division of labor is strict: the agent writes and tests code
 offline; the user runs everything that touches the live bank. Live
 sessions are the scarce resource the whole process is shaped around.
 
@@ -638,7 +638,7 @@ sensitive and nothing derived from it lands in a tracked file
 unstripped. Approve pushes when the script announces them;
 relay OTP codes promptly (they expire in minutes). After a rate-limit
 stall, the user waits a few hours and times the single confirming
-retry. The agent verifies success from artefacts rather than burning
+retry. The agent verifies success from artifacts rather than burning
 another login.
 
 **The review.** After the validation gate, a fresh reviewer reads the
@@ -812,7 +812,7 @@ as hard rules rather than advice.
   browser exits, so `login --check` can honestly report dead right
   after a successful run.
 - **First logins on a fresh profile may offer different 2FA factors**
-  than later ones (unrecognised-device paths). Validate the untrusted
+  than later ones (unrecognized-device paths). Validate the untrusted
   path deliberately with `--fresh`, not by waiting for natural expiry.
   `--fresh` wipes the profile. That is the fleet convention for every
   verb that offers it.
@@ -938,7 +938,7 @@ as hard rules rather than advice.
   both sign in, the budget goes twice as fast as it looks.
 - **A step-up is not one thing.** A logon response saying "more is
   required" may mean an OTP, a push — or a captcha, which no terminal
-  can answer. A CLI 2FA drive must recognise the ones it cannot drive
+  can answer. A CLI 2FA drive must recognize the ones it cannot drive
   and stop with the verb that can, instead of timing out against UI
   that will never render. The same holds when no challenge screen
   appears at all: say so and stop. A push announced without its
@@ -1088,7 +1088,7 @@ as hard rules rather than advice.
 ### Process hygiene
 
 - **PII discipline is mechanical, not aspirational.** Synthetic values
-  from the first draft in every tracked artefact — source, fixtures,
+  from the first draft in every tracked artifact — source, fixtures,
   docstrings, docs, and commit messages; sweep before `git add`, and
   remember `grep` exits 0 on a *match* in `&&` chains. Fixtures are
   synthesized from scratch (transforming real numbers leaks and

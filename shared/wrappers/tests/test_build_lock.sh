@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: wealthdb_build_lock (image-tag.sh) lets one build of an
+# Behavior test: wealthdb_build_lock (image-tag.sh) lets one build of an
 # image run at a time. A holder killed with SIGKILL frees the lock once
 # the commands it started are gone too; a live holder makes the next
 # build wait and say which lock it waits on and who holds it; the lock

@@ -12,7 +12,7 @@ that phase's allow-list (AGENTS.md §1a).
 
 It records the HAR, the network and click logs, downloads, and a DOM
 snapshot of every distinct screen of each Fidelity-family frame (the
-artefacts are described in collectorkit.explore); selectors are pinned
+artifacts are described in collectorkit.explore); selectors are pinned
 from the snapshots, not the click log. With `FIDELITY_WEB_USERNAME` /
 `FIDELITY_WEB_PASSWORD` set (sourced from `/secrets/fidelity-web.env`) the
 login form is pre-filled; sign-in and 2FA are still driven by hand.
@@ -29,7 +29,7 @@ exchanges reallocate investments.
 
 Recording stops when the last browser window is closed (Camoufox's
 persistent context fires `close`) or after `--max-duration` (default
-1h) as a safety net. Artefacts land under `/debug/<UTC-ts>/` so the
+1h) as a safety net. Artifacts land under `/debug/<UTC-ts>/` so the
 bronze + silver tree under `/data` stays clean.
 """
 from __future__ import annotations
@@ -73,7 +73,7 @@ PREFILL_HOST_RE = re.compile(r"(^|\.)fidelity\.com$", re.I)
 # The known signin form (DESIGN.md §8.2): password always at
 # #dom-pswd-input; the username is a text input on fresh devices and a
 # remember-my-username <select> on returning ones. Generic conventions
-# trail as defence in case the form drifts.
+# trail as defense in case the form drifts.
 USER_SELECTOR = (
     "input#dom-username-input, "
     "input[autocomplete~=username], "

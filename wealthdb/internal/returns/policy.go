@@ -41,7 +41,7 @@ func (r Regime) String() string {
 // them net, is one table for every source (canonical.CapitalKind).
 type FlowPolicy struct {
 	Regime Regime
-	// Known is false for an unrecognised adapter kind; the caller surfaces
+	// Known is false for an unrecognized adapter kind; the caller surfaces
 	// unknown_adapter_policy and falls back to the flow-complete regime.
 	Known bool
 }
@@ -70,7 +70,7 @@ func (p FlowPolicy) IsTransferLike(k canonical.TxKind) bool {
 
 // NewFlowPolicy is the registered flow policy of a source of the given
 // completeness. Known is set true — a registered policy is by definition a
-// recognised adapter; the Known=false shape is reserved for the
+// recognized adapter; the Known=false shape is reserved for the
 // ReturnsPolicyFor miss-fallback (see defaultFlowPolicy). A config-side regime
 // override replaces a source's policy with this one too.
 func NewFlowPolicy(regime Regime) FlowPolicy {

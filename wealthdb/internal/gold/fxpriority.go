@@ -16,7 +16,7 @@ import (
 //
 // stampConfig (cmd/wealthdb/cmd_load.go) calls this once the config's
 // FxSourceOrder() is known and the silver_sources rows are upserted, so
-// the SQL FX layer honours config-driven precedence. A no-op-ish call
+// the SQL FX layer honors config-driven precedence. A no-op-ish call
 // with an empty order clears ranks (date-only tiebreaking).
 func SetFxPriorities(ctx context.Context, db *sql.DB, order []string) error {
 	if len(order) == 0 {

@@ -617,7 +617,7 @@ func TestHistoryPositionsFollowTheAccountSnapshot(t *testing.T) {
 
 // dumpMacro renders a history macro's whole answer as sorted text.
 // Every epoch column named here (as_of_day always, plus a macro's own
-// snapshot_at) is normalised to a day offset from today, so the golden
+// snapshot_at) is normalized to a day offset from today, so the golden
 // does not drift with the calendar; days past today (the spine follows
 // the database's own clock, which can tick over mid-test) are excluded
 // for the same reason. NULL is spelled out; every other column is its

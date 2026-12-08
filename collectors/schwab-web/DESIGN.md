@@ -165,7 +165,7 @@ FULL account number embedded in two places:
    `Account Number: NNNN-NNNN` (8-digit format). The loader writes
    it verbatim into `accounts.payload.account_number_full` when every
    statement for the account agrees on it. Gold joins api↔web through
-   that key, normalising both sides to digits-only.
+   that key, normalizing both sides to digits-only.
    [INTEROP.md §1](INTEROP.md#1-account-identifier-mismatch) has the
    parsing, the consistency rule and the join.
 
@@ -207,7 +207,7 @@ deduplicate by best-effort key `(account, timestamp, amount,
 The 1099 Composite XML (downloaded by the web scrape) carries
 structured tax-lot detail: cost basis, term, wash-sale flag,
 schedule breakdown. The api emits only TRADE transactions; it
-does NOT expose the IRS-level tax categorisation.
+does NOT expose the IRS-level tax categorization.
 
 **As built**: the 1099-aware parser lives in silver
 (`form_1099b.py`, §6a); sale lots land in `transactions`
@@ -355,7 +355,7 @@ its migration 0004 promotes the full account number to the
 `accounts.account_number` column. That column is the api side of the
 §4.1 bridge.
 
-## 6. Bronze artefact layout (for reference)
+## 6. Bronze artifact layout (for reference)
 
 ```
 <bronze-root>/
@@ -519,7 +519,7 @@ pypdfium2 extractor the statement parser uses.
   `counterparty_bank`, `counterparty_account_suffix`, and `symbol` /
   `quantity` / `market_value` (securities) or `cash_amount` (cash).
   Securities transfers set `instrument_key` to the ticker.
-- An unrecognised layout emits **no rows** and logs a warning, rather
+- An unrecognized layout emits **no rows** and logs a warning, rather
   than corrupting the load.
 - Each letter is parsed once per parser generation: its parse marker
   (§4.4) skips it on later loads, also when it yielded no rows.

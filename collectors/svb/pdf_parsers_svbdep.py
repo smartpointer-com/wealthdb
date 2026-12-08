@@ -8,12 +8,12 @@ they are print-stream renderings rastered to a single image per
 page. They are read by OCR instead
 (``collectorkit.pdf.extract_text_ocr``), which makes this parser's
 input layout-ordered lines rebuilt from bounding boxes rather than a
-PDF's own text. Either recogniser is a fixed local model, so the same
+PDF's own text. Either recognizer is a fixed local model, so the same
 bytes yield the same lines on every run and the parse cache can
-memoise the result — but the two do not read a page identically, which
+memoize the result — but the two do not read a page identically, which
 is why nothing here trusts the characters without the statement's own
 arithmetic agreeing, and why anything this parser turns away — an
-unrecognised title, a registration that did not match, a section whose
+unrecognized title, a registration that did not match, a section whose
 sums did not close — is retried at a finer raster before the refusal
 is believed.
 
@@ -76,7 +76,7 @@ Three forms live here, told apart by their page-1 title:
 
 * **Annual loan statement** — ``ANNUAL LOAN STATEMENT FOR <year>``,
   a dot-matrix form whose digits do not survive OCR (decimal points
-  and thousands separators are lost). Recognised so it is counted
+  and thousands separators are lost). Recognized so it is counted
   rather than mistaken for an unreadable mortgage statement, and
   not parsed: everything on it is already on the monthly statements
   in a legible form.
@@ -98,7 +98,7 @@ from dataclasses import dataclass
 from pdf_parsers_svbwa import FAMILY_UNKNOWN
 from statement_tokens import iso_from_short_date, parse_money
 
-# Document families this parser recognises. `unknown` is shared with
+# Document families this parser recognizes. `unknown` is shared with
 # the text-layer pass — it is the same disposition either side of OCR.
 FAMILY_DEPOSIT = "deposit"
 FAMILY_MORTGAGE = "mortgage"
@@ -142,7 +142,7 @@ def classify_ocr_text(text):
 # ============================================================
 
 # A money column. The deposit ledger signs a withdrawal inline
-# ("$-1,234.56"); the parenthesised spelling the brokerage statements
+# ("$-1,234.56"); the parenthesized spelling the brokerage statements
 # use is tolerated rather than turned away, since parse_money reads
 # either and a figure this pattern rejected would read as missing.
 _MONEY = r"\(?\$-?[\d,]*\d(?:\.\d{2})?\)?"
@@ -160,7 +160,7 @@ _SHORT_DATE = rf"\d{{2}}{_DATE_SEP}\d{{2}}{_DATE_SEP}\d{{2}}"
 # ... to ..."; a mortgage one prints a single "Statement Date:" and no
 # range of its own. Both take the shared short-date shape rather than a
 # literal separator: the two families are printed with different ones,
-# and the recogniser is free to lose either.
+# and the recognizer is free to lose either.
 _PERIOD_RE = re.compile(
     rf"Statement\s+from\s+(?P<start>{_SHORT_DATE})\s+to\s+"
     rf"(?P<end>{_SHORT_DATE})")
@@ -210,7 +210,7 @@ _BEGIN_END_RE = re.compile(
 _PLUS = r"\(\s*\+\s*\)?"
 _MINUS = r"\(\s*-\s*\)?"
 # Page-edge furniture — a stray mark, a digit, half a routing number, a
-# form code — that the recogniser reads onto the head of a line. Up to
+# form code — that the recognizer reads onto the head of a line. Up to
 # two such tokens are skipped. The skip is lazy, taking as few tokens as
 # let the rest of the pattern match, so a ledger row whose description
 # opens on a date keeps its own; and it is bounded, because a longer run
@@ -218,7 +218,7 @@ _MINUS = r"\(\s*-\s*\)?"
 # Every anchor that opens, closes, dates or totals a ledger takes it,
 # safely for the reason the module docstring gives. The beginning-and-
 # ending balance line is searched anywhere on its line instead: its two
-# labelled dates and two figures cannot occur in prose.
+# labeled dates and two figures cannot occur in prose.
 _NOISE = r"(?:\S+\s+){0,2}?"
 _SUMMARY_LINES = (
     ("deposits",
@@ -284,7 +284,7 @@ _LEDGER_END_RE = re.compile(rf"^{_NOISE}(?:CHECKS OUTSTANDING|ACCOUNT SUMMARY)\b
 _PAYEE_LINE_RE = re.compile(r"^(?:(?:Ben|[O0]rg|ID)\s*:|i?ciary\b|I?ARY|iary)")
 # A payee label on the row line itself, whose name the page may wrap.
 _PAYEE_LABEL_RE = re.compile(r"\b(?:Ben|[O0]rg|ID)\s*:")
-# A wrapped payee name continues on one short, unlabelled line. The
+# A wrapped payee name continues on one short, unlabeled line. The
 # ledger's own balance rows, page furniture and a card's terminal stamp
 # are never that line.
 _PAYEE_TAIL_MAX = 30
@@ -642,7 +642,7 @@ def _first_group(lines, pattern, group):
 # the default one. A refusal is a signal that the recognition missed
 # something, and a finer raster is the cheapest thing to try; it is
 # only ever paid on a document that failed, and at most once. The
-# recognisers differ here — Apple's Vision reads this archive at the
+# recognizers differ here — Apple's Vision reads this archive at the
 # default scale, RapidOCR needs the finer one for the worst of the
 # 1-bit scans — so the escalation is what makes one parser serve both.
 OCR_RETRY_SCALE = 5
@@ -703,7 +703,7 @@ def parse_svbdep_statement_pdf(path, *, expected_signatures=()):
     if family == FAMILY_UNKNOWN and can_escalate:
         # Only the unknown disposition is worth a second pass: every
         # other family is a title that was read, and the annual form is
-        # recognised precisely so it can be left unparsed. Everything
+        # recognized precisely so it can be left unparsed. Everything
         # reaching this parser is already known to be a scan from this
         # archive, so an unread title is far likelier than a foreign PDF.
         finer_text = escalate()
@@ -734,11 +734,11 @@ def parse_svbdep_statement_pdf(path, *, expected_signatures=()):
         if _refused(retry) < _refused(parsed):
             parsed = retry
     if not parsed["accounts"]:
-        # A recognised statement with no sections at all. The account
+        # A recognized statement with no sections at all. The account
         # headings the split keys on were lost, so every arithmetic gate
         # below them passed on nothing — the document would be dropped
         # while the census counted it as cleanly parsed, and the parse
-        # cache would memoise that. Name it instead, in the shape the
+        # cache would memoize that. Name it instead, in the shape the
         # signature gate above uses, so the build reports it and declines
         # to cache it.
         return {"_error": "no-account-sections",
@@ -757,7 +757,7 @@ def _refused(parsed):
     """How many of a document's account sections its own arithmetic
     would not accept.
 
-    A recognised statement with NO sections counts as one refusal rather
+    A recognized statement with NO sections counts as one refusal rather
     than as nothing to refuse. Its account headings are what the section
     split keys on, so losing them to the raster yields an empty document
     that every arithmetic gate then passes vacuously — the whole

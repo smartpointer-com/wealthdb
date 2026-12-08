@@ -146,7 +146,7 @@ func cmdResolveSymbols(ctx context.Context, g globalFlags, subargs []string, _ i
 	if err != nil {
 		return err
 	}
-	stats := summariseStats(candidates)
+	stats := summarizeStats(candidates)
 	batches := splitBatches(candidates, opts.batch)
 	fmt.Fprintf(stdout, "resolve-symbols: %d candidates (%s; by-kind %s), %d anchors, %d batch(es) of up to %d, model %s\n",
 		stats.Total, formatPerSource(stats.PerSource),
@@ -598,7 +598,7 @@ func candKey(source, kind, value string) string {
 	return source + "\x00" + kind + "\x00" + value
 }
 
-// candidateStats summarises the candidate set across the two
+// candidateStats summarizes the candidate set across the two
 // dimensions the run summary reports: per silver_source (how many
 // to attempt per broker) and per
 // lookup_kind within each source (id-keyed vs name-keyed — those
@@ -609,7 +609,7 @@ type candidateStats struct {
 	PerKind   map[string]int
 }
 
-func summariseStats(cands []candidate) candidateStats {
+func summarizeStats(cands []candidate) candidateStats {
 	s := candidateStats{
 		PerSource: map[string]int{},
 		PerKind:   map[string]int{},

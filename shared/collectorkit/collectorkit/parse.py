@@ -46,7 +46,7 @@ def iso_date_to_epoch(s: str | None) -> int | None:
 def iso_timestamp_to_epoch(value: str | None) -> int | None:
     """Unix seconds of an ISO-8601 timestamp, or None when absent or
     unparseable. A trailing ``Z`` reads as UTC, and so does a timestamp
-    without an offset. Any other offset is honoured."""
+    without an offset. Any other offset is honored."""
     if not value or not isinstance(value, str):
         return None
     if value.endswith("Z"):

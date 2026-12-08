@@ -84,7 +84,7 @@ and `management_style` per account ([../DESIGN.md](../DESIGN.md) §5.1).
 Silver stores every card figure **provider-verbatim**: the
 account's `balance` is the **positive amount owed**, and the ledger
 is signed the same way (spend negative, anything reducing the
-balance owed positive). Silver never normalises a liability.
+balance owed positive). Silver never normalizes a liability.
 
 **Negating it is this adapter's job**, and it happens in exactly
 one place (`signed` in `internal/silver/bank/engine.go`). A card balance of
@@ -97,9 +97,9 @@ anything owned and never become `cash_balances` rows. Neither does
 
 ## 5. Cash balances
 
-Cash is modelled as `cash_balances`, never a position or an
+Cash is modeled as `cash_balances`, never a position or an
 instrument — and so is a card's debt. Gold's `report_cash` macro
-synthesises the read-time cash position from these rows, so they
+synthesizes the read-time cash position from these rows, so they
 still surface in holdings.
 
 Three sources feed the series. They are **mutually exclusive by
@@ -190,7 +190,7 @@ The ledger of both products is projected in full.
 
 **Deposit rows** are classified from the OFX `TRNTYPE` / CSV
 `Type` plus the sign, which is the faithful reading for a cash
-account with no richer categorisation:
+account with no richer categorization:
 
 | Silver `kind` | Gold `kind` |
 | --- | --- |
@@ -218,7 +218,7 @@ account with no richer categorisation:
 | `STMT_PAYMENT` | `card_payment` | Statement era |
 | `STMT_FEE` | `fee` | Statement era |
 | `STMT_INTEREST` | `interest` | Statement era |
-| (unrecognised) | `other` | Raw type preserved in `payload.source_kind`. |
+| (unrecognized) | `other` | Raw type preserved in `payload.source_kind`. |
 
 Three decisions of record:
 
@@ -266,8 +266,8 @@ Three decisions of record:
 - **`counterparty`** is the card row's merchant, **verbatim**. It
   is the input to gold's merchant signature, so any reformatting
   here would re-key every merchant it touched.
-- **`check_number`** is the cheque number, verbatim, on **outflows only** and
-  on the deposit ledger only — a card cannot be drawn on by cheque. Silver fills
+- **`check_number`** is the check number, verbatim, on **outflows only** and
+  on the deposit ledger only — a card cannot be drawn on by check. Silver fills
   its column from the QFX `CHECKNUM` field and from a deposit export whose
   header reads `Check or Slip #`, so on an inflow the same column can hold a
   deposit *slip* number; the adapter's sign test drops that. Before the export
@@ -275,8 +275,8 @@ Three decisions of record:
   Checks Paid section's CHECK NO. column into the same field — so the column is
   populated across both eras.
 - **`provider_category`** is the provider's own category,
-  verbatim and un-normalised — free text, not an enum. Empty on
-  payments, which the provider leaves uncategorised.
+  verbatim and un-normalized — free text, not an enum. Empty on
+  payments, which the provider leaves uncategorized.
 - **`currency`** comes from the row when silver carries one
   (the landing spot for a foreign-currency card row) and from the
   account otherwise, defaulting to USD.

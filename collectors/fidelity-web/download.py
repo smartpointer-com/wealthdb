@@ -5,10 +5,10 @@ Fidelity client-web one-shot fetch: login → walk → logout → exit.
 Boots Camoufox (a stealth-patched Firefox fork) against
 ``digital.fidelity.com``, runs the read-only login + MFA flow,
 walks whichever export phases were selected, attempts a clean
-logout, and exits. Bronze artefacts land in a timestamped
+logout, and exits. Bronze artifacts land in a timestamped
 ``<bronze-dir>/<UTC-ts>/`` directory.
 
-Each HTML/CSV artefact is zstd-compressed in place as it lands
+Each HTML/CSV artifact is zstd-compressed in place as it lands
 (``balances.html`` → ``balances.html.zst``, ``positions_*.csv`` /
 ``activity_*.csv`` likewise), via ``collectorkit.compress`` with a
 decompress-and-verify pass before the plain file is removed.
@@ -360,7 +360,7 @@ def dump_dom_inventory(page, capture_dir, label):
     identifiable element — piercing open shadow roots and
     same-origin iframes — to ``<ts>-<label>.dominv.json``.
 
-    page.content() only serialises the light DOM of the top
+    page.content() only serializes the light DOM of the top
     document, so SPAs that render lists inside shadow DOM or nested
     iframes (e.g. Fidelity's Enterprise Document Center) come
     back empty in an ordinary capture. This walks shadow roots and
@@ -438,7 +438,7 @@ def dump_dom_inventory(page, capture_dir, label):
 def _doccenter_settle(page):
     """Give the document-center list a chance to (re)render after a
     nav or filter change: wait for network-idle, scroll the document
-    (and any scrollable containers) to force row materialisation,
+    (and any scrollable containers) to force row materialization,
     then scroll back to the top. Best-effort."""
     try:
         page.wait_for_load_state("networkidle", timeout=10_000)
@@ -938,7 +938,7 @@ def _activity_filter_shows_range(page, since_date, until_date):
     site is inconsistent about it: day-first where its CSV is
     month-first, and dot-separated on one render where the same
     control was slash-separated on another. So the separator is
-    normalised away and BOTH field orders are accepted, rather than
+    normalized away and BOTH field orders are accepted, rather than
     parsing one spelling and trusting it — a matcher that is strict
     about presentation reports a filter that took as one that did
     not, which costs the window. A label naming neither rendering of
@@ -2245,7 +2245,7 @@ def _daf_scrape_account(page, jwt, account, since_date, daf_root, *,
 
     On ``dry_run`` it does the pure-read JSON enumeration (so the plan
     log carries real counts and any auth/SSO failure surfaces) but
-    fetches no CSV export or PDF and writes no bronze — honouring the
+    fetches no CSV export or PDF and writes no bronze — honoring the
     root AGENTS.md §2 "export nothing" dry-run contract."""
     account_nbr = str(account.get("accountNbr") or account.get("accountNumber")
                       or "")
@@ -2296,7 +2296,7 @@ def _daf_scrape_account(page, jwt, account, since_date, daf_root, *,
         # History / exports / documents belong to the full phase.
         return result
 
-    # History surfaces honour the resolved window (--lookback) exactly
+    # History surfaces honor the resolved window (--lookback) exactly
     # like the retail activity/documents phases: with a window it filters
     # fromDate/endDate; with none (only the helper/tests reach this) it
     # falls back to the source's SINCE_INCEPTION filter. Silver is
@@ -2714,7 +2714,7 @@ def walk(context, page, config):
             "SEL_ACCOUNT_LINK against the captured page DOM.",
         )
 
-    # account_dimensions: serialise under hashed keys so run.json
+    # account_dimensions: serialize under hashed keys so run.json
     # doesn't carry raw 9-digit account ids on disk (parity with
     # the bronze CSV filenames which also use account_key()).
     account_dimensions = {}
@@ -2780,7 +2780,7 @@ def walk(context, page, config):
         log.info(
             "dry-run: enumerated %d account(s), %d in scope; "
             "phases=%s activity_window=%s documents_since=%s. "
-            "Skipping all artefact downloads — nothing written to "
+            "Skipping all artifact downloads — nothing written to "
             "bronze under %s.",
             len(all_accounts), len(in_scope), mode,
             run_json["activity_window"], documents_since.isoformat(),
@@ -2806,13 +2806,13 @@ def walk(context, page, config):
     # deliberate rather than an oversight. `complete` means "the walk
     # reached its end", and it is what keeps the dump loadable and out
     # of prune's delete path — a run whose activity phase failed still
-    # holds good positions, balances, documents and DAF artefacts, and
+    # holds good positions, balances, documents and DAF artifacts, and
     # downgrading the status would hand all of it to prune and block
     # the positions load besides. Phase completeness and DUMP
     # completeness are different axes; this one is the dump's, and
     # `coverage` above plus the process exit code carry the other.
     #
-    # Atomic (tmp + rename) so a prune racing the finalisation never
+    # Atomic (tmp + rename) so a prune racing the finalization never
     # reads a half-written manifest, and the in-progress marker is
     # replaced in one step.
     run.finish(run_json)
@@ -3415,7 +3415,7 @@ def run_oneshot(args):
                 return cli.EXIT_NEEDS_PERSON
             # Sign-in done: from here a DOM snapshot can only catch account
             # data, which the trace already holds, so the walk gets the
-            # richer artefact.
+            # richer artifact.
             restart_trace_after_signin(context, args.trace,
                                        args.screenshot_dir)
             if args.vnc and args.mode == "none":
@@ -3552,7 +3552,7 @@ def parse_args(argv):
     )
     p.add_argument(
         "--dry-run", action="store_true",
-        help="Walk + enumerate without writing artefacts.",
+        help="Walk + enumerate without writing artifacts.",
     )
     p.add_argument(
         "--explore", action="store_true",

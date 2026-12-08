@@ -45,7 +45,7 @@ type CashflowSummaryRow struct {
 	Vehicles     *string
 	NetCashFlow  *string
 	// Yield is the yield class alone: what the household's assets
-	// produced without its labour. Taxes, Fees and Giving are the three
+	// produced without its labor. Taxes, Fees and Giving are the three
 	// classes lifted out of spending, each a positive magnitude.
 	Yield  *string
 	Taxes  *string
@@ -82,7 +82,7 @@ type CashflowSummaryRow struct {
 // and Outflow are the line-level gross magnitudes under the node at
 // every level, so a class with a small net and a large gross shows its
 // churn one column away — and they are nil on the Cash row, which is
-// synthesised from the other sections rather than summed from lines.
+// synthesized from the other sections rather than summed from lines.
 type CashflowFlowRow struct {
 	PeriodStart *int64
 	Section     string
@@ -105,7 +105,7 @@ type CashflowFlowRow struct {
 // CashflowSankeyRow is one edge of the window's diagram.
 //
 // Source and Target are node NAMES, which is what a Sankey
-// visualisation keys a node by, and SourceID / TargetID are the
+// visualization keys a node by, and SourceID / TargetID are the
 // `section.class.group` keys behind them. Section is the edge's own —
 // the section of whichever end is not the household hub.
 type CashflowSankeyRow struct {

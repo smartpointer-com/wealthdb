@@ -3,12 +3,12 @@
 
 Launches Camoufox in the container's Xvfb display on the EquityZen
 investor portal and records the session driven over VNC — the HAR, the
-network and click logs, and downloads (the artefacts are described in
+network and click logs, and downloads (the artifacts are described in
 collectorkit.explore) — so login.py and download.py can be written from
 real traces. EquityZen's backend is Django + GraphQL (the public GitHub
 org forks graphene / graphene-django), so the SPA most likely talks to a
 single GraphQL POST endpoint keyed by operation name rather than REST
-resources; the HAR is the primary artefact for finding it and its response
+resources; the HAR is the primary artifact for finding it and its response
 shapes.
 
 With `EQUITYZEN_USERNAME` / `EQUITYZEN_PASSWORD` set (sourced from
@@ -17,7 +17,7 @@ code are still driven by hand. `--no-prefill` skips the fill.
 
 Recording stops when the last browser window is closed (Camoufox's
 persistent context fires `close`) or after `--max-duration` (default 1h)
-as a safety net. Artefacts land under `/debug/<UTC-ts>/` so the bronze +
+as a safety net. Artifacts land under `/debug/<UTC-ts>/` so the bronze +
 silver tree under `/data` stays clean.
 
 Read-only: explore is for observation. EquityZen is a live secondary
@@ -63,7 +63,7 @@ HOST_RE = re.compile(r"(^|\.)equityzen\.com$", re.I)
 # `<input type="password" id="password" placeholder="Password">`. The
 # EquityZen-specific `#email` / placeholder selectors lead; the standard
 # conventions (type=email, autocomplete, name-substring) trail as
-# defence against a future form rework.
+# defense against a future form rework.
 USER_SELECTOR = (
     "input#email, "
     "input[type='email'], "
@@ -82,7 +82,7 @@ PWD_SELECTOR = "input#password, input[type='password']"
 # and a lone 2FA/TOTP step could get the password typed into it.
 LOGIN_PATH_RE = re.compile(r"/accounts/|login|sign[-_]?in", re.I)
 
-# The TOTP field, recognised by the usual one-time-code hooks plus
+# The TOTP field, recognized by the usual one-time-code hooks plus
 # EquityZen's own `totp` / `2fa` names.
 OTP_SELECTOR = (
     "input[autocomplete='one-time-code'], input[inputmode='numeric'], "

@@ -157,7 +157,7 @@ def _portfolios(pages: list) -> dict:
 def schedule(pages: list, fund_name: str) -> tuple:
     """The day, the holdings and the net assets of the portfolio whose
     title the fund's name names (its words, a broker's abbreviations
-    spelt out). The holdings must add up to the total the schedule
+    spelled out). The holdings must add up to the total the schedule
     prints, or the schedule was not read."""
     portfolios = _portfolios(pages)
     title = own_title(list(portfolios), _expand(fund_name))

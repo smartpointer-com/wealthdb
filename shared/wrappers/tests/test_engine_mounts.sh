@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: the engine wrapper mounts the config FILE for every
+# Behavior test: the engine wrapper mounts the config FILE for every
 # subcommand but `config`, which mounts the config's folder (and, for a
 # config that is a link, the folder of the file it names) and gets the
 # host's locale and TERM. The subcommand is found past the global flags.
@@ -327,7 +327,7 @@ for args in "status" "config"; do
     has_item "$args: host.docker.internal is this computer" "--add-host=host.docker.internal:host-gateway" "$(run $args)"
 done
 
-echo "colours:"
+echo "colors:"
 has_item "NO_COLOR goes to the engine" "NO_COLOR=1" "$(NO_COLOR=1 run status)"
 lacks "...and only when set" "NO_COLOR" "$(run status)"
 

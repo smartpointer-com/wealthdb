@@ -12,9 +12,9 @@ Reuses the Playwright session minted by login.py to export:
   - eDocuments PDFs            — eBanking #documents (REST endpoint)
   - run.json                   — metadata index for the dump
 
-Files land in <bronze-dir>/<UTC-timestamp>/<artefact>. Read-only — see
+Files land in <bronze-dir>/<UTC-timestamp>/<artifact>. Read-only — see
 AGENTS.md §1. Per AGENTS.md §2, non-dry-run invocations must be
-explicitly authorised.
+explicitly authorized.
 
 Usage:
     download.py [--state-path <file>] [--bronze-dir <dir>]
@@ -362,7 +362,7 @@ def scrape_position_details(page, run_dir: Path) -> list[dict]:
     `position_details.json`. The loader joins on (symbol, currency)
     to promote `name` and `isin` columns in the silver positions
     table. Forward-fill only — older bronze dumps that predate this
-    artefact load with NULL for these columns.
+    artifact load with NULL for these columns.
 
     The Buy/Sell buttons inside each row are intentionally NOT
     interacted with; see AGENTS.md §1.
@@ -494,7 +494,7 @@ def collect_existing_doc_ids(bronze_dir: Path) -> set[str]:
     Files are named `<doc_id>.pdf`. The set is used to skip docs
     already in bronze, avoiding redundant HTTP fetches. The silver
     loader also dedups by content_sha256, so this is a bandwidth
-    optimisation, not a correctness mechanism.
+    optimization, not a correctness mechanism.
 
     Only complete dumps count: `load` never reads the documents of an
     incomplete one (a crashed walk kept under --debug, or a walk still
@@ -583,7 +583,7 @@ def discover_documents(page) -> list[dict]:
         parsed = urlparse(href)
         m = path_re.search(parsed.path)
         if not m:
-            log.warning("Skipping unrecognised getPdfDocument URL: %s", href)
+            log.warning("Skipping unrecognized getPdfDocument URL: %s", href)
             continue
         qs = parse_qs(parsed.query)
         doc_id = m.group("doc_id")
@@ -658,7 +658,7 @@ def run(args: argparse.Namespace) -> int:
 
     # Captures land in the run dir, and --dry-run returns before one is
     # created, so --debug degrades to a warning there rather than
-    # materialising a dir the dry run promised not to write. The landmark
+    # materializing a dir the dry run promised not to write. The landmark
     # names mirror the --screenshot-dir ones so the two dirs read alike.
     debug_dir = run_dir if args.debug else None
     if args.debug and args.dry_run:
@@ -704,7 +704,7 @@ def run(args: argparse.Namespace) -> int:
                 )
                 login.screenshot(page, args.screenshot_dir, "02_portfolio_dry")
 
-                log.info("Dry run complete; no artefacts written.")
+                log.info("Dry run complete; no artifacts written.")
                 return 0
 
             # Drop an in-progress marker the moment the run dir exists,
@@ -716,7 +716,7 @@ def run(args: argparse.Namespace) -> int:
             # so a concurrent `prune` never reads a half-written file.
             bronze_run = bronze.open_run(args.bronze_dir, run_ts_str,
                                          exist_ok=False)
-            log.info("Writing artefacts to %s", run_dir)
+            log.info("Writing artifacts to %s", run_dir)
 
             # --- Accounts list (informal type per account) -----------
             accounts = scrape_accounts(page, run_dir)
@@ -824,7 +824,7 @@ def run(args: argparse.Namespace) -> int:
             }
             # Atomic (tmp + rename) so the in-progress marker is
             # replaced in a single step by status="complete", and a
-            # `prune` racing the finalisation never reads a half-written
+            # `prune` racing the finalization never reads a half-written
             # manifest.
             bronze_run.finish(run_meta)
             log.info(

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: a `login --check` probe reads the stdin its caller was
+# Behavior test: a `login --check` probe reads the stdin its caller was
 # given, never the fold notice. It covers every host wrapper that calls
 # host_login_probe and every entrypoint that calls login_folds. Each runs
 # with one line on stdin, and a `python3` stub prints the first line it

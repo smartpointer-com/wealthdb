@@ -7,7 +7,7 @@ chase — host wrapper
 Read-only scraper for the Chase retail relationship: deposit accounts
 (checking / savings) and credit-card reads. `download` is a one-shot
 login + scrape with 2FA driven from the terminal; `load` builds the SQLite
-silver. See DESIGN.md "Source behaviour" for the mapped flows.
+silver. See DESIGN.md "Source behavior" for the mapped flows.
 
 Subcommands:
   build               Build the Docker image (`docker build`).
@@ -65,7 +65,7 @@ chase — host wrapper
 Read-only scraper for the Chase retail relationship: deposit accounts
 (checking / savings) and credit-card reads. `download` is a one-shot
 login + scrape with 2FA driven from the terminal; `load` builds the SQLite
-silver. See DESIGN.md "Source behaviour" for the mapped flows.
+silver. See DESIGN.md "Source behavior" for the mapped flows.
 
 Subcommands:
   build               Build the Docker image (`docker build`).

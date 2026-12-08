@@ -20,7 +20,7 @@ import (
 // a relative year ("January 1st last year") is NOT read: the
 // vocabulary is whole-string, either absolute or relative, never
 // half of each. English-only and UTC throughout; the silver
-// databases don't carry timezone information, so honouring $TZ
+// databases don't carry timezone information, so honoring $TZ
 // would just invite misalignment at the gold-load boundary.
 //
 // The library is the whole vocabulary, so a version bump can move a

@@ -24,7 +24,7 @@ func TestReloadFreshCarriesThePayerStore(t *testing.T) {
 	execGold(t, goldPath, `
         INSERT INTO income_payer_categories (payer_signature, payer_name, income_detailed,
                                              signature_version, assigned_at, model_name) VALUES
-            ('sig-payroll',     'Blue Harbour Payroll',  'INCOME_SALARY',        1, 100, 'test-model'),
+            ('sig-payroll',     'Blue Harbor Payroll',  'INCOME_SALARY',        1, 100, 'test-model'),
             ('sig-maintenance', 'Example Maintenance',   'INCOME_CHILD_SUPPORT', 1, 200, 'test-model'),
             ('sig-letting',     'Example Letting Agent', 'INCOME_RENTAL',        1, 300, 'test-model')`)
 
@@ -47,7 +47,7 @@ func TestReloadFreshCarriesThePayerStore(t *testing.T) {
 		sig, name, detailed string
 		assignedAt          int64
 	}{
-		{"sig-payroll", "Blue Harbour Payroll", "INCOME_SALARY", 100},
+		{"sig-payroll", "Blue Harbor Payroll", "INCOME_SALARY", 100},
 		{"sig-maintenance", "Example Maintenance", "INCOME_CHILD_SUPPORT", 200},
 		{"sig-letting", "Example Letting Agent", "INCOME_RENTAL", 300},
 	} {

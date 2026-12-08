@@ -8,7 +8,7 @@ expected to pay (§12).
 This document is a **delta against [SPENDING.md](SPENDING.md)**. Income
 and spending are one engine read in two directions. They share one
 enrichment pass, one precedence lattice, one internal-transfer matcher,
-one signature normaliser and one model-tier protocol. Where a mechanism
+one signature normalizer and one model-tier protocol. Where a mechanism
 is shared, this file points at the section of SPENDING.md that explains
 it. A second explanation would be a second thing to keep true.
 
@@ -102,7 +102,7 @@ Income selects rows by kind, not by account, exactly as spending does.
 | `dividend` | in; floor `INCOME_DIVIDENDS` |
 | `coupon` | in; floor `INCOME_INTEREST_EARNED` |
 | `staking` | in; floor `INCOME_STAKING` |
-| `capital_gain` | in; floor `INCOME_DISTRIBUTIONS`. A public fund's payout of realised gains returns no basis |
+| `capital_gain` | in; floor `INCOME_DISTRIBUTIONS`. A public fund's payout of realized gains returns no basis |
 | `reward` | in; floor `INCOME_REWARDS` |
 | `distribution` | in the population, **out of the base**; floor `capital_return`. A private fund returns contributed capital first |
 | `deposit` | in, with **no floor**. It is the one kind the narrative tiers decide |
@@ -113,7 +113,7 @@ Income selects rows by kind, not by account, exactly as spending does.
 Seven of the eight admitted kinds carry **both signs**. A negative row,
 such as a dividend clawed back or a credit reversed, nets against what
 it reverses inside its own type. On `capital_gain` and `staking` a
-negative row need not be a reversal: it can be a realised loss or a
+negative row need not be a reversal: it can be a realized loss or a
 slashing penalty. The same arithmetic nets it in the same place, which
 is right either way.
 
@@ -212,7 +212,7 @@ is `INCOME_LONG_TERM_DISABILITY`, whoever pays it.
 `INCOME_ENERGY_FEED_IN` is what a grid operator or an energy retailer
 pays for electricity that the household's own generation fed into the
 grid. It is income from an asset the household owns, earned without its
-labour. The cash flow statement files it under yield, beside rental
+labor. The cash flow statement files it under yield, beside rental
 income and royalties.
 
 `INCOME_GOVERNMENT_BENEFITS` covers the state transfers no other value
@@ -265,11 +265,11 @@ lowercase, and they record structure a payer's name cannot reveal:
 | `health_transfer` | the same for a health savings account | no |
 | `trust_transfer` | the same for a trust that is a separate taxpayer | no |
 | `deposit_transfer` | the principal of a bank deposit product coming back, such as a call or fixed-term deposit repaid. The interest is `INCOME_INTEREST_EARNED`, not this | no |
-| `mortgage_transfer` | a tranche drawn from a mortgage servicer the product does not hold as an account. The outflow leg is the instalment | no |
+| `mortgage_transfer` | a tranche drawn from a mortgage servicer the product does not hold as an account. The outflow leg is the installment | no |
 | `gift` | a cash gift or family support received | yes |
 | `inheritance` | an estate's distribution to the holder | yes |
 | `cash_deposit` | cash paid in at a counter or a machine | yes |
-| `other` | a receipt no tier could place, that a tier nonetheless placed there | yes, labelled `Other` |
+| `other` | a receipt no tier could place, that a tier nonetheless placed there | yes, labeled `Other` |
 
 Nine of them are **one row** read from either side, which is what
 `family = 'both'` means: `internal_transfer`, `gift`, `other`, the five
@@ -477,7 +477,7 @@ that **answers** wins, so a step yielding nothing falls through:
 4. the **signature** itself, trimmed.
 
 The signature is the fold spending computes, from the same
-`counterparty` and `description`, by the same normaliser at the same
+`counterparty` and `description`, by the same normalizer at the same
 `SignatureVersion`. A counterparty is keyed one way whichever direction
 the money moved, and a version bump re-keys both stores. The **store is
 separate**: `income_payer_categories`, keyed by signature, holding an
@@ -561,9 +561,9 @@ agencies and platforms.
 - A business named like a person is fenced with the people. A config
   rule or a pin places it, which is the remedy for every fenced row.
 - A gift or a maintenance payment from a relative is fenced and stays
-  uncategorised, which is the honest answer.
+  uncategorized, which is the honest answer.
 
-The person arm cannot tell a person from an organisation whose name
+The person arm cannot tell a person from an organization whose name
 carries no marker, and refuses both (SPENDING.md §5). That cost is
 higher here, because on this side the narratives are names.
 
@@ -590,7 +590,7 @@ wealthdb categorizations [spending | income] [-f FORMAT] [-d VALUE] [--forget SI
 ```
 
 `wealthdb categorize -h` lists the remaining flags. Income-specific
-behaviour:
+behavior:
 
 - With no positional, `categorize` runs **both** families, spending
   then income: two plans, two summaries, one model. A name runs that

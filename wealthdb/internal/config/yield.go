@@ -287,11 +287,16 @@ func (y *YieldConfig) compile(seenIDs map[string]bool) (canonical.YieldRows, err
 		out.RatingFunds = append(out.RatingFunds, canonical.YieldRatingFund{FundRef: ref, Rating: rating,
 			BucketHigh: high, BucketLow: low})
 	}
+	spelled := map[string]string{}
 	for _, market := range slices.Sorted(maps.Keys(y.Conventions)) {
 		cv := y.Conventions[market]
-		if err := checkMarket(market); err != nil {
+		if err := checkMarket(canonical.MarketSpelling(market)); err != nil {
 			return out, fmt.Errorf("config: yield.conventions[%q]: %w", market, err)
 		}
+		if prev, dup := spelled[canonical.MarketSpelling(market)]; dup {
+			return out, fmt.Errorf("config: yield.conventions: %q and %q name the same market", prev, market)
+		}
+		spelled[canonical.MarketSpelling(market)] = market
 		if cv.Frequency == nil {
 			return out, fmt.Errorf("config: yield.conventions[%q]: frequency is required", market)
 		}
@@ -375,7 +380,8 @@ func (y *YieldConfig) compile(seenIDs map[string]bool) (canonical.YieldRows, err
 		}
 	}
 	slices.SortFunc(out.RatingFunds, func(a, b canonical.YieldRatingFund) int { return strings.Compare(a.FundRef, b.FundRef) })
-	for market, cv := range y.Conventions {
+	for key, cv := range y.Conventions {
+		market := canonical.MarketSpelling(key)
 		row := canonical.YieldConvention{Market: market, Frequency: *cv.Frequency, DayCount: canonical.DayCount(cv.DayCount),
 			Origin: canonical.OriginConfig}
 		if i := slices.IndexFunc(out.Conventions, func(b canonical.YieldConvention) bool { return b.Market == market }); i >= 0 {

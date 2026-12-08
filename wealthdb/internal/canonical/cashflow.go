@@ -9,7 +9,7 @@ import (
 // groups by, and the boundary that says which accounts are the
 // household's at all.
 //
-// Cashflow adds no categorisation tier. It reads the verdicts the
+// Cashflow adds no categorization tier. It reads the verdicts the
 // spending and income families already store and folds them into
 // section → class → group, whose leaves are those families' own
 // values. The hierarchy exists because the two families' primaries
@@ -69,7 +69,7 @@ var cashflowSectionValues = []CashflowSection{
 	SectionVehicles, SectionCash,
 }
 
-// Valid reports whether the receiver is a recognised section.
+// Valid reports whether the receiver is a recognized section.
 func (s CashflowSection) Valid() bool {
 	return slices.Contains(cashflowSectionValues, s)
 }
@@ -93,7 +93,7 @@ func CashflowSections() []CashflowSection {
 type CashflowClass string
 
 const (
-	// The inflow classes: money from labour, from assets, from
+	// The inflow classes: money from labor, from assets, from
 	// entitlements, and everything else that arrived.
 	ClassEarnings      CashflowClass = "earnings"
 	ClassYield         CashflowClass = "yield"
@@ -245,7 +245,7 @@ var wrapperSideValues = map[WrapperSide]struct{}{
 	SideHousehold: {}, SideVehicle: {}, SideGiving: {},
 }
 
-// Valid reports whether the receiver is a recognised side.
+// Valid reports whether the receiver is a recognized side.
 func (s WrapperSide) Valid() bool {
 	_, ok := wrapperSideValues[s]
 	return ok

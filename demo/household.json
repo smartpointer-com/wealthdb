@@ -198,7 +198,7 @@
   "one_offs": [
     {"date": "2025-02-14", "merchant": "kitchenfield", "account": "bc-card-01", "amount": "2149.00"},
     {"date": "2024-02-20", "account": "bc-chk-01", "amount": "2000.00", "descriptor": "INTL WIRE TRANSFER OUT REF 7741", "pin": "gift", "note": "family support transfer"},
-    {"date": "2025-05-09", "account": "bc-chk-01", "amount": "480.00", "descriptor": "PAPER CHEQUE 5317 PAID", "check": "5317", "pin": "GENERAL_SERVICES_EDUCATION", "note": "tutoring, paid by cheque"}
+    {"date": "2025-05-09", "account": "bc-chk-01", "amount": "480.00", "descriptor": "PAPER CHECK 5317 PAID", "check": "5317", "pin": "GENERAL_SERVICES_EDUCATION", "note": "tutoring, paid by check"}
   ],
 
   "atm": {"account": "bc-chk-01", "branch": "BRINDLECOVE 4TH ST", "fee": "3.00", "fee_chance": "0.18", "fee_network": "QUICKCASH NETWORK"},

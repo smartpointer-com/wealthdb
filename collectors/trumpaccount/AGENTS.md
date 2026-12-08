@@ -80,7 +80,7 @@ sign-in itself):
 - **Statements and reports**: the monthly statement PDFs, the account
   activity reports (generating one is a read-only export trigger), and
   the trade confirmations.
-- **Tax documents**: the tax centre's listing and its PDFs (Form 5498-TA,
+- **Tax documents**: the tax center's listing and its PDFs (Form 5498-TA,
   Form 1099-R).
 - Logout (optional; not required between runs, but harmless).
 
@@ -210,7 +210,7 @@ public (the Treasury's own releases name it) and is not PII.
 The explore debug dir (`~/.cache/wealthdb/debug/trumpaccount/`) carries
 full response bodies and downloaded documents. The harness masks the
 credentials, the session cookies and the tokens a sign-in answers with
-([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze)),
+([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)),
 but everything else there is real account data. Treat the dir as
 sensitive. Never commit anything derived from it without stripping
 identifiers first.

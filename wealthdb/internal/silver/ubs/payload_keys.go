@@ -76,7 +76,7 @@ func withBankRef(payload json.RawMessage, ref string) json.RawMessage {
 
 // spliceStringField writes one string-valued key into a silver payload by
 // splicing it in after the opening brace, rather than decoding the object and
-// re-marshalling it. The payload is silver's JSON verbatim, and a round trip
+// re-marshaling it. The payload is silver's JSON verbatim, and a round trip
 // through a map would reorder and re-space every other key, making each row's
 // payload churn on a change that added nothing.
 //
@@ -86,7 +86,7 @@ func withBankRef(payload json.RawMessage, ref string) json.RawMessage {
 // a payload that already carries the key — a parsed value is the feed's own
 // and a derived one must never overwrite it.
 //
-// The value is marshalled rather than quoted, so a reference or an account id
+// The value is marshaled rather than quoted, so a reference or an account id
 // carrying a quote or a backslash produces valid JSON instead of a payload
 // that no longer parses.
 func spliceStringField(payload, key, value string) json.RawMessage {
@@ -117,7 +117,7 @@ const returnsFlowInternal = `"returns_flow":"internal"`
 // classify a flow at all.
 //
 // The payload is the silver JSON object verbatim, so the key is spliced after
-// the opening brace rather than round-tripped through a map: re-marshalling
+// the opening brace rather than round-tripped through a map: re-marshaling
 // would reorder and re-space every other key and make each row's payload
 // differ from the record silver holds, for one added field.
 func withReturnsFlow(payload string, internal bool) (json.RawMessage, bool) {

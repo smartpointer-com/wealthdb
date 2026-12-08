@@ -708,7 +708,7 @@ def build_financial_statement_snapshots(conn, docs_dir: Path) -> None:
     the same-dated tax-basis mark; the replaced row's cumulative
     contributed / distributions and is_open carry over when the statement
     page lacks its own. Reports match a fund offering (kind='fund' only —
-    financial reports are not issued for SPVs) by the longest normalised
+    financial reports are not issued for SPVs) by the longest normalized
     offering name, company or fund-legal, contained in the filename."""
     docs_dir = Path(docs_dir)
     if not docs_dir.is_dir():
@@ -775,7 +775,7 @@ _FUND_CO_PATTERNS = {
 
 
 def _norm_company(s: str) -> str:
-    """Normalise a company name for matching: lowercase, drop parentheticals
+    """Normalize a company name for matching: lowercase, drop parentheticals
     (e.g. a "(Series A)" suffix the funding ledger omits), drop dots/commas,
     collapse whitespace."""
     s = _PAREN_RE.sub("", (s or "").lower())
@@ -796,7 +796,7 @@ def _funding_company(ty: str, desc: str):
 
 def link_funding_transactions(conn, k1_aliases=None) -> None:
     """Link each funding transaction to the SPV/fund instrument it concerns.
-    The company is parsed from the description and matched (normalised) to the
+    The company is parsed from the description and matched (normalized) to the
     current offerings, extended by the K-1 alias map (old labels of renamed
     companies -> their real position):
 
@@ -847,10 +847,10 @@ def link_funding_transactions(conn, k1_aliases=None) -> None:
         "WHERE type IN ('investment', 'disbursement', 'refund')").fetchall()
     n_link = n_exit = n_date = 0
     multi: dict[str, int] = {}
-    exited: dict[str, str] = {}  # normalised company -> synthetic offering id
+    exited: dict[str, str] = {}  # normalized company -> synthetic offering id
     with silver.transaction(conn):
         for txid, ty, desc, occurred in rows:
-            d = _norm_company(desc)  # normalise both sides (dots/parens) before matching
+            d = _norm_company(desc)  # normalize both sides (dots/parens) before matching
             hit = next((co for co, pat in pats if pat.search(d)), None)
             if hit is not None:
                 pids = norm_to_pids[hit]

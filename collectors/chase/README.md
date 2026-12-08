@@ -174,7 +174,7 @@ sign-in after it offers the app push only ([DESIGN.md](DESIGN.md) §A).
 
 The recording lands in the host debug dir,
 `~/.cache/wealthdb/debug/chase/<UTC-ts>/` (override: `CHASE_DEBUG_DIR`).
-[DESIGN.md](DESIGN.md) §2 lists the artefacts. The dir is sensitive.
+[DESIGN.md](DESIGN.md) §2 lists the artifacts. The dir is sensitive.
 Network bodies and downloads carry real account and routing numbers,
 balances and payees. Never commit anything derived from it without
 stripping identifiers.

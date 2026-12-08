@@ -107,7 +107,7 @@ def extract(db: Path, host_filter: str) -> list[dict]:
         # Playwright wants expires as epoch SECONDS, or -1 for a session
         # cookie. Firefox's moz_cookies.expiry is epoch time but this
         # build stores it in milliseconds (13-digit) — interpreted as
-        # seconds that's year ~59000, which Playwright rejects. Normalise:
+        # seconds that's year ~59000, which Playwright rejects. Normalize:
         # non-positive => session; millisecond-magnitude => //1000.
         exp = int(expiry) if expiry else 0
         if exp <= 0:

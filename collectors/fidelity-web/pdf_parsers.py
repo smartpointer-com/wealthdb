@@ -158,7 +158,7 @@ def _parse_holdings_line(line):
     column-header / continuation / boilerplate lines that happen
     to land inside the Holdings block.
 
-    Tokenises the line, walks the contiguous numeric tail, and
+    Tokenizes the line, walks the contiguous numeric tail, and
     routes on tail length:
       * 4 numeric tokens → year-end layout (no beginning MV)
       * 5 numeric tokens → quarterly layout

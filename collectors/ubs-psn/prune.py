@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Prune debug artefacts and non-complete dumps from the ubs-psn bronze
+Prune debug artifacts and non-complete dumps from the ubs-psn bronze
 tree.
 
 Thin wrapper over :mod:`collectorkit.prune` (the shared, unit-tested
@@ -24,7 +24,7 @@ is classified COMPLETE and never a deletion candidate — even when a
 crash left ``run.json`` at ``"in-progress"`` or wrote no manifest at
 all. The has-zip check short-circuits **before** the ``status`` field
 is consulted; only a truly zip-less shell defers to the status
-lifecycle. ``listing.json`` is provenance, not a debug artefact: from a
+lifecycle. ``listing.json`` is provenance, not a debug artifact: from a
 dump that holds zips it is never deleted; it goes only when a zip-less
 shell is removed whole.
 
@@ -37,7 +37,7 @@ zip-less run dir once it is quiescent: a crash shell, or the
 so its listing.json is inspectable until reclaimed here). ``--dry-run``
 creates no run dir at all. The verb exists so a fleet-wide ``prune`` is
 guaranteed never to delete a ubs-psn ``load`` input, and so its help
-and behaviour match every other collector's.
+and behavior match every other collector's.
 
 An unreadable or corrupt ``run.json`` is UNKNOWN and never deleted. An
 in-flight guard skips non-complete shells written within

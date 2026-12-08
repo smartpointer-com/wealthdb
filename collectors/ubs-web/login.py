@@ -9,7 +9,7 @@ until UBS invalidates the session.
 
 The `--check` mode validates an existing state file against a live
 landmark URL without re-logging in (no QR challenge). See AGENTS.md
-§2: non-check invocations must be explicitly authorised.
+§2: non-check invocations must be explicitly authorized.
 """
 
 from __future__ import annotations
@@ -143,7 +143,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 # ============================================================
 
 def resolve_contract_number(args: argparse.Namespace) -> str:
-    """CLI flag, else env var, else exit; honours --env-file.
+    """CLI flag, else env var, else exit; honors --env-file.
 
     AGENTS.md §3: the contract number is passed by value or read from
     the environment, never through a password-style flag.

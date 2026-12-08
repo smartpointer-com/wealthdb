@@ -1,18 +1,18 @@
 """The reference records: what the demo's funds hold and what its
 securities are.
 
-They depend on the catalogue (catalogue/funds.json), the calendar and
+They depend on the catalog (catalog/funds.json), the calendar and
 the seed alone, never on the simulation, so a composition is the same
 whatever the household traded. Each fund has one composition per
 month-end from its first month to the as-of, minus its gaps; its weights
-are the catalogue's targets jittered by keyed randomness and
-renormalised to their total. The security facts are restated every
+are the catalog's targets jittered by keyed randomness and
+renormalized to their total. The security facts are restated every
 quarter-end, as a lookup refreshed on a schedule would.
 
 A bond line states its durations and yields as an issuer file does.
 They follow from the bond's terms and the dollar curve on the day
 (demohouse/rates.py, demohouse/bonds.py): a bond yields the curve at its
-remaining life plus its spread. A fund the catalogue marks with `risk`
+remaining life plus its spread. A fund the catalog marks with `risk`
 states its rate and credit-spread sensitivity every quarter-end, as a
 filing does, and its duration, yields, credit quality and maturity
 bands every month-end, as its page does. Every fund with a cash payout
@@ -21,7 +21,7 @@ and the maturity of its holdings every month-end, as its N-MFP filing
 does. A fund that publishes its page but not its holdings states the
 page's figures every month-end, and no composition.
 
-A company the catalogue gives a dividend calendar states each dividend
+A company the catalog gives a dividend calendar states each dividend
 on the day it declares it: its record, pay and declared days, and no ex
 day, as a filing states none. Its pay day is the household's for that
 month (dates.dividend_day). A calendar that ends states no dividend paid
@@ -43,9 +43,9 @@ from decimal import Decimal, localcontext
 from . import dates, filings, keyed, rates
 from . import bonds as bondmath
 from .money import PRECISE, ZERO, D, compound, text
-from .spec import CATALOGUE_DIR, name_on
+from .spec import CATALOG_DIR, name_on
 
-FUNDS_PATH = CATALOGUE_DIR / "funds.json"
+FUNDS_PATH = CATALOG_DIR / "funds.json"
 _ISIN = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 JITTER = "0.05"
 
@@ -73,7 +73,7 @@ RESET_MONTHS = (1, 4, 7, 10)
 GROWTH = Decimal("0.06")
 SIZE_JITTER = "0.01"
 # A fund page's distribution yield jitters by this around the payout
-# rate the instruments catalogue gives, and its other stated figures by
+# rate the instruments catalog gives, and its other stated figures by
 # PAGE_JITTER around their targets.
 YIELD_JITTER = "0.03"
 PAGE_JITTER = "0.02"
@@ -89,10 +89,10 @@ def load():
 
 
 def securities(cat, instruments):
-    """The catalogue's securities by id. One that is also a demo
+    """The catalog's securities by id. One that is also a demo
     instrument takes its name, currency and ticker from it, its ISIN when
     it has one, and a bond's coupon, maturity, spread and rating when it
-    has them, so the two catalogues cannot disagree; the entry in
+    has them, so the two catalogs cannot disagree; the entry in
     funds.json adds what a fund's line states beside them."""
     out = {}
     for s in cat["securities"]:
@@ -144,8 +144,8 @@ def quarter_ends(first, as_of):
 
 
 def _weights(seed, fund, day, basis, targets):
-    """The targets jittered and renormalised to their total, in percent,
-    four decimals, in the catalogue's order."""
+    """The targets jittered and renormalized to their total, in percent,
+    four decimals, in the catalog's order."""
     raw = {sid: Decimal(w) * keyed.lognormal_factor(keyed.rng(seed, "fund-weight", fund, basis, day.isoformat(), sid),
                                                      JITTER)
            for sid, w in targets.items()}
@@ -276,7 +276,7 @@ def _lines(ref, at, basis, weights, securities, remainder, bonds):
 
 
 def _size(seed, fund, day):
-    """A sized fund's net assets on `day`: its catalogue size at its first
+    """A sized fund's net assets on `day`: its catalog size at its first
     month-end, grown and jittered."""
     grown = compound(GROWTH, dates.years(dates.parse(fund["from"]), day))
     r = keyed.rng(seed, "fund-size", fund["instrument"], day.isoformat())
@@ -383,7 +383,7 @@ def _page(seed, fund, inst, curve, as_of, provider):
 
 def calendar_ref(inst, listed):
     """The key gold's wanted list names an instrument's dividend calendar
-    by: its ISIN where the catalogue `listed` gives one."""
+    by: its ISIN where the catalog `listed` gives one."""
     return fund_ref(dict(inst, isin=listed.get(inst["id"], {}).get("isin")))
 
 

@@ -3,7 +3,7 @@
 
 Launches Camoufox in the container's Xvfb display on the AngelList
 Investor Portal and records the session driven over VNC — the HAR, the
-network and click logs, and downloads (the artefacts are described in
+network and click logs, and downloads (the artifacts are described in
 collectorkit.explore) — so download.py can be written from real traces.
 The HAR is the primary record of the internal JSON/XHR endpoints the React
 SPA hits.
@@ -21,7 +21,7 @@ captures.
 
 Recording stops when the last browser window is closed (Camoufox's
 persistent context fires `close`) or after `--max-duration` (default
-1h) as a safety net. Artefacts land under `/debug/<UTC-ts>/` so the
+1h) as a safety net. Artifacts land under `/debug/<UTC-ts>/` so the
 bronze + silver tree under `/data` stays clean.
 
 Read-only: this is for observation. Per AGENTS.md, do not click any

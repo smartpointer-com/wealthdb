@@ -27,7 +27,7 @@ const DayEndOffset = 86399
 // CustodyAccount is the account record, as of t, of a USD login that holds
 // private-market interests: a custody account in the taxable personal
 // wrapper whose holder self-directs what it holds. The management inside
-// each vehicle is not modelled. Callers add the name or category.
+// each vehicle is not modeled. Callers add the name or category.
 func CustodyAccount(id string, t int64) canonical.AccountChange {
 	wrapper := canonical.TaxWrapperTaxablePersonal
 	style := canonical.ManagementStyleSelfDirected

@@ -23,7 +23,7 @@ func OnboardingFlow(debutDay int64, firstValue float64) (Flow, bool) {
 }
 
 // FundedOnboardingFlow is OnboardingFlow for a debut whose pre-debut legs netting
-// cancelled against money the entity already held, funded being their signed sum.
+// canceled against money the entity already held, funded being their signed sum.
 // It books what the first value holds beyond those legs. That is an outflow where
 // the account passed on or paid out more than it kept, so this amount is not
 // suppressed when negative: what happens before a first valuation is capital in

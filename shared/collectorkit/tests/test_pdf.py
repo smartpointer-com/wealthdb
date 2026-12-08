@@ -1,18 +1,18 @@
 """Tests for collectorkit.pdf — engine selection, the coordinate
-normalisation each recogniser needs, the line reconstruction, and how
-a recogniser is built.
+normalization each recognizer needs, the line reconstruction, and how
+a recognizer is built.
 
 The extractors themselves are thin wrappers around their backends
 (pypdfium2 / pdfplumber / ocrmac / rapidocr), which are per-collector
 dependencies this package does not install. What carries logic is the
-part that turns a recogniser's own coordinate convention into one
+part that turns a recognizer's own coordinate convention into one
 shared one, and the part that rebuilds lines from it — both pure
 functions. The reader factories are reached with a stand-in module in
 place of each engine, so the whole file runs with no PDF, no OCR
 engine and no particular platform.
 
 `TextRun` coordinates are fractions of the page from its TOP left, and
-the vertical one is the run's centre.
+the vertical one is the run's center.
 """
 from __future__ import annotations
 
@@ -35,17 +35,17 @@ from collectorkit.pdf import (
 )
 
 
-def run(text, x, centre, height=0.01):
-    return TextRun(text, x, centre, height)
+def run(text, x, center, height=0.01):
+    return TextRun(text, x, center, height)
 
 
 # ============================================================
 # Engine selection
 # ============================================================
 
-def test_an_explicit_engine_is_honoured():
+def test_an_explicit_engine_is_honored():
     # A named engine wins over detection. It is checked for being one
-    # of the two recognisers, not for being installed, so naming the
+    # of the two recognizers, not for being installed, so naming the
     # one a platform's requirements exclude still fails later, at that
     # reader's own import.
     assert resolve_ocr_engine(OCR_ENGINE_RAPIDOCR) == OCR_ENGINE_RAPIDOCR
@@ -53,7 +53,7 @@ def test_an_explicit_engine_is_honoured():
 
 
 def test_an_unknown_engine_says_what_is_supported():
-    # The name is hand-typed, so a typo names the two recognisers here
+    # The name is hand-typed, so a typo names the two recognizers here
     # rather than surfacing as a KeyError from the reader table two
     # frames on.
     with pytest.raises(ValueError) as excinfo:
@@ -64,7 +64,7 @@ def test_an_unknown_engine_says_what_is_supported():
 
 
 def test_neither_engine_installed_says_so_by_name(monkeypatch):
-    # A caller with no recogniser cannot read a text-layer-less PDF at
+    # A caller with no recognizer cannot read a text-layer-less PDF at
     # all, so this fails loudly and names both options rather than
     # returning empty text that looks like an unreadable document.
     monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
@@ -87,14 +87,14 @@ def test_rapidocr_is_the_fallback(monkeypatch):
 
 
 # ============================================================
-# Normalising a recogniser's own coordinates
+# Normalizing a recognizer's own coordinates
 # ============================================================
 
 def test_a_pixel_polygon_becomes_page_fractions():
     # RapidOCR returns four corners in pixels from the top left.
     polygon = [(100, 50), (300, 50), (300, 70), (100, 70)]
     got = _run_from_polygon("EXAMPLE", polygon, page_width=1000, page_height=500)
-    # centre of 50..70px on a 500px page is 60/500 = 0.12
+    # center of 50..70px on a 500px page is 60/500 = 0.12
     assert got == TextRun("EXAMPLE", 0.1, 0.12, 0.04)
 
 
@@ -104,7 +104,7 @@ def test_a_rotated_polygon_uses_its_extremes():
     polygon = [(110, 52), (300, 48), (302, 70), (112, 74)]
     got = _run_from_polygon("EXAMPLE", polygon, page_width=1000, page_height=500)
     assert got.x == pytest.approx(0.11)
-    assert got.centre == pytest.approx(0.122)
+    assert got.center == pytest.approx(0.122)
     assert got.height == pytest.approx(0.052)
 
 
@@ -116,18 +116,18 @@ def test_a_degenerate_box_is_dropped_not_divided_by():
 def test_a_vision_box_flips_to_the_top_origin_frame():
     # Vision measures from the BOTTOM left and y is the box's bottom
     # edge, so 0.80..0.88 from the foot is 0.12..0.20 from the top.
-    # The box is deliberately not centred on the page: a centre of 0.16
+    # The box is deliberately not centered on the page: a center of 0.16
     # separates the midpoint from either edge and from a missing flip,
     # which would give 0.84.
     got = _run_from_vision_box("EXAMPLE", (0.1, 0.80, 0.2, 0.08))
     assert got.text == "EXAMPLE"
     assert got.x == pytest.approx(0.1)
-    assert got.centre == pytest.approx(0.16)
+    assert got.center == pytest.approx(0.16)
     assert got.height == pytest.approx(0.08)
 
 
 def test_the_two_engines_place_the_same_run_alike():
-    # One run described in each recogniser's own frame — RapidOCR in
+    # One run described in each recognizer's own frame — RapidOCR in
     # pixels from the top, Vision in fractions from the bottom — must
     # reach line grouping as the same placement. That agreement is what
     # lets one parser read either engine's output.
@@ -135,7 +135,7 @@ def test_the_two_engines_place_the_same_run_alike():
                               page_width=1000, page_height=500)
     vision = _run_from_vision_box("EXAMPLE", (0.1, 0.80, 0.2, 0.08))
     assert vision.x == pytest.approx(rapid.x)
-    assert vision.centre == pytest.approx(rapid.centre)
+    assert vision.center == pytest.approx(rapid.center)
     assert vision.height == pytest.approx(rapid.height)
 
 
@@ -162,7 +162,7 @@ def test_reads_top_to_bottom_then_left_to_right():
 
 def test_a_taller_run_shares_a_line_with_a_shorter_one():
     # A heading and the small print beside it sit on one row but share
-    # neither a top nor a bottom edge — only a centre.
+    # neither a top nor a bottom edge — only a center.
     lines = group_ocr_lines([
         run("HEADING", 0.1, 0.10, height=0.03),
         run("note", 0.6, 0.10, height=0.01),
@@ -207,12 +207,12 @@ def test_empty_page_yields_no_lines():
 
 
 # ============================================================
-# Building a recogniser
+# Building a recognizer
 # ============================================================
 
 @pytest.fixture
 def fake_engines(monkeypatch):
-    """Both recognisers, stood in for in ``sys.modules``.
+    """Both recognizers, stood in for in ``sys.modules``.
 
     Each factory imports its engine inside the function body, so a
     stand-in injected after this module was imported is what the
@@ -261,7 +261,7 @@ def test_a_reader_is_built_once_per_process(fake_engines):
 
 def test_each_engine_keeps_its_own_reader(fake_engines):
     # The cache is per adapter, so alternating the engine between calls
-    # still reaches the recogniser that was named.
+    # still reaches the recognizer that was named.
     assert _READERS[resolve_ocr_engine(OCR_ENGINE_VISION)]() is _vision_reader()
     assert _READERS[resolve_ocr_engine(OCR_ENGINE_RAPIDOCR)]() is _rapidocr_reader()
     assert _vision_reader() is not _rapidocr_reader()

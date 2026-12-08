@@ -35,7 +35,7 @@ func TestMCPDefaults(t *testing.T) {
 
 // TestValidateMCP holds the two refusals that keep a config from
 // publishing the data by accident — auth none without its insecure
-// acknowledgement, and an unknown mode — beside the port checks.
+// acknowledgment, and an unknown mode — beside the port checks.
 func TestValidateMCP(t *testing.T) {
 	cases := []struct {
 		name string

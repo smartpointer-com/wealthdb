@@ -490,7 +490,7 @@ func TestWindowBeforeDebutUnbindsAStoredPair(t *testing.T) {
 
 // TestClosureOnTheFinalDayBooksNoExit: an account zeroes on the spine's last day,
 // today, the one case the synthetic closure books anything. Money that went to a
-// sibling never left the entity, so the cancelled pair keeps the closure out of
+// sibling never left the entity, so the canceled pair keeps the closure out of
 // the flows. An account whose only row is that zero never held value on the
 // spine, so a pair of its is read as a debut's.
 func TestClosureOnTheFinalDayBooksNoExit(t *testing.T) {

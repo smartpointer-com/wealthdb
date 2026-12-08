@@ -74,7 +74,7 @@ def main(client=None):
     ap.add_argument("--default-currency", default="USD")
     ap.add_argument("--missing-basis", default=MISSING_BASIS_READINGS[0], choices=MISSING_BASIS_READINGS)
     ap.add_argument("--source-colors", default="",
-                    help="the file that keeps each source's colour (SOURCE_PALETTE)")
+                    help="the file that keeps each source's color (SOURCE_PALETTE)")
     ap.add_argument("--dump", metavar="FILE",
                     help="write the payloads to FILE as JSON and exit, with no connection;"
                          " --base, --email and --gold-path are then not needed")
@@ -219,11 +219,11 @@ EXCESS_CARDS = ("Excess return (TWR)", "Excess return (MWR)", "Excess annualized
 
 
 def source_colors(client, db_id, path):
-    """Each source's colour: the kept assignment, with the snapshot's
+    """Each source's color: the kept assignment, with the snapshot's
     sources that hold an account added in the order gold first loaded
     them, then `declared`. A reference source, such as FX rates, holds
     no account and draws no series. A probe that does not answer adds
-    none, and the cards keep the colours already kept."""
+    none, and the cards keep the colors already kept."""
     kept = load_source_colors(path) if path else {}
     rows = probe_rows(client, db_id,
                       "SELECT silver_source_id FROM silver_sources"
@@ -387,7 +387,7 @@ def missing_web_views(client, db_id):
 # the newest schema version that defines a view, macro or table a card
 # reads.
 # DESIGN.md §6 says what each older snapshot lacks.
-MIN_GOLD_SCHEMA = 228
+MIN_GOLD_SCHEMA = 230
 
 # main()'s exit status for a snapshot older than MIN_GOLD_SCHEMA; every
 # other failure exits 1. web/web tells the two apart, because only
@@ -565,7 +565,7 @@ def ensure_database(client, db_name, gold_path, spill_dir=""):
     chart" on most of the page rather than as anything naming memory.
 
     Lowering `threads` instead does NOT trade off the same way — it
-    makes matters worse, because a query that cannot parallelise holds
+    makes matters worse, because a query that cannot parallelize holds
     its intermediates longer. Spill goes to a directory of its own
     under `spill_dir`, which web/web mounts writable, named after the
     file: the driver's own "<database_file>.tmp" sits on the read-only
@@ -891,7 +891,7 @@ def card_payloads(db_id, coll_id, field_ids, model_ids, colors):
     """name -> /api/card payload of every question and privacy card,
     bound to database `db_id`, the field ids `field_ids` and the models
     in `model_ids`, a card that draws a series per source with `colors`
-    (source id -> colour). Sends nothing."""
+    (source id -> color). Sends nothing."""
     return {name: bind(card_payload(coll_id, name, "question", c.display, c.desc, c.query,
                                     with_source_colors(c.viz, colors)), db_id, field_ids, model_ids)
             for name, c in card_defs().items()}
@@ -920,7 +920,7 @@ def ensure_cards(client, db_id, coll_id, by_name, field_ids, model_ids, colors=N
     """Create/refresh the pre-defined questions, bound to the field ids
     `field_ids` and the models in `model_ids`, and archive any retired
     (renamed-away) ones. A card that draws a series per source takes
-    `colors` (source id -> colour). Returns card name -> id (the
+    `colors` (source id -> color). Returns card name -> id (the
     dashboards' tile lookup) and card name -> its description, or None on
     failure."""
     payloads = card_payloads(db_id, coll_id, field_ids, model_ids, colors or {})
@@ -985,7 +985,7 @@ def overview_home(card, dash):
 
 
 def overview_click(home, dash, params, dash_ids, links):
-    """The click behaviour of a tile on overview dashboard `dash` that
+    """The click behavior of a tile on overview dashboard `dash` that
     opens dashboard `home` (overview_home): pass each overview picker
     that dashboard carries by slug, and the column of each Link in
     `links` to the home picker it names."""
@@ -1021,7 +1021,7 @@ def unreached_note(mapped, params):
 
 def crossfilter_viz(links, parameters):
     """A tile's own viz settings: for each Link in `links` whose picker
-    the dashboard carries (`parameters`), the click behaviour that sets
+    the dashboard carries (`parameters`), the click behavior that sets
     that picker to the value of the cell clicked in its column. Empty
     for a tile with none."""
     slug_pid = {x["slug"]: x["id"] for x in parameters}

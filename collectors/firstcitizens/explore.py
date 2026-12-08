@@ -4,7 +4,7 @@
 Launches Camoufox in the container's Xvfb display on the First Citizens
 retail UI and records the session driven over VNC — the HAR, the network
 and click logs, downloads, and a DOM snapshot of every distinct screen
-(the artefacts are described in collectorkit.explore) — so login.py and
+(the artifacts are described in collectorkit.explore) — so login.py and
 download.py can be written from real traces. A login form or 2FA challenge
 in a cross-origin iframe never reaches the top-document click listener, so
 selectors are pinned from the DOM snapshots, not the clicks.
@@ -27,7 +27,7 @@ or brokerage console the login may also expose.
 
 Recording stops when the last browser window is closed (Camoufox's
 persistent context fires `close`) or after `--max-duration` (default 1h) as
-a safety net. Artefacts land under `/debug/<UTC-ts>/` so the bronze + silver
+a safety net. Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver
 tree under `/data` stays clean.
 """
 from __future__ import annotations
@@ -64,7 +64,7 @@ HOST_RE = re.compile(r"(^|\.)firstcitizens\.com$", re.I)
 # Locators tried in order. Deliberately broad: they anchor on standard HTML
 # conventions rather than any one known id, so a reworked form still
 # pre-fills. US retail sign-ins are username-keyed (not an email), hence the
-# name/id substring hooks lead and the email conventions trail as defence.
+# name/id substring hooks lead and the email conventions trail as defense.
 USER_SELECTOR = (
     "input[autocomplete='username'], "
     "input[name*='user' i], "

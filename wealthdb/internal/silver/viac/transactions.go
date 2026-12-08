@@ -71,7 +71,7 @@ SELECT transaction_external_id, occurred_at, account_external_id,
 		// is filing-only.
 		narrative := desc
 		if narrative == "" {
-			narrative = humaniseType(rawType)
+			narrative = humanizeType(rawType)
 		}
 		tx.Description = silver.StrPtrIfNonEmpty(narrative)
 		tx.ProviderCategory = silver.StrPtrIfNonEmpty(rawType)
@@ -96,8 +96,8 @@ SELECT transaction_external_id, occurred_at, account_external_id,
 	return silver.NewTransactionStream(out), nil
 }
 
-// humaniseType reads VIAC's type as words: `FEE_CHARGE` is "Fee charge".
-func humaniseType(t string) string {
+// humanizeType reads VIAC's type as words: `FEE_CHARGE` is "Fee charge".
+func humanizeType(t string) string {
 	words := strings.Fields(strings.ToLower(strings.ReplaceAll(t, "_", " ")))
 	if len(words) == 0 {
 		return ""

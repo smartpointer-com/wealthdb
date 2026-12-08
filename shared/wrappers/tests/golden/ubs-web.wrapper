@@ -7,7 +7,7 @@ ubs-web — host wrapper
 Subcommands:
   build               Build the Docker image (`docker build`).
   login [args...]     Mint or refresh the session state file.
-  download [args...]  Export bronze artefacts from netbanking.
+  download [args...]  Export bronze artifacts from netbanking.
   load [args...]      Parse bronze into the silver SQLite DB.
   explore [args...]   Discovery harness: headed Chromium over VNC. The
                       session is driven by hand; the harness records the
@@ -49,7 +49,7 @@ ubs-web — host wrapper
 Subcommands:
   build               Build the Docker image (`docker build`).
   login [args...]     Mint or refresh the session state file.
-  download [args...]  Export bronze artefacts from netbanking.
+  download [args...]  Export bronze artifacts from netbanking.
   load [args...]      Parse bronze into the silver SQLite DB.
   explore [args...]   Discovery harness: headed Chromium over VNC. The
                       session is driven by hand; the harness records the

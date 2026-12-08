@@ -127,7 +127,7 @@ def test_a_filled_form_does_submit():
     assert button.clicked is True
 
 
-def test_the_username_selectors_match_a_tokenised_autocomplete():
+def test_the_username_selectors_match_a_tokenized_autocomplete():
     """`autocomplete="username webauthn"` is a space-separated token
     list, so `=` misses it and `~=` does not. That one operator would
     have survived the rename on its own."""

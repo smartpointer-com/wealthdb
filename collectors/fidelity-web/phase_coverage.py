@@ -134,9 +134,9 @@ def exit_code_for_coverage(coverage):
 
     This is the signal the nightly relies on. run.json's own status
     deliberately stays `complete` whatever a phase did (see walk), so
-    the dump keeps its artefacts and its loadability; the exit code is
+    the dump keeps its artifacts and its loadability; the exit code is
     the separate axis that says a phase came back short, and it is
-    emitted only after the manifest has been finalised."""
+    emitted only after the manifest has been finalized."""
     short = sorted(name for name, c in (coverage or {}).items()
                    if not c.get("complete"))
     if not short:

@@ -53,7 +53,7 @@ type spendRule struct {
 	tokens   []string
 	phrases  []string
 	shapes   []*regexp.Regexp
-	// issuers is the descriptor table a match is LABELLED from, and
+	// issuers is the descriptor table a match is LABELED from, and
 	// only the card-payment rule has one. A rule without it never
 	// labels; see spendRule.label and cardIssuers.
 	issuers []cardIssuer
@@ -82,7 +82,7 @@ type cardIssuer struct {
 // an issuer, and the phrases a deposit-account export prints on a bill
 // paid to it — one phrase per known statement format.
 //
-// The name is what the bill is LABELLED with. A `card_spend` line
+// The name is what the bill is LABELED with. A `card_spend` line
 // carries it as its merchant, because the issuer is
 // the only handle on which card the money went to; the bill's
 // signature names the payer's own bank or the holder, and is not a
@@ -133,7 +133,7 @@ var cardIssuers = []cardIssuer{
 		// …; UBS CARD CENTER; CREDIT CARD STATEMENT …   (direct debit)
 		// …; UBS CARD CENTER; CARD PAYMENT …            (direct debit)
 		//
-		// VIS1W is the objection notice the card centre prints on its
+		// VIS1W is the objection notice the card center prints on its
 		// own LSV collection, and it is the descriptor that does not
 		// depend on the creditor line: a statement that drops
 		// `c/o UBS Card Center` and prints a plain company address
@@ -232,7 +232,7 @@ var cashWithdrawalRule = spendRule{
 var bankFeeValues = valuesUnderPrimary(canonical.BankFeesPrimary)
 
 // debtPaymentValues are the deltas a provider map places for a payment
-// on a debt: a card bill, a loan instalment, a mortgage instalment.
+// on a debt: a card bill, a loan installment, a mortgage installment.
 var debtPaymentValues = map[string]bool{
 	canonical.SpendDetailedCardSpend:     true,
 	canonical.SpendDetailedDebtRepayment: true,
@@ -248,7 +248,7 @@ func filedAsFeeOrDebtPayment(filed string) bool {
 // filedAsSpecificFee reports whether the provider filed a row as a named
 // banking fee: a BANK_FEES value other than the catch-all, which names
 // nothing, and other than the investment-fee extension, which is the
-// judgement the fee rules exist to make. A rule that places a fee reads
+// judgment the fee rules exist to make. A rule that places a fee reads
 // a phrase such as "FEE CHARGED"; a provider that named the fee knows
 // which one it was.
 func filedAsSpecificFee(filed string) bool {
@@ -543,7 +543,7 @@ func newNarrativeField(s string) (narrativeField, bool) {
 // bank books as a plain withdrawal. The third is consumption paid by
 // wire — a lawyer, a contractor, a tax office — whose narrative is
 // person- or IBAN-shaped and therefore fenced from the model
-// (TransferShaped): nothing but a rule or a pin can categorise it,
+// (TransferShaped): nothing but a rule or a pin can categorize it,
 // and a rule is the right instrument for a counterparty that recurs.
 // The inflow side has its own version of the same gap: a credit
 // transfer whose narrative is the sender's name, which the fence

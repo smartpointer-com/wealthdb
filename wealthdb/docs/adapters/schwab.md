@@ -81,7 +81,7 @@ Every other position lands in `positions`. `taxonomyFor` derives the
 | `BOND` / `FIXED_INCOME` | `(fixed_income, bond)` |
 | `OPTION` | `(public_equity, option)` (equity underlying) |
 | `FUTURE` | `(public_equity, future)` (equity underlying) |
-| (unrecognised) | `(other, other)`; the `assetType` stays in the payload |
+| (unrecognized) | `(other, other)`; the `assetType` stays in the payload |
 
 - `silver.ETFExposureAbbrev` reads the exposure from the name with
   `silver.RefineETFExposure`: crypto → `crypto`, bullion → `metal`
@@ -239,7 +239,7 @@ alone, so the row names its security by its description. The adapter
 links it in this order:
 
 - to the position or instrument whose description matches it, after
-  both are normalised;
+  both are normalized;
 - for an `interest` row, to the bond the account holds or held whose
   coupon and maturity the description names, as a Treasury's coupon
   reads (`US TREASU NT 9.875%09/99UST NOTE DUE 09/09/99`). A bond's

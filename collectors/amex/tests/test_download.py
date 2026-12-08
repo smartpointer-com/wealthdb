@@ -143,7 +143,7 @@ def test_a_window_inside_the_horizon_is_untouched():
 
 def test_a_window_past_the_horizon_is_narrowed_and_flagged():
     # The activity and exports stop at 24 months; the fleet rule is to
-    # narrow to what the source honours and warn, never to fail silently.
+    # narrow to what the source honors and warn, never to fail silently.
     since, clamped = download.clamp_since(date(2015, 1, 1), date(2026, 3, 1))
     assert clamped is True
     assert since > date(2024, 1, 1)
@@ -160,7 +160,7 @@ def test_no_window_is_left_alone():
 def test_a_two_year_lookback_is_inside_the_horizon(until):
     # `--lookback 2y` is 730 days. Counting 24 thirty-day months put the
     # floor about ten days inside that, so the preset warned about a window
-    # the source honours and moved the manifest's `since` off the request.
+    # the source honors and moved the manifest's `since` off the request.
     asked = until - timedelta(days=730)
     assert download.clamp_since(asked, until) == (asked, False)
 
@@ -410,7 +410,7 @@ def test_the_clamp_narrows_the_activity_window_but_never_the_documents(
 
     manifest = json.loads((Path(summary["run_dir"]) / "run.json").read_text())
     assert manifest["window_clamped"] is True
-    # Both structured channels were narrowed to what the source honours...
+    # Both structured channels were narrowed to what the source honors...
     assert seen["activity_since"] == seen["export_since"] > asked
     assert manifest["since"] == seen["activity_since"].isoformat()
     # ...while the statement archive was asked for the window as given.
@@ -476,7 +476,7 @@ def test_walk_fans_out_per_card_and_skips_a_tokenless_one(tmp_path,
 
 
 # ============================================================
-# What the manifest says about a window the source honoured only in part
+# What the manifest says about a window the source honored only in part
 # ============================================================
 
 def test_a_full_fetch_is_marked_covered(tmp_path, monkeypatch):
@@ -504,7 +504,7 @@ def test_the_finished_manifest_keeps_the_instant_the_run_opened(
 def test_a_short_activity_fetch_is_flagged_beside_a_complete_status(
         tmp_path, monkeypatch):
     # The run is still loadable and still 'complete' — what it holds is real
-    # — but `since` alone would claim a window the source did not honour.
+    # — but `since` alone would claim a window the source did not honor.
     _stub_walk(monkeypatch)
     monkeypatch.setattr(download, "_paginate",
                         lambda ctx, token, *, since, until: {

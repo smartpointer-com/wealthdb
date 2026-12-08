@@ -24,7 +24,7 @@ func taxWrapperFor(productCode string) canonical.TaxWrapper {
 	return canonical.TaxWrapperTaxablePersonal
 }
 
-// listedPrivateEquityRe recognises a listed private-equity ETF by its
+// listedPrivateEquityRe recognizes a listed private-equity ETF by its
 // name. Silver's asset_class (equity / other) cannot tell it apart from
 // an equity index fund.
 var listedPrivateEquityRe = regexp.MustCompile(`(?i)private\s+equity`)
@@ -53,7 +53,7 @@ var reportSectionClass = map[string]string{
 // A VIAC holding reads as an institutional index fund that is not
 // exchange-traded, so its vehicle is `fund`, unless its name marks a
 // listed private-equity ETF (`etf`). Exposure comes from silver's already-
-// canonicalised class where it's unambiguous; silver's 'other'
+// canonicalized class where it's unambiguous; silver's 'other'
 // (VIAC's ALTERNATIVES sleeve) falls back to a name-derived exposure.
 //
 // The returned pair always satisfies canonical.ValidTaxonomyPair.
@@ -101,7 +101,7 @@ func taxonomyFor(rawClass, name string) (canonical.AssetClass, canonical.Vehicle
 	return canonical.AssetClassOther, canonical.VehicleOther
 }
 
-// txKindFor maps silver's already-canonicalised `transactions.kind`
+// txKindFor maps silver's already-canonicalized `transactions.kind`
 // string to the canonical TxKind enum. Silver does the
 // VIAC-raw → canonical translation (TRADE_BUY → buy, FUSION_*
 // → corporate_action, etc.); txKindFor casts and validates it.

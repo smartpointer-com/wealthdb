@@ -156,7 +156,7 @@ func seed(t *testing.T, db *sql.DB) {
 			payload: `{"bank_ref":"REF-0001","counter_account":"XX00EXAMPLE0001"}`},
 		{id: "t-bond-1", at: day(3), account: "acct-side", instrument: "inst-bond",
 			kind: "dividend", net: "5"},
-		// A cheque number on an inflow is a slip, not a cheque.
+		// A check number on an inflow is a slip, not a check.
 		{id: "t-chk-in", at: day(4), account: "acct-cash", kind: "deposit", net: "25", check: "2002"},
 		{id: "t-weird", at: day(4), account: "acct-cash", kind: "teleport", net: "-3"},
 		// No instrument: the hint rides along. The pair is not one the
@@ -763,7 +763,7 @@ func TestTransactions(t *testing.T) {
 		t.Errorf("t-chk payload = %v, want it verbatim", p)
 	}
 	if byID["t-chk-in"].CheckNumber != nil {
-		t.Error("a cheque number on an inflow was kept")
+		t.Error("a check number on an inflow was kept")
 	}
 
 	// The fallbacks.

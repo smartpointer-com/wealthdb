@@ -278,7 +278,7 @@ silver keeps its previous contents.
 
 `prune` is a **no-op** here. `wealthdb collect manual prune` explains
 why and exits 0. The collector keeps no timestamped run dirs and writes
-no debug artefacts. The CSVs are `load`'s only input and the only copy,
+no debug artifacts. The CSVs are `load`'s only input and the only copy,
 so they are never a prune target. `manual.db` is rebuilt from them by
 `load`, so deleting it by hand is safe. [DESIGN.md](DESIGN.md) §1 gives
 the reasoning.

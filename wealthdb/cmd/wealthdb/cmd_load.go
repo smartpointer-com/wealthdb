@@ -691,7 +691,7 @@ func printTiming(w io.Writer, name string, start time.Time) {
 // It runs after the per-source loop rather than per source, because
 // the verdicts it reaches are not per-source facts: the withdrawal
 // that funds a card payment and the card payment itself routinely
-// arrive from two different sources, and neither leg can be recognised
+// arrive from two different sources, and neither leg can be recognized
 // as an own-account move until both are in gold. One pass over the
 // whole file after every source has landed is the only ordering in
 // which that is always true.

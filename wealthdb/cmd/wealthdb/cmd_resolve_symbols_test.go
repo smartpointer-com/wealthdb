@@ -387,7 +387,7 @@ func standInReply(t *testing.T, user string) (rows [][]string, answer string) {
 	return rows, b.String()
 }
 
-// resolveSymbolsFixture initialises a gold holding n symbol-less
+// resolveSymbolsFixture initializes a gold holding n symbol-less
 // instruments of the test source, EX00000001 onwards, with the config
 // pointed at the stand-in model and carrying the given overrides.
 func resolveSymbolsFixture(t *testing.T, modelURL string, n int, overrides []any) (cfgPath, goldPath string) {

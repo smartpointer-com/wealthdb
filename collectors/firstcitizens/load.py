@@ -5,7 +5,7 @@ Parses each bronze run dir (see download.py for the layout) into the silver
 schema (migrations/): the account roster, the accounts each run listed, the
 transaction ledger, and the statement inventory. Idempotent — an
 already-loaded dump is skipped, and transactions INSERT OR IGNORE on their
-id — and a movement that comes back under a new id is recognised by the
+id — and a movement that comes back under a new id is recognized by the
 bank's host transaction number — so re-running converges.
 
 Unlike chase, there is **no export join and no statement-PDF backfill**. The
@@ -199,7 +199,7 @@ def history_rows(account_external_id: str, transactions: list) -> list[dict]:
 # ============================================================
 
 def _pick_balance(balances: list) -> float | None:
-    """The account's headline balance from the roster's labelled balances,
+    """The account's headline balance from the roster's labeled balances,
     preferring the Current, then Available, then the first parseable value."""
     if not isinstance(balances, list):
         return None

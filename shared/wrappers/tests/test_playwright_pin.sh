@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of shared/update/bump-playwright.py:
+# Behavior test of shared/update/bump-playwright.py:
 #   - in this checkout, the Playwright base image tag, both `playwright`
 #     pip pins and both user agents' Chrome majors agree with the version
 #     and chrome-major base-playwright.Dockerfile records;

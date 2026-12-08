@@ -310,7 +310,7 @@ func TestLikelyAccountIDStaysNarrow(t *testing.T) {
 func TestFreeTextRedactsEveryShape(t *testing.T) {
 	t.Parallel()
 	// Synthetic narratives in the shapes a statement actually
-	// produces: a P2P payee, a cheque, a wire — plus the single
+	// produces: a P2P payee, a check, a wire — plus the single
 	// alphanumeric tokens a shape rule does mask, and the
 	// two-character one it lets through for being too short.
 	values := []string{
@@ -342,7 +342,7 @@ func TestFreeTextRedactsEveryShape(t *testing.T) {
 		}
 	}
 	// The same values under the account-id class keep their
-	// existing behaviour: multi-word passes through, an
+	// existing behavior: multi-word passes through, an
 	// identifier-shaped token redacts. Moving a column onto the
 	// free-text class must not have moved this contract.
 	if got := applyPrivacy("SAMPLE PAYEE ZZ", PrivacyAccountID, output.FormatTable); got != "SAMPLE PAYEE ZZ" {
@@ -375,7 +375,7 @@ func TestFreeTextColumnRedactsInTable(t *testing.T) {
 	}
 }
 
-// TestScrubSensitiveIDs covers the content-based defence-in-depth
+// TestScrubSensitiveIDs covers the content-based defense-in-depth
 // pass that masks structured bank identifiers wherever they appear,
 // independent of a column's PrivacyClass. Synthetic ids only.
 func TestScrubSensitiveIDs(t *testing.T) {
@@ -580,7 +580,7 @@ func TestAccountColTypedLabels(t *testing.T) {
 		// An AngelList account's id is its holder's portal slug: typed,
 		// whatever its shape, and so is a label that repeats it.
 		{"angellist account keyed by a slug", accountRef{"venture", nil, nil, "example-holder"}, true, "angellist-1"},
-		{"angellist account labelled by its slug", accountRef{"venture", s("example-holder"), nil, "example-holder"},
+		{"angellist account labeled by its slug", accountRef{"venture", s("example-holder"), nil, "example-holder"},
 			true, "angellist-1"},
 		{"angellist slug with a digit", accountRef{"venture", nil, nil, "exampleholder2"}, true, "angellist-1"},
 		{"source of no known kind", accountRef{"other", s("Brokerage"), nil, "BRK000001234"}, true, "Brokerage"},
@@ -914,7 +914,7 @@ func setupTypedLabelGold(t *testing.T) string {
 		 ('bank', 'B-DIV', $may15, 'BRK000001234', 'QSTK', 'dividend', 'USD', 30, NULL, NULL),
 		 ('bank', 'B-BUY', $may20, 'BRK000001234', 'QSTK', 'buy', 'USD', -200, 1, NULL),
 		 ('bank', 'B-SELL', $jun15, 'BRK000001234', 'QSTK', 'sell', 'USD', 250, -1, NULL),
-		 ('bank', 'C-SALARY', $may25, 'CHK000005678', NULL, 'deposit', 'USD', 5000, NULL, 'Blue Harbour Payroll'),
+		 ('bank', 'C-SALARY', $may25, 'CHK000005678', NULL, 'deposit', 'USD', 5000, NULL, 'Blue Harbor Payroll'),
 		 ('bank', 'C-SHOP', $may09, 'CHK000005678', NULL, 'purchase', 'USD', -60, NULL, 'Corner Market'),
 		 ('bank', 'C-INT', $jun01, 'CHK000005678', NULL, 'interest', 'USD', 5, NULL, NULL),
 		 ('hand', 'exit:example-plot', $jun10, 'HAND00001234', 'example-plot', 'sell', 'USD', 45000, NULL, NULL),
@@ -922,7 +922,7 @@ func setupTypedLabelGold(t *testing.T) string {
 		 ('linked', 'P-SHOP', $may09, 'PLD000000001', NULL, 'purchase', 'USD', -20, NULL, 'Corner Market')`,
 		`INSERT INTO income_txn_enrichment (silver_source_id, transaction_external_id, payer_signature, signature_version,
 		 income_detailed, provenance, assigned_at) VALUES
-		 ('bank', 'C-SALARY', 'BLUE HARBOUR PAYROLL', 1, 'INCOME_SALARY', 'rule', 1),
+		 ('bank', 'C-SALARY', 'BLUE HARBOR PAYROLL', 1, 'INCOME_SALARY', 'rule', 1),
 		 ('bank', 'B-DIV', NULL, 1, NULL, 'signature-only', 1),
 		 ('bank', 'C-INT', NULL, 1, NULL, 'signature-only', 1),
 		 ('wallets', 'W-INT', NULL, 1, NULL, 'signature-only', 1)`,

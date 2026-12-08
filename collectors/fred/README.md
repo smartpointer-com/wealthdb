@@ -104,7 +104,7 @@ wealthdb collect fred download --series DGS2,DGS10,DTB3
 wealthdb collect fred load
 ```
 
-`download` honours the shared
+`download` honors the shared
 [`--lookback` window](../README.md#collector-cli-conventions). FRED
 clamps it to each series' own start date. The directory overrides follow
 the
@@ -115,7 +115,7 @@ Each `download` writes one UTC-timestamped bronze run dir under
 `<series_id>.json` per fetched series. The manifest records what each
 series is (an FX pair's base and quote, a rate's currency, tenor and
 basis), so `load` rebuilds silver from bronze alone. It follows the
-[shared `status` lifecycle](../README.md#debug-artefacts-run-status-and-pruning-bronze),
+[shared `status` lifecycle](../README.md#debug-artifacts-run-status-and-pruning-bronze),
 so `load` never ingests a crashed walk. A run whose every series fails
 ends `failed`: `load` skips it and `prune` reclaims it. The silver DB is
 `fred.db`, beside the run dirs.
@@ -135,7 +135,7 @@ wealthdb collect fred prune             # delete it
 ```
 
 `prune` works within the
-[shared safety envelope](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[shared safety envelope](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 It removes whole non-complete run dirs and the `screenshots/` trace that
 `--debug` leaves in a complete one. Every other file in a complete dump
 (`run.json` and each `<series_id>.json`) is a `load` input and stays.

@@ -47,7 +47,7 @@ SELECT activity_id, timestamp, account_external_id, kind,
 		// depend on it: Fidelity's `WIRE` and `TRANSFER` verbs carry no
 		// direction, and their signs are the only thing that does.
 		kind := kindFor(rawKind, qty, amount, p.Action, acct)
-		// The narrative is all gold has to categorise a fidelity row
+		// The narrative is all gold has to categorize a fidelity row
 		// by: no merchant, no counterparty, no description. It is what
 		// separates the two kinds of fee this source books — an ADR
 		// pass-through ("FEE CHARGED <security>") from the account's
@@ -57,7 +57,7 @@ SELECT activity_id, timestamp, account_external_id, kind,
 		// The source sign is kept on every kind, never forced to the
 		// kind's canonical one. Fidelity signs each amount from the
 		// account's side, so a row that disagrees with its kind is a
-		// correction: a cancelled sale booked against the sale, a
+		// correction: a canceled sale booked against the sale, a
 		// dividend clawed back, a fee or a withholding refunded.
 		// Forcing the canonical sign would turn each into a second
 		// booking of what it undoes (canonical/sign.go).

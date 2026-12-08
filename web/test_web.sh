@@ -648,7 +648,7 @@ prov_ino="$(_stat st_ino "$tmp/prov/wealthdb.db")"
 check_not "password not in argv"     "Synthetic-pw-1!" "$(cat "$tmp/prov-args" 2>/dev/null)"
 check_not "no --password flag"       "--password"      "$(cat "$tmp/prov-args" 2>/dev/null)"
 check     "password in the env var"  "Synthetic-pw-1!" "$(cat "$tmp/prov-env" 2>/dev/null)"
-check     "the source colours live beside the web data" "$tmp/source-colors.json" "$(cat "$tmp/prov-args" 2>/dev/null)"
+check     "the source colors live beside the web data" "$tmp/source-colors.json" "$(cat "$tmp/prov-args" 2>/dev/null)"
 prov_name="$(SNAP="$tmp/prov/wealthdb.db" _serving_name)"
 check     "the database reads the snapshot's serving name" "/gold/$prov_name" \
           "$(tr '\n' ' ' < "$tmp/prov-args" 2>/dev/null)"
@@ -1569,7 +1569,7 @@ check     "and the same heap" "JAVA_TOOL_OPTIONS=-Xmx2g" "$out"
 # Everything provisioning builds before it talks to the API is a pure
 # function of its declarations, so it asserts statically. The
 # python script prints the same ok/FAIL lines and exits non-zero on
-# failure; its own summary line is dropped in favour of this file's.
+# failure; its own summary line is dropped in favor of this file's.
 echo
 if command -v "$prov_python" >/dev/null 2>&1; then
     prov_out="$("$prov_python" "$HERE/test_provision.py" 2>&1)"

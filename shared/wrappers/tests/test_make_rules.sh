@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of the Makefile's generated collector rules, from dry
+# Behavior test of the Makefile's generated collector rules, from dry
 # runs in a copy of the tree holding one collector of each runtime:
 #   - only a Docker collector's build depends on the shared bases, and
 #     its tests build base-camoufox without the browser;
@@ -11,7 +11,7 @@
 #   - clean-wealthdb clears the Go cache wealthdb-go uses, and
 #     test-wealthdb takes its packages, go test flags and package
 #     timeout from WEALTHDB_PKGS, GO_TEST_FLAGS and GO_TEST_TIMEOUT; its
-#     catalogue check and its walk of the practice bank leave no scratch
+#     catalog check and its walk of the practice bank leave no scratch
 #     folder in the cache, and WEALTHDB_CHECKS=0 leaves both out;
 #   - test-demo's scratch roots are the image tag's own, and clean-demo
 #     removes that root only when it holds the tests' marker;
@@ -114,10 +114,10 @@ has_item "GO_TEST_TIMEOUT sets the timeout, a -timeout in GO_TEST_FLAGS after it
     "wealthdb/wealthdb-test -timeout 90m -timeout 20m ./..." \
     "$(dry test-wealthdb GO_TEST_TIMEOUT=90m GO_TEST_FLAGS='-timeout 20m')"
 # test-wealthdb for real, on a stub engine, a stub go test and a stub
-# walk of the practice bank. The stub engine prints the catalogue under
+# walk of the practice bank. The stub engine prints the catalog under
 # test, and records the scratch root the check gives it. The stub walk
 # makes its folder and records its arguments.
-catroot="$TMP/cache/wealthdb/catalogue-check-t"
+catroot="$TMP/cache/wealthdb/catalog-check-t"
 walkroot="$TMP/cache/wealthdb/connect-path-t"
 mkdir -p "$TREE/collectors/practice/tests"
 cat > "$TREE/collectors/practice/tests/connect_path.py" <<'STUB'
@@ -131,7 +131,7 @@ cat > "$TREE/wealthdb/wealthdb" <<'STUB'
 #!/bin/sh
 if [ "$1" = config-env ]; then
     [ -d "$XDG_CONFIG_HOME" ] && echo "$XDG_CONFIG_HOME" > "$STUB_ROOT_SEEN"
-    for n in ${STUB_CATALOGUE:-}; do echo "$n"; done
+    for n in ${STUB_CATALOG:-}; do echo "$n"; done
 fi
 STUB
 printf '#!/bin/sh\n' > "$TREE/wealthdb/wealthdb-test"
@@ -141,10 +141,10 @@ test_wealthdb() {
         STUB_WALK_SEEN="$TMP/walk-seen" "$@" make --no-print-directory test-wealthdb 2>&1)
 }
 out="$(test_wealthdb)"; rc=$?
-[ "$rc" = 0 ] && ok "test-wealthdb passes on a catalogue that names the collectors" || bad "test-wealthdb exit $rc: $out"
-[ "$(cat "$TMP/cat-seen" 2>/dev/null)" = "$catroot" ] && ok "the catalogue check runs the engine on a scratch root in the cache" ||
+[ "$rc" = 0 ] && ok "test-wealthdb passes on a catalog that names the collectors" || bad "test-wealthdb exit $rc: $out"
+[ "$(cat "$TMP/cat-seen" 2>/dev/null)" = "$catroot" ] && ok "the catalog check runs the engine on a scratch root in the cache" ||
     bad "the engine's root: $(cat "$TMP/cat-seen" 2>/dev/null)"
-[ ! -e "$catroot" ] && ok "...which is gone when the check ends" || bad "the catalogue check left $catroot"
+[ ! -e "$catroot" ] && ok "...which is gone when the check ends" || bad "the catalog check left $catroot"
 [ "$(cat "$TMP/walk-seen" 2>/dev/null)" = "wealthdb/wealthdb $walkroot" ] &&
     ok "the practice bank is walked with the launcher, in a scratch folder in the cache" ||
     bad "the walk's arguments: $(cat "$TMP/walk-seen" 2>/dev/null)"
@@ -154,16 +154,16 @@ out="$(test_wealthdb STUB_WALK_EXIT=1)"; rc=$?
 [ ! -e "$walkroot" ] && ok "...and its scratch folder is removed too" || bad "a failed walk left $walkroot"
 # What a killed run left is no part of the next one.
 mkdir -p "$catroot/old"
-out="$(test_wealthdb STUB_CATALOGUE=ghost)"; rc=$?
-[ "$rc" != 0 ] && ok "a catalogue with a collector that has no wrapper fails" || bad "test-wealthdb passed: $out"
+out="$(test_wealthdb STUB_CATALOG=ghost)"; rc=$?
+[ "$rc" != 0 ] && ok "a catalog with a collector that has no wrapper fails" || bad "test-wealthdb passed: $out"
 has "...printing the difference" "> ghost" "$out"
-[ ! -e "$catroot" ] && ok "...and removing the scratch root too" || bad "a failed catalogue check left $catroot"
+[ ! -e "$catroot" ] && ok "...and removing the scratch root too" || bad "a failed catalog check left $catroot"
 rm -f "$TMP/cat-seen" "$TMP/walk-seen"
 out="$(cd "$TREE" && env WEALTHDB_IMAGE_TAG=t XDG_CACHE_HOME="$TMP/cache" STUB_ROOT_SEEN="$TMP/cat-seen" \
-    STUB_WALK_SEEN="$TMP/walk-seen" STUB_CATALOGUE=ghost STUB_WALK_EXIT=1 \
+    STUB_WALK_SEEN="$TMP/walk-seen" STUB_CATALOG=ghost STUB_WALK_EXIT=1 \
     make --no-print-directory test-wealthdb WEALTHDB_CHECKS=0 2>&1)"; rc=$?
 [ "$rc" = 0 ] && ok "WEALTHDB_CHECKS=0 runs only the Go tests" || bad "test-wealthdb WEALTHDB_CHECKS=0 exit $rc: $out"
-[ ! -e "$TMP/cat-seen" ] && ok "...not the catalogue check" || bad "WEALTHDB_CHECKS=0 ran the catalogue check"
+[ ! -e "$TMP/cat-seen" ] && ok "...not the catalog check" || bad "WEALTHDB_CHECKS=0 ran the catalog check"
 [ ! -e "$TMP/walk-seen" ] && ok "...nor the practice walk" || bad "WEALTHDB_CHECKS=0 walked the practice bank"
 rm -f "$TREE/wealthdb/wealthdb" "$TREE/wealthdb/wealthdb-test"
 rm -rf "$TREE/collectors/practice"

@@ -194,7 +194,7 @@ func TestTaxonomyMapping(t *testing.T) {
 		{"Alternatives", "Qarvel Multi-Manager Sleeve CHF", canonical.AssetClassHedgeFund, canonical.VehicleFund},
 		// Indirect listed real estate: real_estate exposure, fund wrapper.
 		{"Real Estate", "Qarvel Real Estate Index Sleeve CHF", canonical.AssetClassRealEstate, canonical.VehicleFund},
-		// Unrecognised label defaults to a blended robo sleeve.
+		// Unrecognized label defaults to a blended robo sleeve.
 		{"Something New", "Qarvel Future Sleeve CHF", canonical.AssetClassMultiAsset, canonical.VehicleFund},
 	}
 	for _, c := range cases {

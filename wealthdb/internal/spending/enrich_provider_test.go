@@ -377,7 +377,7 @@ func TestCashRuleStandsDownForAFeeFiling(t *testing.T) {
 }
 
 // TestCardRuleStandsDownForAProviderFiling runs the card rule's second
-// refusal through the pass. A loan instalment or a utility bill paid by
+// refusal through the pass. A loan installment or a utility bill paid by
 // autopay keeps the provider's verdict. A row the provider filed under a
 // catch-all is left to the model. The mortgage rule still reads its
 // narrative. A row the provider filed as a card bill, or left

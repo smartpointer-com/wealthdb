@@ -394,9 +394,9 @@ def test_an_exit_ends_the_wait_even_beside_a_tab_that_was_just_closed(
     assert len(fake.called("link_get")) == 2
 
 
-def test_an_item_made_before_the_page_was_cancelled_is_still_claimed(
+def test_an_item_made_before_the_page_was_canceled_is_still_claimed(
         plaid, secrets):
-    # Plaid makes the Item when the accounts are confirmed. Cancelling
+    # Plaid makes the Item when the accounts are confirmed. Canceling
     # the screen after that ends the session in an exit and leaves the
     # Item made: unclaimed, it would hold a slot nothing can reach.
     fake = plaid()

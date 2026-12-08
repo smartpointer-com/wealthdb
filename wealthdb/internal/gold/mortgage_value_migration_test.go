@@ -26,7 +26,7 @@ func TestTheMortgageRuleRowsMoveToTheirValue(t *testing.T) {
 	mustExec(t, db, `INSERT INTO spend_account_scope VALUES ('cf', 'FENCED', 'exclude');
 	    INSERT INTO transactions (silver_source_id, transaction_external_id, occurred_at,
 	        account_external_id, kind, currency, net_amount, counterparty, description) VALUES
-	    ('cf', 'M-CLASS',   1728000, 'CASH',   'withdrawal', 'USD', -900, NULL, 'instalment'),
+	    ('cf', 'M-CLASS',   1728000, 'CASH',   'withdrawal', 'USD', -900, NULL, 'installment'),
 	    ('cf', 'M-STATED',  1728000, 'CASH',   'withdrawal', 'USD', -900, 'Hypothek AG', 'June'),
 	    ('cf', 'M-PHRASE',  1728000, 'CASH',   'withdrawal', 'USD', -900, NULL, 'home  loan 06'),
 	    ('cf', 'M-MEMO',    1728000, 'CASH',   'withdrawal', 'USD', -900, NULL, 'wire — for the mortgage'),
@@ -37,7 +37,7 @@ func TestTheMortgageRuleRowsMoveToTheirValue(t *testing.T) {
 	    ('cf', 'M-PAIRED',  1728000, 'CASH',   'withdrawal', 'USD', -900, NULL, 'mortgage');
 	    INSERT INTO spend_txn_enrichment (silver_source_id, transaction_external_id,
 	        merchant_signature, signature_version, spend_detailed, provenance, assigned_at) VALUES
-	    ('cf', 'M-CLASS',   'INSTALMENT', 1, 'internal_transfer', 'rule', 100),
+	    ('cf', 'M-CLASS',   'INSTALLMENT', 1, 'internal_transfer', 'rule', 100),
 	    ('cf', 'M-STATED',  'HYPOTHEK AG', 1, 'internal_transfer', 'rule', 100),
 	    ('cf', 'M-PHRASE',  'HOME LOAN', 1, 'internal_transfer', 'rule', 100),
 	    ('cf', 'M-MEMO',    'WIRE', 1, 'internal_transfer', 'rule', 100),

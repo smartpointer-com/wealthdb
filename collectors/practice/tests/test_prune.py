@@ -1,7 +1,7 @@
 """
 Unit tests for the practice collector's prune.py.
 
-A practice run writes no debug artefact: every file in a complete run dir
+A practice run writes no debug artifact: every file in a complete run dir
 is a load input. The shared engine's own suite
 (shared/collectorkit/tests/test_prune.py) covers the age guard, symlinks,
 corrupt manifests and --dry-run. These tests cover what the practice

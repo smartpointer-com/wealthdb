@@ -77,14 +77,14 @@ def clamp_since(since: date | None, until: date) -> tuple[date | None, bool]:
 
     The activity JSON and every export stop there (`maxAvailableMonths`,
     DESIGN.md §E); asking for more returns the capped window silently. The
-    fleet rule is to narrow to what the source can honour and **warn** rather
+    fleet rule is to narrow to what the source can honor and **warn** rather
     than either failing or pretending. Returns (since, was_clamped)."""
     if since is None:
         return None, False
     # The floor is the source's own `startDateForSearch` — 24 CALENDAR
     # months, not 24 thirty-day ones (DESIGN.md §E). Counting 30-day months
     # would land about ten days short, so `--lookback 2y` would warn about a
-    # window the source honours and move the manifest's `since` away from
+    # window the source honors and move the manifest's `since` away from
     # what was asked for. No safety hedge either way: over-asking by a day
     # is harmless because the server truncates the window silently, and the
     # seam is MIN(posted_at) over the rows that landed, not this date.
@@ -280,7 +280,7 @@ def build_manifest(status: str, *, created_at: str, accounts: list[dict],
     card number beyond the mask the roster already carries.
 
     `coverage` says, per account, how much of the activity window the source
-    actually honoured. A run whose fetch came back short is still `complete`
+    actually honored. A run whose fetch came back short is still `complete`
     — what it holds is real and loadable — but a consumer must be able to
     tell it from one that got everything, which `status` alone cannot."""
     return {
@@ -543,7 +543,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                         "that can answer a captcha.")
     p.add_argument("--fresh", action="store_true",
                    help="Move the persistent Camoufox profile aside first, so "
-                        "the sign-in is treated as an unrecognised device and "
+                        "the sign-in is treated as an unrecognized device and "
                         "a real passcode fires — the untrusted-device flow. "
                         "Costs a real passcode; never routine.")
     p.add_argument("--mfa-timeout", type=int, default=login.MFA_TIMEOUT_S,

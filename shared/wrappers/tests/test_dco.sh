@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of .github/dco.sh, the sign-off check of a pull request,
+# Behavior test of .github/dco.sh, the sign-off check of a pull request,
 # in a repository of its own:
 #   - commits signed off with their author's e-mail pass, the case of
 #     the e-mail and the name aside;

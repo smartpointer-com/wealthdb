@@ -137,7 +137,7 @@ func TestATierAboveTheMortgageRuleReplacesItsValue(t *testing.T) {
 		txn{source: "bank", id: "T-MORT-PAID", account: "CASH1", kind: "withdrawal",
 			occurredAt: day(40), amount: -1800, description: "MORTGAGE PAYMENT"},
 		txn{source: "bank", id: "T-MORT-RCVD", account: "BRK1", kind: "deposit",
-			occurredAt: day(40), amount: 1800, description: "LOAN INSTALMENT RECEIVED"},
+			occurredAt: day(40), amount: 1800, description: "LOAN INSTALLMENT RECEIVED"},
 		// A mortgage payment the holder pinned as something else.
 		txn{source: "bank", id: "T-MORT-PIN", account: "CASH1", kind: "withdrawal",
 			occurredAt: day(41), amount: -1200, description: "MORTGAGE PAYMENT"},

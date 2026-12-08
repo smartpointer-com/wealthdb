@@ -116,7 +116,7 @@ type PortfolioOverride struct {
 	Exclude bool
 }
 
-// LoadResult summarises one Load call. Populated even when no
+// LoadResult summarizes one Load call. Populated even when no
 // changes were applied (AlreadyUpToDate == true) so callers can
 // report progress for `wealthdb status` / `wealthdb load` output.
 type LoadResult struct {
@@ -407,7 +407,7 @@ func deleteWindow(ctx context.Context, tx *sql.Tx, sourceID string, w canonical.
 // one zero row at each superseded account's handover date for every
 // key it still held going in, so the old mark cannot carry forward
 // past the handover (see supersessionClosing). Those rows are
-// synthesised rather than read from silver, and count toward the
+// synthesized rather than read from silver, and count toward the
 // total returned; deleteClosingRows clears the previous load's set
 // first, because the delete that opens the load may not reach them.
 func applySnapshots(ctx context.Context, tx *sql.Tx, conn silver.Connection, w canonical.Window, spec SourceSpec) (int, error) {
@@ -600,7 +600,7 @@ func deleteClosing[T any](ctx context.Context, tx *sql.Tx, sourceID, table strin
 // mark before the handover would linger for up to hist_carry_days,
 // double-counting against whatever carries the account now. An explicit
 // zero ends a key immediately, which is what an adapter emits on
-// closure, so that is what this synthesises: at the handover date, one
+// closure, so that is what this synthesizes: at the handover date, one
 // zero for every key the account still held going into it.
 //
 // "Still held" is read off the account's LAST snapshot before the
@@ -692,8 +692,8 @@ func (c *supersessionClosing) advance(clock map[string]int64, account string, at
 // supersessionMarkerPayload replaces the payload of the row a zero was
 // built from. Every other value-bearing field is zeroed or dropped, and
 // a payload restating the pre-handover holding would be the one place
-// the row still claimed it; the marker also makes it recognisable in
-// gold as synthesised rather than read. Mirrors silver's closure marker.
+// the row still claimed it; the marker also makes it recognizable in
+// gold as synthesized rather than read. Mirrors silver's closure marker.
 const supersessionMarkerPayload = `{"supersession_marker": true}`
 
 // rows returns the zeroed positions and balances to write at each

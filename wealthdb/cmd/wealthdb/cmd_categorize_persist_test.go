@@ -53,27 +53,27 @@ func TestPersistCategorizationsUpsertsBySignature(t *testing.T) {
 	db, ctx := openMerchantStore(t)
 
 	total, err := persistCategorizations(ctx, db, spendingCategorizeFamily, []categorization{
-		{"BLUE HARBOUR CAFE", "Blue Harbour Cafe", "FOOD_AND_DRINK_COFFEE"},
+		{"BLUE HARBOR CAFE", "Blue Harbor Cafe", "FOOD_AND_DRINK_COFFEE"},
 		{"NORTHWIND HARDWARE", "Northwind Hardware", "HOME_IMPROVEMENT_HARDWARE"},
 	}, 1_700_000_000, "first-model")
 	if err != nil || total != 2 {
 		t.Fatalf("first write = (%d, %v), want (2, nil)", total, err)
 	}
-	if got := readVerdict(t, db, ctx, "BLUE HARBOUR CAFE"); got.sigVersion != spending.SignatureVersion {
+	if got := readVerdict(t, db, ctx, "BLUE HARBOR CAFE"); got.sigVersion != spending.SignatureVersion {
 		t.Errorf("signature_version = %d, want the version that produced the key (%d)",
 			got.sigVersion, spending.SignatureVersion)
 	}
 
 	// Same signature, a different verdict from a different model.
 	total, err = persistCategorizations(ctx, db, spendingCategorizeFamily, []categorization{
-		{"BLUE HARBOUR CAFE", "Blue Harbour Coffee", "FOOD_AND_DRINK_RESTAURANT"},
+		{"BLUE HARBOR CAFE", "Blue Harbor Coffee", "FOOD_AND_DRINK_RESTAURANT"},
 	}, 1_700_009_999, "second-model")
 	if err != nil || total != 2 {
 		t.Fatalf("re-write = (%d, %v), want (2, nil) — the store is keyed by signature", total, err)
 	}
-	want := storedVerdict{"Blue Harbour Coffee", "FOOD_AND_DRINK_RESTAURANT", "second-model",
+	want := storedVerdict{"Blue Harbor Coffee", "FOOD_AND_DRINK_RESTAURANT", "second-model",
 		spending.SignatureVersion, 1_700_009_999}
-	if got := readVerdict(t, db, ctx, "BLUE HARBOUR CAFE"); got != want {
+	if got := readVerdict(t, db, ctx, "BLUE HARBOR CAFE"); got != want {
 		t.Errorf("verdict = %+v, want %+v", got, want)
 	}
 	// The merchant nobody re-asked about is untouched.
@@ -97,7 +97,7 @@ func TestPersistCategorizationsWritesNothingWhenGoldRefuses(t *testing.T) {
 	}
 	ctx := context.Background()
 	if _, err := persistCategorizations(ctx, db, spendingCategorizeFamily, []categorization{
-		{"BLUE HARBOUR CAFE", "Blue Harbour Cafe", "FOOD_AND_DRINK_COFFEE"},
+		{"BLUE HARBOR CAFE", "Blue Harbor Cafe", "FOOD_AND_DRINK_COFFEE"},
 	}, 1_700_000_000, "first-model"); err != nil {
 		t.Fatalf("seed: %v", err)
 	}

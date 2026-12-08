@@ -7,7 +7,7 @@ and each section's rows add up to the figure the summary prints for it.
 
 The pieces:
 
-* :func:`labelled_amounts` finds the amount printed after each label;
+* :func:`labeled_amounts` finds the amount printed after each label;
 * :func:`row_date` gives a printed MM/DD its year;
 * :func:`identity_problems` checks one sum against its stated total;
 * :func:`section_problems` checks each section's rows against the summary.
@@ -26,7 +26,7 @@ from datetime import date
 from decimal import Decimal
 
 
-def labelled_amounts(blob: str, labels: Mapping[str, str],
+def labeled_amounts(blob: str, labels: Mapping[str, str],
                      amount_pattern: str) -> dict[str, str | None]:
     """The amount printed after each label in ``blob``, as matched text.
 

@@ -143,7 +143,7 @@ func TestWebKindClassification(t *testing.T) {
 //
 // The last two cases are the boundary: the export's amount columns carry
 // the direction in their own sign, so a negative debit there is an ordinary
-// payment out and must still be normalised. Every value is synthetic.
+// payment out and must still be normalized. Every value is synthetic.
 func TestWebProjectedNetKeepsAStatementReversal(t *testing.T) {
 	debit := func(v float64) sql.NullFloat64 { return sql.NullFloat64{Float64: v, Valid: true} }
 	var none sql.NullFloat64
@@ -158,9 +158,9 @@ func TestWebProjectedNetKeepsAStatementReversal(t *testing.T) {
 		{"a statement withdrawal", "E-BANKING PAYMENT ORDER", true, debit(100), none, -100},
 		{"a statement dividend", "DIVIDEND", true, none, debit(100), 100},
 		// The cancellations: money comes back, and money goes out again.
-		{"a cancelled statement withdrawal", "CANC.MORT.MAT.", true, debit(-100), none, 100},
-		{"a cancelled statement dividend", "REVERSAL DIVIDEND", true, none, debit(-100), -100},
-		{"a cancelled statement purchase", "SHARE", true, debit(-100), none, 100},
+		{"a canceled statement withdrawal", "CANC.MORT.MAT.", true, debit(-100), none, 100},
+		{"a canceled statement dividend", "REVERSAL DIVIDEND", true, none, debit(-100), -100},
+		{"a canceled statement purchase", "SHARE", true, debit(-100), none, 100},
 		// The mandate charge and the pair that corrects one. The
 		// re-bill is another charge out; the cancellation is the
 		// bank handing the original back, and it says so with a
@@ -169,7 +169,7 @@ func TestWebProjectedNetKeepsAStatementReversal(t *testing.T) {
 		// outward.
 		{"a mandate charge", "UBS MANAGE", true, debit(100), none, -100},
 		{"a re-billed mandate charge", "REC UBS MANAGE", true, debit(80), none, -80},
-		{"a cancelled mandate charge", "CAN UBS MANAGE", true, debit(-100), none, 100},
+		{"a canceled mandate charge", "CAN UBS MANAGE", true, debit(-100), none, 100},
 		// The export states direction in the cell's own sign, and the
 		// booking type is where its reversals are named.
 		{"an export payment", "e-banking payment order", false, debit(-100), none, -100},

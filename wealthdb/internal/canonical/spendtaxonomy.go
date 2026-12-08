@@ -26,7 +26,7 @@ import "strings"
 //     money went to, whether an arriving sum was earned or borrowed. A model
 //     may never emit one.
 //   - EXTENSIONS, ours but shaped like a vendored row under an existing
-//     primary: an ordinary judgement the vendored vocabulary has no word for
+//     primary: an ordinary judgment the vendored vocabulary has no word for
 //     yet, which a model may emit and a refreshed CSV supersedes.
 //
 // The policy each value encodes — what is and is not spending or income,
@@ -140,12 +140,12 @@ var categoryRoles = map[string]CategoryRoles{
 	DetailedDepositTransfer:       crossing(ClassDeposits),
 	DetailedMortgageTransfer:      {LeavesSpending: true, LeavesIncome: true, FlowPlace: PlaceMortgage},
 
-	// Money from labour, whoever pays for it: an employer, a platform
+	// Money from labor, whoever pays for it: an employer, a platform
 	// or a client.
 	"INCOME_SALARY":      {FlowClassIn: ClassEarnings},
 	"INCOME_GIG_ECONOMY": {FlowClassIn: ClassEarnings},
 	"INCOME_CONTRACTOR":  {FlowClassIn: ClassEarnings},
-	// Money the household's assets produce without its labour: rent
+	// Money the household's assets produce without its labor: rent
 	// and royalties belong here beside the dividends. The first four
 	// are what the income projection projects.
 	"INCOME_DIVIDENDS":          {FlowClassIn: ClassYield, ProjectedIncome: true},
@@ -209,7 +209,7 @@ const (
 	SpendDetailedInvestment       = "investment"
 	SpendDetailedOther            = "other"
 	// SpendDetailedDebtRepayment is the outflow mirror of
-	// `loan_proceeds`: an instalment to a lender the product does not
+	// `loan_proceeds`: an installment to a lender the product does not
 	// track. It is what the dropped LOAN_PAYMENTS primary was for,
 	// minus the interest share nothing in the data splits out.
 	SpendDetailedDebtRepayment = "debt_repayment"
@@ -263,13 +263,13 @@ const (
 	DetailedDepositTransfer = "deposit_transfer"
 )
 
-// DetailedMortgageTransfer is an instalment paid to, or a tranche drawn
+// DetailedMortgageTransfer is an installment paid to, or a tranche drawn
 // from, a MORTGAGE servicer the product does not hold as an account.
 //
 // It is a delta like the crossings above and placed by the same tiers,
 // but it is not a vehicle crossing: it reaches `financing · Mortgage`,
 // where the interest/principal split applies, rather than the vehicles
-// section. `debt_repayment` is the neighbouring value and a different
+// section. `debt_repayment` is the neighboring value and a different
 // one — a car loan or a credit line, drawn as `loans`, with no split
 // because nothing in the data separates the two halves.
 //
@@ -277,13 +277,13 @@ const (
 // rule or a pin on a servicer whose narrative is its own legal entity
 // (personal text that cannot go in a tracked built-in). A far account
 // the source names beside it, a mortgage gold holds, lets the
-// statement split the instalment. A payment the matcher pairs with a
+// statement split the installment. A payment the matcher pairs with a
 // mortgage gold holds is an own-account move instead.
 //
 // The direction is the ROW's, as for the crossings: an outflow is an
-// instalment and an inflow is a drawdown, and `cashflow_lines_base`
+// installment and an inflow is a drawdown, and `cashflow_lines_base`
 // reads the sign. A servicer with no balance in gold has no principal
-// series to apportion against, so its instalments draw whole as
+// series to apportion against, so its installments draw whole as
 // `Mortgage interest` — right for an interest-only tranche, and a
 // visible approximation for any other.
 const DetailedMortgageTransfer = "mortgage_transfer"
@@ -431,10 +431,10 @@ var vendoredIncomeCategories = []SpendCategory{
 // one value read from either side.
 //
 // The spending seven: an own-account move, cash whose eventual use is
-// unobservable, a bill for a card whose purchases are not itemised, a
+// unobservable, a bill for a card whose purchases are not itemized, a
 // cash gift with no merchant behind it, capital deployed to a
 // destination the product does not track, a line nothing could place,
-// and an instalment to an untracked lender.
+// and an installment to an untracked lender.
 //
 // The income five that have no spending twin: capital of the holder's
 // own coming back, money borrowed arriving, money back for money
@@ -468,7 +468,7 @@ var deltaCategories = []SpendCategory{
 	{SpendDetailedCashWithdrawal, SpendDetailedCashWithdrawal,
 		"Cash taken out at an ATM or a counter; what it was then spent on is unobservable", FamilySpending},
 	{SpendDetailedCardSpend, SpendDetailedCardSpend,
-		"Credit-card bill for a card not itemised in wealthdb — generic card spend; replaced by the card's own purchases once the card is collected", FamilySpending},
+		"Credit-card bill for a card not itemized in wealthdb — generic card spend; replaced by the card's own purchases once the card is collected", FamilySpending},
 	{SpendDetailedGift, SpendDetailedGift,
 		"A cash gift or family support, given or received — with no merchant, employer or issuer behind it; not a gift item bought in a shop, and not a donation to a non-profit", FamilyBoth},
 	{SpendDetailedInvestment, SpendDetailedInvestment,
@@ -476,7 +476,7 @@ var deltaCategories = []SpendCategory{
 	{SpendDetailedOther, SpendDetailedOther,
 		"Money moved that no rule, matcher or model could place — a payment on the outflow side, a receipt on the inflow side", FamilyBoth},
 	{SpendDetailedDebtRepayment, SpendDetailedDebtRepayment,
-		"An instalment paid to a lender the product does not track — a car or student loan serviced, a credit line paid down; principal and interest together, a liability reduced rather than anything consumed. The outflow mirror of `loan_proceeds`; a payment to a lender gold DOES hold is an own-account move and pairs", FamilySpending},
+		"An installment paid to a lender the product does not track — a car or student loan serviced, a credit line paid down; principal and interest together, a liability reduced rather than anything consumed. The outflow mirror of `loan_proceeds`; a payment to a lender gold DOES hold is an own-account move and pairs", FamilySpending},
 
 	{IncomeDetailedCapitalReturn, IncomeDetailedCapitalReturn,
 		"Capital of the holder's own coming back from a destination the product does not track — a private fund returning contributed basis, a loan the holder made repaid, a personal asset sold, a deposit refunded; returned rather than earned", FamilyIncome},
@@ -498,13 +498,13 @@ var deltaCategories = []SpendCategory{
 	{DetailedTrustTransfer, DetailedTrustTransfer,
 		"The same crossing for a trust that is a separate taxpayer and that the product does not track — a funding transfer out, a distribution arriving. A grantor trust is not this: it is tax-transparent and its accounts are the holder's own", FamilyBoth},
 	{DetailedMortgageTransfer, DetailedMortgageTransfer,
-		"An instalment paid to, or a tranche drawn from, a mortgage servicer the product does not hold as an account — the row's own direction says which. Drawn under financing beside a tracked mortgage rather than as a vehicle crossing; `debt_repayment` is the value for any other untracked lender. A payment to a mortgage gold does hold is an own-account move and pairs instead", FamilyBoth},
+		"An installment paid to, or a tranche drawn from, a mortgage servicer the product does not hold as an account — the row's own direction says which. Drawn under financing beside a tracked mortgage rather than as a vehicle crossing; `debt_repayment` is the value for any other untracked lender. A payment to a mortgage gold does hold is an own-account move and pairs instead", FamilyBoth},
 	{DetailedDepositTransfer, DetailedDepositTransfer,
 		"The same crossing for a bank's own deposit product the collector does not list as an account — a call deposit, a fixed-term deposit, a notice account: money paid in, or the principal coming back. Earmarked for nothing and taxed like the funding account; it is here because the far leg does not exist in the product, not because the money went anywhere. Interest the product pays is NOT this — it is income, and it arrives on its own row", FamilyBoth},
 }
 
 // extensionSpendCategories are detailed values of OURS that sit under a
-// vendored primary and that the model tier MAY emit: ordinary judgements
+// vendored primary and that the model tier MAY emit: ordinary judgments
 // about what a row is, for which the vendored vocabulary has no word yet —
 // digital services under GENERAL_SERVICES, and the two costs of holding
 // investments, a fee for investing under BANK_FEES and tax withheld at
@@ -525,7 +525,7 @@ var extensionSpendCategories = []SpendCategory{
 // vocabulary has no value for. Plaid files most of it under its
 // catch-all, INCOME_OTHER, so without the extension a household reading
 // its own report would see what it receives filed as "other"; the rest
-// it files under a neighbour that means something else, such as a fund's
+// it files under a neighbor that means something else, such as a fund's
 // distribution under DIVIDENDS.
 //
 // The bar each clears is the bar an extension always clears — common,
@@ -553,7 +553,7 @@ var extensionSpendCategories = []SpendCategory{
 // STAKING and DISTRIBUTIONS carry a policy each. Staking is kept apart
 // from interest for the reason gold keeps the `staking` kind apart
 // from `interest`: jurisdictions tax the two differently.
-// DISTRIBUTIONS is a fund's payout of realised gains on a holding
+// DISTRIBUTIONS is a fund's payout of realized gains on a holding
 // still held — it returns no basis, so it is income, and it is kept
 // apart from DIVIDENDS so that the vendored value keeps Plaid's
 // meaning.
@@ -561,7 +561,7 @@ var extensionIncomeCategories = []SpendCategory{
 	{"INCOME", IncomeDetailedGovernmentBenefits,
 		"State transfers no other value names — child and family allowances, parental-leave pay, housing benefits, social assistance, stimulus payments; not a state pension (INCOME_RETIREMENT_PENSION), an unemployment benefit (INCOME_UNEMPLOYMENT), a disability benefit (INCOME_LONG_TERM_DISABILITY), a veterans benefit (INCOME_MILITARY) or child support an agency pays out or advances (INCOME_CHILD_SUPPORT), and not a tax refund, which is INCOME_TAX_REFUND whichever tax office pays it and in whatever language", FamilyIncome},
 	{"INCOME", IncomeDetailedRoyalties,
-		"Royalties and creator payouts — book, music, software-licence and patent royalties, and a platform's share of what a creator's work earned", FamilyIncome},
+		"Royalties and creator payouts — book, music, software-license and patent royalties, and a platform's share of what a creator's work earned", FamilyIncome},
 	{"INCOME", IncomeDetailedEnergyFeedIn,
 		"What a grid operator or an energy retailer pays for electricity the household's own generation fed into the grid — a solar feed-in tariff or a net-metering credit paid out; income from an asset the household owns, not a refund of a utility bill, which is a reimbursement", FamilyIncome},
 	{"INCOME", IncomeDetailedAlimony,
@@ -573,7 +573,7 @@ var extensionIncomeCategories = []SpendCategory{
 	{"INCOME", IncomeDetailedRewards,
 		"Card cashback, statement credits, account-opening and referral bonuses, and airdrops — earned on spending or on holding an account, and never netted against the spending itself", FamilyIncome},
 	{"INCOME", IncomeDetailedDistributions,
-		"A fund's cash payout of realised gains on a holding still held, returning no basis; not a company's dividend, and not a private fund returning contributed capital", FamilyIncome},
+		"A fund's cash payout of realized gains on a holding still held, returning no basis; not a company's dividend, and not a private fund returning contributed capital", FamilyIncome},
 }
 
 // SpendCategories is the whole taxonomy, both families — the vendored
@@ -605,7 +605,7 @@ func concatCategories(tables ...[]SpendCategory) []SpendCategory {
 	return out
 }
 
-// The validity sets: every recognised value of each family. Unlike the
+// The validity sets: every recognized value of each family. Unlike the
 // hand-written `map[T]struct{}` sets in enums.go they are derived from
 // the tables above rather than restated — those vocabularies are short
 // enough to keep honest by eye, a table this size is not. Only
@@ -659,7 +659,7 @@ func categoriesIn(family Family, cats []SpendCategory) []SpendCategory {
 	return out
 }
 
-// ValidSpendDetailed reports whether s is a recognised spend_detailed
+// ValidSpendDetailed reports whether s is a recognized spend_detailed
 // value — a vendored Plaid outflow value, a spending extension of
 // ours, or one of the thirteen deltas the spending side reads. A primary
 // on its own is not valid unless it is also a delta, and an income value
@@ -679,10 +679,10 @@ func ValidIncomeDetailed(s string) bool {
 	return ok
 }
 
-// ModelSpendDetailed is the stricter sibling: it recognises the values
+// ModelSpendDetailed is the stricter sibling: it recognizes the values
 // a model may emit — vendored and extension — and REFUSES the deltas,
 // because every delta is decided from structure a merchant-keyed
-// verdict cannot see. The categorisation gauntlet validates against
+// verdict cannot see. The categorization gauntlet validates against
 // this predicate; ValidSpendDetailed stays the storage-level check.
 // What each delta is decided from, and what one emitted by a model
 // would do to a report: docs/SPENDING.md §2.
@@ -764,7 +764,7 @@ var spendLabelAcronyms = map[string]string{"Atm": "ATM", "Tv": "TV"}
 //     card purchase in the product, so among the merchant categories on a
 //     chart it reads as a KIND of spending rather than as the placeholder
 //     it is. The value stands for a bill on a card wealthdb does not
-//     itemise (migration 0046): real consumption whose purchases nobody
+//     itemize (migration 0046): real consumption whose purchases nobody
 //     has seen, in the base and replaced by those purchases the day the
 //     card is collected. "Uncategorized card spend" says both halves.
 //   - INCOME_OTHER, which the rule renders "Other" — the label of the
@@ -817,20 +817,20 @@ func SpendLabel(detailed string) string {
 	if primary != detailed {
 		s = detailed[len(primary)+1:]
 	}
-	return humanise(s)
+	return humanize(s)
 }
 
 // SpendPrimaryLabel is the same for a primary: "General merchandise",
 // "Rent and utilities", "Income", "Gift" — overrides included, since a
-// delta is its own primary and is labelled at both levels.
+// delta is its own primary and is labeled at both levels.
 func SpendPrimaryLabel(primary string) string {
 	if label, ok := spendLabelOverrides[primary]; ok {
 		return label
 	}
-	return humanise(primary)
+	return humanize(primary)
 }
 
-func humanise(s string) string {
+func humanize(s string) string {
 	words := strings.Split(strings.ToLower(s), "_")
 	for i, w := range words {
 		if w == "" {

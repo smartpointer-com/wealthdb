@@ -1255,7 +1255,7 @@ class TestCapitalCall:
         assert json.loads(row["payload"])["isin"] == "ISIN - XX0000000011"
 
     def test_the_cash_taken_includes_what_is_charged_on_top_of_the_call(self):
-        # A late closing's equalisation interest is in the breakdown total
+        # A late closing's equalization interest is in the breakdown total
         # and in the cash, never in the called amount.
         [row] = parse_capital_call_text(
             self._text(total="Total 1,234,567.00 12,596.17"), "<doc-token>")
@@ -1476,7 +1476,7 @@ class TestMaturityNotice:
     """Parses the per-mortgage quarterly maturity-notice PDFs.
     Fixture text mirrors the line structure pdfplumber produces; the
     bold-rendered headers ('AAss aatt …') are the actual on-page
-    artefact pdfplumber's character-level extraction emits."""
+    artifact pdfplumber's character-level extraction emits."""
 
     # Synthetic placeholder mortgage account number — NOT real.
     ACCT_LINE = "Account no. 999-12345678.MMM 0001"
@@ -1529,7 +1529,7 @@ class TestMaturityNotice:
     def test_non_mortgage_maturity_notice_returns_empty(self):
         """The doc_type 'Maturity notice' is also UBS-side used for
         bond / time-deposit notices that aren't mortgages. Without a
-        recognised product line + Account no. + debt-capital line
+        recognized product line + Account no. + debt-capital line
         the parser must return [], not invent a row."""
         text = (
             "Some Other Notice\n"
@@ -1668,7 +1668,7 @@ _ADV_FEE_BILL_TEXT = (
     "Total Val. 03.01.2020 CHF 13.33\n"
 )
 
-# A mortgage interest settlement, labelled 'Debit advice'. It names an
+# A mortgage interest settlement, labeled 'Debit advice'. It names an
 # account and an amount but no transaction number, so there is no id
 # to key a movement row by.
 _ADV_MORTGAGE_TEXT = (
@@ -1815,7 +1815,7 @@ class TestPaymentAdvice:
 class TestAdviceTransactionNumber:
     """The advice prints the transaction number in space-separated
     groups; the CSV export spells the same number without them. The
-    two have to normalise to one string or the legs never meet."""
+    two have to normalize to one string or the legs never meet."""
 
     def test_the_printed_groups_join_into_the_exports_spelling(self):
         assert _advice_trx_no("0000 036 ED 0000123") == "0000036ED0000123"
@@ -1995,11 +1995,11 @@ class TestQuarterlyReport:
         assert row["lines_reconciled"] == 1
         assert row["lines_as_of"] == 1901145600            # 31.03.2030
 
-    def test_a_table_with_a_stage_column_reads_total_less_realised(self):
+    def test_a_table_with_a_stage_column_reads_total_less_realized(self):
         table = [
             "Portfolio Overview as of 30 June 20306",
             "Example interest in USDm",
-            "Fund Vintage Committed Invested % Realised Total",
+            "Fund Vintage Committed Invested % Realized Total",
             "Fund Geography Stage MOIC9",
             "CCY Year Capital Capital Funded Value Value8",
             "Primary Equity",

@@ -21,7 +21,7 @@ def report_models():
 
     The taxonomy, spending, income and cashflow models wrap the web_*
     serving views (gold derived/90_web.sql) instead, which do that
-    rendering, the cash fold-in and the '(uncategorized)' labelling
+    rendering, the cash fold-in and the '(uncategorized)' labeling
     themselves. The gains- and yield-classes models list the classes of
     web_gains and of web_yield and web_yield_curve.
 
@@ -158,18 +158,18 @@ def report_models():
         "report_sources_latest": (
             wrap(sources_latest, SOURCES_TS),
             "One row per silver source as of the latest snapshot: positions + cash "
-            f"totalled in the source's base currency and in {_ccy_slash()}, with rolled-up "
+            f"totaled in the source's base currency and in {_ccy_slash()}, with rolled-up "
             "tax wrapper / management style, valued_at, the latest mark the snapshot "
             "rides on, and observed_at, when a run last read the source. Mirrors "
             "`wealthdb holdings sources`."),
         "report_portfolios_latest": (
             wrap("serving_portfolios_latest", ["snapshot_at"]),
-            "One row per portfolio as of the latest snapshot: positions + cash totalled "
+            "One row per portfolio as of the latest snapshot: positions + cash totaled "
             f"in the portfolio's base currency and in {_ccy_slash()}, with rolled-up tax "
             "wrapper / management style. Mirrors `wealthdb holdings portfolios`."),
         "report_accounts_latest": (
             wrap("serving_accounts_latest", ["snapshot_at"]),
-            "One row per account as of the latest snapshot: positions + cash totalled "
+            "One row per account as of the latest snapshot: positions + cash totaled "
             f"in the account's base currency and in {_ccy_slash()}, with kind, tax wrapper "
             "and management style. Mirrors `wealthdb holdings accounts`."),
         "report_positions_latest": (
@@ -257,7 +257,7 @@ def report_models():
             "Every spending line over all time — merchant (the merchant "
             "store's name where it holds one, otherwise the line's own "
             "normalized counterparty; blank on a cash withdrawal or a gift, "
-            "and a bill on a card not itemised names the issuer it "
+            "and a bill on a card not itemized names the issuer it "
             "was paid to), resolved category (both "
             "levels, '(uncategorized)' when unknown) and account — with its "
             f"net amount in {_ccy_words()} carried as "

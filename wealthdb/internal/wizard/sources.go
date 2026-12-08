@@ -22,7 +22,7 @@ type entry struct {
 	feeds []config.Feed       // the paths expanded
 	// hand: the entry is not in a shape the section writes, so the
 	// section leaves it alone. Either the path form of a kind that takes
-	// subsources, or a file no collector of the catalogue writes.
+	// subsources, or a file no collector of the catalog writes.
 	hand    bool
 	display string
 }
@@ -123,7 +123,7 @@ type found struct {
 }
 
 // discovered is the collected data under the data folder that no entry
-// names, in catalogue order.
+// names, in catalog order.
 func (w *setup) discovered(es []entry) []found {
 	return discover(w.opts.DataRoot, feedsOf(es))
 }
@@ -149,7 +149,7 @@ func Unlisted(dataRoot string, sources [][]config.Feed) []string {
 }
 
 // discover is the collected data under dataRoot that no feed of sources
-// names, in catalogue order.
+// names, in catalog order.
 func discover(dataRoot string, sources [][]config.Feed) []found {
 	named := map[string]bool{}
 	for _, feeds := range sources {
@@ -158,7 +158,7 @@ func discover(dataRoot string, sources [][]config.Feed) []found {
 		}
 	}
 	var out []found
-	for _, c := range silver.Catalogue() {
+	for _, c := range silver.Catalog() {
 		dir := filepath.Join(dataRoot, c.Name)
 		if c.PerItem {
 			items, _ := os.ReadDir(dir)
@@ -716,7 +716,7 @@ func (w *setup) loaded() map[string]bool {
 }
 
 // FXSource is the collector the setup adds for exchange rates, as the
-// catalogue states it; false when no adapter registers it. It needs no
+// catalog states it; false when no adapter registers it. It needs no
 // key, so the setup adds it with no question (addFX).
 func FXSource() (silver.Collector, bool) {
 	return silver.CollectorNamed("ecb")

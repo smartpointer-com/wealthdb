@@ -483,7 +483,7 @@ func digitsOnly(s string) string {
 // ensureAPIStart caches, per api account hash, where the api history
 // begins (apiCoverageStart). Web transactions from that instant on are
 // dropped (the api side covers them); web transactions before it are
-// the backfill, and api rows before it are dropped in their favour.
+// the backfill, and api rows before it are dropped in their favor.
 //
 // Accounts with no api transactions at all (start absent from the
 // map) get NO web-side filter — web rows pass through unfiltered.

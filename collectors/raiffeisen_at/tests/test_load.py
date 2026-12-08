@@ -324,7 +324,7 @@ def test_non_complete_run_skipped(tmp_path):
 
 def test_run_dir_without_manifest_neither_loaded_nor_recorded(tmp_path):
     # A run dir whose walk crashed before the first manifest write, or
-    # is still writing, holds artefacts but no run.json. It is skipped
+    # is still writing, holds artifacts but no run.json. It is skipped
     # without a dump_runs row, so it loads once its manifest lands.
     bronze_dir = tmp_path / "bronze"
     run = _write_bronze_run(bronze_dir, "20260815T120000Z")

@@ -7,12 +7,12 @@ package canonical
 import "slices"
 
 // AssetClass is the exposure dimension of the instrument taxonomy —
-// what moves a holding's value. The recognised exposure values and
+// what moves a holding's value. The recognized exposure values and
 // the Valid method live in taxonomy.go (docs/TAXONOMY.md §2).
 //
 // A source's own class words (equity, bond, fund, …) are mapped to an
 // (exposure, vehicle) pair at the emit boundary (TAXONOMY.md §4).
-// Unrecognised source codes fall through to AssetClassOther
+// Unrecognized source codes fall through to AssetClassOther
 // (docs/DESIGN.md §6.8).
 type AssetClass string
 
@@ -243,7 +243,7 @@ const (
 	// gains) — cash into the funding account. Distinct from TxKindDividend
 	// (public-equity income): an LP distribution blends basis return and
 	// gain. Positive (cash in) by canonical convention. The pair
-	// contribution/distribution is the private-market analogue of buy/sell
+	// contribution/distribution is the private-market analog of buy/sell
 	// and is reused across AngelList / EquityZen / Carta.
 	TxKindDistribution TxKind = "distribution"
 	TxKindFee          TxKind = "fee"

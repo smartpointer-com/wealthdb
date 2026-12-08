@@ -35,7 +35,7 @@ Allowed — once mapped, only these surfaces may be navigated or clicked:
   quantities), RSUs, RSAs, share certificates (common/preferred), and
   SAFEs / convertible notes; the per-company 409A fair-market-value display;
   the transactions / activity history (exercises, share sales, RSU
-  settlements); and the documents / tax centre (read + download of legal
+  settlements); and the documents / tax center (read + download of legal
   docs, 3921s, 1099-Bs, board consents).
 - A fund LP holding's own capital account. It lives on the
   `fund-admin.app.carta.com` host but is the LP-facing partner view, not
@@ -115,5 +115,5 @@ alone is identifying**. Never copy a real company / issuer / portfolio name
 or id, share count, strike, FMV, or document into a tracked file (source,
 fixtures, comments, commit messages). Synthetic placeholders only, e.g.
 issuer "ACME-CO", `portfolioId "pf_EXAMPLE"`, round example figures. Raw
-artefacts live only under `$XDG_DATA_HOME/wealthdb/carta/` and
+artifacts live only under `$XDG_DATA_HOME/wealthdb/carta/` and
 `~/.secrets/`, never in the repo.

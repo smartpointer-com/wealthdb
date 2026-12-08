@@ -74,7 +74,7 @@ _REG_ACCOUNT_NUMBER_INLINE_RE = re.compile(
 # Substrings that mark a plausible registration label. Used to
 # filter out lines that happen to end in " of" (e.g. disclosure
 # prose) but aren't the registration header. The known Schwab
-# labels, plus the catalogue of registrations the wealthdb adapter
+# labels, plus the catalog of registrations the wealthdb adapter
 # expects to see — see DESIGN.md §8.
 _REG_KEYWORDS = (
     "Account",
@@ -111,7 +111,7 @@ def parse_account_registration(text: str) -> str | None:
     refinement so the wealthdb gold adapter doesn't need to
     re-read bronze.
 
-    Returns None when no recognisable header is found; the
+    Returns None when no recognizable header is found; the
     loader leaves the column NULL in that case.
     """
     # Constrain the scan to the top of the document — the
@@ -224,7 +224,7 @@ def _clean_registration(s: str) -> str:
 #   2017-2019     inline "Account Number: NNNN-NNNN"
 #
 # The value is returned exactly as printed (dash kept). The gold
-# bridge normalises both sides to digits-only when joining
+# bridge normalizes both sides to digits-only when joining
 # against schwab-api's undashed accountNumber, so silver stores
 # the verbatim form.
 
@@ -247,7 +247,7 @@ def parse_account_number(text: str) -> str | None:
     value-on-consecutive-lines form (2020+; one intervening line
     tolerated for layout jitter). Returns None when neither shape
     appears in the first ~80 lines — a header layout the anchors
-    don't recognise leaves the account without a bridge key, and
+    don't recognize leaves the account without a bridge key, and
     the gold layer falls back to suffix matching.
     """
     lines = [ln.strip() for ln in text.split("\n")[:80]]

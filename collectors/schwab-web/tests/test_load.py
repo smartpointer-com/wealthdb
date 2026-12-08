@@ -838,7 +838,7 @@ class TestPositionsAndCashLoad:
              ]},
         ])
         # workers=1 keeps the parse on the main process so the
-        # monkeypatch above is honoured. ProcessPoolExecutor
+        # monkeypatch above is honored. ProcessPoolExecutor
         # workers run in subprocesses that don't inherit the
         # monkeypatch.
         return load.load_run(migrated, run, workers=1)
@@ -1194,7 +1194,7 @@ class TestAccountNumberFullLoad:
         assert stats["account_number_updated"] == 1
         payloads = self._payloads(migrated)
         assert len(payloads) == 1
-        # Verbatim as printed — dash kept; gold normalises at join.
+        # Verbatim as printed — dash kept; gold normalizes at join.
         assert payloads[0]["account_number_full"] == "1234-5678"
 
     def test_dedup_carries_number_across_runs(

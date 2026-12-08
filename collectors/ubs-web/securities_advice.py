@@ -33,7 +33,7 @@ from pdf_common import (
 #   Total 1,234,567.00 12,345.67
 #
 # The breakdown's "Total" line ends in the investor's column: the called
-# amount plus anything charged on top of it, such as equalisation
+# amount plus anything charged on top of it, such as equalization
 # interest on a late closing. That is the cash the call takes.
 #
 # A contract note confirms a purchase outside the exchange (synthetic):

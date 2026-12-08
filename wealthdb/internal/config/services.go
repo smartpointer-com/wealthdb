@@ -37,7 +37,7 @@ func (w *WebConfig) EffectivePort() int {
 const DefaultMCPPort = 3300
 
 // MCP auth modes. MCPAuthToken requires a bearer token on every HTTP
-// request; MCPAuthNone serves any local process and is honoured only
+// request; MCPAuthNone serves any local process and is honored only
 // with Insecure set as well.
 const (
 	MCPAuthToken = "token"

@@ -54,7 +54,7 @@ func seedIncomeFixture(t *testing.T, db *sql.DB, ctx context.Context) {
             ('inc-src', 'T-COUPON',    1000, 'BRK1',  'INST-NAMED',  'coupon',       'USD',   15),
             ('inc-src', 'T-STAKING',   1000, 'CUST1', 'INST-CHAIN',  'staking',      'USD',    2),
             ('inc-src', 'T-CAPGAIN',   1000, 'BRK1',  'INST-NAMED',  'capital_gain', 'USD',   25),
-            -- A realised-gain payout whose signature the payer store
+            -- A realized-gain payout whose signature the payer store
             -- has an answer for, and a different one from the floor's.
             ('inc-src', 'T-GAIN-STORE',1000, 'BRK1',  'INST-NAMED',  'capital_gain', 'USD',   35),
             ('inc-src', 'T-REWARD',    1000, 'CASH1', NULL,          'reward',       'USD',    3),
@@ -175,7 +175,7 @@ func seedIncomeFixture(t *testing.T, db *sql.DB, ctx context.Context) {
 
         INSERT INTO income_payer_categories (payer_signature, payer_name, income_detailed,
                                              signature_version, assigned_at, model_name) VALUES
-            ('sig-payroll', 'Blue Harbour Payroll',       'INCOME_SALARY',       1, 100, 'test-model'),
+            ('sig-payroll', 'Blue Harbor Payroll',       'INCOME_SALARY',       1, 100, 'test-model'),
             ('sig-admin',   'Example Fund Administrator', 'INCOME_DIVIDENDS',    1, 100, 'test-model'),
             -- Disagrees with the capital_gain floor, which says
             -- INCOME_DISTRIBUTIONS. Two rows carry this signature: the
@@ -209,7 +209,7 @@ func TestIncomeLinesBasePopulation(t *testing.T) {
 		"T-DIV-STORE":  "a dividend whose signature also has a store verdict agreeing with the floor",
 		"T-COUPON":     "a bond coupon is interest earned",
 		"T-STAKING":    "a staking reward is income",
-		"T-CAPGAIN":    "a fund's payout of realised gains returns no basis",
+		"T-CAPGAIN":    "a fund's payout of realized gains returns no basis",
 		"T-REWARD":     "a rewards credit is income (migration 0070)",
 		"T-DIST-PIN":   "a distribution a pin proved to be income",
 		"T-INT-POS":    "credited interest is income",
@@ -217,8 +217,8 @@ func TestIncomeLinesBasePopulation(t *testing.T) {
 		"T-WIRE":       "a deposit the payer store placed",
 		"T-SIGONLY":    "a deposit nothing placed, carrying only its signature",
 		"T-GIFT":       "a gift received is income to the household, with no payer behind it",
-		"T-UNSEEN":     "a row the pass has not reached yet is shown, uncategorised, not dropped",
-		"T-GAIN-STORE": "a realised-gain payout, placed by its kind over the store verdict on its payer",
+		"T-UNSEEN":     "a row the pass has not reached yet is shown, uncategorized, not dropped",
+		"T-GAIN-STORE": "a realized-gain payout, placed by its kind over the store verdict on its payer",
 		"T-DEP-SHARED": "a deposit sharing that payer's signature, placed by the store because no floor claims a deposit",
 		"T-DEP-NEG":    "a negative deposit is a reversal by construction, and nets inside the type of the booking it corrects",
 		"T-DEP-ZERO":   "a deposit is an ordinary income kind now: no amount guard, as on the other unguarded kinds",
@@ -263,7 +263,7 @@ func TestIncomeLinesBasePopulation(t *testing.T) {
 
 	// The floor reads the overlay, not the transaction: a row no pass
 	// has recorded has nothing to floor, so it reaches the base
-	// uncategorised rather than as the dividend its kind says it is.
+	// uncategorized rather than as the dividend its kind says it is.
 	// Transient by construction — the pass runs inside `load`, so a row
 	// is enriched in the same run that loads it — but the base must
 	// show it either way rather than hide a row it cannot place.
@@ -282,13 +282,13 @@ func TestIncomeLinesBasePopulation(t *testing.T) {
 	// now, and the spending population does not hold it. Both accounts here
 	// are in spending's scope too — nothing excludes them — so its absence
 	// there is the move
-	// and not a scope artefact.
+	// and not a scope artifact.
 	spending := macroTxnIDs(t, db, ctx, "spend_enrichment_population", 0, 5000)
 	if _, ok := spending["T-REWARD"]; ok {
 		t.Error("T-REWARD is still in the spending population; a rewards credit is never netted against card spend")
 	}
 	if _, ok := spending["T-REFUND"]; !ok {
-		t.Error("T-REFUND left the spending population: the reward move must take one kind, not its neighbours")
+		t.Error("T-REFUND left the spending population: the reward move must take one kind, not its neighbors")
 	}
 }
 
@@ -409,7 +409,7 @@ func TestIncomeKindFloorPlacesWhatNothingElseCould(t *testing.T) {
 		"T-DIST-PIN": {"INCOME_INTEREST_EARNED", "manual"},
 		// The one kind with no floor. It is also the one the narrative
 		// tiers exist for, so leaving it unplaced is the point: an
-		// unplaced deposit is shown as uncategorised, never guessed at.
+		// unplaced deposit is shown as uncategorized, never guessed at.
 		"T-DEPOSIT": {"", "signature-only"},
 		"T-SIGONLY": {"", "signature-only"},
 		// The floor read OVER the store, on rows
@@ -586,7 +586,7 @@ func TestIncomePayerResolution(t *testing.T) {
 		// signature, which is what makes this step 2 rather than step 3.
 		"T-DIV-STORE": {"Example Dividend Corp", "the instrument names the payer even where the store has an answer"},
 		// 3. the payer store's name for the signature.
-		"T-WIRE": {"Blue Harbour Payroll", "the name the model wrote for that signature"},
+		"T-WIRE": {"Blue Harbor Payroll", "the name the model wrote for that signature"},
 		// 4. the signature itself, trimmed.
 		"T-SIGONLY": {"SAMPLE TAX OFFICE", "the fold of the narrative, where nothing else answers"},
 		// ...and a step that yields nothing has not answered: an
@@ -748,7 +748,7 @@ func TestIncomeResolutionLattice(t *testing.T) {
 
 	for id, want := range map[string][3]string{
 		"T-DIST-PIN":   {"INCOME_INTEREST_EARNED", "manual", "Example Dividend Corp"},
-		"T-WIRE":       {"INCOME_SALARY", "model", "Blue Harbour Payroll"},
+		"T-WIRE":       {"INCOME_SALARY", "model", "Blue Harbor Payroll"},
 		"T-GAIN-STORE": {"INCOME_DISTRIBUTIONS", "kind", "Example Dividend Corp"},
 		"T-DEP-SHARED": {"INCOME_DIVIDENDS", "model", "Example Gain Payer"},
 		"T-DIVIDEND":   {"INCOME_DIVIDENDS", "kind", "Example Dividend Corp"},

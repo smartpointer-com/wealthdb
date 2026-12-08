@@ -224,7 +224,7 @@ class TestAccountRegistration:
         )
         assert stmt_header.parse_account_registration(text) is None
 
-    def test_internal_whitespace_normalised(self):
+    def test_internal_whitespace_normalized(self):
         # Multiple spaces inside the label collapse to one —
         # so comparisons across statements are robust to
         # incidental spacing drift in pypdfium2's output.
@@ -240,7 +240,7 @@ class TestAccountNumber:
     """The page-1 header account number surfaced into
     `accounts.payload.account_number_full` — the api↔web bridge
     key (INTEROP.md §1). Returned exactly as printed (dash kept);
-    the gold join normalises to digits-only on both sides. Two
+    the gold join normalizes to digits-only on both sides. Two
     anchor shapes: 2017-2019 inline colon form, 2020+ label line
     with the value on the following line."""
 
@@ -1094,8 +1094,8 @@ class TestParsePositionsFootnoteMarker:
         )
         assert stmt_parse.parse_positions(text)[0]["footnotes"] is None
 
-    def test_marker_glued_to_parenthesised_negative(self):
-        # pypdfium2 glues the marker to a parenthesised-negative column,
+    def test_marker_glued_to_parenthesized_negative(self):
+        # pypdfium2 glues the marker to a parenthesized-negative column,
         # e.g. "t(1,000.00)" — the unrealized loss on a third-party-
         # edited holding. Must split into the column + the marker.
         text = _wrap_equities_block(
@@ -1846,7 +1846,7 @@ class TestParseCashSummaryVeryOld:
         # Multiple cash rows sum.
         assert cash["opening_balance"] == 1050.0
         assert cash["closing_balance"] == 2100.0
-        # Pre-2020 statements don't itemise flows.
+        # Pre-2020 statements don't itemize flows.
         assert cash["deposits"] is None
         assert cash["withdrawals"] is None
         assert cash["purchases"] is None
@@ -1870,7 +1870,7 @@ class TestParseCashSummaryVeryOld:
 ])
 def test_a_custodial_marker_stops_a_row_for_any_state(pattern, line):
     # The custodial page header carries a state-coded marker; the row
-    # stop must recognise it whatever the state, so the header never
+    # stop must recognize it whatever the state, so the header never
     # runs into the description of the row above it.
     assert pattern.match(line)
 
@@ -2009,7 +2009,7 @@ class TestParseTransactionsLegacy:
         assert rows[0].category == "Transfer"
         assert rows[0].amount == -2000.00
 
-    def test_auto_transfer_categorised(self):
+    def test_auto_transfer_categorized(self):
         # Bank-sweep transfer rows ("Auto TransferX,Z BANK
         # CREDIT FROM BROKERAGE ...") were also slipping past
         # the kind dispatch — now explicitly mapped to Transfer.
@@ -2066,7 +2066,7 @@ class TestParseTransactionsLegacy:
     def test_description_stops_at_the_sub_section_summary(self):
         # The last row of a sub-section sat right above its closing
         # summary and the next banner, and absorbed both: the period's
-        # totals then travelled in the row's description, where they
+        # totals then traveled in the row's description, where they
         # read as part of the payee.
         text = self._wrap(
             "07/21 07/21 Deposit Funds Received EXAMPLE CHECK 321.00\n"
@@ -2262,7 +2262,7 @@ class TestParseDistributionText:
             text, filename="3rd-Party-Distribution_2022-03-04_999.PDF")
         assert rows[0]["date"] == "2022-03-04"
 
-    def test_unrecognised_layout_emits_no_rows(self):
+    def test_unrecognized_layout_emits_no_rows(self):
         rows = letters.parse_distribution_text(
             "Some unrelated letter with no transfer block.\n",
             filename="3rd-Party-Distribution_2024-01-01_999.PDF")

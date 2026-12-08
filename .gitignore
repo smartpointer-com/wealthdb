@@ -1,4 +1,4 @@
-# Python, test, editor and OS artefacts, wherever a tool leaves them.
+# Python, test, editor and OS artifacts, wherever a tool leaves them.
 # A collector's own .gitignore adds what that source must never commit.
 __pycache__/
 *.py[cod]

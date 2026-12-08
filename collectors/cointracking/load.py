@@ -618,7 +618,7 @@ def ingest_portfolio_prices(
                     pairs.append((sym, fiat))
 
         if not pairs:
-            log.warning("cu_%s: overview.csv has no recognisable coin "
+            log.warning("cu_%s: overview.csv has no recognizable coin "
                         "column pairs (%d cols total)", cu_id, len(cols))
             continue
 
@@ -1026,7 +1026,7 @@ def _promote_work_db(work_db: Path, silver_db: Path) -> None:
 
 def run_load(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace) -> int:
     """Apply migrations and ingest bronze into the open silver
-    connection, honouring --replay-only and the default price fill
+    connection, honoring --replay-only and the default price fill
     (--no-fetch-prices to skip). Returns the process exit code."""
     version = apply_migrations(conn)
     log.info("silver schema at version %d (%s)", version, args.silver_db)
@@ -1117,7 +1117,7 @@ def main(argv: list[str]) -> int:
             _promote_work_db(work_db, args.silver_db)
         return rc
     finally:
-        # Clear scratch artefacts on every exit path: the working copy,
+        # Clear scratch artifacts on every exit path: the working copy,
         # and the promote's staging temp should it linger (a successful
         # rename consumes it; a promote that raised between the copy and
         # the rename leaves it behind). The silver target is never

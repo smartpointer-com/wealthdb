@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of shared/images/fetch-camoufox.py's download check,
+# Behavior test of shared/images/fetch-camoufox.py's download check,
 # against a stand-in of the camoufox package: its fetcher "downloads" a
 # small file of known bytes into a temporary file and unpacks it with
 # extract_zip, as camoufox-py's does.

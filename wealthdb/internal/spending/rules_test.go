@@ -36,7 +36,7 @@ func TestRuleCategory(t *testing.T) {
 		detailed  string
 	}{
 		// Card payments with no counter-leg in gold: a card wealthdb
-		// does not itemise, so the bill is generic card spend, kept in
+		// does not itemize, so the bill is generic card spend, kept in
 		// the base. (A bill whose card IS in gold never reaches this
 		// rule's verdict — the matcher outranks it; enrich_test pins
 		// that.)
@@ -106,7 +106,7 @@ func TestRuleCategory(t *testing.T) {
 // two claims: that the format IS a card bill, and whose card it is.
 // The bare masked-card descriptor is the entry that names no issuer —
 // it says a card was topped up and nothing about who issued it — so a
-// bill it places is labelled with nothing.
+// bill it places is labeled with nothing.
 func TestRuleCategoryCardIssuers(t *testing.T) {
 	for _, tc := range []struct{ raw, label string }{
 		{"PAYMENT TO CHASE CARD ENDING IN ####", "Chase"},
@@ -149,7 +149,7 @@ func TestRuleCategoryCardIssuers(t *testing.T) {
 		for _, d := range iss.phrases {
 			if detailed, label, ok := RuleCategory(d, "", "", ""); !ok ||
 				detailed != canonical.SpendDetailedCardSpend || label != iss.name {
-				t.Errorf("descriptor %q alone = (%q, %q, %v), want the card rule labelled %q",
+				t.Errorf("descriptor %q alone = (%q, %q, %v), want the card rule labeled %q",
 					d, detailed, label, ok, iss.name)
 			}
 			// The same descriptor named only in the description, behind
@@ -159,7 +159,7 @@ func TestRuleCategoryCardIssuers(t *testing.T) {
 			// issuer.
 			if detailed, label, ok := RuleCategory("CRD1W", "CRD1W OBJECTION TO UBS", d, ""); !ok ||
 				detailed != canonical.SpendDetailedCardSpend || label != iss.name {
-				t.Errorf("descriptor %q in the description alone = (%q, %q, %v), want the card rule labelled %q",
+				t.Errorf("descriptor %q in the description alone = (%q, %q, %v), want the card rule labeled %q",
 					d, detailed, label, ok, iss.name)
 			}
 		}
@@ -168,7 +168,7 @@ func TestRuleCategoryCardIssuers(t *testing.T) {
 
 // TestRuleLabelIsTheCardRuleAlone pins the label's boundary: it is the
 // issuer a card bill was paid to, and nothing else in the tier
-// produces one. A bill recognised by a generic card-payment phrase or
+// produces one. A bill recognized by a generic card-payment phrase or
 // by a masked-card shape is a bill whose issuer the narrative does not
 // name; an ATM withdrawal and a mortgage payment are not bills at all.
 // A label leaking onto any of those would put a name in the merchant
@@ -187,7 +187,7 @@ func TestRuleLabelIsTheCardRuleAlone(t *testing.T) {
 			t.Fatalf("RuleCategory(%q) did not fire", sig)
 		}
 		if label != "" {
-			t.Errorf("RuleCategory(%q) = %q labelled %q, want no label", sig, detailed, label)
+			t.Errorf("RuleCategory(%q) = %q labeled %q, want no label", sig, detailed, label)
 		}
 	}
 	// A row nothing places carries no label either.
@@ -254,7 +254,7 @@ func TestRuleCategoryReadsNarrative(t *testing.T) {
 			canonical.SpendDetailedCardSpend},
 		{"an issuer in the counterparty with no signature at all",
 			"", "UBS AG;C/O UBS CARD CENTER AG", "", canonical.SpendDetailedCardSpend},
-		{"a direct debit whose creditor line lost the card centre",
+		{"a direct debit whose creditor line lost the card center",
 			"EXAMPLE BANK AG EXAMPLE CREDIT CARD STATEMENT OF", "VIS1W OBJECTION TO UBS",
 			"DIRECT DEBIT; VIS1W OBJECTION TO UBS; WITHIN 30 DAYS; EXAMPLE BANK AG; #### EXAMPLE; CREDIT CARD STATEMENT; OF ##.##.####",
 			canonical.SpendDetailedCardSpend},
@@ -338,7 +338,7 @@ func TestRuleCategoryMaskedCard(t *testing.T) {
 // TestRuleCategoryLeavesMerchantsAlone is the other half of the
 // contract: the rule tier is three structural cases, not a merchant
 // classifier. Anything it fires on that is really a merchant is a row
-// permanently mis-categorised with no model tier to correct it, so the
+// permanently mis-categorized with no model tier to correct it, so the
 // patterns must match on whole tokens rather than substrings — for
 // phrases as much as for tokens.
 //
@@ -357,7 +357,7 @@ func TestRuleCategoryLeavesMerchantsAlone(t *testing.T) {
 	for _, s := range []string{
 		"",
 		"CORNER MARKET",
-		"BLUE HARBOUR CAFE",
+		"BLUE HARBOR CAFE",
 		"ATMOSPHERE CLIMBING GYM", // not the ATM token
 		"MORTGAGEHUB ONLINE",      // not the MORTGAGE token
 		"EPAYMENTS UNLIMITED",     // not the EPAY token
@@ -395,7 +395,7 @@ func TestRuleCategoryLeavesMerchantsAlone(t *testing.T) {
 func TestRuleCategoriesAreInTheTaxonomy(t *testing.T) {
 	for i, r := range builtinRules {
 		if !canonical.ValidSpendDetailed(r.detailed) {
-			t.Errorf("built-in rule %d assigns %q, which is not a recognised spend_detailed value",
+			t.Errorf("built-in rule %d assigns %q, which is not a recognized spend_detailed value",
 				i, r.detailed)
 		}
 	}
@@ -474,7 +474,7 @@ func TestConfigRuleCategory(t *testing.T) {
 		// The description is read whole, memo included: what the payer
 		// wrote a payment was for is the holder's own input.
 		{"", canonical.JoinDescriptionMemo("Wire transfer", "for Sample Holder"), canonical.SpendDetailedInternalTransfer, true},
-		{"Corner Market", "Blue Harbour Cafe", "", false},
+		{"Corner Market", "Blue Harbor Cafe", "", false},
 		{"", "", "", false},
 	}
 	for _, tc := range cases {
@@ -602,11 +602,11 @@ func TestCashRuleYieldsToAFeeOrDebtPaymentFiling(t *testing.T) {
 		{"a fee filed under the fee catch-all", "ATM EXAMPLETOWN", "", "", "BANK_FEES_OTHER_BANK_FEES", false},
 		{"a fee booked against the card's masked number",
 			maskedPAN, maskedPAN, "CASH ADVANCE FEE", "BANK_FEES_CASH_ADVANCE", false},
-		{"a cash-advance repayment filed as a loan instalment",
+		{"a cash-advance repayment filed as a loan installment",
 			"CASH ADVANCE REPAYMENT EXAMPLEAPP", "", "", canonical.SpendDetailedDebtRepayment, false},
 		{"a card bill paid at a machine, filed as a card bill",
 			"ATM PAYMENT EXAMPLE CARD", "", "", canonical.SpendDetailedCardSpend, false},
-		{"a mortgage instalment paid at a counter, filed as one",
+		{"a mortgage installment paid at a counter, filed as one",
 			"WITHDRAWAL AT COUNTER EXAMPLE SERVICER", "", "", canonical.DetailedMortgageTransfer, false},
 		{"a cash advance with no filing", "CASH ADVANCE EXAMPLETOWN", "", "", "", true},
 		{"a withdrawal with no filing", "ATM EXAMPLETOWN", "", "", "", true},
@@ -652,7 +652,7 @@ func TestCashRuleYieldsToAFeeOrDebtPaymentFiling(t *testing.T) {
 // places a fee reads a phrase such as "FEE CHARGED", which also ends a
 // bank's own fee narratives; a provider that named the fee knows which
 // one it was, so its filing stands. The fee catch-all names nothing and
-// the investment-fee extension is the rules' own judgement, so neither
+// the investment-fee extension is the rules' own judgment, so neither
 // switches a rule off. Every value is synthetic.
 func TestFeeRulesYieldToANamedFee(t *testing.T) {
 	for _, tc := range []struct {

@@ -1,7 +1,7 @@
-# Python, test, editor and OS artefacts are ignored by the root
+# Python, test, editor and OS artifacts are ignored by the root
 # .gitignore. This file adds what this collector must never commit.
 
-# Playwright / Camoufox debugging artefacts — may contain logged-in
+# Playwright / Camoufox debugging artifacts — may contain logged-in
 # screenshots or session state. Never commit.
 trace*.zip
 trace-chunks/
@@ -46,7 +46,7 @@ fixtures/raw/
 *.mhtml
 *.har
 
-# Statement PDFs and transaction exports are the most sensitive artefacts
+# Statement PDFs and transaction exports are the most sensitive artifacts
 # this collector will touch — account/routing numbers, balances, payees,
 # names, and addresses. They land under the host debug/data trees; block
 # any in-tree drop outright.

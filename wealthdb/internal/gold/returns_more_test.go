@@ -123,7 +123,7 @@ func TestRunReturnsPortfoliosGrain(t *testing.T) {
 		t.Errorf("PF1 start=%v twr=%v, want start 1500 + a TWR", pfRow.StartValue, pfRow.TWR)
 	}
 	if orph, ok := summaryFor(rows, ""); !ok || orph.EntityLabel != "(no portfolio)" {
-		t.Errorf("missing/mislabelled no-portfolio bucket: %+v", orph)
+		t.Errorf("missing/mislabeled no-portfolio bucket: %+v", orph)
 	}
 }
 

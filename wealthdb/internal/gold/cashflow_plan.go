@@ -61,8 +61,8 @@ const PlanThinMonths = 6
 // and the same split by its operating-in class and the account it
 // arrived on; the operating outflows (positive) and each class's, the
 // vehicles' flows (signed as the statement signs them), each mortgage's
-// instalment, and the financing outflows no mortgage the product holds
-// names (positive): a loan's repayments, an instalment to a servicer of
+// installment, and the financing outflows no mortgage the product holds
+// names (positive): a loan's repayments, an installment to a servicer of
 // no account. Months is how many months of the window the averages
 // spread over: from the month of its first line to its end.
 type PlanLookback struct {
@@ -99,18 +99,18 @@ func comparePlanIncomeKeys(a, b PlanIncomeKey) int {
 	return strings.Compare(a.Class+"\x00"+a.Source+"\x00"+a.Account, b.Class+"\x00"+b.Source+"\x00"+b.Account)
 }
 
-// PlanMortgage is one mortgage's instalment in the look-back: what was
+// PlanMortgage is one mortgage's installment in the look-back: what was
 // paid into it per month, interest and amortization together, over the
-// months from its first instalment ever (or the window's start) to the
+// months from its first installment ever (or the window's start) to the
 // window's end.
 type PlanMortgage struct {
 	Source, Account string
-	Instalment      float64
+	Installment     float64
 }
 
 // planLookbackSQL sums the window's lines by part, the other income
-// again by class and account, and each mortgage's instalments, with the
-// first of the pool's lines ever and each mortgage's first instalment
+// again by class and account, and each mortgage's installments, with the
+// first of the pool's lines ever and each mortgage's first installment
 // ever. An operating inflow is the projection's by the verdict the
 // statement classes it by. The parts are summed apart from the split, so
 // the other income reads the same whole either way.
@@ -159,7 +159,7 @@ SELECT 'first', '', '', '', NULL, MIN(occurred_at) FROM hist`
 // months, to inclusive) in outCcy: each part's monthly average over the
 // window's months from the month of the pool's first line ever, the
 // other income also by class and account, and each mortgage's over its
-// months from its first instalment ever. So a household or a mortgage
+// months from its first installment ever. So a household or a mortgage
 // newer than the window spreads over the months it has. A line no rate
 // converts counts nothing, as in the statement.
 func CashflowPlanLookback(ctx context.Context, db querier, from, to int64, outCcy string) (PlanLookback, error) {
@@ -187,7 +187,7 @@ func CashflowPlanLookback(ctx context.Context, db querier, from, to int64, outCc
 				out.OutClasses[b] -= value.Float64
 			}
 		case "mortgage":
-			mortgages = append(mortgages, paid{PlanMortgage{Source: a, Account: b, Instalment: value.Float64}, first.Int64})
+			mortgages = append(mortgages, paid{PlanMortgage{Source: a, Account: b, Installment: value.Float64}, first.Int64})
 		case "first":
 			if first.Valid {
 				out.Months = months(first.Int64)
@@ -216,7 +216,7 @@ func CashflowPlanLookback(ctx context.Context, db querier, from, to int64, outCc
 		out.OtherIncomeBy[k] /= n
 	}
 	for _, p := range mortgages {
-		p.m.Instalment /= float64(months(p.first))
+		p.m.Installment /= float64(months(p.first))
 		out.Mortgages = append(out.Mortgages, p.m)
 	}
 	slices.SortFunc(out.Mortgages, func(a, b PlanMortgage) int {
@@ -314,7 +314,7 @@ func PlanWindow(now time.Time, lookback int) (from, to int64) {
 const (
 	PlanProjected = "projected" // the income projection's
 	PlanTrailing  = "trailing"  // a monthly average of the look-back
-	PlanTerms     = "terms"     // a mortgage's instalments end at its terms' maturity
+	PlanTerms     = "terms"     // a mortgage's installments end at its terms' maturity
 	PlanThin      = "thin"      // the look-back holds under PlanThinMonths months
 )
 
@@ -387,7 +387,7 @@ type PlanRow struct {
 
 // CashflowPlan sets the projection's months against the look-back's
 // averages. The debt service holds, every month, the financing outflows
-// no held mortgage names, and each mortgage's instalment while the book
+// no held mortgage names, and each mortgage's installment while the book
 // holds it (standing, by source and account, with its maturity: the
 // latest of its tranches' terms, nil where one states none), each month
 // whose first day is on or before its maturity; one the book no longer
@@ -436,7 +436,7 @@ func CashflowPlan(lb PlanLookback, standing map[[2]string]*time.Time, months []P
 					continue
 				}
 			}
-			r.DebtService += mg.Instalment
+			r.DebtService += mg.Installment
 		}
 		r.Quality = planQuality(tags)
 	}

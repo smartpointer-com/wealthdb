@@ -125,7 +125,7 @@ func portfolioAlphabet() []canonical.PortfolioChange {
 }
 
 // readRow returns every column of the single row matching the
-// external id, normalised to strings, so sequences can be compared
+// external id, normalized to strings, so sequences can be compared
 // across the two write paths.
 func readRow(t *testing.T, ctx context.Context, db *sql.DB, table, idCol, id string) string {
 	t.Helper()

@@ -611,7 +611,7 @@ func TestOutflowKindsReachSpending(t *testing.T) {
 		"adr":    "FEE CHARGED EXAMPLE CORP SPON ADR (XYZ) (Cash)",
 	} {
 		if got[id].Description == nil {
-			t.Errorf("%s carries no description; gold would have nothing to categorise it by", id)
+			t.Errorf("%s carries no description; gold would have nothing to categorize it by", id)
 			continue
 		}
 		if *got[id].Description != want {
@@ -623,7 +623,7 @@ func TestOutflowKindsReachSpending(t *testing.T) {
 // TestACorrectionNetsAgainstWhatItCorrects: Fidelity signs every
 // amount from the account's side, so a row signed against its kind is
 // a correction and keeps its sign. Forced to the kind's canonical
-// sign, a cancelled sale would book as a second sale, a clawed-back
+// sign, a canceled sale would book as a second sale, a clawed-back
 // dividend as a second dividend and a refunded fee as a second fee.
 // An ADJUSTMENT books as the kind it corrects where its Action names
 // one, and stays `other` where it does not.
@@ -635,7 +635,7 @@ func TestACorrectionNetsAgainstWhatItCorrects(t *testing.T) {
             ('sold',    900, 'ACC1', 'SELL',       'XYZ', 'USD', -10, 50, 500.00,
              '{"Action": "YOU SOLD EXAMPLE CORP COM (XYZ) (Cash)"}'),
             ('cancel',  901, 'ACC1', 'SELL',       'XYZ', 'USD', 10, 50, -500.00,
-             '{"Action": "SELL CANCEL CANCELLED TRADE AS OF 01-02-24 EXAMPLE CORP COM (XYZ) (Cash)"}'),
+             '{"Action": "SELL CANCEL CANCELED TRADE AS OF 01-02-24 EXAMPLE CORP COM (XYZ) (Cash)"}'),
             ('divadj',  902, 'ACC1', 'DIVIDEND',   'XYZ', 'USD', 0, 0, -12.00,
              '{"Action": "DIVIDEND ADJUSTMENT as of Jan-02-2024 EXAMPLE CORP COM (XYZ) (Cash)"}'),
             ('feeback', 903, 'ACC1', 'FEE',        'XYZ', 'USD', 0, 0, 7.00,

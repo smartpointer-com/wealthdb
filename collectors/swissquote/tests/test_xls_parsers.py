@@ -1,13 +1,13 @@
 """
 Fixture tests for the Positions and List of Assets XLS parsers.
 
-Workbooks are synthesised with xlwt at test time (no binary fixtures
+Workbooks are synthesized with xlwt at test time (no binary fixtures
 in the repo), with obviously fake values. The header gates must:
   - accept the header variants the export engine has produced —
     with and without a trailing blank cell (the 2026-08-19 positions
     export dropped its historical trailing blank), and positions with
     a trailing "Comment" column;
-  - still fail loud on any change to a labelled column.
+  - still fail loud on any change to a labeled column.
 Row handling: section headers set asset_class, subtotal/Total rows
 drop, position rows land with their named fields.
 """
@@ -77,19 +77,19 @@ class PositionsXlsTests(unittest.TestCase):
         # 14-cell variant produced by exports up to 2026-08-15.
         self._check_rows(self._parse(list(POSITIONS_LABELS) + [""]))
 
-    def test_renamed_labelled_column_fails(self):
+    def test_renamed_labeled_column_fails(self):
         bad = list(POSITIONS_LABELS)
         bad[bad.index("Quantity")] = "Qty"
         with self.assertRaises(SystemExit):
             self._parse(bad)
 
-    def test_reordered_labelled_columns_fail(self):
+    def test_reordered_labeled_columns_fail(self):
         bad = list(POSITIONS_LABELS)
         bad[1], bad[2] = bad[2], bad[1]
         with self.assertRaises(SystemExit):
             self._parse(bad)
 
-    def test_extra_labelled_column_fails(self):
+    def test_extra_labeled_column_fails(self):
         with self.assertRaises(SystemExit):
             self._parse(list(POSITIONS_LABELS) + ["Extra"])
 
@@ -135,7 +135,7 @@ class ListOfAssetsXlsTests(unittest.TestCase):
         # dropped/added a trailing blank on positions.xls.
         self._check_rows(self._parse(list(LOA_LABELS) + [""]))
 
-    def test_renamed_labelled_column_fails(self):
+    def test_renamed_labeled_column_fails(self):
         bad = list(LOA_LABELS)
         bad[0] = "Ccy"
         with self.assertRaises(SystemExit):

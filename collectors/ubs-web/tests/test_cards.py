@@ -41,7 +41,7 @@ def test_read_endpoints_are_admitted(path):
     "/api/v2/credit-card-accounts/ACC-1/reassign",
     "/api/v2/credit-card-accounts/ACC-1/orders/search",
     "/api/v1/credit-cards/registrations",
-    # Neighbouring surfaces that are not this collector's business.
+    # Neighboring surfaces that are not this collector's business.
     "/api/v1/payments/orders/search",
     "/api/v3/trading/cross-product/orders/search",
     # A path that merely starts like an allowed one.

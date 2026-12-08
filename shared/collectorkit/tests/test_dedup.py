@@ -274,9 +274,9 @@ def test_collector_subtrees_discovers_bronze_trees(tmp_path):
     assert dedup._collector_subtrees(tmp_path, "nope") == []
 
 
-def test_source_honours_per_collector_data_dir_override(tmp_path, monkeypatch):
+def test_source_honors_per_collector_data_dir_override(tmp_path, monkeypatch):
     # ${PREFIX}_DATA_DIR points a collector's bronze outside --data-dir (the
-    # wrappers honour it first). A --source sweep must follow it there,
+    # wrappers honor it first). A --source sweep must follow it there,
     # not sweep <data-dir>/<source>. Prefix = source upper, hyphens -> _.
     override = tmp_path / "custom-viac-root"
     override.mkdir()

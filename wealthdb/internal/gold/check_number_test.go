@@ -7,7 +7,7 @@ import (
 )
 
 // seedCheckFixture: two outflows on one account, one of them a paper
-// cheque, plus a neighbour on either side of the new column so a
+// check, plus a neighbor on either side of the new column so a
 // mis-ordered scan shows up as a crossed value rather than an error.
 func seedCheckFixture(t *testing.T, db *sql.DB, ctx context.Context) {
 	t.Helper()
@@ -19,7 +19,7 @@ func seedCheckFixture(t *testing.T, db *sql.DB, ctx context.Context) {
         INSERT INTO transactions (silver_source_id, transaction_external_id, occurred_at,
                                   account_external_id, kind, currency, net_amount,
                                   description, check_number)
-        VALUES ('chk-src', 'T-CHEQUE', 1000, 'CASH1', 'withdrawal', 'USD', -250,
+        VALUES ('chk-src', 'T-CHECK', 1000, 'CASH1', 'withdrawal', 'USD', -250,
                 'Check 9042', '9042');
 
         INSERT INTO transactions (silver_source_id, transaction_external_id, occurred_at,
@@ -39,7 +39,7 @@ func seedCheckFixture(t *testing.T, db *sql.DB, ctx context.Context) {
 // scan list and the macro projection are one contract. A column
 // inserted in the wrong slot does not fail — it silently swaps two
 // same-typed VARCHARs — so this reads the value back AND checks the
-// neighbours either side of it still land where they belong.
+// neighbors either side of it still land where they belong.
 func TestTransactionsCarriesTheCheckNumberInOrder(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
@@ -54,40 +54,40 @@ func TestTransactionsCarriesTheCheckNumberInOrder(t *testing.T) {
 		byID[r.TransactionExternalID] = r
 	}
 
-	cheque, ok := byID["T-CHEQUE"]
+	check, ok := byID["T-CHECK"]
 	if !ok {
-		t.Fatal("the cheque row is missing from report_transactions")
+		t.Fatal("the check row is missing from report_transactions")
 	}
-	if cheque.CheckNumber == nil || *cheque.CheckNumber != "9042" {
-		t.Errorf("check_number = %v, want 9042", cheque.CheckNumber)
+	if check.CheckNumber == nil || *check.CheckNumber != "9042" {
+		t.Errorf("check_number = %v, want 9042", check.CheckNumber)
 	}
-	// The neighbours. income_detailed sits immediately before the new
+	// The neighbors. income_detailed sits immediately before the new
 	// column and value_outccy immediately after it: if the insertion
-	// shifted the projection, one of these carries the cheque number.
-	if cheque.IncomeDetailed != nil {
-		t.Errorf("income_detailed = %q on a cheque row; the scan is shifted",
-			*cheque.IncomeDetailed)
+	// shifted the projection, one of these carries the check number.
+	if check.IncomeDetailed != nil {
+		t.Errorf("income_detailed = %q on a check row; the scan is shifted",
+			*check.IncomeDetailed)
 	}
-	if cheque.ValueOutCcy == nil || *cheque.ValueOutCcy != "-250" {
-		t.Errorf("value_outccy = %v, want -250; the scan is shifted", cheque.ValueOutCcy)
+	if check.ValueOutCcy == nil || *check.ValueOutCcy != "-250" {
+		t.Errorf("value_outccy = %v, want -250; the scan is shifted", check.ValueOutCcy)
 	}
-	if cheque.Description == nil || *cheque.Description != "Check 9042" {
-		t.Errorf("description = %v, want the raw bank text", cheque.Description)
+	if check.Description == nil || *check.Description != "Check 9042" {
+		t.Errorf("description = %v, want the raw bank text", check.Description)
 	}
 
-	// A row with no cheque keeps nil — the column is nullable and
+	// A row with no check keeps nil — the column is nullable and
 	// nearly always null, which is the shape every consumer must expect.
 	plain, ok := byID["T-PLAIN"]
 	if !ok {
 		t.Fatal("the plain withdrawal is missing")
 	}
 	if plain.CheckNumber != nil {
-		t.Errorf("a withdrawal with no cheque carries check_number %q", *plain.CheckNumber)
+		t.Errorf("a withdrawal with no check carries check_number %q", *plain.CheckNumber)
 	}
 }
 
 // TestTransactionsKeepTheCheckNumber: report_transactions answers over
-// the fixture, and the cheque row carries its check number.
+// the fixture, and the check row carries its check number.
 func TestTransactionsKeepTheCheckNumber(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
@@ -106,12 +106,12 @@ func TestTransactionsKeepTheCheckNumber(t *testing.T) {
 		t.Fatalf("TransactionsBetween: %v", err)
 	}
 	for _, r := range rows {
-		if r.TransactionExternalID == "T-CHEQUE" {
+		if r.TransactionExternalID == "T-CHECK" {
 			if r.CheckNumber == nil || *r.CheckNumber != "9042" {
 				t.Errorf("check_number = %v, want 9042", r.CheckNumber)
 			}
 			return
 		}
 	}
-	t.Error("the cheque row is missing")
+	t.Error("the check row is missing")
 }

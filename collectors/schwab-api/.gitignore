@@ -1,4 +1,4 @@
-# Python, test, editor and OS artefacts are ignored by the root
+# Python, test, editor and OS artifacts are ignored by the root
 # .gitignore. This file adds what this collector must never commit.
 
 # Never commit credentials or downloaded portfolio data

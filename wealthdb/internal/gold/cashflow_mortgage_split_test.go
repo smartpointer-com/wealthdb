@@ -12,7 +12,7 @@ import (
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/enrichtest"
 )
 
-// A mortgage instalment is interest AND principal, and no bank prints
+// A mortgage installment is interest AND principal, and no bank prints
 // the share. The split is read off the mortgage's own outstanding
 // balance: whatever a period retired was principal, the rest was
 // interest.
@@ -59,7 +59,7 @@ func seedSourceDays(t *testing.T, db *sql.DB, ctx context.Context, from, to int,
 	}
 }
 
-// seedMortgagePayment books one instalment against the mortgage.
+// seedMortgagePayment books one installment against the mortgage.
 func seedMortgagePayment(t *testing.T, db *sql.DB, ctx context.Context,
 	id string, day int, amount float64, farAccount string) {
 	t.Helper()
@@ -98,7 +98,7 @@ func mortgageShares(t *testing.T, db *sql.DB, ctx context.Context) map[string]ma
 		}
 		// The leaf is what a reader sees; a wrong label is a wrong node.
 		// The leaf is the whole of what the diagram says about a
-		// mortgage line: which half of an instalment it is, or that it
+		// mortgage line: which half of an installment it is, or that it
 		// is money borrowed rather than either.
 		if want, split := map[string]string{
 			"mortgage_interest":     "Mortgage interest",
@@ -115,9 +115,9 @@ func mortgageShares(t *testing.T, db *sql.DB, ctx context.Context) map[string]ma
 	return out
 }
 
-// TestAMortgageInstalmentSplitsByWhatItRetired is the whole rule, in
+// TestAMortgageInstallmentSplitsByWhatItRetired is the whole rule, in
 // the four shapes a mortgage produces.
-func TestAMortgageInstalmentSplitsByWhatItRetired(t *testing.T) {
+func TestAMortgageInstallmentSplitsByWhatItRetired(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
 	seedResolutionFixture(t, db, ctx)
@@ -127,11 +127,11 @@ func TestAMortgageInstalmentSplitsByWhatItRetired(t *testing.T) {
 	seedMortgageBalances(t, db, ctx, map[int]float64{
 		100: -88000, 200: -80000, 300: -33000,
 	})
-	// One instalment in the first interval: mixed, and nothing on the
+	// One installment in the first interval: mixed, and nothing on the
 	// row says so.
 	seedMortgagePayment(t, db, ctx, "M-MIXED", 100, -9500, "MORT")
 	// Two in the second: an extraordinary repayment and the scheduled
-	// instalment beside it. The big one takes its face value, the small
+	// installment beside it. The big one takes its face value, the small
 	// one takes what principal is left and keeps the rest as interest.
 	seedMortgagePayment(t, db, ctx, "M-EXTRA", 200, -44000, "MORT")
 	seedMortgagePayment(t, db, ctx, "M-SCHED", 200, -5000, "MORT")
@@ -147,7 +147,7 @@ func TestAMortgageInstalmentSplitsByWhatItRetired(t *testing.T) {
 	}{
 		{"M-MIXED", -1500, -8000, "the period retired 8,000 of the debt; the rest bought the use of it"},
 		{"M-EXTRA", 0, -44000, "an extraordinary repayment retires its own face value"},
-		{"M-SCHED", -2000, -3000, "the instalment beside it takes the principal the period has left"},
+		{"M-SCHED", -2000, -3000, "the installment beside it takes the principal the period has left"},
 		{"M-OPEN", -2200, 0, "a period that retired nothing was all interest"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
@@ -178,7 +178,7 @@ func TestAMortgageInstalmentSplitsByWhatItRetired(t *testing.T) {
 // TestAMortgageTheProductDoesNotHoldStaysWhole is the conservative
 // direction. With no balance to read there is no share to derive, and
 // a guess would either invent a repayment or invent interest. The whole
-// instalment draws as interest, which overstates what was consumed
+// installment draws as interest, which overstates what was consumed
 // rather than understating the debt.
 func TestAMortgageTheProductDoesNotHoldStaysWhole(t *testing.T) {
 	t.Parallel()
@@ -188,7 +188,7 @@ func TestAMortgageTheProductDoesNotHoldStaysWhole(t *testing.T) {
 
 	got := mortgageShares(t, db, ctx)
 	if got["M-UNTRACKED"]["mortgage_interest"] != -6789 {
-		t.Errorf("interest = %v, want the whole instalment",
+		t.Errorf("interest = %v, want the whole installment",
 			got["M-UNTRACKED"]["mortgage_interest"])
 	}
 	if _, drawn := got["M-UNTRACKED"]["mortgage_amortization"]; drawn {
@@ -196,10 +196,10 @@ func TestAMortgageTheProductDoesNotHoldStaysWhole(t *testing.T) {
 	}
 }
 
-// TestTheSharesSumToTheInstalment is the property that makes the split
+// TestTheSharesSumToTheInstallment is the property that makes the split
 // safe to draw: the statement it feeds still ties to the balances it
 // was drawn from, because nothing was created or lost in splitting.
-func TestTheSharesSumToTheInstalment(t *testing.T) {
+func TestTheSharesSumToTheInstallment(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
 	seedResolutionFixture(t, db, ctx)
@@ -246,7 +246,7 @@ func TestTheSharesSumToTheInstalment(t *testing.T) {
 // planScans counts the scans of `transactions` in a macro's query plan,
 // as the macros expand: one scan per copy of whatever reads the table.
 // DuckDB shares identical subplans between copies (the common_subplan
-// optimiser), which would hide a copy, so it is off for the count. The
+// optimizer), which would hide a copy, so it is off for the count. The
 // option and the plan share one connection, because the setting belongs
 // to the connection.
 func planScans(t *testing.T, db *sql.DB, ctx context.Context, from string) int {
@@ -294,7 +294,7 @@ func planScans(t *testing.T, db *sql.DB, ctx context.Context, from string) int {
 // Nothing about the arithmetic can catch that, because the arithmetic
 // was right. The shape is what has to be pinned. The base names the
 // resolution twice, once for the window's lines and once for every
-// instalment there has ever been, and must plant no third copy. The
+// installment there has ever been, and must plant no third copy. The
 // copies are counted by the scans of `transactions`, which the base
 // reads only through the resolution.
 func TestTheSplitPlantsNoThirdResolution(t *testing.T) {
@@ -337,7 +337,7 @@ func seedFarMortgageRow(t *testing.T, db *sql.DB, ctx context.Context,
 
 // TestTheSplitDoesNotDependOnTheWindowAsked is the defect that reached
 // production: the payments competing for an interval's principal were
-// clipped to the REPORT RANGE, so an instalment was split against
+// clipped to the REPORT RANGE, so an installment was split against
 // whichever of its siblings the reader happened to be looking at. The
 // same row reported one split over a year and another over the month
 // containing it — and the narrow window reported MORE principal than
@@ -351,7 +351,7 @@ func TestTheSplitDoesNotDependOnTheWindowAsked(t *testing.T) {
 	db, ctx := openMigrated(t)
 	seedResolutionFixture(t, db, ctx)
 	seedMortgageBalances(t, db, ctx, map[int]float64{100: -88000, 200: -80000, 300: -33000})
-	// Two instalments in one interval: the big one takes the principal.
+	// Two installments in one interval: the big one takes the principal.
 	seedMortgagePayment(t, db, ctx, "W-BIG", 120, -6000, "MORT")
 	seedMortgagePayment(t, db, ctx, "W-SMALL", 150, -5000, "MORT")
 
@@ -376,7 +376,7 @@ func TestTheSplitDoesNotDependOnTheWindowAsked(t *testing.T) {
 		return out
 	}
 	whole := read(0, 1000)
-	// A window holding only the SMALL instalment. Under the defect it
+	// A window holding only the SMALL installment. Under the defect it
 	// took the whole interval's principal, the big one being invisible.
 	narrow := read(140, 160)
 	for k, v := range narrow {
@@ -427,21 +427,21 @@ func TestADrawdownIsNotSplitAndTakesNoPrincipal(t *testing.T) {
 // classed as mortgage. That is an argument about reading. A widened row
 // still ranked in the allocation and still SPENT the interval's
 // decline, and the share it took was then dropped, turning real
-// amortisation into interest with nothing to show for it.
+// amortization into interest with nothing to show for it.
 func TestOnlyAMortgageLineSpendsThePrincipal(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
 	seedResolutionFixture(t, db, ctx)
 	seedMortgageBalances(t, db, ctx, map[int]float64{100: -88000, 200: -80000, 300: -33000})
-	// Bigger than the instalment, paired to the same mortgage, and
+	// Bigger than the installment, paired to the same mortgage, and
 	// placed by a tier that sends it to financing's OTHER class.
 	seedFarMortgageRow(t, db, ctx, "S-PINNED", 110, -7500, "debt_repayment")
 	seedMortgagePayment(t, db, ctx, "S-REAL", 120, -6000, "MORT")
 
 	got := mortgageShares(t, db, ctx)
-	// The interval retired 8,000 and the instalment is 6,000 of it.
+	// The interval retired 8,000 and the installment is 6,000 of it.
 	if got["S-REAL"]["mortgage_amortization"] != -6000 {
-		t.Errorf("the instalment kept %v of principal, want -6000: a row "+
+		t.Errorf("the installment kept %v of principal, want -6000: a row "+
 			"nothing reads spent the interval's decline",
 			got["S-REAL"]["mortgage_amortization"])
 	}
@@ -493,7 +493,7 @@ var monthlyMortgage = map[int]float64{100: -90000, 130: -89000, 160: -88000, 190
 // re-covers the mortgage's company without it, which is the mortgage's
 // pace and not its closing: it stands until the source runs more than
 // one and a half of its cadences past its last observation. Standing,
-// its last interval retires nothing, and the instalment there is all
+// its last interval retires nothing, and the installment there is all
 // interest. Ended, the interval retires what was left. How the shared
 // ending reads a cadence is TestTheCadenceIsTheMedianOfTheKeysDays's.
 func TestAMortgageEndsAfterOneAndAHalfCadences(t *testing.T) {
@@ -519,7 +519,7 @@ func TestAMortgageEndsAfterOneAndAHalfCadences(t *testing.T) {
 				want = map[string]float64{"mortgage_amortization": -1500}
 			}
 			if got := mortgageShares(t, db, ctx)["K-OPEN"]; !maps.Equal(got, want) {
-				t.Errorf("the last interval's instalment splits as %v, want %v (repaid: %v)",
+				t.Errorf("the last interval's installment splits as %v, want %v (repaid: %v)",
 					got, want, tc.repaid)
 			}
 		})
@@ -551,7 +551,7 @@ func TestAMortgageObservedOnceTakesAMonthAsItsCadence(t *testing.T) {
 			seedSourceDays(t, db, ctx, tc.srcDay, tc.srcDay, 0)
 			seedMortgagePayment(t, db, ctx, "O-CLOSE", 100, -41000, "MORT")
 			if got := mortgageShares(t, db, ctx)["O-CLOSE"]; !maps.Equal(got, tc.want) {
-				t.Errorf("the instalment splits as %v, want %v", got, tc.want)
+				t.Errorf("the installment splits as %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -581,7 +581,7 @@ func TestAMortgageInTheSourcesNewestSnapshotStands(t *testing.T) {
 
 			want := map[string]float64{"mortgage_interest": -1500}
 			if got := mortgageShares(t, db, ctx)["G-OPEN"]; !maps.Equal(got, want) {
-				t.Errorf("the instalment after the newest snapshot splits as %v, want %v: "+
+				t.Errorf("the installment after the newest snapshot splits as %v, want %v: "+
 					"a mortgage observed in it is still standing", got, want)
 			}
 		})
@@ -596,7 +596,7 @@ func TestAMortgageInTheSourcesNewestSnapshotStands(t *testing.T) {
 // instant, the later run ends it only once the source runs more than
 // one and a half cadences past that instant: it stands through the run
 // at 02:00 forty-five days on, and reads as repaid from the run at
-// 14:00 that day. Standing, an instalment after its last snapshot is
+// 14:00 that day. Standing, an installment after its last snapshot is
 // all interest.
 func TestAMortgageSeenIntradayStandsThroughALaterRunThatDay(t *testing.T) {
 	t.Parallel()
@@ -623,7 +623,7 @@ func TestAMortgageSeenIntradayStandsThroughALaterRunThatDay(t *testing.T) {
 				want = map[string]float64{"mortgage_amortization": -1500}
 			}
 			if got := mortgageShares(t, db, ctx)["I-OPEN"]; !maps.Equal(got, want) {
-				t.Errorf("the instalment after the last snapshot splits as %v, want %v (repaid: %v)",
+				t.Errorf("the installment after the last snapshot splits as %v, want %v (repaid: %v)",
 					got, want, tc.repaid)
 			}
 		})
@@ -633,7 +633,7 @@ func TestAMortgageSeenIntradayStandsThroughALaterRunThatDay(t *testing.T) {
 // TestAMortgageInARunOfItsOwnStands: the monthly mortgage, reported at
 // 02:00 in a run of its own, has no company, while the feed at 03:00
 // runs two cadences past it. The shared ending reads the mortgage as
-// standing, so its open instalment splits as interest.
+// standing, so its open installment splits as interest.
 func TestAMortgageInARunOfItsOwnStands(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
@@ -644,7 +644,7 @@ func TestAMortgageInARunOfItsOwnStands(t *testing.T) {
 
 	want := map[string]float64{"mortgage_interest": -1500}
 	if got := mortgageShares(t, db, ctx)["Q-OPEN"]; !maps.Equal(got, want) {
-		t.Errorf("the open instalment splits as %v, want %v", got, want)
+		t.Errorf("the open installment splits as %v, want %v", got, want)
 	}
 }
 
@@ -670,7 +670,7 @@ func TestAMortgageInARunOfItsOwnWaitsForTheHorizon(t *testing.T) {
 				want = map[string]float64{"mortgage_amortization": -1500}
 			}
 			if got := mortgageShares(t, db, ctx)["H-OPEN"]; !maps.Equal(got, want) {
-				t.Errorf("the source runs to day %d: the instalment splits as %v, want %v", c.last, got, want)
+				t.Errorf("the source runs to day %d: the installment splits as %v, want %v", c.last, got, want)
 			}
 		})
 	}

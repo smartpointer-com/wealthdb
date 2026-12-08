@@ -25,6 +25,6 @@ fonttools>=4.66,<5
 pytest>=8,<9
 
 # xlwt writes the legacy binary .xls format xlrd reads. Test-only:
-# the XLS parser tests synthesise Positions / List of Assets
+# the XLS parser tests synthesize Positions / List of Assets
 # workbooks with it instead of shipping binary fixtures.
 xlwt==1.3.0

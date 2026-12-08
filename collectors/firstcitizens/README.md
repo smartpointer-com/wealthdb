@@ -77,7 +77,7 @@ device trust it sets persists across runs; the session does not.
 
 [DESIGN.md](DESIGN.md) §3 maps the API and §4.2 the login and 2FA
 flow. [`chase`](../chase/) is the US-retail collector this one is
-modelled on.
+modeled on.
 
 ## Setup
 

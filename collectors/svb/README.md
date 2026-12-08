@@ -11,7 +11,7 @@ schema**, which the shared Fidelity gold adapter projects into gold under one
 source id each (`svb`, `svb-deposit`, `svb-mortgage`). See
 [DESIGN.md](DESIGN.md) for why the families cannot share an id, why they are
 kept out of `fidelity-web`, and how carry-forward and stated zeros are
-modelled.
+modeled.
 
 ## Layout
 
@@ -77,7 +77,7 @@ thing).
 
 `prune` is a **documented no-op** here. The bronze holds the statement PDFs
 and the workbook beside them. They are the `load` inputs and the only copy.
-There are no run dirs and no debug artefacts, so `prune` prints an explanation
+There are no run dirs and no debug artifacts, so `prune` prints an explanation
 and exits 0. **The statement PDFs are never deleted.** See
 [DESIGN.md](DESIGN.md#bronze-layout-and-prune) for the detail.
 

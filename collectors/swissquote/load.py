@@ -8,7 +8,7 @@ into a SQLite silver database. One dump = one transaction; the
 `dump_runs` row is the last INSERT before COMMIT, so failures
 mid-load roll the whole dump back and re-runs retry idempotently.
 
-Also scans `<bronze-dir>/manual/` for out-of-band artefacts
+Also scans `<bronze-dir>/manual/` for out-of-band artifacts
 (typically e-tax statement PDFs) and indexes new files into the
 `documents` table by content sha256.
 
@@ -42,7 +42,7 @@ log = logging.getLogger("swissquote.load")
 SWISSQUOTE_TZ = ZoneInfo("Europe/Zurich")
 
 # CSV transactions: a literal "00000000" Order # is the source's
-# placeholder for non-trade rows; the loader normalises it to NULL.
+# placeholder for non-trade rows; the loader normalizes it to NULL.
 ORDER_NUM_PLACEHOLDER = "00000000"
 
 # A 3-letter uppercase string in the first column of the List of
@@ -227,10 +227,10 @@ def load_transactions_csv(
 # Positions XLS parser
 # ============================================================
 
-# Labelled columns of the Positions XLS header. The leading "" is the
-# unlabelled section/asset-class column and is positional. Some
+# Labeled columns of the Positions XLS header. The leading "" is the
+# unlabeled section/asset-class column and is positional. Some
 # exports carry one trailing blank cell after "Positions %" (14
-# cells), others none (13 cells), with the labelled columns the same;
+# cells), others none (13 cells), with the labeled columns the same;
 # `_check_xls_header` ignores trailing blanks, so both load identically.
 POSITIONS_EXPECTED_HEADER = [
     "", "Symbol", "Quantity", "Unit cost", "Total value",
@@ -239,7 +239,7 @@ POSITIONS_EXPECTED_HEADER = [
     "Positions %",
 ]
 
-# Labelled columns some positions exports add after "Positions %". The
+# Labeled columns some positions exports add after "Positions %". The
 # loader reads no field from them, so their presence changes nothing.
 POSITIONS_OPTIONAL_TAIL = ["Comment"]
 
@@ -272,15 +272,15 @@ def _trim_trailing_blanks(cells: list) -> list:
 
 def _check_xls_header(header: list, expected: list, path: Path,
                       kind: str, optional_tail: list = ()) -> None:
-    """Fail loud unless the header's labelled columns match `expected`
+    """Fail loud unless the header's labeled columns match `expected`
     exactly, or `expected` followed by `optional_tail`. Trailing blank
     cells are ignored: the XLS export engine emits one on some exports
     and not on others (see POSITIONS_EXPECTED_HEADER), and a cosmetic
-    blank must not block the load — but any other change to a labelled
+    blank must not block the load — but any other change to a labeled
     column (rename, reorder, add, remove) still aborts.
     """
-    labelled = _trim_trailing_blanks(header)
-    if labelled not in (expected, expected + list(optional_tail)):
+    labeled = _trim_trailing_blanks(header)
+    if labeled not in (expected, expected + list(optional_tail)):
         tail = f" (+ optional {list(optional_tail)})" if optional_tail else ""
         raise SystemExit(
             f"Unexpected {kind} XLS header in {path}:\n"
@@ -294,7 +294,7 @@ def parse_positions_xls(path: Path) -> list[dict]:
 
     Section header rows ('ETFs', 'Bonds', ...) set the asset_class
     state for following position rows. Subtotal and Total rows are
-    dropped. Position rows are recognised by a non-empty Symbol AND
+    dropped. Position rows are recognized by a non-empty Symbol AND
     a numeric Quantity in their respective columns.
     """
     import xlrd  # local import — xlrd is only needed by this codepath
@@ -547,7 +547,7 @@ def load_positions(
 # List of Assets XLS parser
 # ============================================================
 
-# Labelled columns of the List of Assets XLS header. The sheet comes
+# Labeled columns of the List of Assets XLS header. The sheet comes
 # from the same export engine as positions.xls, whose trailing blank
 # cell varies (see POSITIONS_EXPECTED_HEADER), so the check tolerates
 # one the same way.
@@ -778,8 +778,8 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> None:
             f"be loaded without knowing which account it belongs to."
         )
 
-    # Account list — from the accounts.json bronze artefact, or, for a
-    # dump without one, a single account synthesised from customer_id.
+    # Account list — from the accounts.json bronze artifact, or, for a
+    # dump without one, a single account synthesized from customer_id.
     # Older dumps name the product `account_type`; read either key.
     accounts_path = run_dir / "accounts.json"
     if accounts_path.is_file():

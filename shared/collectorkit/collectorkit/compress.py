@@ -1,17 +1,17 @@
 """Transparent compression for bronze data files.
 
-Bronze trees hold highly compressible text artefacts (CSV exports,
+Bronze trees hold highly compressible text artifacts (CSV exports,
 JSON payloads) that are written once at download time and re-read on
 every ``load --force`` rebuild. This module gives collectors one
 shared, reviewed implementation of the whole lifecycle:
 
-* :func:`compress_file` — compress an artefact in place at download
+* :func:`compress_file` — compress an artifact in place at download
   time (``trades.csv`` → ``trades.csv.zst``), atomically and with a
   decompress-and-verify pass before the original is removed, so a
   crash at any point leaves either the intact original or a verified
   compressed copy — never neither.
 * :func:`compress_best_effort` — the download-side call: compress a
-  fresh artefact, and on any failure warn and keep the plain file.
+  fresh artifact, and on any failure warn and keep the plain file.
 * :func:`packed_size` — the bytes :func:`compress_file` would store a
   stream in, for a sweep's dry run.
 * :func:`resolve_variant` — the loader-side lookup: given the logical
@@ -35,7 +35,7 @@ compress add ``zstandard`` to their own requirements; everything else
 never notices. The gzip paths are stdlib and always available.
 
 Compression level: the writer default is high (:data:`DEFAULT_LEVEL`)
-because bronze artefacts are written once, read many times, and
+because bronze artifacts are written once, read many times, and
 retained forever — and the read side is level-independent. At bronze
 file sizes (single-digit MB) even the highest normal zstd level costs
 well under a second per nightly run.
@@ -106,7 +106,7 @@ def resolve_variant(path: Path) -> Path | None:
 
 
 def logical_bronze_path(path: Path) -> Path:
-    """The logical (uncompressed) name of a bronze artefact: `path` with a
+    """The logical (uncompressed) name of a bronze artifact: `path` with a
     `.zst` / `.gz` suffix stripped. Plain paths pass through unchanged.
 
     Silver records the logical name, so a fact is the same whether the
@@ -168,7 +168,7 @@ def read_text_and_sha(path: Path, encoding: str = "utf-8",
     Collapses the common loader two-pass — :func:`decompressed_sha256` to
     stamp a source digest, then :func:`open_text` to parse — into a single
     decompression. The sha256 and size are computed over the *decompressed*
-    bytes, so they equal :func:`decompressed_sha256` for the same artefact;
+    bytes, so they equal :func:`decompressed_sha256` for the same artifact;
     ``text`` equals what :func:`open_text` would read, decoded with
     ``encoding`` (``newline=""`` suits ``csv``).
 
@@ -213,9 +213,9 @@ def compress_file(path: Path, *, level: int = DEFAULT_LEVEL,
        is decompressed and its sha256 compared against the original.
        Only a verified copy costs the original its place on disk; on
        any failure the original survives untouched and the temp/final
-       artefacts of this attempt are cleaned up.
+       artifacts of this attempt are cleaned up.
     3. The original's mtime is carried over, keeping "when was this
-       downloaded" visible on the artefact.
+       downloaded" visible on the artifact.
 
     An existing ``<path>.zst`` is overwritten (the rename is atomic),
     which makes re-running after an interrupted attempt idempotent.
@@ -266,14 +266,14 @@ class _Sink:
 
 
 def compress_best_effort(path: Path, log: logging.Logger) -> Path:
-    """Compress a freshly written bronze artefact in place with
+    """Compress a freshly written bronze artifact in place with
     :func:`compress_file` and return the path now on disk.
 
     A failure (disk full, the codec missing) is a warning on ``log``, and
     the plain file stays: a loader resolves either form
     (:func:`resolve_variant`), and :func:`compress_file` removes the
     original only once the compressed copy is verified, so no failure loses
-    the artefact.
+    the artifact.
     """
     path = Path(path)
     try:

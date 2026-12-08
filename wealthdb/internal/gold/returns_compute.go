@@ -237,7 +237,7 @@ func summaryRow(base ReturnRow, winFrom, winTo int64, av func(int64) (float64, b
 	// a gap between sparse snapshots can't manufacture a sub-(-100%) bucket that
 	// poisons the geometric chain — a fixed calendar bucket could, when a period
 	// boundary falls inside a snapshot gap and splits a flow from its later value
-	// realisation (see RETURNS-NOTES §"snapshot-aligned headline").
+	// realization (see RETURNS-NOTES §"snapshot-aligned headline").
 	//
 	// A sub-period that loses more than everything, while the value the chain
 	// compounds never reads below zero over it, is no return: a value that

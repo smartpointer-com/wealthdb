@@ -70,7 +70,7 @@ def _read_transactions_csv(path: Path) -> list[dict]:
     (sell | withdrawal | deposit | buy | contribution), and the rows override
     the auto-derived $0 exit (e.g. a sale plus the withdrawals it splits
     into). For a fund, `kind` is `capital_call` or `distribution`,
-    and the rows itemise what the fund reports only as a lump before Carta's
+    and the rows itemize what the fund reports only as a lump before Carta's
     coverage (_fund_cash_flows). Returns the parsed rows in file order; empty
     if absent."""
     if not path.is_file():

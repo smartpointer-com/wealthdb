@@ -183,7 +183,7 @@ def _period(lines: list[str]) -> tuple[date | None, date | None]:
     return None, None
 
 
-def _labelled_balances(lines: list[str], label: str) -> list[Decimal]:
+def _labeled_balances(lines: list[str], label: str) -> list[Decimal]:
     rx = re.compile(re.escape(label) + r"\s+" + _AMOUNT_RE, re.IGNORECASE)
     return [_dec(m.group(1)) for ln in lines if (m := rx.search(ln))]
 
@@ -326,8 +326,8 @@ def _parse_segment(lines: list[str], start: date | None,
     txns = _parse_transactions(lines, start, end)
     net = sum((t.amount for t in txns), Decimal(0))
     beginning, ending = _select_balances(
-        _labelled_balances(lines, "Beginning Balance"),
-        _labelled_balances(lines, "Ending Balance"), net)
+        _labeled_balances(lines, "Beginning Balance"),
+        _labeled_balances(lines, "Ending Balance"), net)
     return StatementSegment(beginning_balance=beginning,
                             ending_balance=ending, transactions=txns)
 
@@ -541,7 +541,7 @@ def _card_norm(line: str) -> str:
 
 
 def _card_summary_blob(lines: list[str]) -> str:
-    """The ACCOUNT SUMMARY block as one normalised line. Joining the block
+    """The ACCOUNT SUMMARY block as one normalized line. Joining the block
     rejoins the labels pdftotext split across lines around a backtick, so
     `Balance` + `` `      Transfers  $0.00 `` reads as
     `Balance Transfers $0.00` like every other render."""
@@ -556,10 +556,10 @@ def _card_summary_blob(lines: list[str]) -> str:
     return _card_norm(" ".join(lines[start:end]))
 
 
-def _card_labelled(blob: str, label: str) -> Decimal | None:
+def _card_labeled(blob: str, label: str) -> Decimal | None:
     """The figure printed against `label` in the summary blob, or None when
     the label carries no figure (the next token is not an amount)."""
-    raw = statement.labelled_amounts(blob, {label: label},
+    raw = statement.labeled_amounts(blob, {label: label},
                                      _CARD_SUMMARY_AMOUNT)[label]
     return None if raw is None else _dec(raw.replace("+", ""))
 
@@ -640,7 +640,7 @@ def parse_card_statement_text(text: str) -> ParsedCardStatement:
     start, end = _card_period(lines, blob)
     stmt = ParsedCardStatement(period_start=start, period_end=end)
     for fieldname, label in CARD_SUMMARY_LABELS.items():
-        setattr(stmt, fieldname, _card_labelled(blob, label))
+        setattr(stmt, fieldname, _card_labeled(blob, label))
     if start is not None and end is not None:
         stmt.transactions = _card_transactions(lines, start, end)
     return stmt

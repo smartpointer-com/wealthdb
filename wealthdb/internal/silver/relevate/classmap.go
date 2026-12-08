@@ -21,7 +21,7 @@ import (
 // the fact that it's an indirect listed vehicle, not directly-held
 // property), and within Alternatives a physical-bullion fund reads as
 // metal while everything else is a manager-strategy sleeve →
-// hedge_fund. An unrecognised label defaults to multi_asset: a
+// hedge_fund. An unrecognized label defaults to multi_asset: a
 // blended robo strategy sleeve is the most likely thing a new
 // Relevate label denotes, and (multi_asset, fund) is a valid pair.
 func taxonomyFor(raw, name string) (canonical.AssetClass, canonical.Vehicle) {

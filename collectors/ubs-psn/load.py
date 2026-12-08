@@ -35,7 +35,7 @@ backfill_cost_fields).
 ZAY.zip (MT950) is intentionally not loaded — see migration 0001's
 header. ZMH (MT536) and the other MT types are not loaded.
 
-Account identifiers are canonicalised at load time (migration 0002):
+Account identifiers are canonicalized at load time (migration 0002):
 cash side uses IBAN everywhere (MT940 :25: is translated via
 cash_accounts.payload.AcctId), safekeeping side uses the MT535
 :97A::SAFE// / UBS AcctId form everywhere (load_sdsa picks AcctId
@@ -624,7 +624,7 @@ def load_tdcapi(conn, snapshot_at, relationship_id, entities):
     Uniqueness within a snapshot is (AcctId, SttlmId, SttlmBkngNum);
     the last two combine into settlement_external_id.
 
-    AcctId is canonicalised to IBAN via cash_accounts.payload.AcctId
+    AcctId is canonicalized to IBAN via cash_accounts.payload.AcctId
     (same convention as MT940). If the lookup misses (SDCA not yet
     loaded for this account), the raw AcctId is stored with a warning;
     the row keeps that form, since no later load revisits it.
@@ -916,7 +916,7 @@ def load_mt940(conn, snapshot_at, relationship_id, mt_text):
         log.warning("MT940 missing :25: or :62F: — skipping")
         return (0, 0)
 
-    # Canonicalise :25: → IBAN via cash_accounts.payload.AcctId lookup.
+    # Canonicalize :25: → IBAN via cash_accounts.payload.AcctId lookup.
     # SDCA loads earlier in the same dump transaction, so within a normal
     # daily dump the lookup hits the row inserted seconds ago; cross-dump
     # lookups also work because cash_accounts is append-only.

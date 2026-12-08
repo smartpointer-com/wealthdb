@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of .github/retry.sh, which the workflows run their
+# Behavior test of .github/retry.sh, which the workflows run their
 # downloading steps under: a command that fails is run again, a few
 # times and no more, and its status is the last run's. Nothing leaves
 # the host.

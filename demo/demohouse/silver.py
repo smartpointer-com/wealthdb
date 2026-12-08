@@ -87,7 +87,7 @@ FACT_TABLES = ("positions", "position_lots", "cash_balances", "fx_rates", "rates
                "realized_lots", "capital_accounts", *REFERENCE_TABLES)
 
 # The meta keys an append run requires to match before it may extend a file.
-IDENTITY_KEYS = ("schema_version", "generator_hash", "seed", "spec_hash", "catalogue_hash", "findings")
+IDENTITY_KEYS = ("schema_version", "generator_hash", "seed", "spec_hash", "catalog_hash", "findings")
 
 
 class AppendRefused(Exception):
@@ -100,7 +100,7 @@ def identity(inputs, seed, findings):
         "generator_hash": inputs.code_hash,
         "seed": seed,
         "spec_hash": inputs.spec_hash,
-        "catalogue_hash": inputs.catalogue_hash,
+        "catalog_hash": inputs.catalog_hash,
         "findings": "1" if findings else "0",
     }
 

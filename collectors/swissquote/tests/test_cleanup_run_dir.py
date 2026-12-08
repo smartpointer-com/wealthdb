@@ -47,7 +47,7 @@ class CleanupIncompleteRunDirTests(unittest.TestCase):
 
     def test_removes_dir_with_in_progress_marker(self):
         # A walk that crashed after dropping the in-progress marker
-        # but before finalising: run.json exists but is not complete,
+        # but before finalizing: run.json exists but is not complete,
         # so it must be removed — the status guard classes any
         # non-"complete" manifest as incomplete.
         with tempfile.TemporaryDirectory() as tmp:

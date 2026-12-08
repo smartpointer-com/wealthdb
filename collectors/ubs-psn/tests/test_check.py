@@ -65,7 +65,7 @@ def test_accepted_key_returns_zero_and_closes(monkeypatch):
 
 
 @pytest.mark.parametrize("error", [
-    paramiko.AuthenticationException("not authorised"),
+    paramiko.AuthenticationException("not authorized"),
     paramiko.BadAuthenticationType("publickey refused", ["password"]),
 ])
 def test_a_rejected_key_is_dead(monkeypatch, error):

@@ -83,7 +83,7 @@ History starts on 2023-07-01 and runs to the as-of date.
 
 | Source | Accounts | What it shows |
 | --- | --- | --- |
-| `brindlecove` | checking, savings, a term deposit, a rewards card, the home loan | payroll, bills, the card cycle, ATM cash, savings sweeps, a tiered savings rate, a term deposit that rolls every year, the mortgage split into interest and amortisation |
+| `brindlecove` | checking, savings, a term deposit, a rewards card, the home loan | payroll, bills, the card cycle, ATM cash, savings sweeps, a tiered savings rate, a term deposit that rolls every year, the mortgage split into interest and amortization |
 | `quayvane` | joint brokerage, two Roth IRAs, a rollover IRA, a 529 plan | monthly buying, dividends with foreign withholding, a 2-for-1 split, a fund rename, tax-loss selling, bonds held directly, a ladder of discount notes, a money-market fund, retirement and education vehicles |
 | `tamberlow` | two 401(k) plans, a health savings account | payroll contributions that never touch household cash, HSA reimbursements, a yearly fee inside a plan, which the spending report counts and the cash flow statement does not |
 | `aubervane` | a discretionary mandate in one portfolio | four currencies, currency conversions, coupons, withholding, management fees |
@@ -190,7 +190,7 @@ source knows:
   source states.
 - A German company's dividend, as its annual meeting resolves it each
   year.
-- The terms and ratings the spec and the catalogue hold, which the
+- The terms and ratings the spec and the catalog hold, which the
   generator writes as the household takes each holding on: the loan's
   terms, two bonds' ratings, the floating note's coupon kind, the
   callable bond's call date, and each discount note's terms.
@@ -200,7 +200,7 @@ source knows:
 The config redefines the built-in benchmarks over three invented funds,
 so no real fund enters the demo. A quarter's filing of each states its
 three months' total returns, drawn from the fund's `benchmark` drift and
-volatility in the catalogue and keyed by the month alone. So a month
+volatility in the catalog and keyed by the month alone. So a month
 reads the same in any build. The months stop at the last quarter's end,
 so the newest months are missing, as they are in a real gold.
 
@@ -211,7 +211,7 @@ demo -r returns global --benchmark "Global 60/40" --period annual
 ## How it is built
 
 `demo/generate.py` reads `demo/household.json` (the household's accounts,
-amounts, schedules, dated events), `demo/catalogue/` (merchants,
+amounts, schedules, dated events), `demo/catalog/` (merchants,
 instruments, payers, the funds' holdings and sizes, and the bonds' and
 companies' terms) and the `synthetic` kind's schema file in the engine's
 source tree. It reads nothing else: no environment, no real config, no
@@ -219,14 +219,14 @@ network. The code is in `demo/demohouse/`:
 
 | Module | Does |
 | --- | --- |
-| `spec.py` | loads the spec and the catalogue, and hashes them and the generator's code |
+| `spec.py` | loads the spec and the catalog, and hashes them and the generator's code |
 | `keyed.py` | randomness keyed by (seed, stream, the draw's own keys), so adding days never changes an earlier day |
 | `market.py` | four price factors (stocks, bonds, gold, crypto), instrument prices, exchange rates |
 | `rates.py` | the US dollar yield curve, from the calendar and the seed |
 | `bonds.py` | a bond's price, yield and duration off the curve, and its coupon dates |
 | `book.py` | the ledger: every balance is the running sum of its transactions, and every holding the sum of its lots |
 | `household.py` | the day-by-day simulation |
-| `reference.py` | the funds' month-end compositions, the bond funds' and the money-market fund's figures, the securities' facts and the dividend calendars, from `catalogue/funds.json` and the instruments |
+| `reference.py` | the funds' month-end compositions, the bond funds' and the money-market fund's figures, the securities' facts and the dividend calendars, from `catalog/funds.json` and the instruments |
 | `filings.py` | the companies' reported figures, each written once it is filed |
 | `silver.py` | writes a full build, or appends the new days to an earlier one |
 | `config.py` | renders `wealthdb.cfg`, the ledger CSVs and the declarations ledger |
@@ -259,7 +259,7 @@ end of its period, and gold reads that source's rows of those days
 again, unchanged. So `make demo-roll` loads the new days and changes
 nothing older, and the result matches a fresh build at the same date in
 every report. An append refuses an earlier as-of, and it refuses when
-the generator, the spec, the catalogue, the seed or the findings switch
+the generator, the spec, the catalog, the seed or the findings switch
 differ from the ones that wrote the files. A full build is the way past
 that.
 
@@ -269,7 +269,7 @@ that.
 diagnostic surfaces:
 
 - about 2% of card purchases from merchants no provider files, so the
-  uncategorised share is non-zero;
+  uncategorized share is non-zero;
 - one transfer to a brokerage the config does not declare, so one row
   sits in `Unpaired transfers`;
 - one month missing from the multi-currency account's statements, so
@@ -288,7 +288,7 @@ A findings build is a one-off picture: it cannot be appended to.
   engine image in a scratch root under the cache dir. It also builds
   and loads the whole history to today, because the income projection
   starts from today's holdings. That case takes the longest. What it
-  expects follows the catalogue's maturities on the day it runs.
+  expects follows the catalog's maturities on the day it runs.
 - `demo/check_dashboards.py` runs every card of every dashboard of a
   running demo Metabase through its API. It covers each time window,
   each source, every currency the Currency picker offers, and the

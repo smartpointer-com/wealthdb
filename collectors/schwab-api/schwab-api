@@ -86,7 +86,7 @@ case "$cmd" in
         # so `from collectorkit import prune` resolves with no PYTHONPATH
         # hack). `recompress` is the manual sweep converting plain-JSON
         # dumps to the .json.zst form download writes. `prune` walks the
-        # bronze tree plus the trace cache the containerised `login`
+        # bronze tree plus the trace cache the containerized `login`
         # writes. Both halves take DEBUG_DIR from collector_default_paths,
         # so they name one dir. The default dir flags come first so an
         # explicit flag in the forwarded args overrides them (argparse

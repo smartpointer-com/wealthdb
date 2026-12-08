@@ -512,7 +512,7 @@ def test_a_statement_without_attribution_is_not_indexed(tmp_path):
     assert stmt == 0
 
 
-def test_a_corrupt_artefact_costs_its_facet_not_the_dump(tmp_path):
+def test_a_corrupt_artifact_costs_its_facet_not_the_dump(tmp_path):
     conn = _silver()
     dump = _write_bronze(
         tmp_path / "20260101T000000Z",
@@ -705,7 +705,7 @@ def test_the_whole_dump_loads_with_the_real_shapes(tmp_path):
     ).fetchone() == (pytest.approx(-40.0), 1)
 
 
-def test_a_relabelled_merchant_keeps_the_same_id():
+def test_a_relabeled_merchant_keeps_the_same_id():
     # UBS re-labels a merchant between fetches. With the text inside the
     # identity that minted a second id, and since nothing deletes a card
     # row, the purchase stood in the ledger twice and gold counted the

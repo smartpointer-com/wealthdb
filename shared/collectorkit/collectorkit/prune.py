@@ -9,25 +9,25 @@ place, and guarantees the semantics are byte-identical everywhere.
 Two categories are removed, across every timestamped run dir under the
 bronze root:
 
-* **debug artefacts inside a complete dump** — the ``debug_subdirs``
+* **debug artifacts inside a complete dump** — the ``debug_subdirs``
   the collector nominates (e.g. ``screenshots/``, a Playwright
   ``trace.zip``), plus any ``debug_globs`` *files* matched deeper in the
   tree (e.g. a legacy per-account HTML capture stranded inside a
   load-input dir). These are diagnostics a run writes for
   troubleshooting; ``load`` never reads them. Deleting them leaves
   silver byte-identical. Collectors that write no bronze-resident debug
-  artefact pass an empty ``debug_subdirs``/``debug_globs`` — then only
+  artifact pass an empty ``debug_subdirs``/``debug_globs`` — then only
   the second category applies.
 
 * **whole run dirs that are not complete dumps** — a crashed or
   interrupted download, or a ``--dry-run`` shell. ``load`` would
-  otherwise keep re-ingesting whatever partial artefacts such a dir
+  otherwise keep re-ingesting whatever partial artifacts such a dir
   holds; after pruning one, the next ``load --force`` rebuild reflects
   the removal.
 
 A third category lives OUTSIDE the bronze tree: the **host-side debug
 cache** (``--debug-dir``) — the dir a collector's ``--screenshot-dir`` /
-``--trace`` writes to, mounted at ``/debug`` for the containerised
+``--trace`` writes to, mounted at ``/debug`` for the containerized
 collectors and defaulting to ``~/.cache/wealthdb/debug/<name>`` on the
 host (under ``$XDG_CACHE_HOME`` when set).
 Nothing else reclaims it, so it grows for the life of the checkout;
@@ -70,13 +70,13 @@ The safety envelope is non-negotiable and identical for every collector:
   run-dir slug at the start but only writes a terminal manifest at the
   end, so slug age alone would misjudge a long backfill as abandoned.
   The guard instead keys on the newest mtime anywhere in the dir, which
-  an active walk keeps fresh as it writes each artefact; a whole-dir
+  an active walk keeps fresh as it writes each artifact; a whole-dir
   deletion additionally rechecks completeness + quiescence immediately
   before the ``rmtree``.
 
 Completeness is per-collector (each records it differently — a ``status``
 field, a ``dry_run`` flag, an ``errors`` list, the mere presence of a
-terminal artefact), so the collector supplies an ``is_complete`` predicate
+terminal artifact), so the collector supplies an ``is_complete`` predicate
 via :class:`PruneConfig`. :func:`status_classification` implements the
 normalized ``status``-field convention with a per-collector legacy
 fallback, which most predicates delegate to.
@@ -112,12 +112,12 @@ class PruneConfig:
     """Per-collector prune configuration.
 
     ``debug_subdirs`` — names of *top-level* entries inside a run dir that
-    are debug artefacts (dirs or files), deleted from *complete* dumps.
+    are debug artifacts (dirs or files), deleted from *complete* dumps.
     Must never include a ``load`` input. Empty for collectors that write no
-    bronze-resident debug artefact.
+    bronze-resident debug artifact.
 
-    ``debug_globs`` — run-dir-relative glob patterns matching debug-artefact
-    *files* to delete from *complete* dumps, for artefacts that live deeper
+    ``debug_globs`` — run-dir-relative glob patterns matching debug-artifact
+    *files* to delete from *complete* dumps, for artifacts that live deeper
     than the top level a ``debug_subdirs`` name can address (e.g.
     ``transactions/*/page-*.html`` — a legacy per-account capture stranded
     inside a load-input dir). Only regular files are ever matched (a whole
@@ -135,7 +135,7 @@ class PruneConfig:
     ``manifest_name`` — the manifest filename to read and hand to the
     predicate (default ``run.json``). ``None`` for a collector with no
     manifest file, in which case ``meta`` is always ``None`` and the
-    predicate keys purely on artefacts present in the run dir.
+    predicate keys purely on artifacts present in the run dir.
     """
 
     debug_subdirs: tuple[str, ...] = ()
@@ -222,7 +222,7 @@ def _quiescent_age_s(run_dir: Path, newest_mtime: float,
     """Seconds since the run dir was last touched — the max of its slug
     timestamp, its own mtime, and the newest mtime under it. ``None`` if
     the slug is calendar-invalid (the caller then skips rather than
-    guesses). An in-flight walk keeps this near zero (it writes artefacts
+    guesses). An in-flight walk keeps this near zero (it writes artifacts
     continuously); an abandoned dump ages past the guard.
     """
     try:
@@ -308,7 +308,7 @@ def plan_prune(bronze_dir: Path, config: PruneConfig, min_age_s: float,
     """Build the deletion plan.
 
     Returns ``(targets, skipped)``. Each target is a dict with ``path``,
-    ``kind`` (``'debug-artefacts'`` | ``'non-complete dump'``),
+    ``kind`` (``'debug-artifacts'`` | ``'non-complete dump'``),
     ``reason``, ``files``, ``bytes``. ``skipped`` lists run dirs
     deliberately left alone (in-flight by the age guard, unreadable
     manifest, unparseable slug, or a foreign symlink), each with a
@@ -335,7 +335,7 @@ def plan_prune(bronze_dir: Path, config: PruneConfig, min_age_s: float,
                 if entry.exists() and not entry.is_symlink():
                     files, size, _ = entry_stats(entry)
                     targets.append({
-                        "path": entry, "kind": "debug-artefacts",
+                        "path": entry, "kind": "debug-artifacts",
                         "reason": reason, "files": files, "bytes": size,
                     })
             # Deeper-nested debug FILES a top-level debug_subdirs name
@@ -347,7 +347,7 @@ def plan_prune(bronze_dir: Path, config: PruneConfig, min_age_s: float,
                             and _no_symlinked_dir_between(run_dir, f)):
                         files, size, _ = entry_stats(f)
                         targets.append({
-                            "path": f, "kind": "debug-artefacts",
+                            "path": f, "kind": "debug-artifacts",
                             "reason": reason, "files": files, "bytes": size,
                         })
             continue
@@ -439,12 +439,12 @@ def validate_target(path: Path, bronze_dir: Path, config: PruneConfig) -> None:
 def _recheck_target(target: dict, config: PruneConfig, min_age_s: float,
                     now: float | None = None) -> bool:
     """Re-verify a whole-dir deletion immediately before ``rmtree``, to
-    close the window between planning and deletion. Debug-artefact removals
+    close the window between planning and deletion. Debug-artifact removals
     are always safe (never load inputs) and pass through. A non-complete
     dump is deleted only if it is STILL non-complete and STILL quiescent;
-    if a walk finalised it or resumed writing since planning, skip it.
+    if a walk finalized it or resumed writing since planning, skip it.
 
-    Debug artefacts — both ``debug_subdirs`` entries and ``debug_globs``
+    Debug artifacts — both ``debug_subdirs`` entries and ``debug_globs``
     files — are never load inputs (``validate_target`` re-checks the glob
     just before the unlink), so they pass through unconditionally.
     """
@@ -462,7 +462,7 @@ def _recheck_target(target: dict, config: PruneConfig, min_age_s: float,
 
 def _remove(path: Path) -> None:
     """Delete a validated target: a dir tree via ``rmtree``, a file via
-    ``unlink`` (a debug artefact may be a single file, e.g. a trace zip)."""
+    ``unlink`` (a debug artifact may be a single file, e.g. a trace zip)."""
     if path.is_dir() and not path.is_symlink():
         shutil.rmtree(path)
     else:
@@ -533,7 +533,7 @@ def _check_debug_dir_disjoint(bronze_dir: Path, debug_dir: Path | None) -> None:
     inputs. Nothing legitimate lands debug output inside bronze (the
     external diagnostics this reclaims write outside it by construction), so
     an overlap is a mistyped flag, and the engine's never-delete-a-load-input
-    invariant is worth more than honouring it."""
+    invariant is worth more than honoring it."""
     if debug_dir is None:
         return
     d = debug_dir.resolve()

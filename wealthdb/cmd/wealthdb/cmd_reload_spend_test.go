@@ -9,7 +9,7 @@ import (
 
 // seedMerchantStore writes one merchant verdict and one per-source
 // enrichment row straight into the gold file, standing in for what an
-// LLM categorisation pass would have left behind.
+// LLM categorization pass would have left behind.
 func seedMerchantStore(t *testing.T, goldPath string) {
 	t.Helper()
 	execGold(t, goldPath, `
@@ -259,7 +259,7 @@ func TestReloadFreshMigratesTheOutgoingFile(t *testing.T) {
 	execGold(t, goldPath, `
         INSERT INTO income_payer_categories (payer_signature, payer_name, income_detailed,
                                              signature_version, assigned_at, model_name) VALUES
-            ('sig-payroll', 'Blue Harbour Payroll', 'INCOME_SALARY', 1, 100, 'test-model');
+            ('sig-payroll', 'Blue Harbor Payroll', 'INCOME_SALARY', 1, 100, 'test-model');
         INSERT INTO symbol_resolutions (silver_source_id, lookup_kind, lookup_value,
                                         symbol, resolved_at, model_name) VALUES
             ('schwab-test', 'name', 'Example Growth Fund', 'EXGF', 100, 'test-model');`)

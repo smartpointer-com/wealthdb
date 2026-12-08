@@ -2,7 +2,7 @@
 
 Builds a synthetic Firefox cookies.sqlite (moz_cookies) and checks the
 extraction's tricky bits: host filtering, the millisecond→second expiry
-normalisation, session-cookie sentinel, sameSite mapping, and the
+normalization, session-cookie sentinel, sameSite mapping, and the
 owner-only write of the jar.
 """
 from __future__ import annotations
@@ -51,7 +51,7 @@ def test_extract(tmp_path):
     # only angellist hosts; example.com dropped
     assert set(by) == {"_angellist_v2", "last-login-brand", "session_only"}
 
-    # millisecond expiry normalised to seconds
+    # millisecond expiry normalized to seconds
     assert by["_angellist_v2"]["expires"] == 1783326718
     assert by["last-login-brand"]["expires"] == 1815466977
     # session cookie (expiry 0) -> -1 sentinel
@@ -81,7 +81,7 @@ def test_no_match(tmp_path):
 
 def _db_with(path, name, expiry_ms):
     """A cookies.sqlite holding a single angellist cookie (Firefox stores
-    expiry in milliseconds; extract() normalises)."""
+    expiry in milliseconds; extract() normalizes)."""
     c = sqlite3.connect(path)
     c.execute(
         "CREATE TABLE moz_cookies (id INTEGER PRIMARY KEY, host TEXT, name TEXT, "

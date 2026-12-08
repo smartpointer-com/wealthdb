@@ -30,7 +30,7 @@ import (
 // JOURNAL splits on the description too: Schwab books withholding,
 // depositary fees and cash in lieu as journals (journalShapes).
 //
-// Unrecognised types fall through to TxKindOther; the raw type is
+// Unrecognized types fall through to TxKindOther; the raw type is
 // preserved in the transaction's payload.
 //
 // See docs/adapters/schwab.md §5.

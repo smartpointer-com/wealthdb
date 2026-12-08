@@ -69,7 +69,7 @@ type Collector struct {
 	// Name is the collector's directory under collectors/, the word
 	// after `wealthdb collect`.
 	Name string
-	// Display is the name a person recognises: the bank's, and the
+	// Display is the name a person recognizes: the bank's, and the
 	// channel where a bank has two.
 	Display string
 	// Group is where the setup lists it.
@@ -119,9 +119,9 @@ type Collector struct {
 // StartArgs is the collector's Start, or `login` where it states none.
 func (c Collector) StartArgs() string { return cmp.Or(c.Start, "login") }
 
-// Catalogue is every registered kind's collectors, by group and then by
+// Catalog is every registered kind's collectors, by group and then by
 // display name.
-func Catalogue() []Collector {
+func Catalog() []Collector {
 	registryMu.RLock()
 	defer registryMu.RUnlock()
 	var out []Collector
@@ -134,9 +134,9 @@ func Catalogue() []Collector {
 	return out
 }
 
-// CollectorNamed is the catalogue's collector of that name.
+// CollectorNamed is the catalog's collector of that name.
 func CollectorNamed(name string) (Collector, bool) {
-	for _, c := range Catalogue() {
+	for _, c := range Catalog() {
 		if c.Name == name {
 			return c, true
 		}
@@ -150,7 +150,7 @@ func CollectorNamed(name string) (Collector, bool) {
 // whose file the name of p is.
 func CollectorOf(kind, subKind, p string) (Collector, bool) {
 	var found []Collector
-	for _, c := range Catalogue() {
+	for _, c := range Catalog() {
 		if c.Kind != kind || subKind != "" && c.Subsource != subKind {
 			continue
 		}

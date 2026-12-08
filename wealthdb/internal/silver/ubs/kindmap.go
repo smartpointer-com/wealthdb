@@ -163,7 +163,7 @@ func isOwnChargeCode(txnType, creditDebit string) bool {
 // witness that separates a transaction tax from a custody price, and
 // its prefix matching is case-insensitive over the first run of
 // letters. Conservative by design — only known prefixes are
-// recognised, so no semantics are invented from ambiguous text.
+// recognized, so no semantics are invented from ambiguous text.
 //
 // The :61: TYPE CODE is the floor beneath it (txnTypeKind), for the
 // entries the bank wrote no narrative for at all.

@@ -16,7 +16,7 @@ are machine-readable twins of the same data. The **XML** is preferred
 and a `TAXYEAR` element), with the CSV as the fallback. The PDF's 1099-B
 pages are not read; its Year-End Summary half is (``realized_reports``).
 
-Output: one normalised row dict per 1099-B lot, shaped for the silver
+Output: one normalized row dict per 1099-B lot, shaped for the silver
 `transactions` loader (`source='form_1099b'`). See `_lot_row` for the
 field contract.
 """
@@ -83,7 +83,7 @@ def _iso_from_mdy(s: str | None) -> str | None:
 
 
 def _norm_term(s: str | None) -> str | None:
-    """Normalise the holding-period label to 'LONG' / 'SHORT'.
+    """Normalize the holding-period label to 'LONG' / 'SHORT'.
 
     XML `LONGSHORT` is already 'LONG'/'SHORT'; CSV box 2 renders
     'Long Term' / 'Short Term'. Anything else passes through
@@ -111,7 +111,7 @@ def _split_qty_name(desc: str) -> tuple[float | None, str]:
 
 
 # ============================================================
-# Lot → normalised silver row
+# Lot → normalized silver row
 # ============================================================
 
 def _lot_row(*, security_name: str, sale_description: str | None,
@@ -121,7 +121,7 @@ def _lot_row(*, security_name: str, sale_description: str | None,
              term: str | None, wash_sale: float | None,
              accrued: float | None, form_8949_code: str | None,
              tax_year: int | None, source_format: str) -> dict:
-    """Build the normalised row dict the silver loader consumes for
+    """Build the normalized row dict the silver loader consumes for
     `source='form_1099b'`.
 
     The promoted `cost_basis` is set to None when the basis is a

@@ -281,7 +281,7 @@ stays 0.
 ## Run status and pruning
 
 The fleet rules are in
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 The swissquote specifics:
 
 - `load` skips a run dir with no `run.json`, or one whose `status` is
@@ -312,7 +312,7 @@ The swissquote specifics:
   skipping it.
 - **XLS trailing blank cell.** The XLS export sometimes emits a trailing
   blank header cell and sometimes not. The header checks ignore trailing
-  blank cells but still fail on any change to a labelled column.
+  blank cells but still fail on any change to a labeled column.
 - **Several accounts per login.** The schema and code support them. No
   test fixture covers more than one account.
 

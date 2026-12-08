@@ -1,7 +1,7 @@
 #!/bin/bash
 # Host-side wrapper around `docker run` for the equityzen container.
 # Mounts ~/.secrets/ (RW; persistent Camoufox profile + env file), the
-# bronze tree (RW), and a /debug dir for explore-phase artefacts.
+# bronze tree (RW), and a /debug dir for explore-phase artifacts.
 # Single-writer: the investor session cookie + 2FA prompts can't
 # tolerate concurrent invocations.
 #
@@ -57,7 +57,7 @@ Subcommands:
                       stage + getMyInvestmentDetails per offering). Writes
                       a UTC-timestamped subdir + run.json manifest under the
                       data dir ($HOST_DATA). --dry-run is a read-only smoke
-                      test (writes nothing); document blobs + tax-centre
+                      test (writes nothing); document blobs + tax-center
                       metadata are recorded by default, --no-documents skips them.
   load [args...]      Ingest bronze snapshots into the SQLite silver:
                       offerings, positions, cash_flows, tax_documents,

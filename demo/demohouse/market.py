@@ -88,7 +88,7 @@ class Market:
                 continue
             listed = inst.get("listed")
             if listed and day <= dates.parse(listed):
-                continue  # not trading yet; it lists at its catalogue price
+                continue  # not trading yet; it lists at its catalog price
             r = self._instrument_return(iid, inst, model, day)
             if r is None:
                 continue

@@ -219,7 +219,7 @@ Do not report:
 
 - the institutions the collectors name, their public URLs, endpoints,
   form fields, UI labels, error texts and document types;
-- behaviour any customer of a provider sees: session lifetime, MFA
+- behavior any customer of a provider sees: session lifetime, MFA
   factor types, the bot-protection vendor, export formats, pagination;
 - account kinds as taxonomy (checking, savings, brokerage, IRA, 3a);
 - widely held example tickers and indices, currency and country codes,
@@ -240,7 +240,7 @@ Hard cases:
   an impossible year, such as 2098.
 - "Out of scope" passes as a capability ("cards are out of scope") and
   fails as an observation ("the login has no card").
-- A provider's documented behaviour is public. The author's span of
+- A provider's documented behavior is public. The author's span of
   history, accounts and run dates are not.
 
 ## 5. Fixtures

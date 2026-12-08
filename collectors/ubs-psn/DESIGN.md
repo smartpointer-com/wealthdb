@@ -44,11 +44,11 @@ in `AcctTpDesc`, are German `Vorsorge` / `Säule` / `Freizügigkeit`,
 English `pension` / `pillar` / `vested`, French `prévoyance` /
 `pilier`.
 
-## 2. Account identifier canonicalisation
+## 2. Account identifier canonicalization
 
 Documented in detail in [README.md](README.md) ("Identifier
-canonicalisation") and the header of
-[migrations/0002](migrations/0002_canonicalise_ids_and_promote_portfolio_columns.sql).
+canonicalization") and the header of
+[migrations/0002](migrations/0002_canonicalize_ids_and_promote_portfolio_columns.sql).
 Short form for adapter authors:
 
 - `account_external_id` on `cash_accounts`, `cash_balances`, and on
@@ -110,14 +110,14 @@ does not try to surface it:
   `TDPOPF` between monthly emissions). Silver does not insert empty
   rows.
 - **Computed / derived columns.** No FX-converted values, no
-  realised-PnL, no settled flags. Those live in the gold layer. The
+  realized-PnL, no settled flags. Those live in the gold layer. The
   cost columns of §8 are figures the source states, not derived ones.
 
 ## 6. Reload contract
 
 Silver is intended to be entirely rebuildable from bronze. Whenever
 the loader's interpretation of bronze changes (a new MT type added, a
-canonicalisation rule changed, a `snapshot_at` derivation changed),
+canonicalization rule changed, a `snapshot_at` derivation changed),
 the operationally-correct response is:
 
 1. Add a migration if the schema changes.
@@ -151,7 +151,7 @@ consistent path.
 │   │                                 a --recover run lands
 │   │                                 <ORDERTYPE>_<YYYYMMDD>.zip instead
 │   ├── HAC.zip / PTK.zip             EBICS admin zips (raw bronze; not
-│   │                                 load inputs, but never debug artefacts)
+│   │                                 load inputs, but never debug artifacts)
 │   └── screenshots/                  legacy --debug capture of the SFTP
 │                                     listing; never a load input
 ├── 20260525T120000Z/

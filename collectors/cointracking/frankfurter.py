@@ -78,7 +78,7 @@ class FrankfurterClient:
         calendar day in the range carries a rate."""
         fiat_u = fiat.upper()
         if fiat_u == "USD":
-            # Trivial: 1 USD = 1 USD. Synthesise the full day range.
+            # Trivial: 1 USD = 1 USD. Synthesize the full day range.
             return [
                 (from_date + timedelta(days=i), 1.0)
                 for i in range((to_date - from_date).days + 1)

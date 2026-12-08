@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test for the `login` traps of the wrappers whose `login` folds
+# Behavior test for the `login` traps of the wrappers whose `login` folds
 # into `download`: amex, chase, erstebank_at, fidelity-web, raiffeisen_at,
 # schwab-web and trumpaccount. A bare `login` is a host-side no-op that
 # never starts a container. amex, chase, erstebank_at, raiffeisen_at and

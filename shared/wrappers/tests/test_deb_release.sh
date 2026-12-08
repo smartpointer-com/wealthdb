@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of shared/deb/release-deb.sh and ci-sums.py, in a small
+# Behavior test of shared/deb/release-deb.sh and ci-sums.py, in a small
 # git tree with a tag, a stand-in build.sh and a loopback stand-in for
 # GitHub's API:
 #   - the release check's sums come from the newest passed deb job that

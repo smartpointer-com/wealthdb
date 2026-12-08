@@ -25,7 +25,7 @@ var lotActions = map[canonical.TxAction]lots.Classified{
 	canonical.TxActionFee:             {Action: lots.Exchange, Disposal: lots.DisposeFee},
 	canonical.TxActionLost:            {Action: lots.Gone, Disposal: lots.DisposeLost},
 	canonical.TxActionGift:            {Action: lots.Gone, Disposal: lots.DisposeGift},
-	canonical.TxActionReorganisation:  {Action: lots.Corporate, Rule: lots.CorpReorg},
+	canonical.TxActionReorganization:  {Action: lots.Corporate, Rule: lots.CorpReorg},
 	canonical.TxActionReturnOfCapital: {Action: lots.Corporate, Rule: lots.CorpReturnOfCapital},
 	canonical.TxActionCashInLieu:      {Action: lots.Corporate, Rule: lots.CorpCashInLieu},
 	canonical.TxActionExpiry:          {Action: lots.Corporate, Rule: lots.CorpExpiry},

@@ -1,7 +1,7 @@
 """Tests for `download.py --debug`, the bronze-resident HTTP trace.
 
 The transport is stubbed — these assert what the trace records, not FRED's
-behaviour. Two properties carry the weight:
+behavior. Two properties carry the weight:
 
   * the api_key NEVER reaches the trace file. It travels in FRED's query
     string (AGENTS.md §2), and repo AGENTS.md §3 forbids persisting a

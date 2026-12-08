@@ -162,7 +162,7 @@ SELECT instrument_external_id, COALESCE(isin, ''),
 			// VIAC's instrument_external_id is the ISIN; expose
 			// it as the Symbol too so resolve-symbols / the
 			// instruments display column have something
-			// recognisable.
+			// recognizable.
 			change.Symbol = &isin
 		}
 		if name != "" {

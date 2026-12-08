@@ -344,7 +344,7 @@ func TestColumnLookup(t *testing.T) {
 		t.Errorf("start_val (CHF): %v, note %q", err, note)
 	}
 	l = columnLookup{cols: accounts.columns, currency: "USD"}
-	if _, _, err := l.resolve("colour", false); err == nil || !strings.Contains(err.Error(), "available: silver_source") {
+	if _, _, err := l.resolve("color", false); err == nil || !strings.Contains(err.Error(), "available: silver_source") {
 		t.Errorf("unknown column: err = %v, want the available list", err)
 	}
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of bin/wealthdb-refresh under a stub launcher that
+# Behavior test of bin/wealthdb-refresh under a stub launcher that
 # records every call and answers as each case asks:
 #   - each collector's declaration decides its run: one with no download
 #     is only loaded; one whose download signs in is never checked, and

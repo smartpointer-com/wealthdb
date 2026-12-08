@@ -196,7 +196,7 @@ def test_demo_sms_branch_runs_end_to_end(monkeypatch, capsys):
 
 
 def test_demo_push_branch_runs_end_to_end(monkeypatch, capsys):
-    # Factor 1 (approve in the app), then the "press Enter" acknowledgement —
+    # Factor 1 (approve in the app), then the "press Enter" acknowledgment —
     # no phone is picked and no code is read on this branch.
     _scripted_input(monkeypatch, "1", "")
     assert ad.main(["--demo"]) == 0

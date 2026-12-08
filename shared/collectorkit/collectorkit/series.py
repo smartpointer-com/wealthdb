@@ -165,7 +165,7 @@ def loader_spec(name: str, schema: Path,
     The run.json is required: one that cannot be parsed ends the load. A
     run the frame does not list (no run.json yet, or a status other than
     complete) gets no dump_runs row, so a later load picks it up once its
-    walk finalises."""
+    walk finalizes."""
     return loader.LoaderSpec(
         name=name, schema=schema, load_run=load_run,
         parser=lambda: _parser(description), counts=counts,

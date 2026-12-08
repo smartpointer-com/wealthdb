@@ -196,7 +196,7 @@ def test_in_progress_dump_not_loaded_then_loads_on_completion(tmp_path):
     assert _load(db, bronze) == 0
     assert _rows(db) == []
 
-    # The walk finalises; the same run loads on the next (non-force) pass
+    # The walk finalizes; the same run loads on the next (non-force) pass
     # because it was never marked loaded.
     manifest["status"] = "complete"
     (run / "run.json").write_text(json.dumps(manifest), encoding="utf-8")

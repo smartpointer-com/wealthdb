@@ -119,7 +119,7 @@ silver, distinct from the customer-facing portfolios.
 
 Web shows the IBAN with spaces (`CHKK BBBB RRRR AAAA AAAA C`,
 e.g. UBS Switzerland uses `BBBB = 0023`).
-The web loader normalises it to `account_external_id`
+The web loader normalizes it to `account_external_id`
 (`iban_canonical` in [landmarks.py](landmarks.py)):
 
 - It strips the whitespace and upper-cases the letters.
@@ -249,7 +249,7 @@ silver-side facts that make a clean date-splice possible:
   and only a group no row holds yet picks, where the largest movement
   takes it — the advice pass is keyed by the bare number, and an advice
   names the payment rather than the fee beside it. The holder is
-  recognised by its movement even when the bank has since restated the
+  recognized by its movement even when the bank has since restated the
   security's name on it: the one member matching the holder's dates,
   amounts and kind in everything but Description1 keeps the number and
   takes the new name, rather than landing again beside itself. The suffix is
@@ -282,7 +282,7 @@ sub-account has none — and the MT940 feed reaches back only as far as
 its own go-live. For a transfer into such an account in the years
 between, silver holds the debit leg and nothing receiving it: capital
 leaving a payment account and arriving nowhere, so a consumer that
-pairs legs to recognise an internal move sees money leave the
+pairs legs to recognize an internal move sees money leave the
 household that never left.
 
 UBS does record that leg, in a document. It issues a Credit Advice to
@@ -438,7 +438,7 @@ Four properties make that safe:
   note some year-end statements print a day or two earlier. A PDF whose
   body does not carry all three
   anchors is named in a warning and left out of `documents` entirely,
-  rather than catalogued under no type where it would look ingested and
+  rather than cataloged under no type where it would look ingested and
   never be parsed.
 - **Its identity is its content.** `doc_token` is `supplied:<sha256>`,
   so re-running collides on the primary key and changes nothing.
@@ -590,8 +590,8 @@ position.)
 The securities walker anchors on each `Valor … - ISIN …` line and
 reads the headline row just above it. It looks no further back than
 the previous holding's own `Valor` line, so a holding whose headline
-does not match is left out rather than given its neighbour's. The
-headline comes in three flavours:
+does not match is left out rather than given its neighbor's. The
+headline comes in three flavors:
 
 1. **Listed securities** — the `cost-price / market-price /
    market-gain%` triple. A one-letter price qualifier UBS sometimes
@@ -758,7 +758,7 @@ printed.
   carries no book cost for such units, so the calls are the record of
   what was paid in. `amount` is the called amount. `settlement_amount`
   is the breakdown's investor total: the called amount plus anything
-  charged on top of it, such as equalisation interest on a late
+  charged on top of it, such as equalization interest on a late
   closing.
 - **The notice is the fund administrator's prose.** It has no fixed
   layout, so each figure is read from the sentence that states it
@@ -975,7 +975,7 @@ How it is read:
   prints. One has a sector column and a residual value column. One has
   a strategy column and a current NAV, which is the residual value. One
   has a stage column, and its residual value is the total value less
-  the realised value.
+  the realized value.
 - **A line is a name, labels and figures.** The figures stand at the
   line's end. The last geography on the line is its region, since a
   fund's own name may hold a region word too. A name that wraps onto
@@ -1053,10 +1053,10 @@ exposure record and a composition for the fund
   walk. It is not cached, so the next walk parses it again.
 - **Run status + pruning.** The `run.json` status lifecycle and the
   `prune` safety envelope are fleet-wide
-  ([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze)).
+  ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)).
   What is specific to ubs-web:
   - `--dry-run` writes nothing to bronze, not even a `run.json`.
-  - `--only PASS` finalises its dump as `"status": "partial"` with a
+  - `--only PASS` finalizes its dump as `"status": "partial"` with a
     `partial_pass` key. A `partial` dump is a load input, so `load`
     reads it and `prune` keeps it.
   - `load` reads `complete`, `partial` and statusless (legacy) dumps.
@@ -1145,10 +1145,10 @@ one of several single-valued fields UBS wraps. Bound straight into a TEXT
 column it raises and takes the whole dump's load down with it.
 
 **A `RESERVED` row is not yet a transaction.** The ledger returns
-pending authorisations beside booked ones, and they carry none of
+pending authorizations beside booked ones, and they carry none of
 `_id`, `transactionNr`, `valueDate`, `postingAmount` or
 `settledInInvoice` — nothing that could key them, and nothing that
-would let a re-fetch recognise the same authorisation twice. They are
+would let a re-fetch recognize the same authorization twice. They are
 unposted activity that changes shape when it posts, so they belong in a
 balance rather than in a ledger, which is the same place the chase
 adapter puts a card's pending charges.
@@ -1247,7 +1247,7 @@ session.
 - transactions toolbar: `button[data-testid="download-csv-button"]`,
   `button[data-testid="download-pdf-button"]` (cards render **both**;
   the `title="CSV"` handle the cash surface uses is not the one to key
-  on here), and comboboxes labelled `Filter by period`, `Filter by
+  on here), and comboboxes labeled `Filter by period`, `Filter by
   amount`, `Filter by category`, `Filter by transaction status`.
 - ledger rows: `article[data-name="panel-reserved"]` and the sibling
   `div[data-name="splitter-reserved"]` / `splitter-booked` /

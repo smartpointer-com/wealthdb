@@ -548,7 +548,7 @@ func TestEraTextFoldKeepsASingleEraRowUnchanged(t *testing.T) {
 // expiry. The memo is defined as what the payer typed — it is shown as
 // such and a config rule may key on it — so the reference must not land
 // there. Everything else about the row is unchanged: the booking type is
-// still what follows the separator, so it categorises as before.
+// still what follows the separator, so it categorizes as before.
 //
 // Every value here is invented.
 func TestCardReferenceIsNotAMemo(t *testing.T) {
@@ -564,7 +564,7 @@ func TestCardReferenceIsNotAMemo(t *testing.T) {
 			"UBS Bancomat Withdrawal"},
 
 		// A payer's message still travels, including one that opens
-		// with digits — the reference is recognised by its whole
+		// with digits — the reference is recognized by its whole
 		// shape, not by starting with a number.
 		{"a typed message", "THANKS; e-banking payment order",
 			"THANKS", "e-banking payment order"},
@@ -590,7 +590,7 @@ func TestCardReferenceIsNotAMemo(t *testing.T) {
 	}
 }
 
-// TestCardReferenceDropDoesNotMoveTheProviderCategory: the categorisation
+// TestCardReferenceDropDoesNotMoveTheProviderCategory: the categorization
 // of these rows must be untouched by the memo change — the booking type
 // is what the provider tier reads, and it still is.
 func TestCardReferenceDropDoesNotMoveTheProviderCategory(t *testing.T) {
@@ -626,7 +626,7 @@ func TestBookingTypeIsNotPromotedAsThePayee(t *testing.T) {
 		{"a fee booking names no payee", "Third-Party Charges", ""},
 		{"nor does any other booking type", "Dividend", ""},
 		{"a booking type spelled as the statement prints it", "DIVIDEND", ""},
-		{"a real payee is still promoted", "Blue Harbour Cafe", "Blue Harbour Cafe"},
+		{"a real payee is still promoted", "Blue Harbor Cafe", "Blue Harbor Cafe"},
 		{"a payee whose name merely contains one is still a payee",
 			"Dividend Coffee Roasters", "Dividend Coffee Roasters"},
 		{"an absent counterparty stays absent", "", ""},
@@ -648,8 +648,8 @@ func TestBookingTypeIsNotPromotedAsThePayee(t *testing.T) {
 func TestRefusedBookingTypeLetsTheNarrativeNameTheMerchant(t *testing.T) {
 	text, _, _ := projectWebTxText("Third-Party Charges", "", webTxPayload{}, false)
 	got := spending.Normalize(text.counterparty,
-		"Z44?Blue Harbour Cafe;Hafenstrasse 1;CH 8000 Zurich;INVOICE 4471")
-	if got != "BLUE HARBOUR CAFE" {
+		"Z44?Blue Harbor Cafe;Hafenstrasse 1;CH 8000 Zurich;INVOICE 4471")
+	if got != "BLUE HARBOR CAFE" {
 		t.Errorf("signature = %q, want the payee from the narrative", got)
 	}
 }

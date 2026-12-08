@@ -136,7 +136,7 @@ def _is_trailing_col_token(s: str) -> bool:
 _POSITION_FOOTNOTE_RE = re.compile(r"[A-Za-z](?:,[A-Za-z]){0,4}")
 # A footnote marker glued (no whitespace) to the FRONT of a numeric
 # column token — pypdfium2 emits this when the marked column is a
-# parenthesised negative, e.g. "t(1,200.00)" (third-party-edited
+# parenthesized negative, e.g. "t(1,200.00)" (third-party-edited
 # unrealized loss) — or of an N/A placeholder ("iN/A"). Group 1 =
 # marker letters, group 2 = the column.
 _POSITION_FOOTNOTE_GLUED_RE = re.compile(
@@ -158,7 +158,7 @@ def _peel_position_columns(
     """Right-to-left, collect a holding row's trailing numeric /
     placeholder column tokens, transparently stepping over inline
     Endnote-marker letters (both whitespace-separated, "… 9,000.00 e
-    45,000.00 …", and glued to a parenthesised negative, "… t(1,200.00)
+    45,000.00 …", and glued to a parenthesized negative, "… t(1,200.00)
     …").
 
     Returns `(columns, consumed, footnotes)`: `columns` left-to-right in

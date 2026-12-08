@@ -11,7 +11,7 @@ import (
 // persistCategorizations upserts the verdicts into the family's global
 // verdict store and returns the table's row count afterwards. The store is
 // keyed by signature alone, so a re-run with a better model simply
-// overwrites; signature_version stamps the normalisation that produced
+// overwrites; signature_version stamps the normalization that produced
 // the key, which is what lets a later bump carry the verdict forward.
 func persistCategorizations(ctx context.Context, db *sql.DB, fam categorizeFamily, rows []categorization, assignedAt int64, modelName string) (int, error) {
 	tx, err := db.BeginTx(ctx, nil)

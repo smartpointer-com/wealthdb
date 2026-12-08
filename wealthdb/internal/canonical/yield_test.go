@@ -106,7 +106,7 @@ func TestBuiltinConventions(t *testing.T) {
 	if BuiltinConventions()[0].Frequency != 1 {
 		t.Error("BuiltinConventions hands out its own table")
 	}
-	if want := []string{"government", "municipal", "corporate", "securitised", "bill"}; !slices.Equal(MarketSegments(), want) {
+	if want := []string{"government", "municipal", "corporate", "securitized", "bill"}; !slices.Equal(MarketSegments(), want) {
 		t.Errorf("segments = %v, want %v", MarketSegments(), want)
 	}
 	for _, n := range []int{3, 6, -1} {

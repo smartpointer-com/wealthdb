@@ -8,7 +8,7 @@
 -- retyped there does NOT fail these tests — the two are kept in step by
 -- reading both. What is pinned is this copy: the seeds name their columns,
 -- so a change made here fails as a named-column error rather than silently
--- writing a row into the neighbouring column.
+-- writing a row into the neighboring column.
 --
 -- `documents` is reproduced although the projection never reads it, and the
 -- fixture seeds a row into it: an inventory table that started yielding

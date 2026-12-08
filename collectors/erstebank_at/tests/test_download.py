@@ -467,14 +467,14 @@ def test_a_failed_card_listing_is_written_nowhere(tmp_path):
     assert summary["listings_failed"] == 1 and summary["short"] is True
 
 
-def _statement_pages(pages_declared: int, *, honour_page: bool):
+def _statement_pages(pages_declared: int, *, honor_page: bool):
     class Paged(FakeApi):
         def get_json(self, url):
             if urlsplit(url).path.endswith("/statements"):
                 self.gets.append(url)
                 page = int(parse_qs(urlsplit(url).query)["page"][0])
                 return 200, {
-                    "pageNumber": page if honour_page else 0,
+                    "pageNumber": page if honor_page else 0,
                     "pageCount": pages_declared,
                     "statements": [{"id": f"10000000000000000000{page}",
                                     "maxBookingDate": "2026-03-31"}]}
@@ -485,7 +485,7 @@ def _statement_pages(pages_declared: int, *, honour_page: bool):
 
 def test_a_statement_listing_that_ignores_the_page_is_written_nowhere(
         tmp_path, caplog):
-    summary = download.walk(_statement_pages(3, honour_page=False), tmp_path,
+    summary = download.walk(_statement_pages(3, honor_page=False), tmp_path,
                             since=date(2026, 1, 1), until=date(2026, 4, 30))
     run = _run_dir(tmp_path)
     assert not (run / "statements" / ACCOUNT / "listing.json").exists()
@@ -496,7 +496,7 @@ def test_a_statement_listing_that_ignores_the_page_is_written_nowhere(
 def test_a_statement_listing_past_the_page_cap_is_written_nowhere(
         tmp_path, caplog, monkeypatch):
     monkeypatch.setattr(download, "MAX_STATEMENT_PAGES", 3)
-    api = _statement_pages(10 ** 6, honour_page=True)
+    api = _statement_pages(10 ** 6, honor_page=True)
     summary = download.walk(api, tmp_path, since=date(2026, 1, 1),
                             until=date(2026, 4, 30))
     run = _run_dir(tmp_path)

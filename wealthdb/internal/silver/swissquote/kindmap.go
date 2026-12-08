@@ -4,7 +4,7 @@ import "github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 
 // kindFor maps Swissquote's `transactions.transaction_type` to
 // canonical TxKind values. See docs/adapters/swissquote.md §6.
-// Unrecognised values land as TxKindOther with the raw type
+// Unrecognized values land as TxKindOther with the raw type
 // preserved in payload.
 func kindFor(txType string) canonical.TxKind {
 	switch txType {

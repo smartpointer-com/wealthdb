@@ -78,7 +78,7 @@ var genericSectors = map[Sector][]string{
 	SectorGovernment:  {"government", "treasury", "treasuries", "sovereign", "government related", "agency", "supranational"},
 	SectorMunicipal:   {"municipal", "municipals", "munis"},
 	SectorCorporate:   {"corporate", "corporates", "corporate bonds", "credit"},
-	SectorSecuritised: {"securitized", "securitised", "mortgage backed", "mortgage-backed", "asset backed", "asset-backed", "mbs", "abs", "covered"},
+	SectorSecuritized: {"securitized", "securitised", "mortgage backed", "mortgage-backed", "asset backed", "asset-backed", "mbs", "abs", "covered"},
 	SectorCash:        {"cash", "cash and/or derivatives", "cash & equivalents", "cash and equivalents", "money market"},
 }
 
@@ -127,7 +127,7 @@ const openFigiProvider = "openfigi"
 // covered bonds too.
 var openFigiBondTypes = map[string]Sector{
 	"govt": SectorGovernment, "muni": SectorMunicipal, "corp": SectorCorporate,
-	"mtge": SectorSecuritised, "pool": SectorSecuritised,
+	"mtge": SectorSecuritized, "pool": SectorSecuritized,
 }
 
 // The types that place a bond in a country: a municipal bond is a US

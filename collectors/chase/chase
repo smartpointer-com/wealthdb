@@ -1,7 +1,7 @@
 #!/bin/bash
 # Host-side wrapper around `docker run` for the chase container. Mounts
 # ~/.secrets/ (RW; persistent Camoufox profile + env file), the bronze
-# tree (RW), and a /debug dir for explore-phase artefacts. Single-writer:
+# tree (RW), and a /debug dir for explore-phase artifacts. Single-writer:
 # the session cookie + 2FA prompts can't tolerate concurrent invocations,
 # and the safety guard refuses to evict a container hosting a live VNC
 # session.
@@ -36,7 +36,7 @@ chase — host wrapper
 Read-only scraper for the Chase retail relationship: deposit accounts
 (checking / savings) and credit-card reads. \`download\` is a one-shot
 login + scrape with 2FA driven from the terminal; \`load\` builds the SQLite
-silver. See DESIGN.md "Source behaviour" for the mapped flows.
+silver. See DESIGN.md "Source behavior" for the mapped flows.
 
 Subcommands:
   build               Build the Docker image (\`docker build\`).

@@ -47,9 +47,9 @@ func TestScreenSpacing(t *testing.T) {
 	}
 }
 
-// A colour moves no cursor: it neither hides a blank line nor makes one,
+// A color moves no cursor: it neither hides a blank line nor makes one,
 // and a line break in raw mode (\r\n) counts as one.
-func TestScreenSpacingWithColours(t *testing.T) {
+func TestScreenSpacingWithColors(t *testing.T) {
 	var b bytes.Buffer
 	s := newScreen(&b, Colors(true))
 	s.title("Title")
@@ -64,7 +64,7 @@ func TestScreenSpacingWithColours(t *testing.T) {
 }
 
 // A palette that is off changes nothing, and one that is on never lets a
-// colour run across a line break.
+// color run across a line break.
 func TestPalette(t *testing.T) {
 	off, on := Palette{}, Colors(true)
 	text := "one\n\ntwo"
@@ -165,7 +165,7 @@ func TestEveryQuestionStandsAfterABlankLine(t *testing.T) {
 				t.Errorf("%s: a line of %d columns: %q", name, n, line)
 			}
 		}
-		// A question is the text in the colour of Ask; its first line
+		// A question is the text in the color of Ask; its first line
 		// follows a blank line.
 		const ask = "\x1b[1;32m"
 		asked := 0

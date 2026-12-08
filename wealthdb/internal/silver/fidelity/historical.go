@@ -23,7 +23,7 @@ import (
 // bridge map is needed (unlike schwab-web, where the api hashValue
 // has to translate to the web suffix). A row without one takes the
 // key the rest of the silver names its security by (histlink.go),
-// else a stable identity synthesised from its description so gold
+// else a stable identity synthesized from its description so gold
 // still has an instrument to hang it on.
 
 // historicalSnapshotTimes returns the distinct as_of_date values

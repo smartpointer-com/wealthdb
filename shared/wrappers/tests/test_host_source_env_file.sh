@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: host_source_env_file sources the collector's own
+# Behavior test: host_source_env_file sources the collector's own
 # <secrets-dir>/<name>.env, or ${ENV_PREFIX}_ENV_FILE, with every
 # assignment exported. Given a file name, it sources that file from the
 # same dir, or the path in <FILE in upper snake case>_ENV_FILE. refdata

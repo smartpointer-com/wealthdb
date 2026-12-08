@@ -14,7 +14,7 @@
 #   load [args...]      Validate the CSVs and rebuild the silver DB.
 #   download | login    No-op (explains the manual model).
 #   prune [args...]     No-op: manual keeps no bronze run-dirs and writes no
-#                       debug artefacts, so there is nothing to reclaim.
+#                       debug artifacts, so there is nothing to reclaim.
 #
 # Uniform directory overrides (CLI flag > ${PREFIX}_* env > WEALTHDB_* env
 # > default), accepted on `load`:
@@ -63,7 +63,7 @@ EOF
         cat >&2 <<'EOF'
 manual: prune is a no-op — nothing to reclaim. This collector is load-only:
 it has no timestamped bronze run-dirs and writes no debug or diagnostic
-artefacts (no download, no browser, no capture surface). Bronze is just the
+artifacts (no download, no browser, no capture surface). Bronze is just the
 hand-maintained CSVs (positions.csv, valuations.csv and the optional
 accounts.csv, cost_basis.csv and exits.csv) sitting flat in the data dir —
 they are load's only input and the collector's source of truth, so they are

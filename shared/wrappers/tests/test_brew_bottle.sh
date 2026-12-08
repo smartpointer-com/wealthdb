@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of shared/brew/bottle.sh, in a tree of its own with a
+# Behavior test of shared/brew/bottle.sh, in a tree of its own with a
 # tag, and a stand-in for limactl that starts no virtual machine: it
 # notes each call, and hands back what a guest's build would, as the
 # test shapes it.

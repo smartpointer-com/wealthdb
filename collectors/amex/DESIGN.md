@@ -4,8 +4,8 @@ Design notes for the American Express card collector:
 
 - scope (§1);
 - the discovery harness (§2) and what it walks (§3);
-- the source's behaviour as captured (§A–§H);
-- the behaviour that shows only in real sign-ins (§I–§M);
+- the source's behavior as captured (§A–§H);
+- the behavior that shows only in real sign-ins (§I–§M);
 - the build (§4) and its known limits (§5).
 
 [README.md](README.md) covers usage, the bronze layout and the silver
@@ -47,7 +47,7 @@ and adapted on purpose rather than extracted into a shared library.
 One run records, under `/debug/<UTC-ts>/` (host:
 `~/.cache/wealthdb/debug/amex/`):
 
-| Artefact | Purpose |
+| Artifact | Purpose |
 | --- | --- |
 | `network.har` | The primary endpoint map: every request + response. Flushed on the context close and rewritten through the redactor on the same unwind, error included. Playwright records it raw, so it is never crash-safe and secret-free at once. |
 | `network.jsonl` | Crash-safe line-flushed twin of the HAR. Text bodies ≤ 4 MB captured inline, OFX/QFX content types included. A form-urlencoded request body is masked field by field, like the HAR's. |
@@ -68,7 +68,7 @@ The harness mechanics follow chase's ([chase DESIGN.md §2](../chase/DESIGN.md))
 - the click log records element labels only, never a field value.
 
 Every capture goes through the shared redaction described in
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 Sign-in and 2FA are always submitted by hand over VNC. The harness never
 clicks a button.
 
@@ -92,7 +92,7 @@ second one:
 is no OFX 1.x among the export formats (§E). Device trust alone does not
 decide the verb split (§G, §L).
 
-## Source behaviour (§A–§H)
+## Source behavior (§A–§H)
 
 The evidence comes from VNC-driven `explore` captures: login with an SMS
 one-time passcode, device registration, the card overview, the activity
@@ -353,12 +353,12 @@ capture cannot enumerate the full vocabulary — the map only lists the
 categories present in the rows it returns — so the gold-side
 `amexCardCategories` table (`internal/spending/vocab_amex.go`) lists every known label,
 and an unmapped label is counted drift and falls through to the model tier
-(never guessed into a neighbour).
+(never guessed into a neighbor).
 
 ### §G — Session persistence and device trust
 
 The two axes answer **differently**, and the cookie attributes say why —
-this is not inferred from behaviour, it is read off `Set-Cookie`:
+this is not inferred from behavior, it is read off `Set-Cookie`:
 
 | cookie | attributes | outcome |
 | --- | --- | --- |
@@ -440,9 +440,9 @@ call to the source (§L).
   a gold row (the chase rule), so it does not justify another live
   session.
 
-## Live behaviour (§I–§M)
+## Live behavior (§I–§M)
 
-Some source behaviour shows only in real sign-ins, never in a capture.
+Some source behavior shows only in real sign-ins, never in a capture.
 Each entry names such a property and the code's answer to it. Sign-ins
 are this source's scarce resource (§K).
 

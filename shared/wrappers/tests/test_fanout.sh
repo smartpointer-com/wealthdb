@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of fanout.sh, on a tree of stub items:
+# Behavior test of fanout.sh, on a tree of stub items:
 #   - the runs overlap, and the logs print in item order;
 #   - --times prints each start, a "==> NAME Ns" line before each log,
 #     and the exit status on a failure line;

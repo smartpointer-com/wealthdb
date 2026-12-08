@@ -5,7 +5,7 @@ Launches Camoufox in the container's Xvfb display on trumpaccount.com, the
 web app of the Trump accounts (US savings accounts for a minor under IRC
 §530A; Robinhood runs the app for the Treasury), and records the session
 driven over VNC — the HAR, the network and click logs, response bodies,
-downloads, and a DOM snapshot of every distinct screen (the artefacts are
+downloads, and a DOM snapshot of every distinct screen (the artifacts are
 described in collectorkit.explore) — the real traces the calls and
 selectors of login.py and download.py are pinned from.
 
@@ -16,7 +16,7 @@ frame. Signing in and any challenge are still done by hand.
 
 The session walks the surfaces DESIGN.md §E still lists as open: the
 statement listing and its reach, the activity report (its request, format
-and columns), and the tax centre.
+and columns), and the tax center.
 
 This is read-only observation. Per AGENTS.md, never click a contribute /
 deposit / transfer / withdraw / invest / fund-choice / election / confirm
@@ -27,7 +27,7 @@ only.
 
 Recording stops when the last browser window is closed (Camoufox's
 persistent context fires `close`) or after `--max-duration` (default 1h) as
-a safety net. Artefacts land under `/debug/<UTC-ts>/` so the bronze + silver
+a safety net. Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver
 tree under `/data` stays clean.
 """
 from __future__ import annotations
@@ -58,7 +58,7 @@ HOST_RE = re.compile(r"(^|\.)trumpaccount\.com$", re.I)
 # Locators tried in order. The email field is pinned as
 # `robinhood.SEL_EMAIL`; the harness stays broad so a moved field is still
 # pre-filled. The sign-in is keyed by email, so the email conventions lead
-# and the generic user/login hooks trail as defence.
+# and the generic user/login hooks trail as defense.
 USER_SELECTOR = (
     "input[type='email'], "
     "input[autocomplete='email'], "
@@ -85,7 +85,7 @@ WALK = ("walk the surfaces DESIGN.md §E lists as open: 1) sign in via VNC, "
         "answering the challenge with the app push or a code (never the "
         "selfie or ID check); 2) open the statements: the listing, one "
         "PDF, how far back it reaches; 3) open the activity reports: "
-        "request one and download it; 4) open the tax centre: the listing "
+        "request one and download it; 4) open the tax center: the listing "
         "and one PDF.")
 
 

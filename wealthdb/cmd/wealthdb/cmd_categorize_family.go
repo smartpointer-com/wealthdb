@@ -119,7 +119,7 @@ var spendingCategorizeFamily = categorizeFamily{
 var incomeCategorizeFamily = categorizeFamily{
 	name:            "income",
 	counterparty:    "payer",
-	nameExample:     "Blue Harbour Payroll",
+	nameExample:     "Blue Harbor Payroll",
 	valueColumn:     "income_detailed",
 	resolutionMacro: "income_txn_categories()",
 	populationMacro: "income_enrichment_population",
@@ -224,7 +224,7 @@ Taxonomy — spend_detailed values you may emit, with the primary bucket each be
 // plural is this family's counterparty in the plural, lower case:
 // "merchants", "payers". A caller that needs it title-cased upper-cases
 // the first byte itself — both of the current ones are headings, and a
-// second field for the capitalisation would be a field to keep true.
+// second field for the capitalization would be a field to keep true.
 func (f categorizeFamily) plural() string {
 	return f.counterparty + "s"
 }

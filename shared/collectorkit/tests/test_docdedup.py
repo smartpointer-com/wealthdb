@@ -5,10 +5,10 @@ can assert exactly when it runs. Mirrors the dedup suite's fixture style
 (synthetic run dirs + a run.json status) and covers the engine's core recipe:
 
   * SkipSet.derive indexes COMPLETE prior runs, ignores non-complete ones,
-    self-heals a deleted file, is multiset-aware, honours the freshness window
+    self-heals a deleted file, is multiset-aware, honors the freshness window
     (default 35), and excludes the current run.
   * link-mode hardlinks a prior identical file (fetch NOT called), misses fetch,
-    --force always fetches, falls through to fetch on an os.link error, honours
+    --force always fetches, falls through to fetch on an os.link error, honors
     the optional size-guard (mismatch → fetch), and leaves a real (non-symlink)
     self-contained file.
   * fetch-verify-dedup ALWAYS fetches, hardlinks an unchanged (byte-identical)

@@ -195,7 +195,7 @@ var bookingTypes = map[string]bookingFacts{
 
 	// Payments ARRIVING through the interbank rails: the generic
 	// credit-transfer booking (an incoming SIC/SWIFT wire), its e-banking
-	// flavour, and salary — the mirror of the outbound rails. The MT940
+	// flavor, and salary — the mirror of the outbound rails. The MT940
 	// feed counts the identical arrivals as deposits, so demoting the PDF
 	// era's copies would understate inflows against counted outflows and
 	// fabricate return. Own-product cash parkings (the deposit products

@@ -20,7 +20,7 @@ from wanted import Fund
 # schedules, a table of net asset values, two sub-funds whose title sits
 # at the foot of each page, derivatives after the total.
 LU = [
-    "Semi-Annual Report\nfor the financial period ended 30 June 2026\nQumbra Harbour Fund Range",
+    "Semi-Annual Report\nfor the financial period ended 30 June 2026\nQumbra Harbor Fund Range",
     "Schedule of Investments\nQumbra Brindle Qland UCITS ETF 3\nQumbra Qland Value UCITS ETF 5",
     "Qumbra Brindle Qland UCITS ETF QLD dis 23.48 22.91 2.49",
     "Description Quantity\nMarket\nValue QLD\n% of\nNet Assets\nCommon Stocks\nBanks (60.00%)\n"
@@ -39,7 +39,7 @@ LU = [
 
 
 def test_a_schedule_reads_the_held_sub_fund_weighted_by_value():
-    p = parse_report(LU, "Qumbra Harbour Fund Range - Qumbra Brindle Qland UCITS ETF QLD dis", "isin:LU0000000101",
+    p = parse_report(LU, "Qumbra Harbor Fund Range - Qumbra Brindle Qland UCITS ETF QLD dis", "isin:LU0000000101",
                      provider="swissfunddata")
     (c,) = p.compositions
     assert (c["as_of"], c["line_count"], c["source_kind"]) == (date(2026, 6, 30), 4, "report")
@@ -136,7 +136,7 @@ def test_an_isin_inventory_reads_each_position_and_leaves_out_one_sold():
 
 def test_a_title_is_the_fullest_whose_words_the_name_holds():
     titles = ["Qumbra Qland UCITS ETF", "Qumbra Brindle Qland UCITS ETF", "Qumbra Brindle Qland hEUR UCITS ETF"]
-    assert own_title(titles, "Qumbra Harbour - Qumbra Brindle Qland UCITS ETF QLD dis") == "Qumbra Brindle Qland UCITS ETF"
+    assert own_title(titles, "Qumbra Harbor - Qumbra Brindle Qland UCITS ETF QLD dis") == "Qumbra Brindle Qland UCITS ETF"
     assert own_title(["Swisscanto Brindle Stock Tracker Qland"],
                      "Swisscanto Brindle Tracker Q-Stock Tracker Qland") == "Swisscanto Brindle Stock Tracker Qland"
     # A title of fewer than three words is no sub-fund's.
@@ -201,7 +201,7 @@ def sfd_url(n):
 # languages, and a semi-annual report in a language that is not read
 # and in one that is.
 DETAILS = {"isAccessRestricted": False, "id": SHARE,
-           "staticData": {"fullShareClassName": "Qumbra Harbour - Qumbra Brindle Qland UCITS ETF QLD dis",
+           "staticData": {"fullShareClassName": "Qumbra Harbor - Qumbra Brindle Qland UCITS ETF QLD dis",
                           "legalFundNameOnly": "Qumbra Brindle Qland UCITS ETF"},
            "documentData": {"documents": [
                sfd_doc("PRP", "2026-07-05", "EN", 1), sfd_doc("AR", "2026-06-12", "DE", 2),
@@ -227,7 +227,7 @@ def test_swissfunddata_claims_the_share_class_of_the_isin_with_its_newest_report
     # The newest of each kind; of one day's two, the English one; none
     # in a language that is not read.
     assert claim == {"ref": "isin:LU0000000101", "isin": "LU0000000101",
-                     "name": "Qumbra Harbour - Qumbra Brindle Qland UCITS ETF QLD dis",
+                     "name": "Qumbra Harbor - Qumbra Brindle Qland UCITS ETF QLD dis",
                      "reports": [("annual", sfd_url(3)), ("semiannual", sfd_url(6))]}
     # Two reads, both GET, and no other request.
     assert site.asked == [("GET", f"{API}/funds/suggestions", {"q": "LU0000000101"}),
@@ -278,7 +278,7 @@ def test_a_contents_page_names_no_schedule():
     # under a heading that reads like a section: neither is the schedule.
     toc = ("Contents\nSchedule of Investments\nQumbra Brindle Qland UCITS ETF\n3\nFunds\n"
            "Qumbra Brindle Qland UCITS ETF QLD dis 1,000 23.48 2.49")
-    p = parse_report([LU[0], toc, *LU[2:]], "Qumbra Harbour Fund Range - Qumbra Brindle Qland UCITS ETF QLD dis",
+    p = parse_report([LU[0], toc, *LU[2:]], "Qumbra Harbor Fund Range - Qumbra Brindle Qland UCITS ETF QLD dis",
                      "isin:LU0000000101", provider="swissfunddata")
     assert len(p.lines) == 4 and p.compositions[0]["payload"] == {"sub_fund": "Qumbra Brindle Qland UCITS ETF"}
 
@@ -287,7 +287,7 @@ def test_a_name_the_title_found_does_not_explain_is_refused():
     # SRX where the report would say otherwise: the title found is a
     # sibling's, so nothing is read rather than its inventory.
     with pytest.raises(ProviderError, match="srx"):
-        parse_report(LU, "Qumbra Harbour Fund Range - Qumbra Brindle Qland SRX UCITS ETF QLD dis",
+        parse_report(LU, "Qumbra Harbor Fund Range - Qumbra Brindle Qland SRX UCITS ETF QLD dis",
                      "isin:LU0000000101", provider="swissfunddata")
 
 
@@ -315,10 +315,10 @@ def test_a_wrapped_name_never_takes_in_the_next_position():
 def test_the_umbrella_atop_each_page_is_no_sub_fund():
     # Each schedule page opens with the umbrella's name and names no
     # sub-fund: the umbrella is not read as the held fund's title.
-    pages = [LU[0]] + ["Qumbra Harbour Fund Range\n" + p.replace("Qumbra Brindle Qland UCITS ETF\nSchedule",
+    pages = [LU[0]] + ["Qumbra Harbor Fund Range\n" + p.replace("Qumbra Brindle Qland UCITS ETF\nSchedule",
                                                                   "Schedule") for p in LU[1:]]
     with pytest.raises(ProviderError, match="no inventory"):
-        parse_report(pages, "Qumbra Harbour Fund Range - Qumbra Brindle Qland UCITS ETF QLD dis",
+        parse_report(pages, "Qumbra Harbor Fund Range - Qumbra Brindle Qland UCITS ETF QLD dis",
                      "isin:LU0000000101", provider="swissfunddata")
 
 

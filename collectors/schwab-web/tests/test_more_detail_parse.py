@@ -183,7 +183,7 @@ class TestLayoutB:
         assert got["security_lines"] == sec
         assert got["cusip"] == _cusip()
 
-    def test_a_labelled_action_wins_over_the_line_after_print(self):
+    def test_a_labeled_action_wins_over_the_line_after_print(self):
         text = _layout_b(["SYNTHETIC", _cusip()]) + "\nAction\nSell Short"
         assert more_detail.parse(text)["action"] == "Sell Short"
 

@@ -39,7 +39,7 @@ product fell short, for the run log and for anyone reading run.json.
 
 The selectors and routes follow the deposit and card UIs (DESIGN.md §E/§C).
 The browserless helpers (roster reducers, run layout, the statement-year
-window, filename sanitising, the manifest) are unit-tested, and so are the
+window, filename sanitizing, the manifest) are unit-tested, and so are the
 browser-side steps whose failure would be silent rather than loud: the
 export form's account, window and format guards and the statement pass's
 failure accounting, against a stub page.
@@ -71,7 +71,7 @@ ROUTE_OVERVIEW = f"{BASE}/web/auth/dashboard#/dashboard/overview"
 ROUTE_TX_DOWNLOAD = (f"{BASE}/web/auth/dashboard"
                      "#/dashboard/transactions/downloads/{ext}/{summary}/{detail}")
 ROUTE_CARD_SUMMARY = f"{BASE}/web/auth/dashboard#/dashboard/summary/{{ext}}/CARD/BAC"
-# The relationship-wide documents centre (deposit statements) and its
+# The relationship-wide documents center (deposit statements) and its
 # account-scoped form — card statements are per card, never combined, so each
 # card is paged on its own accountId.
 ROUTE_DOCUMENTS = f"{BASE}/web/auth/dashboard#/dashboard/documents/myDocs/index;documentType=STATEMENTS"
@@ -144,7 +144,7 @@ SEL_DOWNLOAD_BUTTON = "#downloadButton"
 
 # The /svc/ endpoints that carry roster or account detail (DESIGN.md §B/§E).
 # The overview fires account/detail/dda/list per deposit account; the download
-# page fires account/activity/download/{options,dda}/list; the documents centre
+# page fires account/activity/download/{options,dda}/list; the documents center
 # fires the documents menu. Captured by URL so the roster survives a response
 # body shape that the key heuristics don't predict.
 #
@@ -165,7 +165,7 @@ ROSTER_URL_RE = re.compile(
 CACHED_ROSTER_URL_RE = re.compile(
     r"/account/detail/card/list|/overview/card/v2/list")
 
-# Statements & documents centre (DESIGN.md §C). Classic (non-MDS) light-DOM:
+# Statements & documents center (DESIGN.md §C). Classic (non-MDS) light-DOM:
 # a per-doc-type accordion over a plain table and a year filter. All ids are
 # stable and light-DOM, so plain clicks work (no shadow piercing). {n} is the
 # 0-based row index.
@@ -275,7 +275,7 @@ def card_record(account_id, nickname, mask, detail: dict,
     availableCredit` holds on every row, and a zero-balance card reports 0.0,
     never a negative. Negating a liability is the gold adapter's job, not the
     collector's; bronze stays provider-verbatim. Dates arrive as `YYYYMMDD`
-    and are normalised to ISO, the same reduction the mask already gets.
+    and are normalized to ISO, the same reduction the mask already gets.
 
     `pending_charges_amount` is the unposted activity already reflected in
     `balance` but absent from the exports, which carry posted rows only. It is
@@ -330,7 +330,7 @@ def parse_card_overview(body: dict) -> list[dict]:
 
 def parse_documents_menu(body: dict) -> list[dict]:
     """Reduce a `documents/secure/v1/menu/list` response to the accounts the
-    documents centre lists, as {account_external_id, product, doc_types}.
+    documents center lists, as {account_external_id, product, doc_types}.
 
     Rows whose `summaryType` is neither DDA nor CARD are dropped — the menu
     can carry entries that are not accounts at all (an unknown summaryType,
@@ -868,7 +868,7 @@ def _download_statements(page, by_product: dict, captured_bodies: list,
 def _download_deposit_statements(page, accounts, run_dir: Path, since, until,
                                  timeout_ms: int) -> tuple[int, int]:
     """Download deposit statement PDFs into statements/<ext_id>/ (DESIGN.md §C).
-    The documents centre lists the deposit relationship's statements as a
+    The documents center lists the deposit relationship's statements as a
     classic table with a per-row save control; each save fires a download.
 
     The surface is relationship-wide and has no per-account selector, so a
@@ -932,7 +932,7 @@ def _download_card_statements(page, cards, captured_bodies: list,
         # The documents menu says which accounts carry statements at all; skip
         # a card it lists without them rather than paging an empty table. Read
         # per card, not once: the menu is fetched by the first navigation into
-        # the documents centre, so it is unknown until then — and unknown
+        # the documents center, so it is unknown until then — and unknown
         # filters nothing.
         with_statements = statement_accounts(captured_bodies)
         if with_statements is not None and ext not in with_statements:
@@ -1298,7 +1298,7 @@ def _select_option(page, select_sel: str, option_testid_prefix: str,
     """Open an MDS `<mds-select>` and pick the `<mds-select-option>` whose
     data-testid starts with `option_testid_prefix`. The select and its options
     render in an OPEN shadow tree (like the 2FA list), so a real Playwright
-    click is the reliable activation — a synthesised dispatch does not fire the
+    click is the reliable activation — a synthesized dispatch does not fire the
     component handler. Falls back to the option's accessible name, then to the
     synthetic path, for resilience."""
     if not mdsui.click(page, select_sel):         # open the dropdown

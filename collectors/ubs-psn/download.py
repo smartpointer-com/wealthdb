@@ -137,7 +137,7 @@ def parse_args() -> argparse.Namespace:
                    help="UBS SFTP server port (default: 26701).")
     p.add_argument("--env-file", type=Path, default=None,
                    help="Bash-sourced env file with UBS_PSN_CLIENT_ID, read "
-                        "before the client id is resolved (also honours the "
+                        "before the client id is resolved (also honors the "
                         "UBS_PSN_ENV_FILE env var). The wrapper already "
                         "sources <secrets-dir>/ubs-psn.env, so this is for "
                         "running download.py directly.")
@@ -354,7 +354,7 @@ def download_all(sftp: paramiko.SFTPClient, run_dir: Path,
     replays; a normal pull never touches them (the undotted queue file
     is deleted server-side by its own fetch, the archive copies are
     not). Every fetched zip is content-validated before the run
-    finalises.
+    finalizes.
     """
     downloaded = 0
     empty = 0
@@ -481,7 +481,7 @@ def _check_credential(args: argparse.Namespace) -> int:
     try:
         client = connect(args)
     except paramiko.AuthenticationException:
-        log.error("credential rejected by UBS — the key is not authorised "
+        log.error("credential rejected by UBS — the key is not authorized "
                   "for this client-id")
         return cli.EXIT_FAILED
     except (paramiko.SSHException, OSError) as e:
@@ -489,7 +489,7 @@ def _check_credential(args: argparse.Namespace) -> int:
                   "key: %s", e)
         return cli.EXIT_NO_VERDICT
     client.close()
-    log.info("credential accepted — UBS authorised the key for this "
+    log.info("credential accepted — UBS authorized the key for this "
              "client-id")
     return cli.EXIT_OK
 

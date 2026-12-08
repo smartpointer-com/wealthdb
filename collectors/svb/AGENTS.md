@@ -88,7 +88,7 @@ workbook. It writes those SQLite DBs and a parse cache in `parse-cache/`
 under `--parse-cache-dir`; there is no network call and no credential, and it
 never writes back into the input PDFs.
 
-## 3. Modelling invariants — do not silently change
+## 3. Modeling invariants — do not silently change
 
 The three-way split into one silver DB and one gold source id per statement
 family (a single id makes the families close each other — see
@@ -113,9 +113,9 @@ answer only, the sibling veto, the proven trades' veto, the half-year horizon
 ([DESIGN.md](DESIGN.md)) — must not loosen to "the closest name" or a longer
 horizon, and the pass must never reach a row that moves a quantity. Nor may a
 link change what a row already is — its activity id, description and amount
-are what gold's pins and categorisation key on.
+are what gold's pins and categorization key on.
 
-The cancelled-booking pairing is as strict: a cancellation takes a booking out
+The canceled-booking pairing is as strict: a cancellation takes a booking out
 of silver with it only for exactly the opposite quantity and amount, under the
 same name in the same account. A looser match silently drops a real trade from
 the cash flow.

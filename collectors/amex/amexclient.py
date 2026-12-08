@@ -126,7 +126,7 @@ DEVICE_TRUST_COOKIE = "device-id"
 # --- the functions BFF ----------------------------------------------------
 
 # Each function names the `ce-source` header the SPA sends with it; the BFF
-# rejects a call whose source it does not recognise, so these are copied
+# rejects a call whose source it does not recognize, so these are copied
 # from the capture rather than invented.
 FN_CUSTOMER_OVERVIEW = ("ReadCustomerOverview.web.v2", "WEB_OVERVIEW")
 FN_ACCOUNT_ACTIVITY = ("ReadAccountActivity.web.v1", "WEB")

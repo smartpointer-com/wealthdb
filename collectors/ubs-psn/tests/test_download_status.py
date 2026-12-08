@@ -23,7 +23,7 @@ map, so the real download_all / recover_all loops run under test:
   * a pull that fetched nothing keeps its shell as status="empty" (the
     listing that explains it stays inspectable; prune reclaims it)
   * --recover fetches only the dated archive copies, lands them
-    undotted as <OT>_<YYYYMMDD>.zip, honours --lookback, and is freely
+    undotted as <OT>_<YYYYMMDD>.zip, honors --lookback, and is freely
     re-runnable
   * --dry-run creates no run dir (and never lists or fetches)
   * --debug and --lookback parse everywhere (fleet uniformity) and
@@ -441,7 +441,7 @@ def test_debug_parses_and_defaults_off(monkeypatch):
 
 def test_debug_changes_nothing(tmp_path, monkeypatch):
     # Every run records its listing unconditionally, so --debug has
-    # nothing left to gate: same artefacts with and without it, and no
+    # nothing left to gate: same artifacts with and without it, and no
     # screenshots/ capture dir.
     files = {"download/ZAH": {"ZAH.zip": _zip_bytes()}}
     assert _run_main(tmp_path, monkeypatch, _fake_client(files),

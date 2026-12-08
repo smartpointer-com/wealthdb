@@ -543,13 +543,13 @@ def _fund_cash_flows(conn, eid, docs_dir: Path, snap: int,
     The two are reconciled rather than mixed: the statements' inception-to-date
     total is what the fund says was called in all, the notices account for the
     part Carta shares, and the difference is emitted as ONE residue row —
-    everything called before Carta shared anything, which is not itemised
+    everything called before Carta shared anything, which is not itemized
     anywhere. The residue is dated at the earliest notice, the last day on
     which it is KNOWN to have been fully called; it is a bound, not an event,
     and its description says so. Without notices the first statement's figure
     is the same kind of lump.
 
-    A supplied `<eid>-transactions.csv` itemises that lump from the holder's
+    A supplied `<eid>-transactions.csv` itemizes that lump from the holder's
     own records: each `capital_call` / `distribution` row dated on or before
     the lump is emitted at its own date, and the lump keeps only what the
     rows do not account for. A row dated after the lump cannot be part of it
@@ -619,11 +619,11 @@ def _fund_cash_flows(conn, eid, docs_dir: Path, snap: int,
                        if k == kind]
             if periods:
                 docid, date, amount = periods[0]
-                itemised, rest = _itemise(eid, kind, amount, date, mine_supplied)
+                itemized, rest = _itemize(eid, kind, amount, date, mine_supplied)
                 periods[0] = (docid, date, rest)
             else:
-                itemised = mine_supplied
-            n += _insert_supplied(conn, eid, snap, prefix, desc, itemised)
+                itemized = mine_supplied
+            n += _insert_supplied(conn, eid, snap, prefix, desc, itemized)
             for docid, date, amount in periods:
                 if amount > 0.01:
                     n += _insert_cash_flow(conn, f"{prefix}:{eid}:{docid}", eid,
@@ -649,8 +649,8 @@ def _fund_cash_flows(conn, eid, docs_dir: Path, snap: int,
                             kind, residue, stated, residue - stated)
             residue = stated
         residue_date = mine[0].get("issued") or mine[0]["date"]
-        itemised, residue = _itemise(eid, kind, residue, residue_date, mine_supplied)
-        n += _insert_supplied(conn, eid, snap, prefix, desc, itemised)
+        itemized, residue = _itemize(eid, kind, residue, residue_date, mine_supplied)
+        n += _insert_supplied(conn, eid, snap, prefix, desc, itemized)
         if residue > 0.01:
             # Dated at the notice, not at its due date: the notice is what
             # STATES the residue was already called, and dating it on the due
@@ -659,15 +659,15 @@ def _fund_cash_flows(conn, eid, docs_dir: Path, snap: int,
             n += _insert_cash_flow(
                 conn, f"{prefix}:{eid}:pre:{mine[0]['docid']}", eid, snap, kind,
                 residue_date, residue, None, None,
-                f"{desc} before Carta's coverage (not itemised; dated at the "
+                f"{desc} before Carta's coverage (not itemized; dated at the "
                 "earliest notice, the last day it is known to have been called)")
     return n
 
 
-def _itemise(eid, kind: str, lump: float, lump_date: str,
+def _itemize(eid, kind: str, lump: float, lump_date: str,
              supplied: list[dict]) -> tuple[list[dict], float]:
     """Split a lump the fund reports without dates into the supplied rows that
-    itemise it and what they leave. Rows dated after the lump are not part of
+    itemize it and what they leave. Rows dated after the lump are not part of
     it and are dropped; rows that together exceed it are kept — the holder's
     records are dated, the lump is not — and the excess is logged."""
     bound = _date_ts(lump_date)
@@ -676,7 +676,7 @@ def _itemise(eid, kind: str, lump: float, lump_date: str,
         at = _date_ts(tx["flow_date"])
         if at is None or bound is None or at > bound:
             log.warning("fund %s: supplied %s of %s is not dated on or before "
-                        "the lump it would itemise (%s); skipped",
+                        "the lump it would itemize (%s); skipped",
                         eid, kind, tx["flow_date"], lump_date)
             continue
         rows.append(tx)
@@ -690,7 +690,7 @@ def _itemise(eid, kind: str, lump: float, lump_date: str,
 
 def _insert_supplied(conn, eid, snap: int, prefix: str, desc: str,
                      rows: list[dict]) -> int:
-    """Write the supplied rows that itemise a fund lump, keyed by file row."""
+    """Write the supplied rows that itemize a fund lump, keyed by file row."""
     n = 0
     for tx in rows:
         n += _insert_cash_flow(conn, f"{prefix}:{eid}:supplied:{tx['row']}", eid,

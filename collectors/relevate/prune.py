@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Prune debug artefacts and non-complete dumps from the relevate bronze
+Prune debug artifacts and non-complete dumps from the relevate bronze
 tree.
 
 Thin wrapper over :mod:`collectorkit.prune` (the shared, unit-tested
@@ -12,7 +12,7 @@ writes (``http-trace.jsonl``: one metadata line per Relevate request).
 relevate drives no browser, so there are no DOM dumps or Playwright
 traces beside it; the request trace is its whole debug surface. It is
 written only under ``--debug`` and never read by ``load``, so deleting it
-leaves silver byte-identical. Every other artefact a complete dump holds
+leaves silver byte-identical. Every other artifact a complete dump holds
 (the JSON payloads, the document PDFs, the manifest) is a faithful bronze
 capture, several are ``load`` inputs read cross-dump, and none is ever
 removed.

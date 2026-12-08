@@ -134,7 +134,7 @@ valuation and the exit legs (§5.1, §5.2). The gold mapping is in
 [`docs/adapters/carta.md`](../../wealthdb/docs/adapters/carta.md).
 
 `prune` follows the
-[fleet rules](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[fleet rules](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 From a complete dump it removes only `screenshots/`, the landing-page DOM
 and screenshot that `download --debug` writes.
 

@@ -100,7 +100,7 @@ def spending_cards(f):
     # PRIVACY_SPEND_FILTERS, as the income share's is.
     share_tags = view_tags("web_spending", PRIVACY_SPEND_FILTERS if twin else SPEND_FILTERS)
     spend("Uncategorized share", "scalar",
-        f"Share of the window's spending lines labelled '{UNCATEGORIZED}', "
+        f"Share of the window's spending lines labeled '{UNCATEGORIZED}', "
         "the backlog `wealthdb categorize` works through.",
         "SELECT count(*) FILTER (WHERE spend_primary_label = "
         f"'{UNCATEGORIZED}')::DOUBLE\n       / nullif(count(*), 0) AS share\n"
@@ -195,9 +195,9 @@ def spending_cards(f):
                 "  FROM web_spending" + where + "\n GROUP BY 1\n ORDER BY 2 DESC, 1",
                 _donut(threshold=threshold))
     # Ranks merchants only. A line resolved to a delta — a gift, a
-    # bill on a card not itemised, cash out of an ATM — is not a
+    # bill on a card not itemized, cash out of an ATM — is not a
     # merchant transaction, and one kind of delta line carries a
-    # name: a card bill labelled with the issuer it was paid to.
+    # name: a card bill labeled with the issuer it was paid to.
     # A blank merchant therefore does not mark a delta, so the
     # ranking excludes the delta CATEGORIES outright — a delta is
     # primary-level, so `spend_primary <> spend_detailed` reads the
@@ -260,7 +260,7 @@ def spending_cards(f):
              "graph.metrics": ["spend_pct"]})
     else:
         spend("Spend by account", "row",
-            "Net spend by account over the window, each labelled with its "
+            "Net spend by account over the window, each labeled with its "
             "name, source and kind.",
             f"SELECT account_label AS account,\n       {val} AS net_spend\n"
             "  FROM web_spending" + where + "\n GROUP BY 1\n ORDER BY 2 DESC, 1",
@@ -307,7 +307,7 @@ def spending_cards(f):
             {**_series_viz("as_of_day", "account_label", "owed"), **LINES_VIZ}, tags=bal_tags)
     # The one tile that lists LINES rather than grouping them. The twin
     # drops both counterparty columns: what is left is when, from which
-    # source, and what it was categorised as — each as a share of the
+    # source, and what it was categorized as — each as a share of the
     # window.
     if twin:
         spend("Largest transactions", "table",
@@ -387,7 +387,7 @@ def vs_year_cards(f):
 
 
 # The fee tiles' detailed groups, in stacking order (gold's fee_group),
-# and their colours.
+# and their colors.
 FEE_GROUP_COLORS = {"investment": "#2A78D6", "bank": "#EB6834", "atm": "#1BAF7A", "other": "#8A99A8"}
 
 FEE_GROUP_TITLES = {"investment": "Investment", "bank": "Bank", "atm": "ATM", "other": "Other"}

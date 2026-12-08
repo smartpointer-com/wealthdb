@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: a host-venv wrapper rejects an unknown verb before it
+# Behavior test: a host-venv wrapper rejects an unknown verb before it
 # acts on disk. It exits 2, creates no data dir and sources no env file.
 # Each wrapper runs with its dirs redirected into a temp dir, where an
 # env file records being sourced.

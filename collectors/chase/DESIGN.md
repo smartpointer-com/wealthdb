@@ -5,7 +5,7 @@ Design notes for the Chase retail collector. Sections:
 - §1 scope and the source's shape;
 - §2 the discovery harness;
 - §3 the flows a discovery session walks;
-- "Source behaviour" §A–§F, from the authenticated captures;
+- "Source behavior" §A–§F, from the authenticated captures;
 - §4 how login, download and load work, and the card scope decision;
 - §5 operation.
 
@@ -66,7 +66,7 @@ login-form fill, which login.py reuses.
 One run records, under `/debug/<UTC-ts>/` (host:
 `~/.cache/wealthdb/debug/chase/`):
 
-| Artefact | Purpose |
+| Artifact | Purpose |
 | --- | --- |
 | `network.har` | The primary endpoint map — every request + response. Flushed on the context close and rewritten through the redactor on the same unwind, error included: Playwright records it raw, so it is never crash-safe and secret-free at once. |
 | `network.jsonl` | Crash-safe line-flushed twin of the HAR; text bodies ≤ 4 MB captured inline, OFX/QFX content types included. |
@@ -94,7 +94,7 @@ Mechanics worth knowing before reading the code:
   maxlength — never its value) is logged, so the 2FA surface is
   recorded even if no click lands on it.
 - **Credential redaction** follows the fleet convention
-  ([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze),
+  ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze),
   "Captures carry credentials"). Response bodies still carry full account
   data, so the whole debug dir is treated as sensitive.
 
@@ -131,7 +131,7 @@ start when a selector or route drifts.
   `downloads/`.
 - The maximum lookback the export allows.
 
-## Source behaviour — authenticated captures
+## Source behavior — authenticated captures
 
 Authenticated discovery captures cover login with push and with SMS 2FA
 (§A), a full data walk (§B–§E) and re-login probes for session persistence
@@ -202,7 +202,7 @@ Both paths then finish with a `randomize` + `login` pair and
 `POST /svc/wl/auth/l4/v1/user/router/list` into the app.
 
 **Which factors are offered depends on device trust.** The **first login
-on a fresh profile** (`--fresh`, an unrecognised device,
+on a fresh profile** (`--fresh`, an unrecognized device,
 `event-identifier=UNRECOGNIZED_DEVICE`) offers **in-app push only** (+ Call
 Us). **Later logins** on the same profile (`EXTRA_SEC_AT_SIGN_IN`) also
 offer **SMS and voice**. So the first run on a profile must approve a push
@@ -261,7 +261,7 @@ standalone requests.
 
 ### §C — Statements & documents
 
-Doc centre route `#/dashboard/documents/myDocs/index` with a
+Doc center route `#/dashboard/documents/myDocs/index` with a
 `documentType` in {`STATEMENTS`, `TAX_DOCUMENTS`, `NOTICES`,
 `CHECK_DOWNLOAD`} and a date filter (Last 7/30/90 days, or a year).
 
@@ -275,7 +275,7 @@ Doc centre route `#/dashboard/documents/myDocs/index` with a
   then `POST …/documents/secure/v1/document/listing/download/list`
   → `application/pdf`.
 
-**The UI path.** download.py drives the statements centre (read-only); it
+**The UI path.** download.py drives the statements center (read-only); it
 does not replay the GET. Unlike the MDS surfaces
 (§A/§E), this is a **classic light-DOM** page — stable ids, no shadow, so
 plain Playwright clicks work:
@@ -337,7 +337,7 @@ enumerates downloadable accounts.
 
 - **Format = the `downloadType` field.** The dropdown offers four:
   `CSV`, `QFX`, `QIF`, `QBO`. The endpoint carries its own
-  window as `dateLo` / `dateHi` — that is how the dropdown parameterises
+  window as `dateLo` / `dateHi` — that is how the dropdown parameterizes
   it — and `statementPeriodId` is the alternative
   "whole statement period" selector. `download.py` sets neither: it drives
   the UI's activity select to "All transactions" instead, so `dateLo`
@@ -487,17 +487,17 @@ rows.
   every document they have read before from there, so `pdftotext` runs
   only on new bytes. A parse that raises is never stored, and a new
   generation reads none of the old entries; each load sweeps them.
-- The export reduces a cheque to `CHECK <n>`, while the statement prints one
+- The export reduces a check to `CHECK <n>`, while the statement prints one
   the payee converted to an electronic debit as `Check # <n> <payee> Payment
-  Arc ID: …` — the only place its payee appears. `annotate_export_cheques`
+  Arc ID: …` — the only place its payee appears. `annotate_export_checks`
   runs on every load and reads, for each deposit export row whose narrative
-  is a bare cheque, the statements that can cover its date; the one
+  is a bare check, the statements that can cover its date; the one
   statement row with its number and amount gives the export row its
-  narrative when it names more than the cheque (`payload.description_basis
-  = "statement_pdf"`). A paper cheque, printed without a payee, keeps
+  narrative when it names more than the check (`payload.description_basis
+  = "statement_pdf"`). A paper check, printed without a payee, keeps
   `CHECK <n>`. The export row's id carries no text, so nothing re-keys, and
-  `payload.cheque_statement_read` keeps each statement from being read
-  again; a cheque no statement covers yet is tried on the next load.
+  `payload.check_statement_read` keeps each statement from being read
+  again; a check no statement covers yet is tried on the next load.
 
 ### §F — Session persistence: not persistent
 
@@ -613,7 +613,7 @@ the roster. The join runs on (post date, amount) — the two files cover the
 same rows and each carries what the other lacks. Card ids follow the same
 scheme as the deposit ones above, with the descriptor in the key (the two
 card exports differ in one known way — the CSV replaces a descriptor's
-commas with spaces — which normalises away). On a card the FITID is
+commas with spaces — which normalizes away). On a card the FITID is
 disqualified twice over: besides the format argument, a card's FITIDs are
 **not unique** — a credit that offsets a charge reuses its FITID, so a
 bare-FITID key would drop a leg of every reversal pair. Amounts and the
@@ -735,7 +735,7 @@ balance, credit limit and available credit, due date, minimum payment,
 rewards balance), card transaction history / export, and card statement
 PDFs. Card **management** stays forbidden verbatim — lock/unlock,
 replacement, PIN, spending limits, travel notices, digital-wallet
-enrolment, card payments and autopay, balance transfers and cash
+enrollment, card payments and autopay, balance transfers and cash
 advances, disputes, rewards redemption, credit-limit requests,
 statement-delivery settings. The read/write line is the whole contract:
 collectors are read-only, and a card is simply another thing to read.

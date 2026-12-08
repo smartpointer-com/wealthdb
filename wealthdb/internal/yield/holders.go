@@ -33,7 +33,7 @@ type Holders struct {
 	In       *Inputs
 	Points   map[UnitKey][]UnitPoint
 	Accounts map[InstrumentKey][]string
-	// siblings memoises PortfolioKeys for Place.
+	// siblings memoizes PortfolioKeys for Place.
 	siblings map[UnitKey][]UnitKey
 }
 

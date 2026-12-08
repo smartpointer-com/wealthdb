@@ -157,7 +157,7 @@ def test_the_read_routes_are_admitted_with_their_queries(ref):
     "/api/v3/cash-accounts/acct-opaque-1?include=TRANSACTIONS",
     "/api/v3/cash-accounts/acct-opaque-1?include=INTEREST_RATES&x=1",
     "/api/v3/cash-accounts/acct-opaque-1?expand=all",
-    # The list endpoint and its neighbours are not this pass's business.
+    # The list endpoint and its neighbors are not this pass's business.
     "/api/v3/cash-accounts?include=INTEREST_RATES",
     "/api/v3/cash-accounts/acct-opaque-1/transactions"
     "?include=INTEREST_RATES",
@@ -1053,7 +1053,7 @@ def test_an_api_file_stating_no_conditions_leaves_the_legacy_page(tmp_path):
      _legacy_page([("01.01.2026", "5.000%", "")], []).replace(
          "bzeSelectDialogRow selected", "bzeSelectDialogRow")),
 ])
-def test_a_rate_artefact_that_does_not_read_is_skipped(tmp_path, caplog,
+def test_a_rate_artifact_that_does_not_read_is_skipped(tmp_path, caplog,
                                                        name, body):
     dump = _dump(tmp_path)
     (dump / "rates" / rates.legacy_file_name(IBAN_LEGACY)).write_text(

@@ -27,7 +27,7 @@ within the surfaces listed below:
   voice — exact factor depends on the user's configuration).
 - Read-only listing pages for: account summary / Portfolio
   overview, positions / holdings, activity & orders / transaction
-  history, realised gains / cost basis views, statements & tax
+  history, realized gains / cost basis views, statements & tax
   forms / document center.
 - Date-range / period filter inputs and "Apply" / "Search" /
   "Update" buttons on the above pages.
@@ -63,7 +63,7 @@ Forbidden — do not navigate to, click, or scrape:
   preferences, trading approvals, MFA factor management, contact
   details, beneficiary changes, third-party access grants).
 - Anything related to the "Fidelity Access" third-party-app
-  authorisation surface (this is the Akoya gateway; granting
+  authorization surface (this is the Akoya gateway; granting
   access there would expose data to an external party).
 - Any "confirm" / "submit" / "place" button outside the login
   form itself.
@@ -94,7 +94,7 @@ Allowed — the SSO hop, the auth bootstrap, and read-only GETs under
 `/fc-services/api/v1/` only:
 
 - `CGFLogon.cgfdo` (the SSO hop) and `identity/self` / `self`
-  (session-JWT + partyId bootstrap — the charitable-side analogue of
+  (session-JWT + partyId bootstrap — the charitable-side analog of
   login; the ONLY non-GET permitted here).
 - The giving-account roster (`user/<partyId>/accounts`) and per-
   account master (`givingAccounts/<acctNbr>`).

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: wrapper_host_prune, the host-side `prune` of the docker
+# Behavior test: wrapper_host_prune, the host-side `prune` of the docker
 # wrappers. It runs the collector's prune.py with collectorkit on
 # PYTHONPATH and --bronze-dir set to the data dir. A --data-dir flag
 # retargets that dir, --secrets-dir is absorbed, and --silver-db is

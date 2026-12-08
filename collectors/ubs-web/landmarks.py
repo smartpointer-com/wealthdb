@@ -1,5 +1,5 @@
 """
-Centralised DOM landmarks and URLs for the UBS Switzerland retail
+Centralized DOM landmarks and URLs for the UBS Switzerland retail
 e-banking UI.
 
 Selectors are kept in one place so a UI change touches one file.

@@ -1146,7 +1146,7 @@ def main(argv: list[str]) -> int:
         raise SystemExit("--capture-bodies requires --screenshot-dir "
                          "(see AGENTS.md §4).")
     # Translate the one window flag into the Schwab preset that covers it.
-    # An ISO-date --lookback expresses an exact window; both pages honour
+    # An ISO-date --lookback expresses an exact window; both pages honor
     # it verbatim via their custom date-range mode, so the resolved window
     # rides along and the preset is the fallback when that mode fails.
     since, until = cli.resolve_lookback(args)

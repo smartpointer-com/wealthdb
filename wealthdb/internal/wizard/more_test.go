@@ -446,7 +446,7 @@ func TestCheck(t *testing.T) {
 		{`{"gold_db": "/x/g.db", "default_currency": ""}`, config.StateUnfinished, "is not finished: it has no default_currency"},
 		{`{"gold_db": "", "default_currency": ""}`, config.StateUnfinished, "it has no default_currency and no gold_db"},
 		{"{\n  \"gold_db\": \"/x/g.db\",\n  \"default_currency\": \"USD\",,\n}", config.StateRefused, "(line 3, column 30)"},
-		{`{"gold_db": "/x/g.db", "default_currency": "USD", "colour": 1}`, config.StateRefused, `unknown field "colour"`},
+		{`{"gold_db": "/x/g.db", "default_currency": "USD", "color": 1}`, config.StateRefused, `unknown field "color"`},
 		{basics + `, "symbol_resolution": {"model": {"baseUrl": "http://m/v1"}}}`, config.StateRefused,
 			"symbol_resolution.model.name is required"},
 		{basics + `, "income": {"categorization": {"model": {"name": "m"}}}}`, config.StateRefused,

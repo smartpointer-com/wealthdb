@@ -1,7 +1,7 @@
-# Python, test, editor and OS artefacts are ignored by the root
+# Python, test, editor and OS artifacts are ignored by the root
 # .gitignore. This file adds what this collector must never commit.
 
-# Playwright / Camoufox debugging artefacts — may contain logged-in
+# Playwright / Camoufox debugging artifacts — may contain logged-in
 # screenshots or session state. Never commit.
 trace*.zip
 trace-chunks/
@@ -46,7 +46,7 @@ fixtures/raw/
 *.har
 
 # Tax documents (K-1s, capital-account statements) are the most
-# sensitive artefacts this collector touches — raw PDFs carry the LP's
+# sensitive artifacts this collector touches — raw PDFs carry the LP's
 # legal name, SSN/EIN fragments, and per-vehicle dollar figures. They
 # land under the host data tree; block any in-tree drop outright.
 *.pdf

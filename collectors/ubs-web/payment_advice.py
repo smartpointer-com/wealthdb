@@ -25,7 +25,7 @@ from pdf_common import (
 # the MT940 feed reaches back only as far as its own go-live. For a
 # transfer into such an account, silver therefore holds the debit
 # leaving the payment account and nothing receiving it, and a
-# consumer that pairs legs to recognise an internal move sees capital
+# consumer that pairs legs to recognize an internal move sees capital
 # leaving the household that never left. The advice is the only
 # record of the missing leg, and it names the leg it belongs to with
 # the same id its twin already carries.
@@ -242,11 +242,11 @@ def parse_payment_advice_text(text: str, doc_token: str) -> list[dict]:
             "source": "payment_advice_pdf",
             # The marker the loader's document pass deletes on, since an
             # advice row is keyed by UBS's transaction number and so
-            # carries no id prefix to recognise it by (documents_load.py
+            # carries no id prefix to recognize it by (documents_load.py
             # `_DOCUMENT_PASS_DELETES`).
             "document": "payment_advice_pdf",
             "advice_direction": direction,
-            # The id as the advice PRINTS it. The normalisation from
+            # The id as the advice PRINTS it. The normalization from
             # this to the export's spelling is the whole hinge of the
             # pairing, so the printed form travels with the row and a
             # bad join can be read back out of silver.

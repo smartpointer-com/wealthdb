@@ -1,11 +1,11 @@
-// Package spending turns gold transactions into categorised spend and
-// categorised income.
+// Package spending turns gold transactions into categorized spend and
+// categorized income.
 //
 // Two families, one engine. What runs is one enrichment pass over each
 // family's population (pass.go), driven by a family descriptor
 // (family.go) that carries the names — which macro, which store, which
 // taxonomy column — where the two differ, with a hook only where the
-// BEHAVIOUR differs.
+// BEHAVIOR differs.
 //
 // Five tiers assign a category (docs/SPENDING.md §3, docs/INCOME.md
 // §3). Four are deterministic and free, and this package builds all
@@ -47,9 +47,9 @@ import (
 )
 
 // SignatureVersion stamps every signature the current Normalize
-// produces. It exists so a change to the normalisation rules can be
+// produces. It exists so a change to the normalization rules can be
 // TOLD APART from a change in the data: the merchant store keys
-// verdicts by signature, and a re-normalisation that silently re-keyed
+// verdicts by signature, and a re-normalization that silently re-keyed
 // them would orphan work that was paid for. Bump it whenever Normalize —
 // or an adapter feeding it — starts producing a different string for the
 // same input; the enrichment pass then carries the older-version
@@ -80,7 +80,7 @@ var leadingProcessorTokens = map[string]bool{
 
 // Normalize reduces a transaction's narrative to a merchant signature: the
 // key that groups every visit to one merchant into a single thing worth
-// categorising once. docs/SPENDING.md §4 argues each rule below.
+// categorizing once. docs/SPENDING.md §4 argues each rule below.
 //
 // Both fields are reduced (reduce, then dropPhoneRuns), the description only
 // up to its memo separator (canonical.SplitDescriptionMemo), and the
@@ -367,7 +367,7 @@ var latinFolds = map[rune]string{
 }
 
 // isReferenceNumber reports whether a token is a store / terminal /
-// authorisation number rather than part of the merchant's name: four
+// authorization number rather than part of the merchant's name: four
 // or more digits and nothing else. The threshold keeps the digits that
 // ARE names — a numbered convenience-store chain, a street number that
 // distinguishes two branches — while dropping the long serials that
@@ -402,7 +402,7 @@ func allDigits(tok string) bool {
 // data, so it comes off here, before the signature is built, and the
 // signature starts at the creditor.
 //
-// The match is deliberately narrow: three recognisable phrases, in
+// The match is deliberately narrow: three recognizable phrases, in
 // this order, at the head of the narrative, and nothing else.
 //
 //   - the DIRECT DEBIT marker, optional. The UBS web adapter carries

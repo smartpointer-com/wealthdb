@@ -112,7 +112,7 @@ def camoufox(profile_dir: Path, fresh: bool = False):
         aside = profile_dir.with_name(f"{profile_dir.name}.pre-fresh-{stamp}")
         shutil.move(str(profile_dir), str(aside))
         log.warning("--fresh: moved the profile to %s — the next login is "
-                    "an unrecognised device and will fire a real passcode. "
+                    "an unrecognized device and will fire a real passcode. "
                     "Move it back to undo.", aside)
     with launch.persistent_camoufox(profile_dir) as (context, page):
         yield context, page
@@ -518,7 +518,7 @@ def authenticate(context, page, watch: _LogonWatch, *, two_factor: str,
                    else ""))
         # A logon answered with no verdict at all: Amex's bot defense in
         # front of the sign-in (an "I'm not a robot" check on screen), not a
-        # judgement of the credentials. Only a human can clear it.
+        # judgment of the credentials. Only a human can clear it.
         if two_factor != TWOFACTOR_VNC:
             raise LogonFailed(
                 f"Amex answered the sign-in with a bot check (HTTP "

@@ -243,7 +243,7 @@ def _resolve_worker_count(workers: int | None) -> int:
 def _parse_pool(cache: parsecache.ParseCache | None,
                 workers: int | None) -> parsecache.ParsePool:
     """The parse pool of a load: in-process with --workers 1 (the path
-    unit tests take so a monkeypatched parser is honoured — pool workers
+    unit tests take so a monkeypatched parser is honored — pool workers
     run in subprocesses that do not inherit the patch), else one worker
     per CPU or as asked."""
     return parsecache.ParsePool(
@@ -770,9 +770,9 @@ def _index_documents(conn: sqlite3.Connection, run: _Run) -> None:
             doc_kind = _doc_kind(doc)
             # The downloader writes the format from the row's
             # `Click to Download <FORMAT>` aria-label, but a row
-            # labelled "PDF" can serve a CSV. Trust the file
+            # labeled "PDF" can serve a CSV. Trust the file
             # extension on disk over the manifest claim, so a
-            # mis-labelled row doesn't get handed to pypdfium2.
+            # mis-labeled row doesn't get handed to pypdfium2.
             claimed_fmt = (doc.get("format") or "").lower()
             fmt = _format_from_filename(filename)
             if claimed_fmt and claimed_fmt != fmt:
@@ -1239,21 +1239,21 @@ def _insert_tx_history_transactions(conn: sqlite3.Connection,
             log.debug("tx-history row %d: bad date %r — skipping",
                       idx, date_str)
             continue
-        # Normalised dict matching _synthesize_activity_id's
+        # Normalized dict matching _synthesize_activity_id's
         # expected keys so the synthetic id space lines up with
         # the statement_pdf path (helps gold-layer cross-source
         # deduping by ID prefix patterns).
-        normalised = {
+        normalized = {
             "date": date_str,
             "amount": _parse_money(tx.get("Amount")),
             "description": tx.get("Description"),
             "symbol": tx.get("Symbol"),
         }
-        twin_key = tuple(normalised.values())
+        twin_key = tuple(normalized.values())
         ordinal = ordinals.get(twin_key, 0)
         ordinals[twin_key] = ordinal + 1
         activity_id = _synthesize_activity_id(
-            account_external_id, normalised, ordinal,
+            account_external_id, normalized, ordinal,
         )
         # Merge any matching More-modal detail into payload.
         payload_dict = dict(tx)
@@ -1447,7 +1447,7 @@ def _insert_parsed_transactions(conn: sqlite3.Connection,
                                 source: str,
                                 source_sha256: str,
                                 logical_doc_key: str) -> int:
-    """INSERT OR IGNORE one row per normalised parser row, for the
+    """INSERT OR IGNORE one row per normalized parser row, for the
     feeds whose parser maps the row itself (form_1099b,
     third_party_distribution).
 

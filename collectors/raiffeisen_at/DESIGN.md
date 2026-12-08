@@ -59,7 +59,7 @@ runtime (§4), and operating notes (§5). The layout follows
 
 `explore.py` runs the shared harness
 ([`collectorkit.explore`](../../shared/collectorkit/collectorkit/explore.py)),
-which documents its artefacts and redaction. This collector adds the
+which documents its artifacts and redaction. This collector adds the
 entry URL, a host gate (the pre-fill touches only raiffeisen.at frames),
 the credential env names, and the field selectors. The shared in-page
 detector watches those fields, plus TAN code fields. The harness never
@@ -113,7 +113,7 @@ order:
 2. `GET rest/config/mandanten` — the **region list** (§B).
 3. `GET rest/login/verfueger/<typed>` — fired (debounced) as the
    Verfüger field is typed; returns the **canonical zero-padded id**,
-   normalising short forms.
+   normalizing short forms.
 4. `POST rest/identify/<fullVerfueger>/pin` — submits the PIN (the
    password; the form field caps it at `maxlength="5"`). Response
    carries `challengeType: "PUSH"` → pushTAN required.
@@ -190,7 +190,7 @@ Picking a region **prefixes the Verfüger field with that Mandant's
 `verfuegerKennung`**; the full login id is
 `<verfuegerKennung><personal number>` (synthetic example: Burgenland's
 prefix + a personal part → `ELVIE33V0V000042`). The backend
-normalises short forms — the debounce `GET rest/login/verfueger/…`
+normalizes short forms — the debounce `GET rest/login/verfueger/…`
 zero-pads the personal part to its canonical width — and the
 `identify/<fullVerfueger>/pin` POST takes the canonical full id.
 
@@ -432,7 +432,7 @@ load.py's supplied pass writes them).
 - **BUTAG** (booking day) prints on a day's first row only, even across a
   page break; **SALDO** (the day's closing balance) on its last row only.
   A debit carries a trailing minus. **VAL.** has no year — it takes the
-  booking day's, or the neighbouring year's when the months are more than
+  booking day's, or the neighboring year's when the months are more than
   six apart.
 - **DRUCKDATUM** is the day the posting was printed on a statement, blank
   until it has been — so two extracts of one account differ there.
@@ -506,7 +506,7 @@ its day (`live_seen`). Each listing that binds to an account gets a
 `documents` row (`doc_kind = 'transaction_listing'`) recording its
 coverage, status, reason and the day ranges it speaks for; a file that
 does not read as a listing or binds to no account is only logged. The gold
-classifier recognises the closing entries from their text (`Entgelt …`,
+classifier recognizes the closing entries from their text (`Entgelt …`,
 `Buchungsentgelt`, `Kontoführung`) — the operation code alone cannot tell
 a fee from interest or tax.
 
@@ -535,7 +535,7 @@ of a download still in flight.
 
 A listing that reaches past the live floor moves an account's history
 earlier in gold. Its returns inception, flows before inception,
-net-worth history and spending categorisation (supplied rows carry no
+net-worth history and spending categorization (supplied rows carry no
 category) then change, so they deserve a look when such a listing first
 lands.
 
@@ -657,7 +657,7 @@ plus `load.py`'s supplied pass. `pdftotext` comes from the image's
   ([wealthdb/docs/DESIGN.md](../../wealthdb/docs/DESIGN.md) §10.7). A
   listed account with no roster balance is not covered at that run;
 - every transaction, with `amount` already signed: interest and fee
-  recognised from the category or description, else deposit or
+  recognized from the category or description, else deposit or
   withdrawal by sign.
 
 It registers via its import in `internal/silver/all`. Its

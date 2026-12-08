@@ -43,7 +43,7 @@ type Source struct {
 	// none for a kind of one path.
 	Subsources []string
 	// Collectors are the collectors whose silver the kind reads, as the
-	// setup offers them (Catalogue).
+	// setup offers them (Catalog).
 	Collectors []Collector
 }
 

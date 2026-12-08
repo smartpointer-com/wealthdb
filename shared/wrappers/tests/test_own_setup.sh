@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: a config that is not the default one is a setup of its
+# Behavior test: a config that is not the default one is a setup of its
 # own, kept in the config's folder (wealthdb_engine_paths in
 # image-tag.sh).
 #

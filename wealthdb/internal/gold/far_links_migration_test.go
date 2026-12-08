@@ -42,7 +42,7 @@ func TestTheFarSideMovesIntoTheLinks(t *testing.T) {
 		        account_external_id, kind, currency, net_amount, description) VALUES
 		    ('cf', 'L-PAIR-OUT', 1728000, 'CASH', 'withdrawal', 'USD', -500, 'to plan'),
 		    ('cf', 'L-PAIR-IN',  1728000, 'IRA',  'deposit',    'USD',  500, 'from cash'),
-		    ('cf', 'L-MORT',     1728000, 'CASH', 'withdrawal', 'USD', -900, 'instalment'),
+		    ('cf', 'L-MORT',     1728000, 'CASH', 'withdrawal', 'USD', -900, 'installment'),
 		    ('cf', 'L-DECL',     1728000, 'CASH', 'withdrawal', 'USD', -300, 'to a declared account'),
 		    ('cf', 'L-STATED',   1728000, 'CASH', 'withdrawal', 'USD', -200, 'to a stated account'),
 		    ('cf', 'L-SHOP',     1728000, 'CASH', 'purchase',   'USD',  -20, 'shop')`)

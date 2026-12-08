@@ -149,14 +149,14 @@ var statementSectionKinds = map[string]canonical.TxKind{
 
 // cardTxKind maps a row's direction and spend category — or, before the
 // structured horizon, its statement section (`STMT_*`) — to the canonical
-// kind, and reports whether the direction was recognised. The category is
-// what separates the two credits Amex issues: an uncategorised CREDIT is the
-// monthly bill (`card_payment`), a categorised one a refund; a DEBIT under
-// fees is a `fee`, any other a `purchase`. An unrecognised direction keeps
+// kind, and reports whether the direction was recognized. The category is
+// what separates the two credits Amex issues: an uncategorized CREDIT is the
+// monthly bill (`card_payment`), a categorized one a refund; a DEBIT under
+// fees is a `fee`, any other a `purchase`. An unrecognized direction keeps
 // the raw string in the payload and falls back to the sign silver already
-// normalised, rather than to `other`, which reaches neither the spending base
+// normalized, rather than to `other`, which reaches neither the spending base
 // nor the matcher. No reward kind is produced: Amex marks the purchases that
-// earn cash back, and a redemption is an ordinary categorised credit.
+// earn cash back, and a redemption is an ordinary categorized credit.
 // docs/adapters/amex.md §5 argues each rule and the cost it accepts.
 func cardTxKind(rawKind, category string, amt canonical.Decimal) (canonical.TxKind, bool) {
 	norm := strings.ToUpper(strings.TrimSpace(rawKind))
@@ -179,7 +179,7 @@ func cardTxKind(rawKind, category string, amt canonical.Decimal) (canonical.TxKi
 		}
 		return canonical.TxKindPurchase, true
 	}
-	// No usable direction: fall back to the sign silver already normalised,
+	// No usable direction: fall back to the sign silver already normalized,
 	// so the row still lands on the right side of the ledger.
 	if amt.IsNegative() {
 		return canonical.TxKindPurchase, false

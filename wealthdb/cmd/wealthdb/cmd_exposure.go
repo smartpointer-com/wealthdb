@@ -230,7 +230,7 @@ func errCountryView(fam *family, name string) error {
 // skeletons.
 const skeletonFormat = "ndjson"
 
-// checkSkeletonFlags refuses what cmd's -f ndjson cannot honour:
+// checkSkeletonFlags refuses what cmd's -f ndjson cannot honor:
 // another view, a series, a column set, a condition, and -p, since a
 // record names its instrument.
 func checkSkeletonFlags(cmd string, fs *flag.FlagSet, view, period string, privacy bool) error {

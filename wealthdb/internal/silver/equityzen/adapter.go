@@ -15,7 +15,7 @@
 //     interests; the buyer places no trades — cf. carta / angellist),
 //     tax_wrapper = taxable_personal, management_style = self_directed (the
 //     holder chooses which interests to hold; the GP management inside each
-//     vehicle is not modelled; config overrides win).
+//     vehicle is not modeled; config overrides win).
 //
 //   - One instrument + position per offering (silver `offerings`, keyed by
 //     deal_external_id — the SPV/fund interest, never merged). The

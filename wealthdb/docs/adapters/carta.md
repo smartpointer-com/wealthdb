@@ -96,7 +96,7 @@ holds many securities. All values are adapter defaults. Config
   (`private_debt`, `convertible_note`)), not here. The holder controls what the
   portfolio holds, so the account is self-directed.
 - **base_currency** = `USD` (all Carta holdings; the cap-table side reports the
-  currency as `$`, normalised to `USD`). Set on the account so the
+  currency as `$`, normalized to `USD`). Set on the account so the
   base-currency aggregates (`positions_value`) populate.
 - **display_name** = `Carta`.
 
@@ -236,7 +236,7 @@ So an as-of query sees the held cap-table equity valued at its basis and the
 fund at the right quarter's NAV; after a cap-table exit, only the
 surviving positions remain.
 
-The currency on every position is normalised to ISO (`$` → `USD`).
+The currency on every position is normalized to ISO (`$` → `USD`).
 
 ## 6. Instruments
 
@@ -302,7 +302,7 @@ DESIGN.md §5.2) instead names canonical kinds directly (`sell` /
 `withdrawal` / `deposit` / `buy` / `contribution`). The adapter emits
 those rows **1:1**. The CSV supplies both halves of an exit, a sale plus
 the withdrawals it splits into, so they net to 0 without auto-pairing.
-The collector derives no $0 exit for a company that has the file. A fund's side-loaded file can itemise calls made before
+The collector derives no $0 exit for a company that has the file. A fund's side-loaded file can itemize calls made before
 Carta's coverage; they reach silver as `capital_call` / `distribution` rows
 and pair like the fund's own.
 

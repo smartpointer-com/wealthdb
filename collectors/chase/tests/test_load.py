@@ -584,7 +584,7 @@ def test_post_passes_rerun_after_one_of_them_failed(tmp_path, monkeypatch):
 
 def test_a_load_walks_the_tree_for_its_card_set_once(tmp_path, monkeypatch):
     # Bronze does not change during a load, so the post passes and the
-    # cheque pass share one walk of the export files.
+    # check pass share one walk of the export files.
     root = tmp_path / "bronze"
     root.mkdir()
     _make_run(root, "20260801T120000Z", card=True)
@@ -1413,7 +1413,7 @@ def test_reconstructed_deposit_balances_are_marked_derived():
 
 def test_a_statement_row_with_no_balance_carries_no_basis():
     # A segment with no printed opening balance reconstructs nothing; an
-    # absent balance must not be labelled as anything.
+    # absent balance must not be labeled as anything.
     conn = _conn()
     seg = sp.StatementSegment(
         beginning_balance=None, ending_balance=None,
@@ -1984,7 +1984,7 @@ def test_a_statement_whose_summary_is_stated_not_derived_still_lands(
     # Every other fixture derives its summary from its rows, so it reconciles
     # by construction and cannot tell a working gate from a deleted one. This
     # one states the figures the way the document prints them — five rows over
-    # three sections, hand-totalled — so the gates have something to disagree
+    # three sections, hand-totaled — so the gates have something to disagree
     # with.
     conn = _conn()
     _seed_card_export(conn, [(_epoch(2026, 6, 1), -10.0)])
@@ -2382,7 +2382,7 @@ def test_a_span_that_misses_its_anchor_keeps_no_derived_balance(tmp_path,
 
 def test_a_span_that_misses_its_anchor_by_one_cent_is_discarded(tmp_path):
     # The landing test is exact, in integer cents. A near miss is a ledger
-    # with something wrong in it, not a rounding artefact to be waved through
+    # with something wrong in it, not a rounding artifact to be waved through
     # — and a span accepted "close enough" would put a wrong number on every
     # row it covers.
     conn = _conn()
@@ -2548,7 +2548,7 @@ def test_a_deposit_accounts_balances_are_never_touched(tmp_path):
     assert "balance_basis" not in json.loads(row[1])
 
 
-def test_a_roster_claim_alone_never_authorises_the_rewrite(tmp_path):
+def test_a_roster_claim_alone_never_authorizes_the_rewrite(tmp_path):
     # The other half of the same guard. Here the roster is what is wrong — a
     # deposit account stamped 'card' — and the export files are what still
     # say deposit. The pass destroys balances, so the two signals must AGREE:
@@ -2720,10 +2720,10 @@ def test_a_short_re_derivation_is_not_recorded_so_the_next_load_retries(
 
 
 # ============================================================
-# Export cheques — the payee the statement prints
+# Export checks — the payee the statement prints
 # ============================================================
 
-def _seed_export_cheque(conn, posted, amount, number, fitid="FCHK"):
+def _seed_export_check(conn, posted, amount, number, fitid="FCHK"):
     load._insert_transaction(conn, EXT, {
         "fitid": fitid, "posted_at": posted, "amount": amount, "kind": None,
         "description": f"CHECK {number}", "check_number": number,
@@ -2741,7 +2741,7 @@ def _statement_tree(tmp_path, *names):
     return tmp_path
 
 
-def _cheque_statement(monkeypatch, rows, calls):
+def _check_statement(monkeypatch, rows, calls):
     def fake_parse(path):
         calls.append(path.name)
         return _multi(date(2098, 3, 19), date(2098, 4, 17), [sp.StatementSegment(
@@ -2751,101 +2751,101 @@ def _cheque_statement(monkeypatch, rows, calls):
     monkeypatch.setattr(load.statement_parser, "parse_statement_pdf", fake_parse)
 
 
-def _cheque_row(conn):
+def _check_row(conn):
     desc, payload = conn.execute(
         "SELECT description, payload FROM transactions WHERE fitid = 'FCHK'"
     ).fetchone()
     return desc, json.loads(payload)
 
 
-def test_an_export_cheque_takes_the_payee_its_statement_prints(tmp_path, monkeypatch):
+def test_an_export_check_takes_the_payee_its_statement_prints(tmp_path, monkeypatch):
     conn = _conn()
-    _seed_export_cheque(conn, _epoch(2098, 4, 3), -800.0, "2002")
+    _seed_export_check(conn, _epoch(2098, 4, 3), -800.0, "2002")
     tree = _statement_tree(tmp_path, "2098-04-17.pdf", "2098-09-17.pdf")
     calls = []
-    _cheque_statement(monkeypatch, [
+    _check_statement(monkeypatch, [
         (date(2098, 4, 3), "-800.00",
          "Check # 2002 Acme Tax Office Payment Arc ID: 12345", "2002"),
         (date(2098, 4, 3), "-50.00", "", "2001"),
     ], calls)
-    assert load.annotate_export_cheques(conn, tree) == 1
-    desc, payload = _cheque_row(conn)
+    assert load.annotate_export_checks(conn, tree) == 1
+    desc, payload = _check_row(conn)
     assert desc == "Check # 2002 Acme Tax Office Payment Arc ID: 12345"
     assert payload["description_basis"] == "statement_pdf"
-    assert payload["cheque_statement_read"] is True
+    assert payload["check_statement_read"] is True
     assert payload["memo"] is None                  # the export's payload stays
-    # Only the statement that can cover the cheque is opened, and only once.
+    # Only the statement that can cover the check is opened, and only once.
     assert calls == ["2098-04-17.pdf"]
-    assert load.annotate_export_cheques(conn, tree) == 0
+    assert load.annotate_export_checks(conn, tree) == 0
     assert calls == ["2098-04-17.pdf"]
 
 
-def test_a_paper_cheque_keeps_the_export_narrative(tmp_path, monkeypatch):
-    # The Checks Paid section prints a paper cheque's number with no payee.
+def test_a_paper_check_keeps_the_export_narrative(tmp_path, monkeypatch):
+    # The Checks Paid section prints a paper check's number with no payee.
     conn = _conn()
-    _seed_export_cheque(conn, _epoch(2098, 4, 3), -800.0, "2002")
+    _seed_export_check(conn, _epoch(2098, 4, 3), -800.0, "2002")
     tree = _statement_tree(tmp_path, "2098-04-17.pdf")
     calls = []
-    _cheque_statement(monkeypatch, [(date(2098, 4, 3), "-800.00", "", "2002")], calls)
-    assert load.annotate_export_cheques(conn, tree) == 0
-    desc, payload = _cheque_row(conn)
+    _check_statement(monkeypatch, [(date(2098, 4, 3), "-800.00", "", "2002")], calls)
+    assert load.annotate_export_checks(conn, tree) == 0
+    desc, payload = _check_row(conn)
     assert desc == "CHECK 2002"
     assert "description_basis" not in payload
-    assert payload["cheque_statement_read"] is True  # read; not read again
-    load.annotate_export_cheques(conn, tree)
+    assert payload["check_statement_read"] is True  # read; not read again
+    load.annotate_export_checks(conn, tree)
     assert calls == ["2098-04-17.pdf"]
 
 
-def test_a_cheque_the_statement_does_not_match_keeps_its_narrative(tmp_path, monkeypatch):
+def test_a_check_the_statement_does_not_match_keeps_its_narrative(tmp_path, monkeypatch):
     conn = _conn()
-    _seed_export_cheque(conn, _epoch(2098, 4, 3), -800.0, "2002")
+    _seed_export_check(conn, _epoch(2098, 4, 3), -800.0, "2002")
     tree = _statement_tree(tmp_path, "2098-04-17.pdf")
-    _cheque_statement(monkeypatch, [
+    _check_statement(monkeypatch, [
         (date(2098, 4, 3), "-801.00", "Check # 2002 Acme Tax Office Payment", "2002"),
     ], [])
-    assert load.annotate_export_cheques(conn, tree) == 0
-    assert _cheque_row(conn)[0] == "CHECK 2002"
+    assert load.annotate_export_checks(conn, tree) == 0
+    assert _check_row(conn)[0] == "CHECK 2002"
 
 
-def test_a_cheque_no_statement_covers_yet_is_tried_again(tmp_path, monkeypatch):
+def test_a_check_no_statement_covers_yet_is_tried_again(tmp_path, monkeypatch):
     conn = _conn()
-    _seed_export_cheque(conn, _epoch(2098, 4, 25), -800.0, "2002")
-    tree = _statement_tree(tmp_path, "2098-04-17.pdf")   # ends before the cheque
+    _seed_export_check(conn, _epoch(2098, 4, 25), -800.0, "2002")
+    tree = _statement_tree(tmp_path, "2098-04-17.pdf")   # ends before the check
     calls = []
-    _cheque_statement(monkeypatch, [], calls)
-    assert load.annotate_export_cheques(conn, tree) == 0
+    _check_statement(monkeypatch, [], calls)
+    assert load.annotate_export_checks(conn, tree) == 0
     assert calls == []                  # named for a period ending too early
-    assert "cheque_statement_read" not in _cheque_row(conn)[1]
+    assert "check_statement_read" not in _check_row(conn)[1]
 
 
-def test_the_cheque_pass_walks_no_bronze_when_nothing_is_owed(tmp_path,
+def test_the_check_pass_walks_no_bronze_when_nothing_is_owed(tmp_path,
                                                              monkeypatch):
-    # The pass runs on every load; with every cheque already read it must
+    # The pass runs on every load; with every check already read it must
     # cost one query, not a walk of the whole bronze tree.
     conn = _conn()
-    _seed_export_cheque(conn, _epoch(2098, 4, 3), -800.0, "2002")
+    _seed_export_check(conn, _epoch(2098, 4, 3), -800.0, "2002")
     conn.execute("UPDATE transactions SET payload = ? WHERE fitid = 'FCHK'",
-                 (json.dumps({"cheque_statement_read": True}),))
+                 (json.dumps({"check_statement_read": True}),))
 
     def no_walk(_bronze_dir):
         raise AssertionError("walked the bronze tree")
     monkeypatch.setattr(load, "card_account_ids_in_tree", no_walk)
-    assert load.annotate_export_cheques(conn, tmp_path) == 0
+    assert load.annotate_export_checks(conn, tmp_path) == 0
 
 
-def test_the_cheque_pass_leaves_a_card_accounts_rows_alone(tmp_path,
+def test_the_check_pass_leaves_a_card_accounts_rows_alone(tmp_path,
                                                           monkeypatch):
     conn = _conn()
-    _seed_export_cheque(conn, _epoch(2098, 4, 3), -800.0, "2002")
+    _seed_export_check(conn, _epoch(2098, 4, 3), -800.0, "2002")
     tree = _statement_tree(tmp_path, "2098-04-17.pdf")
     calls = []
-    _cheque_statement(monkeypatch, [
+    _check_statement(monkeypatch, [
         (date(2098, 4, 3), "-800.00", "Check # 2002 Acme Tax Office", "2002"),
     ], calls)
     monkeypatch.setattr(load, "card_account_ids_in_tree", lambda _t: {EXT})
-    assert load.annotate_export_cheques(conn, tree) == 0
+    assert load.annotate_export_checks(conn, tree) == 0
     assert calls == []
-    assert _cheque_row(conn) == ("CHECK 2002", {"memo": None})
+    assert _check_row(conn) == ("CHECK 2002", {"memo": None})
 
 
 # ============================================================
@@ -2986,6 +2986,21 @@ def _migrated_to(tmp_path, version: int):
     return conn
 
 
+def test_the_migration_renames_the_statement_read_key(tmp_path):
+    conn = _migrated_to(tmp_path, 6)
+    _seed_export_check(conn, _epoch(2098, 4, 3), -800.0, "2002")
+    _seed_export_check(conn, _epoch(2098, 4, 4), -90.0, "2003", fitid="FCHK2")
+    conn.execute("UPDATE transactions SET payload = json_set(payload, "
+                 "'$.cheque_statement_read', json('true')) WHERE fitid = 'FCHK'")
+    silver.apply_migrations(conn, MIGRATIONS)
+    rows = dict(conn.execute("SELECT fitid, payload FROM transactions"))
+    read = json.loads(rows["FCHK"])
+    assert read["check_statement_read"] is True
+    assert "cheque_statement_read" not in read
+    assert "check_statement_read" not in json.loads(rows["FCHK2"])
+    conn.close()
+
+
 def test_the_migration_seeds_every_document_under_the_stamp(tmp_path):
     conn = _migrated_to(tmp_path, 5)
     silver.stamp_generation(conn, load.STATEMENT_GENERATION_SCOPE, "gen-1")
@@ -3018,7 +3033,7 @@ def test_without_a_stamp_the_migration_seeds_a_moved_parser(tmp_path):
 def test_runs_loaded_one_at_a_time_build_what_force_builds(tmp_path,
                                                            monkeypatch):
     # The later run carries the statements again, a card statement for a
-    # period before its export (so its rows import), and an export cheque
+    # period before its export (so its rows import), and an export check
     # no statement covers yet. A third run never finished.
     from collectorkit import incremental
     from test_statement_parser import CARD_YEAR_WRAP

@@ -96,7 +96,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--env-file", type=Path, default=None,
         help="Extra Bash-sourced credentials env file, read last so its "
              "values win over the default schwab-api.env / schwab-web.env "
-             "(also honours the SCHWAB_API_ENV_FILE env var).",
+             "(also honors the SCHWAB_API_ENV_FILE env var).",
     )
     p.add_argument(
         "--client-id", default=None,

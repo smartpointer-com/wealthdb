@@ -208,7 +208,7 @@ func TestTheKindTable(t *testing.T) {
 			why: "a staking reward is yield"},
 		{id: "K-GAIN", account: "BROK", kind: "capital_gain", amount: 25, instrument: "EQ",
 			income: "INCOME_DISTRIBUTIONS", want: "operating_in.yield.INCOME_DISTRIBUTIONS",
-			why: "a fund's payout of realised gains returns no basis"},
+			why: "a fund's payout of realized gains returns no basis"},
 		{id: "K-REWARD", account: "CARD", kind: "reward", amount: 3,
 			income: "INCOME_REWARDS", want: "operating_in.other_receipts.INCOME_REWARDS",
 			why: "a card credit is not income from wealth"},
@@ -223,7 +223,7 @@ func TestTheKindTable(t *testing.T) {
 			why: "a finance charge is what an account cost"},
 		{id: "K-WAGE", account: "CASH", kind: "deposit", amount: 5000,
 			income: "INCOME_SALARY", want: "operating_in.earnings.INCOME_SALARY",
-			why: "a salary is money from labour"},
+			why: "a salary is money from labor"},
 		{id: "K-PENSION", account: "CASH", kind: "deposit", amount: 900,
 			income: "INCOME_RETIREMENT_PENSION", want: "operating_in.benefits.INCOME_RETIREMENT_PENSION",
 			why: "a pension paid by a fund is an entitlement"},
@@ -277,7 +277,7 @@ func TestTheKindTable(t *testing.T) {
 			why: "cash out is spend whose use is unobservable"},
 		{id: "K-CARDSPEND", account: "CASH", kind: "withdrawal", amount: -430,
 			spend: "card_spend", want: "operating_out.consumption.card_spend",
-			why: "a bill on an unitemised card is real consumption"},
+			why: "a bill on an unitemized card is real consumption"},
 
 		// A gift is one value read from either side, and the two sides
 		// are two nodes: keyed by section.class.group, never by the leaf.
@@ -342,7 +342,7 @@ func TestTheKindTable(t *testing.T) {
 func TestEveryIncomeTypeHasItsInflowClass(t *testing.T) {
 	t.Parallel()
 	classOf := map[string]canonical.CashflowClass{
-		// Money from labour.
+		// Money from labor.
 		"INCOME_SALARY":      canonical.ClassEarnings,
 		"INCOME_GIG_ECONOMY": canonical.ClassEarnings,
 		"INCOME_CONTRACTOR":  canonical.ClassEarnings,
@@ -513,7 +513,7 @@ func TestTheCrossingDeltasAreDirectional(t *testing.T) {
 			why: "the principal coming back, read from the income side"},
 		{id: "D-DEBT", account: "CASH", kind: "withdrawal", amount: -400,
 			spend: "debt_repayment", want: "financing.loans.debt_repayment",
-			why: "an instalment to a lender the product does not track"},
+			why: "an installment to a lender the product does not track"},
 	}
 	check(t, seedLines(t, db, ctx, lines), lines)
 }
@@ -565,7 +565,7 @@ func TestAMortgageServicerNeedsNoFarAccount(t *testing.T) {
 	lines := []line{
 		{id: "MT-OUT", account: "CASH", kind: "withdrawal", amount: -1800,
 			spend: "mortgage_transfer", want: "financing.mortgage.mortgage",
-			why: "an instalment to a servicer the product holds no account for"},
+			why: "an installment to a servicer the product holds no account for"},
 		{id: "MT-IN", account: "CASH", kind: "deposit", amount: 50000,
 			income: "mortgage_transfer", want: "financing.mortgage.mortgage",
 			why: "a tranche drawn from the same servicer, read from the income side"},
@@ -577,7 +577,7 @@ func TestAMortgageServicerNeedsNoFarAccount(t *testing.T) {
 }
 
 // TestAServicerWithNoBalanceDrawsAsInterest pins what the leaf stage
-// makes of the verdict above. The instalment/principal split reads a
+// makes of the verdict above. The installment/principal split reads a
 // mortgage's own balance series, and a servicer gold holds no account
 // for has none — so nothing is apportioned and the row draws whole.
 //
@@ -594,7 +594,7 @@ func TestAServicerWithNoBalanceDrawsAsInterest(t *testing.T) {
 	})
 	got := mortgageShares(t, db, ctx)
 	if got["MT-LEAF"]["mortgage_interest"] != -1800 {
-		t.Errorf("interest = %v, want the whole instalment",
+		t.Errorf("interest = %v, want the whole installment",
 			got["MT-LEAF"]["mortgage_interest"])
 	}
 	if _, split := got["MT-LEAF"]["mortgage_amortization"]; split {
@@ -684,7 +684,7 @@ func TestExcludedMeansCounted(t *testing.T) {
 // TestNodeLabelsReadAsVocabulary pins the display names, which are what
 // a diagram's nodes are called. No node is ever a merchant, a payer, an
 // account or an instrument; the leaves are vocabulary, which is what
-// makes the privacy twin normalisation alone.
+// makes the privacy twin normalization alone.
 func TestNodeLabelsReadAsVocabulary(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
@@ -735,7 +735,7 @@ func TestNodeLabelsReadAsVocabulary(t *testing.T) {
 		"L-DAF":       "Giving / To giving vehicles",
 		"L-PLAN":      "Education savings / Education savings",
 		"L-IRA":       "Retirement savings / Retirement savings",
-		"L-UNPLACED":  "Uncategorised / Uncategorised",
+		"L-UNPLACED":  "Uncategorized / Uncategorized",
 	} {
 		if got[id] != want {
 			t.Errorf("%s labels = %q, want %q", id, got[id], want)
@@ -850,7 +850,7 @@ func TestElsewhereIsForARowWithNoInstrument(t *testing.T) {
 // rather than a category, and the value filed under it for school fees
 // is a bigger line in most households than several primaries that do
 // get an edge of their own. So that one value is promoted, and its
-// neighbours are not.
+// neighbors are not.
 func TestAConsumptionLeafIsItsPrimaryUnlessThePrimarySaysNothing(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
@@ -940,7 +940,7 @@ func TestAStatedExposureYieldsToEveryRoadAboveIt(t *testing.T) {
 			want: "investing.other.investment",
 			why:  "a dimension gap stays visible as one"},
 		// The holder may not mint the statement's residual node: `cash`
-		// is labelled "Cash savings", which the Sankey already uses.
+		// is labeled "Cash savings", which the Sankey already uses.
 		// Refused at config load AND here, so the guard is structural.
 		{id: "X-CASH", account: "CASH", kind: "withdrawal", amount: -3000,
 			spend: "investment", spendClass: "cash",

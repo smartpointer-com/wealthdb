@@ -183,7 +183,7 @@ Stack:
 
 ### 3.1 Flow
 
-Three steps. `/b2c/access` is the flow-initialisation probe; the
+Three steps. `/b2c/access` is the flow-initialization probe; the
 credentials go to the separate `/password/check`. There is **no bearer
 token at all**: the session is 100% cookie-based (§1).
 
@@ -313,7 +313,7 @@ like a browser's:
    never signs in.
 4. Create the run dir `/data/<UTC-ts>/` and open the `Manifest`
    (the `run.json` writer). It is born `status: "in-progress"` and
-   flushed at once, then flushed after every artefact, so a Ctrl-C
+   flushed at once, then flushed after every artifact, so a Ctrl-C
    run leaves an inspectable partial manifest. `finish()` stamps the
    terminal status at the end.
 5. **Accounts phase** (when `--mode` is `all`, `accounts` or
@@ -363,7 +363,7 @@ like a browser's:
        fetch is skipped. A hardlink error falls through to a real
        fetch, so a document degrades to a fetch, never to a miss.
      - Parsed or tax-adjacent kinds (quarterly reports, credit
-       notes, leaving statements) and any unrecognised kind →
+       notes, leaving statements) and any unrecognized kind →
        **fetch-verify**, the safe default. The PDF is always fetched
        with `GET /middlelayer/v2/document/{id}` and compared to the
        prior copy. A byte-identical one is hardlinked to reclaim
@@ -386,7 +386,7 @@ like a browser's:
 
 **Run status.** The `status` lifecycle and how `load` and `prune` read
 it are fleet-wide
-([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze)).
+([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)).
 relevate adds one terminal status, `"incomplete"`, for a run whose
 master enumeration failed (step 5). `load` skips it and `prune`
 reclaims it. The `ended_at` and `dry_run` fields are written alongside
@@ -512,7 +512,7 @@ first, in one transaction (`accounts`, `cash_balances`, `positions`,
 is the last insert before the commit, so a failure rolls the whole
 dump back and the next run retries it. Which run dirs count as pending
 follows the fleet `run.json` status rule
-([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze)).
+([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)).
 `load` does not read the `deposits-YYYY.json`, `fees.json` or
 `investment-allocation.json` files (§7.3).
 
@@ -591,7 +591,7 @@ Path conventions:
   presence does not mean the walk finished.
 
 **Pruning.** `prune` follows the
-[fleet rules](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[fleet rules](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 Its relevate specifics:
 
 - From a complete dump it reclaims only `screenshots/`, the HTTP trace
@@ -634,16 +634,16 @@ Storage conventions:
 | `instruments` | `instrument_external_id` | Slow-changing master data; an upsert advances `last_seen_at`. Keyed on `security.id`, shared across portfolios. |
 | `performance_points` | `(snapshot_at, account_external_id, value_date)` | Daily time series from `/portfolio/{id}/performance`. One point per calendar day since the portfolio's inception. `value_date` is Unix seconds at the day's midnight UTC. |
 | `transactions` | `transaction_external_id` | Contribution events parsed from the credit-note PDFs (`source='credit_note_pdf'`, id `credit_note:<doc id>`). `run_snapshot_at` (migration 0005) is the dump that first indexed the PDF, so gold's change window reaches a credit note dated before every snapshot; NULL on a row written before the migration. The loader does not read `/deposits`, which returns no rows for vested-benefits portfolios. |
-| `documents` | `content_sha256` | Content-deduped index of the PDFs on disk. `relevate_doc_id` is unique: new content under a known id is a re-issue and replaces the earlier row. `first_seen_at` is the earliest dump that captured the content; `last_seen_at` advances on later dumps. Promotes the numeric `document_type_code` and `category_code`. `doc_kind` comes from `fileName` needles (`DOC_KIND_PATTERNS`), `'other'` only for unrecognised names. |
+| `documents` | `content_sha256` | Content-deduped index of the PDFs on disk. `relevate_doc_id` is unique: new content under a known id is a re-issue and replaces the earlier row. `first_seen_at` is the earliest dump that captured the content; `last_seen_at` advances on later dumps. Promotes the numeric `document_type_code` and `category_code`. `doc_kind` comes from `fileName` needles (`DOC_KIND_PATTERNS`), `'other'` only for unrecognized names. |
 | `historical_position_snapshots` | `(snapshot_at, account_external_id, isin)` | Per-quarter holdings parsed from the quarterly-report PDFs (migration 0002). |
 | `historical_cash_balances` | `(snapshot_at, account_external_id, currency, balance_kind)` | Per-quarter cash and valuation figures from the same reports (migration 0002). |
 | `document_derivations` | `(content_sha256, scope)` | Which generation of the PDF parsing logic (`collectorkit.srcfp` fingerprint) derived each report and credit note, and how many rows it wrote (migration 0004). A load derives the documents without a row under the current generation. A moved generation drops both passes' rows before they are derived again, so a re-parse replaces rather than accumulates. |
 
-#### 7.1.1 `accounts.product_key` is forensic, not behavioural
+#### 7.1.1 `accounts.product_key` is forensic, not behavioral
 
 The two known values, `FZI` (product_name `Independent`) and `FZPF`
 (product_name `PensFree`), look like two product lines with different
-investment menus, fees or behaviour. They are not.
+investment menus, fees or behavior. They are not.
 
 PensExpert runs these as **two legally separate foundations**. Both
 offer the IDENTICAL investment menu, IDENTICAL fee schedule and
@@ -652,13 +652,13 @@ Swiss regulatory workaround. Vested-benefits law caps a customer's
 vested-benefits assets at two custody accounts when transferring.
 PensExpert runs `Independent` and `PensFree` side by side so a customer
 can use both without moving to a third-party foundation. A customer's
-assets can sit in either or both, with no difference in behaviour.
+assets can sit in either or both, with no difference in behavior.
 
 The column is kept verbatim because it is forensically useful: which
 foundation an account lives in, legal-entity attribution, and
 cross-checks against the credit-note PDFs that name the issuing
 Stiftung. Both foundations classify identically, so `product_key` is
-not a behavioural discriminator. A downstream consumer treats FZI and
+not a behavioral discriminator. A downstream consumer treats FZI and
 FZPF the same. How gold interprets this column is owned by the
 wealthdb relevate adapter — see [the canonical
 model](../../DESIGN.md) and the adapter source
@@ -796,7 +796,7 @@ authentication and privacy rules are in the root
    `/holdings`) is known. Live `positions` holds target
    allocations, and actual units come only from the quarterly
    reports.
-6. **OTP retry behaviour.** Whether Airlock invalidates the mTAN
+6. **OTP retry behavior.** Whether Airlock invalidates the mTAN
    after one bad guess, or accepts the next attempt, is unverified.
    `login.py` allows 3 attempts plus `resend`. Whether a typo can be
    corrected before the session locks is unverified too.

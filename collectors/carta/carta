@@ -2,7 +2,7 @@
 # Host-side wrapper around `docker run` for the carta
 # container. Mounts ~/.secrets/ (RW; persistent Camoufox profile + env
 # file), the bronze tree (RW), and a /debug dir for explore-phase
-# artefacts. Single-writer: the holder session cookie + 2FA prompts can't
+# artifacts. Single-writer: the holder session cookie + 2FA prompts can't
 # tolerate concurrent invocations.
 #
 # `explore` forwards a free 5900-6000 host port so the live Camoufox

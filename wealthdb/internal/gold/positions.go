@@ -143,7 +143,7 @@ func scanPositionRows(ctx context.Context, db *sql.DB, label, q string, args ...
 // pads to the declared scale — DECIMAL(28,8) renders "100" as
 // "100.00000000" — which is correct but visually noisy. Applied
 // here so every consumer of PositionRow (table / csv / json
-// formatters) gets the normalised form for free.
+// formatters) gets the normalized form for free.
 func trimmedDecimalPtr(n sql.NullString) *string {
 	if !n.Valid {
 		return nil

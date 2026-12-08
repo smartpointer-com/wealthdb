@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: wealthdb-go forwards the reload-verification harness's
+# Behavior test: wealthdb-go forwards the reload-verification harness's
 # gold paths (WEALTHDB_GOLD_VERIFY, WEALTHDB_GOLD_BEFORE) as absolute
 # paths and mounts each file's directory read-only at the same path, once
 # per directory, and adds nothing when they are unset. It runs only an

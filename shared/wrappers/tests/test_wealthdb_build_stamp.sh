@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test for the version stamp `wealthdb build` passes to the
+# Behavior test for the version stamp `wealthdb build` passes to the
 # image build: the release tag only for a clean engine tree on a release
 # tag, the nearest release tag, and HEAD's hash with -dirty for an engine
 # tree with changes; what the engine's .dockerignore leaves out is no

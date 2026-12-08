@@ -31,7 +31,7 @@ from stmt_tokens import (
 # ============================================================
 #
 # Pre-2025 statements split transactions across one or more
-# "Transaction Detail" sections, with sub-headers labelling
+# "Transaction Detail" sections, with sub-headers labeling
 # the activity type ("Equities Activity", "Cash, Bank Sweep,
 # and Money Market Funds Activity", …). Row format:
 #
@@ -283,7 +283,7 @@ def _parse_legacy_tx_row_line(line: str, statement_year: int,
     if matches:
         symbol = matches[-1].group(1)
 
-    # Categorise. The regex matches the longest known phrase at
+    # Categorize. The regex matches the longest known phrase at
     # the start of the description, tolerating a glued footnote
     # marker like "X", "X,Z", "M,F" between the phrase and the
     # next token (Schwab renders footnote letters as inline
@@ -813,7 +813,7 @@ def _parse_legacy_position_block(block_lines: list[str],
 # ============================================================
 #
 # The pre-2025 layout puts the cash-flow numbers in a multi-line
-# block under "Cash Transactions Summary", one labelled row per
+# block under "Cash Transactions Summary", one labeled row per
 # category. Each row carries TWO values: this period and YTD.
 # The this-period number is extracted.
 
@@ -833,7 +833,7 @@ _LEGACY_CASH_LABELS: list[tuple[str, str]] = [
     ("Fees and Charges",                 "expenses"),
     ("Ending Cash",                      "closing_balance"),
 ]
-# Match a leading $-prefixed number (optionally parenthesised
+# Match a leading $-prefixed number (optionally parenthesized
 # negative) on a label line. The label may be followed by a "*"
 # (Starting Cash* / Ending Cash*).
 _LEGACY_CASH_VALUE_RE = re.compile(

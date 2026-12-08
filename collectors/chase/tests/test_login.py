@@ -252,7 +252,7 @@ def test_factor_control_covers_drivable_factors():
 
 def test_reuses_explore_prefill():
     # login.py must not fork a second copy of the prefill; the origin gate is
-    # centralised in mdsui.chase_frames (itself built on explore.HOST_RE).
+    # centralized in mdsui.chase_frames (itself built on explore.HOST_RE).
     import explore
     import mdsui
     assert login._maybe_prefill_login is explore._maybe_prefill_login
@@ -289,8 +289,8 @@ class _ChallengeFrame:
 
 
 class _ChallengeButton:
-    def __init__(self, frame, name, behaviour):
-        self.frame, self.name, self.behaviour = frame, name, behaviour
+    def __init__(self, frame, name, behavior):
+        self.frame, self.name, self.behavior = frame, name, behavior
 
     @property
     def first(self):
@@ -300,21 +300,21 @@ class _ChallengeButton:
         return self
 
     def count(self):
-        return 0 if self.behaviour is None else 1
+        return 0 if self.behavior is None else 1
 
     def is_visible(self):
-        return self.behaviour is not None
+        return self.behavior is not None
 
     def scroll_into_view_if_needed(self, timeout=None):
         pass
 
     def click(self, timeout=None, trial=False):
-        if self.behaviour == "covered":
+        if self.behavior == "covered":
             raise TimeoutError("element is covered by another element")
         if trial:
             return
         self.frame.gestures.append(f"click {self.name}")
-        if self.behaviour == "raises":
+        if self.behavior == "raises":
             raise TimeoutError("Timeout 5000ms exceeded.")
 
     def evaluate(self, _js):

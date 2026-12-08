@@ -36,13 +36,13 @@ Emit nothing outside that list. In particular NEVER emit %s: those are assigned 
 
 `, strings.Join(names, ", "))
 	if len(anchors) > 0 {
-		fmt.Fprintf(&b, "Reference examples — %ss from this same dataset, already categorised. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.\n\nINPUT rows:\n", fam.counterparty)
+		fmt.Fprintf(&b, "Reference examples — %ss from this same dataset, already categorized. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.\n\nINPUT rows:\n", fam.counterparty)
 		b.WriteString(formatAnchorSignatureCSV(anchors))
 		b.WriteString("\nCORRECT OUTPUT rows (3 columns, this is the format your response must use):\n")
 		b.WriteString(formatAnchorVerdictCSV(anchors))
 		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "%s to categorise — %s_signature,transaction_count:\n",
+	fmt.Fprintf(&b, "%s to categorize — %s_signature,transaction_count:\n",
 		strings.ToUpper(fam.plural()[:1])+fam.plural()[1:], fam.counterparty)
 	b.WriteString(formatCandidateSignatureCSV(candidates))
 
@@ -147,7 +147,7 @@ func formatCandidateTransactionCSV(cands []merchantCandidate) string {
 				fmt.Sprintf("%.2f", s.Amount),
 				s.Currency,
 				s.AccountKind,
-				strings.Join(s.Neighbours, " | "),
+				strings.Join(s.Neighbors, " | "),
 			})
 			n++
 		}

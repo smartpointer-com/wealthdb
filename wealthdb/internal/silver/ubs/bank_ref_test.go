@@ -68,7 +68,7 @@ func TestTheBankReferenceReachesThePayload(t *testing.T) {
 
 // TestASplicedValueIsEncodedRatherThanQuoted keeps the splice from being a
 // way to corrupt a payload. The shortcut this file takes — write the field in
-// after the opening brace instead of decoding and re-marshalling, so the
+// after the opening brace instead of decoding and re-marshaling, so the
 // other keys keep their order and spacing — costs nothing until a value
 // carries a character JSON gives a meaning to.
 func TestASplicedValueIsEncodedRatherThanQuoted(t *testing.T) {

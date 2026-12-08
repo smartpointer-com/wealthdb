@@ -236,7 +236,7 @@ def daily_closes(rows: list[tuple[int, int, int]]) -> tuple[dict, int]:
     close is not "the newest row's balance". It is the one balance of the
     day that no other row of that day starts from (its balance minus its
     amount). A day where that leaves no single answer takes its close from
-    a neighbouring day and the day's amounts: close(d) = close(d-1) +
+    a neighboring day and the day's amounts: close(d) = close(d-1) +
     Σ amounts(d). A day neither way resolves gets no close.
 
     Returns `(closes, breaks)`: `{day: balance}`, and how many consecutive

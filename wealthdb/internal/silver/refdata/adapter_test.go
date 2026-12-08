@@ -267,7 +267,7 @@ func TestSnapshotsMapRecords(t *testing.T) {
 		t.Fatalf("lines = %d", len(got.FundLines))
 	}
 	l := got.FundLines[0]
-	// The line's key comes from its ISIN, normalised.
+	// The line's key comes from its ISIN, normalized.
 	if l.SecurityKey != "isin:XX0000000002" || l.Weight == nil || l.Weight.String() != "60.5" ||
 		l.Sector == nil || *l.Sector != "Information Technology" {
 		t.Errorf("line = %+v", l)

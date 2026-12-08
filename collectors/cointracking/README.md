@@ -210,7 +210,7 @@ lists the env vars that move the secrets, data and debug dirs.
 ## Reclaiming disk
 
 `prune` follows the fleet rules in
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 For this collector it removes:
 
 - whole dumps that did not finish;

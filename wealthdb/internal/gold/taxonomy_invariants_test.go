@@ -40,7 +40,7 @@ func TestTaxonomyInvariants(t *testing.T) {
 
 // checkTaxonomyTable asserts every row of tbl carries an admitted
 // (asset_class, vehicle) pair. The writer already rejects invalid
-// pairs at write time (validateTaxonomyPair); this is defence in
+// pairs at write time (validateTaxonomyPair); this is defense in
 // depth against a hand-edited DB or rows written by an older binary,
 // and prints the live distribution for review.
 func checkTaxonomyTable(ctx context.Context, t *testing.T, db *sql.DB, tbl string) {

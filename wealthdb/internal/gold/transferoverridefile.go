@@ -24,7 +24,7 @@ import (
 //
 //	verb,silver_source_id,account,occurred_at,amount,currency,silver_source_id_b,account_b,occurred_at_b,amount_b,currency_b,note
 //	unmatch,chase,CHECKING,2099-01-04,-10000.00,USD,chase,CHECKING,2099-01-05,9954.00,USD,a refund is not the other half
-//	unmatch,chase,CHECKING,2099-02-01,-1234.56,USD,,,,,,"this cheque is spending, never a transfer"
+//	unmatch,chase,CHECKING,2099-02-01,-1234.56,USD,,,,,,"this check is spending, never a transfer"
 //	match,chase,CHECKING,2099-03-10,-10000.00,USD,cointracking,Wallet,2099-03-04,10000.00,USD,the ACH posted six days after the credit
 //	reimburse,bank,CURRENT,2099-04-20,85.00,CHF,card,CARD,2099-04-02,-85.00,CHF,the expense claim for this dinner
 //

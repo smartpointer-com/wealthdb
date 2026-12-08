@@ -52,7 +52,7 @@ statement in bronze. So the key depends only on the statements in
 the bronze tree, never on the order they were loaded in. Then:
 
 ```sql
--- Bridge. Normalise to digits-only on both sides: the api's
+-- Bridge. Normalize to digits-only on both sides: the api's
 -- accountNumber is undashed, the web value keeps the printed
 -- dash.
 SELECT api_acct.account_external_id  AS api_hash,
@@ -68,7 +68,7 @@ JOIN web.accounts web_acct
 For accounts without the key (no parseable statement header, or
 conflicting headers), gold falls back to matching the web
 suffix against the trailing digits of the api account number.
-The pivot key is the web suffix (the customer recognises it;
+The pivot key is the web suffix (the customer recognizes it;
 the api hashValue is opaque).
 
 ## 2. Transaction identifier mismatch
@@ -170,7 +170,7 @@ The web feed downloads 1099 Composite as PDF + XML + CSV.
 The XML carries structured tax-lot data (cost basis, term,
 wash-sale flag, schedule breakdown) that the Trader API does
 not surface — the api only emits `TRADE` activity rows without
-IRS-level categorisation.
+IRS-level categorization.
 
 ### Gold-layer mitigation
 

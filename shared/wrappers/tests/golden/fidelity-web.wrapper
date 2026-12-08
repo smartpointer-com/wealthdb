@@ -16,7 +16,7 @@ Subcommands:
   load [args...]        Parse bronze into the silver SQLite DB.
                         Runs host-side on the venv python (decompresses
                         zstd bronze in Python; no Docker spawn).
-  prune [args...]       Delete debug artefacts (<run>/screenshots/,
+  prune [args...]       Delete debug artifacts (<run>/screenshots/,
                         written only by download --debug/--explore)
                         and non-complete dumps from the bronze tree,
                         plus aged-out entries of the /debug cache.
@@ -92,7 +92,7 @@ Subcommands:
   load [args...]        Parse bronze into the silver SQLite DB.
                         Runs host-side on the venv python (decompresses
                         zstd bronze in Python; no Docker spawn).
-  prune [args...]       Delete debug artefacts (<run>/screenshots/,
+  prune [args...]       Delete debug artifacts (<run>/screenshots/,
                         written only by download --debug/--explore)
                         and non-complete dumps from the bronze tree,
                         plus aged-out entries of the /debug cache.

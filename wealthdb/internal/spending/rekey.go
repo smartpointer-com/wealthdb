@@ -8,7 +8,7 @@ import (
 
 // ---- phase 4: the signature-version re-key ---------------------------------
 
-// rekeyStore carries paid-for verdicts across a normalisation change (a
+// rekeyStore carries paid-for verdicts across a normalization change (a
 // SignatureVersion bump), for whichever family's store it is given, so the
 // model tier does not buy the same answers twice.
 //
@@ -67,7 +67,7 @@ func rekeyStore(
 			continue
 		}
 		if len(landed[prev.signature]) > 1 {
-			continue // a split: the old key was an artefact, see above
+			continue // a split: the old key was an artifact, see above
 		}
 		if _, exists := verdicts[r.signature]; exists || claimed[r.signature] {
 			continue

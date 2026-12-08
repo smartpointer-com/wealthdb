@@ -4,7 +4,7 @@ A click times out when its control is covered, disabled, has no size, lies
 outside the viewport or is gone. Playwright names the cause in its call log,
 but the error guard cuts that log, since it repeats the request headers
 (collectorkit.cli). :func:`describe_click_target` reads the page's structure
-instead: the control's own state and the element at its centre.
+instead: the control's own state and the element at its center.
 
 Only tag names, ids and class names reach the result, never text or values,
 and a run of four or more digits in an id or class reads as ``#``. So no

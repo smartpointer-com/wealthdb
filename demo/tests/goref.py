@@ -8,7 +8,7 @@ and statuses, and the yield config's and ledger's vocabularies, all of
 which the engine validates or reads by name. Reading them from the Go
 files rather than restating them here means a value renamed in the
 engine fails these tests instead of
-silently becoming an uncategorised row in gold, or a figure gold
+silently becoming an uncategorized row in gold, or a figure gold
 ignores. web/test_provision.py reads Go through go_consts, go_slice and
 category_roles too.
 """

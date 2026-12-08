@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: under HAS_ENV_FILE=1, wrapper_main sources the
+# Behavior test: under HAS_ENV_FILE=1, wrapper_main sources the
 # credentials env file host-side before `docker run`, so the ENV_VARS it
 # sets are forwarded. The file is <secrets-dir>/<name>.env, read after
 # the --secrets-dir flag is resolved, or ${ENV_PREFIX}_ENV_FILE. The

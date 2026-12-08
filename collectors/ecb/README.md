@@ -44,7 +44,7 @@ wealthdb collect ecb load
 wealthdb collect ecb prune --dry-run
 ```
 
-`download` honours the shared
+`download` honors the shared
 [`--lookback` window](../README.md#collector-cli-conventions). The
 setup's first download takes `--lookback all`: a holding older than the
 first rate of its currency converts at that first rate
@@ -58,7 +58,7 @@ one UTC-timestamped bronze run dir under `$XDG_DATA_HOME/wealthdb/ecb/`.
 It holds a `run.json` manifest and the CSV answer, `ecb.csv`. The
 manifest names each series and its two currencies, so `load` rebuilds
 silver from bronze alone. It follows the
-[shared `status` lifecycle](../README.md#debug-artefacts-run-status-and-pruning-bronze),
+[shared `status` lifecycle](../README.md#debug-artifacts-run-status-and-pruning-bronze),
 so `load` never ingests a crashed walk. A run whose request fails
 ends `failed`: `load` skips it and `prune` reclaims it. The silver DB is
 `ecb.db`, beside the run dirs.
@@ -95,7 +95,7 @@ wealthdb collect ecb prune             # delete it
 ```
 
 `prune` works within the
-[shared safety envelope](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[shared safety envelope](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 It removes whole non-complete run dirs and the `screenshots/` trace that
 `--debug` leaves in a complete one. Every other file in a complete dump
 (`run.json` and `ecb.csv`) is a `load` input and stays.

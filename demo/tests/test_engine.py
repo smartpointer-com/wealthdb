@@ -100,9 +100,9 @@ RECIPE = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()
 
 
 def inputs_hash():
-    """The spec, the catalogue and the generator, as each silver file records them."""
+    """The spec, the catalog and the generator, as each silver file records them."""
     inputs = spec.load()
-    return f"{inputs.spec_hash}\n{inputs.catalogue_hash}\n{inputs.code_hash}"
+    return f"{inputs.spec_hash}\n{inputs.catalog_hash}\n{inputs.code_hash}"
 
 
 def image_tag(root=REPO):
@@ -250,7 +250,7 @@ def amount(row, column):
 
 
 def bond_kind(inst):
-    """The yield kind of a bond the catalogue lists."""
+    """The yield kind of a bond the catalog lists."""
     if "ladder" in inst:
         return "bill"
     return "floating_note" if "floating" in inst.get("coupon", {}) else "bond"
@@ -322,7 +322,7 @@ class TestThroughTheEngine(unittest.TestCase):
             self.assertIn(f"load: {src['id']}:", self.load)
         self.assertNotIn("*", engine(self.root, "status", read_only=True))
 
-    def test_nothing_uncategorised(self):
+    def test_nothing_uncategorized(self):
         rows = report(self.root, "spending", "categories", "-", "today", "--period", "total")
         self.assertTrue(rows)
         self.assertFalse([r for r in rows if "uncategor" in r["category"].lower()])
@@ -750,7 +750,7 @@ class TestReusedGold(unittest.TestCase):
         module = sys.modules[__name__]
         for target, name, value in ((module, "PARENT", str(parent)), (generate, "build", build),
                                     (module, "engine", run), (module, "engine_image_id", lambda: "sha256:abc"),
-                                    (module, "inputs_hash", lambda: "spec\ncatalogue\ncode")):
+                                    (module, "inputs_hash", lambda: "spec\ncatalog\ncode")):
             patcher = unittest.mock.patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -767,7 +767,7 @@ class TestReusedGold(unittest.TestCase):
         (d / "wealthdb.db.wal").unlink()
         self.assertFalse(reused_gold(d, stamp + "x"))
 
-    def test_the_inputs_hash_names_spec_catalogue_and_generator(self):
+    def test_the_inputs_hash_names_spec_catalog_and_generator(self):
         self.assertEqual(len(inputs_hash().splitlines()), 3)
 
     def test_the_image_tag_is_the_wrappers(self):
@@ -807,7 +807,7 @@ class TestReusedGold(unittest.TestCase):
         build_and_load("short", day)
         self.assertEqual(calls.count("build"), 3)
         globals()["engine_image_id"] = lambda: "sha256:abc"
-        globals()["inputs_hash"] = lambda: "spec\ncatalogue\ncode"
+        globals()["inputs_hash"] = lambda: "spec\ncatalog\ncode"
         build_and_load("fresh", day)
         build_and_load("fresh", day)
         self.assertEqual(calls.count("build"), 4)

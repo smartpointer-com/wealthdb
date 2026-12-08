@@ -4,7 +4,7 @@ from sqlkit import (_cl, _field_clauses, FUNDED_CHOICES, LINES_VIZ, native_tags,
                     _text_tag, tooltip_viz, view_tags)
 
 
-# The multiples the chart stacks, in stacking order, and their colours:
+# The multiples the chart stacks, in stacking order, and their colors:
 # what came back, then what is still marked, which add up to TVPI.
 MULTIPLE_COLORS = {"dpi": "#2A78D6", "rvpi": "#8A99A8"}
 
@@ -31,7 +31,7 @@ FLOW_COLORS = {"called": "#EB6834", "distributed": MULTIPLE_COLORS["dpi"], "net"
 FLOW_TITLES = {"called": "Called", "distributed": "Distributed", "net": "Net cash flow"}
 
 # The Gain against multiple dots, one series per status: held, still
-# marked, in the colour of what is; exited, all of it back, in DPI's;
+# marked, in the color of what is; exited, all of it back, in DPI's;
 # partly back, in the net cash flow's.
 STATUS_COLORS = {"held": MULTIPLE_COLORS["rvpi"], "partially_exited": FLOW_COLORS["net"],
                  "exited": MULTIPLE_COLORS["dpi"]}
@@ -39,7 +39,7 @@ STATUS_COLORS = {"held": MULTIPLE_COLORS["rvpi"], "partially_exited": FLOW_COLOR
 STATUS_TITLES = {"held": "Held", "partially_exited": "Partially exited", "exited": "Exited"}
 
 # A commitment's parts, in stacking order: what was called of it, in
-# the cash flows' colour of a call, then what it still holds open.
+# the cash flows' color of a call, then what it still holds open.
 COMMITMENT_COLORS = {"called": FLOW_COLORS["called"], "unfunded": "#B8C2CC"}
 
 COMMITMENT_TITLES = {"called": "Called", "unfunded": "Unfunded"}
@@ -209,7 +209,7 @@ def private_chart_cards(f):
          tail() + "\n WHERE gain IS NOT NULL AND tvpi > 0\n"
          " ORDER BY paid_in DESC, holding, silver_source_id, instrument_external_id",
          # The second dimension splits the dots into one series, and so
-         # one colour, per status.
+         # one color, per status.
          {"graph.dimensions": ["tvpi", "status"], "graph.metrics": [name("gain")],
           "scatter.bubble": name("paid_in"), "graph.x_axis.scale": "log",
           **tooltip_viz("holding", "source" if f.privacy else "account", name("paid_in")),

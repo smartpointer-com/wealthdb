@@ -102,7 +102,7 @@ Activity
 """
 
 # An options statement (long and short legs). Each option spans
-# three physical lines. Short legs print parenthesised — those must
+# three physical lines. Short legs print parenthesized — those must
 # come out NEGATIVE for BOTH quantity and market value. One long leg
 # (the put) prints plain (positive). The equity leg is a plain long.
 _OPTIONS_TEXT = """\
@@ -273,7 +273,7 @@ CHANGE IN VALUE reflects appreciation or depreciation of your holdings.
 
 # The 2021 corporate-actions template: banner spelled out in full,
 # no section total, and TRAN VALUE printed in the cash-equivalent
-# convention — a receipt of shares parenthesised, a delivery plain.
+# convention — a receipt of shares parenthesized, a delivery plain.
 _LEGACY_MISC_TEXT = """\
 SVB WEALTH ADVISORY, INC.
 STATEMENT FOR THE PERIOD JANUARY 1, 2021 TO MARCH 31, 2021
@@ -396,7 +396,7 @@ TOTAL ADDITIONS AND WITHDRAWALS ($5,000.00)
 
 
 def test_a_tran_value_below_a_long_continuation_is_still_found():
-    """A reorganisation names the security twice, the ratio and the
+    """A reorganization names the security twice, the ratio and the
     reference before its TRAN VALUE line. A lookahead too short to reach it
     loses the figure silently, and the section then fails its own total —
     the two legs of a split must cancel to what the statement struck."""
@@ -507,11 +507,11 @@ def test_a_security_named_like_boilerplate_is_still_a_holding():
 
 
 def test_a_structural_label_keeps_precedence_over_a_data_row():
-    """The rest of the prefix list is structural, and a label CAN tokenise
+    """The rest of the prefix list is structural, and a label CAN tokenize
     like a data row — admitting one would invent a holding out of a summary
     line, which is the failure the prefix list exists to prevent."""
     rows = ps.parse_holdings_block(ps.parse_account_blocks(_SHADOWED_TEXT)[0].text)
-    # "Total Return Fund TRFXX 100 $10.00 $1,000.00 $5.00" tokenises exactly
+    # "Total Return Fund TRFXX 100 $10.00 $1,000.00 $5.00" tokenizes exactly
     # like a holdings row — symbol column, four trailing numerics — and is
     # still a section label. Admitting it would invent a holding from a total.
     assert "TRFXX" not in {r.instrument_key for r in rows}
@@ -589,7 +589,7 @@ def test_net_cash_position_row():
 
 def test_net_cash_position_letter_spaced():
     # pdfplumber sometimes letter-spaces the label as a kerning
-    # artefact ("N E T C A S H P O S I T I O N").
+    # artifact ("N E T C A S H P O S I T I O N").
     text = (
         "Account Number: SVM-000000\nHoldings\n"
         "CASH AND CASH EQUIVALENTS - 0.00% of Total Account Value\n"
@@ -882,7 +882,7 @@ def test_option_short_leg_is_negative():
     rows = ps.parse_holdings_block(blocks[0].text)
     short_call = [r for r in rows if r.instrument_key == "AAAA300118C100"]
     assert len(short_call) == 1
-    # Parenthesised qty AND market value => NEGATIVE for both.
+    # Parenthesized qty AND market value => NEGATIVE for both.
     assert short_call[0].quantity == -4.0
     assert short_call[0].market_value == -8000.0
     assert short_call[0].price == 20.0
@@ -1105,7 +1105,7 @@ def test_activity_same_day_duplicates_stay_distinct():
     assert dupes[0].ordinal != dupes[1].ordinal
 
 
-def test_activity_pending_and_blotter_sections_are_labelled_not_dropped():
+def test_activity_pending_and_blotter_sections_are_labeled_not_dropped():
     rows, totals = _activity()
     sections = {r.section for r in rows}
     assert ps.SECTION_TRADES in sections
@@ -1150,9 +1150,9 @@ def test_activity_empty_when_no_region():
     assert ps.parse_activity_block("Holdings\nnothing here\n") == ([], {})
 
 
-def test_legacy_corporate_actions_tran_value_is_normalised():
+def test_legacy_corporate_actions_tran_value_is_normalized():
     # The 2021 template prints TRAN VALUE cash-equivalent: a receipt
-    # of shares parenthesised, a delivery plain. Normalised to the
+    # of shares parenthesized, a delivery plain. Normalized to the
     # later template's value-flow convention, a receipt reads
     # positive and the two legs of a move cancel.
     block = ps.parse_account_blocks(_LEGACY_MISC_TEXT)[0]

@@ -229,15 +229,15 @@ TDCAPI_XML = """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 </Document>"""
 
 
-def test_load_tdcapi_canonicalises_iban_and_keys_per_booking(tmp_path):
+def test_load_tdcapi_canonicalizes_iban_and_keys_per_booking(tmp_path):
     """Two bookings under the same SttlmId but different SttlmBkngNum
     coexist under one (snapshot, account) — the composite settlement id
     is what keeps them apart. AcctId is looked up in cash_accounts and
-    canonicalised to the IBAN.
+    canonicalized to the IBAN.
     """
     conn = _fresh_db(tmp_path)
     with conn:
-        # Seed cash_accounts so _resolve_iban can canonicalise AcctId.
+        # Seed cash_accounts so _resolve_iban can canonicalize AcctId.
         conn.execute(
             "INSERT INTO cash_accounts"
             "(snapshot_at, relationship_id, account_external_id, payload) "
@@ -334,7 +334,7 @@ def test_parse_mt_balance():
     assert bal is not None
     assert bal["currency_iso"] == "CHF"
     assert bal["credit_debit"] == "C"
-    # SWIFT comma decimal is normalised to a dot.
+    # SWIFT comma decimal is normalized to a dot.
     assert float(bal["amount"]) == 1234.56
 
 
@@ -449,7 +449,7 @@ def test_redelivered_content_converges(tmp_path):
 
 
 # Synthetic SDCA batch: one cash account whose book balance (part of
-# the dedup-compared payload) is parameterised, so successive batches
+# the dedup-compared payload) is parameterized, so successive batches
 # can carry unchanged or changed master data.
 SDCA_XML_TMPL = """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <Document xmlns="PsNMasterData">
@@ -547,7 +547,7 @@ IBAN_2 = "CH99XXXX0000000000002"
 def _mt940_db(tmp_path: Path,
               accounts=((IBAN_1, "ACCT_MT_FORM_1"),)) -> sqlite3.Connection:
     """A silver DB with cash_accounts seeded, so the MT940 ':25:' →
-    IBAN canonicalisation has something to resolve against and the rows
+    IBAN canonicalization has something to resolve against and the rows
     land under the account id the rest of silver uses."""
     conn = _fresh_db(tmp_path)
     with conn:
@@ -604,7 +604,7 @@ def test_mt940_keeps_both_entries_booked_under_one_bank_reference(tmp_path):
 
 
 def test_mt940_separates_identical_entries_without_a_bank_reference(tmp_path):
-    """The same collision reaches the fallback id, which is synthesised
+    """The same collision reaches the fallback id, which is synthesized
     from the entry's own content: two entries a statement prints
     identically are still two bookings, and the position that separates
     a reference pair separates these too."""
@@ -851,7 +851,7 @@ def test_load_mt535_promotes_the_cost_a_holding_states(tmp_path):
     }
 
 
-def test_holding_cost_keeps_a_mismatched_average_cost_unlabelled(caplog):
+def test_holding_cost_keeps_a_mismatched_average_cost_unlabeled(caplog):
     """BOOK and AVER share one currency column. Should a holding ever
     state them in two currencies, the average cost stays NULL rather
     than carry the book cost's currency, and the load log says so."""

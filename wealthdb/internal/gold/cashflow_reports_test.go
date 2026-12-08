@@ -343,7 +343,7 @@ func TestSankeyStagesConserveThroughTheClass(t *testing.T) {
 
 // TestSharedValuesAreTwoNodesInTheDiagram pins the disambiguation a
 // Sankey needs: a gift given and a gift received are two nodes, and a
-// visualisation keys a node by its NAME, so the two names differ.
+// visualization keys a node by its NAME, so the two names differ.
 func TestSharedValuesAreTwoNodesInTheDiagram(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
@@ -368,7 +368,7 @@ func TestSharedValuesAreTwoNodesInTheDiagram(t *testing.T) {
 		names[r.Source] = true
 		names[r.Target] = true
 	}
-	for _, want := range []string{"Gift in", "Gift out", "Uncategorised in", "Uncategorised out"} {
+	for _, want := range []string{"Gift in", "Gift out", "Uncategorized in", "Uncategorized out"} {
 		if !names[want] {
 			t.Errorf("the diagram has no node named %q: %v", want, keysOf(names))
 		}
@@ -387,7 +387,7 @@ func keysOf(m map[string]bool) []string {
 }
 
 // TestCashflowTransactionsNameTheRightThing pins the transactions
-// view's one judgement: the instrument on an investing line, the payer
+// view's one judgment: the instrument on an investing line, the payer
 // or merchant on an operating one, and nothing at all on a line whose
 // counterparty is an account.
 func TestCashflowTransactionsNameTheRightThing(t *testing.T) {
@@ -782,7 +782,7 @@ func TestCashflowSummaryCarriesTheMeasuredFlow(t *testing.T) {
 // TestWebCashflowIsLineGrainAndReadyToDraw pins what the serving view
 // adds over the materialized report macro it reads: a row per (line,
 // reporting currency), and node NAMES a Sankey can key on. A
-// visualisation keys a node by the string it is called, so a gift given
+// visualization keys a node by the string it is called, so a gift given
 // and a gift received sharing a name would merge into one node with a
 // self-edge.
 func TestWebCashflowIsLineGrainAndReadyToDraw(t *testing.T) {
@@ -813,11 +813,11 @@ func TestWebCashflowIsLineGrainAndReadyToDraw(t *testing.T) {
 			t.Fatalf("scan: %v", err)
 		}
 		got[groupNode] = true
-		if section == "operating_in" && classNode == "Uncategorised" {
-			t.Error("the uncategorised CLASS node is not disambiguated by side")
+		if section == "operating_in" && classNode == "Uncategorized" {
+			t.Error("the uncategorized CLASS node is not disambiguated by side")
 		}
 	}
-	for _, want := range []string{"Gift in", "Gift out", "Uncategorised in", "Uncategorised out"} {
+	for _, want := range []string{"Gift in", "Gift out", "Uncategorized in", "Uncategorized out"} {
 		if !got[want] {
 			t.Errorf("web_cashflow has no node named %q: %v", want, got)
 		}
@@ -892,7 +892,7 @@ func TestNoNodeIsDrawnIntoItself(t *testing.T) {
 			if r.Source == r.Target {
 				t.Errorf("%s: %q is drawn into itself", level, r.Source)
 			}
-			if r.Source == "Uncategorised in" || r.Target == "Uncategorised out" {
+			if r.Source == "Uncategorized in" || r.Target == "Uncategorized out" {
 				sawBacklog = true
 			}
 		}
@@ -1200,9 +1200,9 @@ func coverageNicknames(t *testing.T, db *sql.DB, ctx context.Context) map[string
 	return out
 }
 
-// TestCoverageCarriesTheNickname: a row labelled by its account's
+// TestCoverageCarriesTheNickname: a row labeled by its account's
 // nickname carries that nickname, so privacy mode can tell the label is
-// one; a row labelled by its display name carries none.
+// one; a row labeled by its display name carries none.
 func TestCoverageCarriesTheNickname(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)

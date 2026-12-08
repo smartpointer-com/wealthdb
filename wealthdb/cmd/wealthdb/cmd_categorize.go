@@ -274,7 +274,7 @@ func runCategorizeFamily(
 		// a run with nothing to ask about, "why" is the whole of the
 		// message, and printNeverSent stays silent on a gate that
 		// refused nothing.
-		fmt.Fprintf(stdout, "categorize: %s: nothing to categorise (%d fenced, %d person-shaped, %d uninformative)\n",
+		fmt.Fprintf(stdout, "categorize: %s: nothing to categorize (%d fenced, %d person-shaped, %d uninformative)\n",
 			fam.name, skipped.Fenced, skipped.PersonShaped, skipped.Uninformative)
 		if skipped.PersonFenceOffKey != "" {
 			fmt.Fprintf(stdout, "categorize: person-shape fence off (%s.fence_person_names)\n",
@@ -355,7 +355,7 @@ func runCategorizeFamily(
 	}
 	sort.Slice(valid, func(i, j int) bool { return valid[i].Signature < valid[j].Signature })
 
-	leftovers := uncategorisedCandidates(candidates, valid)
+	leftovers := uncategorizedCandidates(candidates, valid)
 	printCategorizeSummary(stdout, fam, candidates, valid, leftovers, len(batches), calls, totalInvalid, canaries)
 
 	if opts.dryRun {
@@ -562,7 +562,7 @@ func categorizeWithLLM(
 func categorizeUsage() string {
 	return `usage: wealthdb categorize [spending | income] [-n | --dry-run] [--batch N] [--max-attempts N] [--max-anchors N] [--show-prompt] [--all | --refine]
 
-Categorise the merchants and payers the deterministic tiers could not
+Categorize the merchants and payers the deterministic tiers could not
 place, using the LLM configured in wealthdb.cfg's
 "<family>.categorization.model" block. The positional selects one
 family; with none, BOTH run in order — spending, then income — as two
@@ -579,7 +579,7 @@ family's report macros; the base transactions table is not touched.
 A normal run re-asserts every deterministic verdict first (the same
 pass 'load' runs), then asks about what is left. A --dry-run opens
 gold read-only, so it cannot run that pass: its plan is computed
-against the enrichment as of the LAST LOAD and is labelled as such.
+against the enrichment as of the LAST LOAD and is labeled as such.
 
 The candidates are sent in batches of --batch signatures, each call
 carrying the taxonomy and the anchor examples. Every batch retries on
@@ -609,14 +609,14 @@ every other admitted kind is answered by its own transaction kind, and
 a model asked about one could only be wrong.
 
 The run report ends, per family, by listing every signature still
-uncategorised, one per line. A signature is a fold of the raw statement
+uncategorized, one per line. A signature is a fold of the raw statement
 narrative and can carry a counterparty's name or an address — on an
 inbound wire it usually IS a person — and this listing has no -p to
 mask it: treat the report as narrative data, not as a summary safe to
 paste.
 
 Flags:
-  -n, --dry-run         print the categorisation plan, don't write
+  -n, --dry-run         print the categorization plan, don't write
       --max-attempts N  retry the LLM up to N times when responses
                         contain invalid rows (default 3)
       --max-anchors N   cap the in-context anchor examples (default 30)

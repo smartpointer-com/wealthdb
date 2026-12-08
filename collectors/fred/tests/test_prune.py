@@ -1,7 +1,7 @@
 """
 Unit tests for the fred collector's prune.py.
 
-fred's only bronze-resident debug artefact is the HTTP trace `download
+fred's only bronze-resident debug artifact is the HTTP trace `download
 --debug` writes under <run>/screenshots/ (debug_subdirs); every other file
 in a complete run dir (run.json + each <series_id>.json) is a load input.
 The shared engine's own suite (shared/collectorkit/tests/test_prune.py)

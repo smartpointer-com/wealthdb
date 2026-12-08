@@ -88,7 +88,7 @@ def institution_words(repo: Path) -> frozenset[str]:
 
 def common_words() -> frozenset[str]:
     """The system dictionary's lower-case entries, or none without one.
-    A capitalised entry is a proper name and stays out."""
+    A capitalized entry is a proper name and stays out."""
     if not DICTIONARY.is_file():
         return frozenset()
     return frozenset(w for w in DICTIONARY.read_text(errors="replace").split()

@@ -186,7 +186,7 @@ def outside_tests(job: dict) -> bool:
     """Whether a failed job failed outside its tests. Its first step
     that did not pass decides: none (the runner never took the job, or
     lost it), or one that only sets the job up, builds or talks to a
-    registry (SETUP_STEPS, SETUP_PREFIXES). A job a person cancelled
+    registry (SETUP_STEPS, SETUP_PREFIXES). A job a person canceled
     did not fail on its own, and a step that tests is the tree's."""
     if job.get("conclusion") == "cancelled":
         return False

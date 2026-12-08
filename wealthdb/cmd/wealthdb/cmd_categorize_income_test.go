@@ -166,13 +166,13 @@ func TestIncomePromptSpeaksOfPayers(t *testing.T) {
 		}
 	}
 
-	// The spending prompt is unchanged by the parameterisation, which
+	// The spending prompt is unchanged by the parameterization, which
 	// is what makes this a rename of a literal rather than a change of
-	// behaviour on the side that already worked.
+	// behavior on the side that already worked.
 	sp := buildCategorizeUserPrompt(spendingCategorizeFamily, twoCandidates(), nil,
 		config.SpendContextMerchant, nil)
 	for _, want := range []string{
-		"Merchants to categorise — merchant_signature,transaction_count:",
+		"Merchants to categorize — merchant_signature,transaction_count:",
 		"CSV with columns: merchant_signature,merchant_name,spend_detailed",
 		"merchant_name is the merchant's real-world name",
 		"spend_detailed must be one of",
@@ -199,7 +199,7 @@ func TestCollectPayerCandidatesBacklogOnly(t *testing.T) {
 	for _, c := range cands {
 		got[c.Signature] = true
 	}
-	if !got["BLUE HARBOUR PAYROLL"] {
+	if !got["BLUE HARBOR PAYROLL"] {
 		t.Error("an unplaced deposit is not a candidate; that is the whole backlog")
 	}
 	// The floor placed this one at query time. It has a signature and
@@ -247,7 +247,7 @@ func TestCollectPayerCandidatesAllStaysWithinTheFloorlessKind(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `
         INSERT INTO income_payer_categories(payer_signature, payer_name,
             income_detailed, signature_version, assigned_at, model_name)
-        VALUES ('BLUE HARBOUR PAYROLL', 'Blue Harbour Payroll', 'INCOME_SALARY', 1, 1, 'test-model')`); err != nil {
+        VALUES ('BLUE HARBOR PAYROLL', 'Blue Harbor Payroll', 'INCOME_SALARY', 1, 1, 'test-model')`); err != nil {
 		t.Fatalf("seed a verdict: %v", err)
 	}
 
@@ -278,12 +278,12 @@ func TestCollectPayerCandidatesAllStaysWithinTheFloorlessKind(t *testing.T) {
 	}
 
 	unplaced := sigs(backlogUnplaced)
-	if unplaced["BLUE HARBOUR PAYROLL"] {
+	if unplaced["BLUE HARBOR PAYROLL"] {
 		t.Error("an answered deposit is in the default backlog; the store should cover it")
 	}
 
 	all := sigs(backlogAll)
-	if !all["BLUE HARBOUR PAYROLL"] {
+	if !all["BLUE HARBOR PAYROLL"] {
 		t.Error("--all did not re-ask an answered deposit, which is what --all is for")
 	}
 	if all["EXAMPLE DEPOT AG"] {
@@ -382,17 +382,17 @@ func TestIncomeRefineBacklogAsksOnlyWhereTheModelGaveUp(t *testing.T) {
 // gate at the other site a signature leaves the machine.
 //
 // A signature reaches a prompt from three places — the candidate list,
-// the neighbour lists the `transaction` context level attaches, and the
+// the neighbor lists the `transaction` context level attaches, and the
 // anchor block — and the fence has always been read over all three for
 // exactly that reason. The kind gate went in at the candidate list
-// first, which left the neighbour list free to carry the signature of
+// first, which left the neighbor list free to carry the signature of
 // every dividend booked within a day of a deposit: the holdings list,
 // arriving as context for the one row the model is allowed to place.
 func TestIncomeKindGateHoldsAtEveryPlaceASignatureLeaves(t *testing.T) {
 	t.Parallel()
 	db, ctx := openIncomeCategorizeGold(t)
 	// A dividend on the same day as the deposits, so it is a genuine
-	// neighbour candidate and the assertion is not vacuous.
+	// neighbor candidate and the assertion is not vacuous.
 	var sameDay int
 	if err := db.QueryRowContext(ctx, `
         SELECT COUNT(*) FROM transactions
@@ -409,24 +409,24 @@ func TestIncomeKindGateHoldsAtEveryPlaceASignatureLeaves(t *testing.T) {
 		t.Fatalf("collect: %v", err)
 	}
 	if len(cands) == 0 {
-		t.Fatal("no candidates, so no neighbour lists to judge")
+		t.Fatal("no candidates, so no neighbor lists to judge")
 	}
 	sawAny := false
 	for _, c := range cands {
 		for _, sample := range c.Samples {
-			for _, n := range sample.Neighbours {
+			for _, n := range sample.Neighbors {
 				sawAny = true
 				if n == "EXAMPLE DEPOT AG" {
-					t.Errorf("%s: a dividend's signature reached a neighbour list: %v",
-						c.Signature, sample.Neighbours)
+					t.Errorf("%s: a dividend's signature reached a neighbor list: %v",
+						c.Signature, sample.Neighbors)
 				}
 			}
 		}
 	}
-	// Neighbours have to be attaching, or the assertion above is about
+	// Neighbors have to be attaching, or the assertion above is about
 	// an empty list. Two unfenced deposits share a day for exactly this.
 	if !sawAny {
-		t.Fatal("no neighbour was attached to any candidate, so the kind gate is untested here")
+		t.Fatal("no neighbor was attached to any candidate, so the kind gate is untested here")
 	}
 }
 
@@ -470,7 +470,7 @@ func TestIncomeVerdictsPersistToThePayerStore(t *testing.T) {
 	t.Parallel()
 	db, ctx := openIncomeCategorizeGold(t)
 	rows := []categorization{
-		{Signature: "BLUE HARBOUR PAYROLL", MerchantName: "Example Letting Agent", Detailed: "INCOME_RENTAL"},
+		{Signature: "BLUE HARBOR PAYROLL", MerchantName: "Example Letting Agent", Detailed: "INCOME_RENTAL"},
 	}
 	total, err := persistCategorizations(ctx, db, incomeCategorizeFamily, rows, 100, "test-model")
 	if err != nil {
@@ -482,7 +482,7 @@ func TestIncomeVerdictsPersistToThePayerStore(t *testing.T) {
 	var name, detailed string
 	if err := db.QueryRowContext(ctx, `
         SELECT payer_name, income_detailed FROM income_payer_categories
-         WHERE payer_signature = 'BLUE HARBOUR PAYROLL'`).Scan(&name, &detailed); err != nil {
+         WHERE payer_signature = 'BLUE HARBOR PAYROLL'`).Scan(&name, &detailed); err != nil {
 		t.Fatalf("read back: %v", err)
 	}
 	if name != "Example Letting Agent" || detailed != "INCOME_RENTAL" {
@@ -510,8 +510,8 @@ func TestIncomeVerdictsPersistToThePayerStore(t *testing.T) {
 
 // openIncomeCategorizeGold builds gold holding five rows, each with a
 // job: a floored dividend (excluded by the KIND gate, not by the
-// fence, since its signature carries an organisation marker), two
-// unfenced deposits so a candidate has a neighbour at all, and two the
+// fence, since its signature carries an organization marker), two
+// unfenced deposits so a candidate has a neighbor at all, and two the
 // fence refuses — a bare person's name, and a name beside an IBAN.
 // Every name is invented.
 func openIncomeCategorizeGold(t *testing.T) (*sql.DB, context.Context) {
@@ -533,21 +533,21 @@ func openIncomeCategorizeGold(t *testing.T) (*sql.DB, context.Context) {
 
         INSERT INTO transactions(silver_source_id, transaction_external_id, occurred_at,
             account_external_id, kind, currency, net_amount, counterparty) VALUES
-            -- 'AG' is an organisation marker, so this signature is not
+            -- 'AG' is an organization marker, so this signature is not
             -- person-shaped: the KIND gate is the only thing that can
             -- keep it out of the candidate list, which is what the
             -- --all test below needs it to prove.
             ('bank', 'T-DIV',    1000, 'BRK1',  'dividend', 'USD', 40,  'Example Depot AG'),
             -- An employer: a payer worth naming, and one whose name
-            -- says it is an organisation rather than a person.
-            ('bank', 'T-WIRE',   1000, 'CASH1', 'deposit',  'USD', 900, 'Blue Harbour Payroll'),
+            -- says it is an organization rather than a person.
+            ('bank', 'T-WIRE',   1000, 'CASH1', 'deposit',  'USD', 900, 'Blue Harbor Payroll'),
             -- A bare person's name, arriving the way one does: a credit
             -- transfer whose narrative IS the sender, with no rail
             -- token, no IBAN and no masked number beside it.
             ('bank', 'T-BARE',   1000, 'CASH1', 'deposit',  'USD', 300, 'Jane Example'),
             -- A second unfenced deposit on the same day, so a candidate
-            -- has a neighbour at all: without one, an assertion that
-            -- the dividend is absent from the neighbour lists passes
+            -- has a neighbor at all: without one, an assertion that
+            -- the dividend is absent from the neighbor lists passes
             -- because the lists are empty.
             ('bank', 'T-RENT',   1000, 'CASH1', 'deposit',  'USD', 450, 'Example Letting Agent Ltd'),
             ('bank', 'T-PERSON', 1000, 'CASH1', 'deposit',  'USD', 250, 'John Example IBAN CH00');
@@ -555,7 +555,7 @@ func openIncomeCategorizeGold(t *testing.T) (*sql.DB, context.Context) {
         INSERT INTO income_txn_enrichment(silver_source_id, transaction_external_id,
             payer_signature, signature_version, income_detailed, provenance, assigned_at) VALUES
             ('bank', 'T-DIV',    'EXAMPLE DEPOT AG',       1, NULL, 'signature-only', 1),
-            ('bank', 'T-WIRE',   'BLUE HARBOUR PAYROLL',   1, NULL, 'signature-only', 1),
+            ('bank', 'T-WIRE',   'BLUE HARBOR PAYROLL',   1, NULL, 'signature-only', 1),
             ('bank', 'T-BARE',   'JANE EXAMPLE',           1, NULL, 'signature-only', 1),
             ('bank', 'T-RENT',   'EXAMPLE LETTING AGENT LTD', 1, NULL, 'signature-only', 1),
             ('bank', 'T-PERSON', 'JOHN EXAMPLE IBAN CH00', 1, NULL, 'signature-only', 1);

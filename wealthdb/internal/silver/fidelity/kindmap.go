@@ -34,7 +34,7 @@ import (
 // up already reflects the resulting balance via the snapshot
 // path, so the sign helper must not second-guess these.
 //
-// Unrecognised values land as TxKindOther with the raw kind
+// Unrecognized values land as TxKindOther with the raw kind
 // preserved in payload.
 func kindFor(raw string, quantity, amount *canonical.Decimal, action, account string) canonical.TxKind {
 	switch raw {
@@ -89,7 +89,7 @@ func kindFor(raw string, quantity, amount *canonical.Decimal, action, account st
 		// internal-transfer matcher gets first refusal: a wire to an
 		// account wealthdb also tracks pairs and nets out, one to an
 		// account it does not is spend. Landing it in TxKindOther, as
-		// an unrecognised kind would, puts it beyond both.
+		// an unrecognized kind would, puts it beyond both.
 		if amount != nil && amount.IsPositive() {
 			return canonical.TxKindDeposit
 		}
@@ -105,7 +105,7 @@ func kindFor(raw string, quantity, amount *canonical.Decimal, action, account st
 		// downstream reason: an ACH out has to reach the spending
 		// population, where the internal-transfer matcher pairs it
 		// against the receiving leg when wealthdb tracks that account
-		// too. TxKindOther, which an unrecognised kind would give, puts
+		// too. TxKindOther, which an unrecognized kind would give, puts
 		// it beyond both.
 		if amount != nil && amount.IsPositive() {
 			return canonical.TxKindDeposit
@@ -248,7 +248,7 @@ var (
 //
 // An in-kind row can carry both, and then they must agree. On an svb row
 // the amount is the TRAN VALUE figure, whose sign the statement parser
-// normalises on the legacy template (pdf_parsers_svbwa
+// normalizes on the legacy template (pdf_parsers_svbwa
 // `_lookahead_tran_value`). A row whose two signs disagree had one of
 // them misread, so it stays a journal: a transfer kind whose amount runs
 // the other way would mislead the matcher, the cash flow and the

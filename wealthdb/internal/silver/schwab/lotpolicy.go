@@ -67,7 +67,7 @@ func lotAction(kind canonical.TxKind, typ, action, description string) canonical
 	case strings.HasPrefix(d, "removed due to expiration"):
 		return canonical.TxActionExpiry
 	}
-	return canonical.TxActionReorganisation
+	return canonical.TxActionReorganization
 }
 
 // payloadVerbs reads a row's type and action out of its payload, each

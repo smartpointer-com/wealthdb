@@ -132,7 +132,7 @@ func openAtVersion(t *testing.T, version int) (*sql.DB, context.Context) {
 	return db, ctx
 }
 
-// TestMultiStatementExecRunsEachOnce pins the driver behaviour Migrate
+// TestMultiStatementExecRunsEachOnce pins the driver behavior Migrate
 // rests on: one Exec of several statements runs each of them exactly
 // once.
 func TestMultiStatementExecRunsEachOnce(t *testing.T) {
@@ -402,6 +402,8 @@ func TestTransactionActionFillsLoadedRows(t *testing.T) {
 	if err := applyMigration(ctx, db, ms[i]); err != nil {
 		t.Fatalf("apply migration %04d: %v", transactionAction, err)
 	}
+	// The migration writes the British 'reorganisation'; migration 0229
+	// gives it the American spelling.
 	want := map[string]string{
 		"ct/dep": "in", "ct/drop": "income", "ct/dust-in": "acquired", "ct/move-in": "in", "ct/dust-out": "converted",
 		"ct/stolen": "lost", "ct/fee-third": "third_currency_fee", "ct/split:b": "third_currency_fee",

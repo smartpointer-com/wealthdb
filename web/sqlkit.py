@@ -84,7 +84,7 @@ def _ccy_case(col, neg=False):
 # The label gold's spending views carry for a line whose category the
 # enrichment pass could not resolve. Rendered at the view rather than left
 # NULL, so a breakdown shows the backlog as a bucket instead of an
-# unlabelled slice; the uncategorized-share card counts rows carrying it.
+# unlabeled slice; the uncategorized-share card counts rows carrying it.
 UNCATEGORIZED = "(uncategorized)"
 
 # The reserved source id declared accounts carry in gold
@@ -219,7 +219,7 @@ def _series_order(sql, t, series, metric, by, largest_first=False, legend_last=N
     with no rank, whose rows come first, which puts it at the end of a
     stacked chart's legend. `rows_last` names a series whose rows come
     after every other's, NULL ranks too. So a picked benchmark keeps the
-    other series' order, and its line lies over theirs. The colours do
+    other series' order, and its line lies over theirs. The colors do
     not follow the order where a card names them: a source's comes from
     SOURCE_PALETTE (with_source_colors).
 
@@ -389,7 +389,7 @@ def _beside(label, metric, dimension, cols=(), weight="share_pct", where="", ord
     first, so its order sets the bars'. `order`, by default the metric,
     largest first, orders within a series. With `keep_series` the column
     stays under None, one series, and the benchmark's takes the fixed
-    label, so a chart keeps its breakout and its colours."""
+    label, so a chart keeps its breakout and its colors."""
     picked = "\n WHERE {{benchmark}} <> '" + NO_BENCHMARK + "'" if picked_only else ""
     named = ", ".join((label, *cols, metric))
     columns = (", ".join((label, "series", *cols, metric)) if keep_series

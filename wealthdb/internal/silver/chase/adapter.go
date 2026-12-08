@@ -153,15 +153,15 @@ SELECT sb.account_external_id, sb.period_end, sb.closing
 	IDCol: "fitid",
 	Cols: bank.LedgerCols{
 		Kind: "kind", Description: "description", Counterparty: "merchant",
-		// Empty on payments, which the provider leaves uncategorised.
+		// Empty on payments, which the provider leaves uncategorized.
 		Category: "category",
 		TxnDate:  "txn_date",
 		// Silver's per-row currency is the landing spot for a
 		// foreign-currency card row; NULL means the account's own.
 		Currency: "currency",
-		// The cheque number, kept on an OUTFLOW only
+		// The check number, kept on an OUTFLOW only
 		// (silver.CheckNumberOnOutflow). Silver's `check_number` is not
-		// self-describing. The QFX path fills it from CHECKNUM, a cheque.
+		// self-describing. The QFX path fills it from CHECKNUM, a check.
 		// The deposit-export path fills it from a column headed "Check or
 		// Slip #", which on a credit is a deposit slip.
 		CheckNumber: "check_number",
@@ -196,10 +196,10 @@ func init() {
 }
 
 // depositTxKind maps a Chase deposit transaction to a canonical TxKind.
-// Interest and fees are recognised by their OFX TRNTYPE / CSV Type; everything
+// Interest and fees are recognized by their OFX TRNTYPE / CSV Type; everything
 // else is a deposit or withdrawal by the (canonical) sign of the amount, which
 // is the faithful classification for a cash account with no richer
-// categorisation.
+// categorization.
 func depositTxKind(chaseKind string, amt canonical.Decimal) canonical.TxKind {
 	k := strings.ToUpper(chaseKind)
 	switch {
@@ -224,7 +224,7 @@ var cardTxKinds = map[string]canonical.TxKind{
 	"RETURN":  canonical.TxKindRefund,
 	"PAYMENT": canonical.TxKindCardPayment,
 	// A QFX-only row carries the TRNTYPE, which says only which way the
-	// money went. These entries make the type RECOGNISED; cardTxKind
+	// money went. These entries make the type RECOGNIZED; cardTxKind
 	// then picks the direction off the sign, exactly as it does for an
 	// Adjustment — a debit is spend, a credit reduces the balance owed,
 	// which on a card is dominantly the monthly payment. Kinding a
@@ -261,8 +261,8 @@ var cardTxKinds = map[string]canonical.TxKind{
 	"STMT_INTEREST": canonical.TxKindInterest,
 }
 
-// cardTxKind maps a card row's kind and reports whether it was recognised. An
-// unrecognised type lands as `other` with the raw string kept in the payload,
+// cardTxKind maps a card row's kind and reports whether it was recognized. An
+// unrecognized type lands as `other` with the raw string kept in the payload,
 // per the global fallback rule (docs/DESIGN.md §6.8).
 //
 // Adjustment and the two TRNTYPE values are the types whose direction is not

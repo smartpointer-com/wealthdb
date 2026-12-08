@@ -17,7 +17,7 @@ prune engine) with ubs-web's configuration. Two things are reclaimed:
   directly under it — an ``explore`` capture is one such entry.)
 * whole run dirs that ``load`` does not read — a legacy ``--dry-run``
   shell (``status: "dry-run"``, only a manifest and no exports), or a
-  walk that crashed before finalising (``status: "in-progress"``, or no
+  walk that crashed before finalizing (``status: "in-progress"``, or no
   ``run.json`` at all). ``load`` skips such dirs, so removing one never
   changes silver.
 

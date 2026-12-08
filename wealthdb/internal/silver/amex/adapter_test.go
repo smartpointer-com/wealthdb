@@ -40,7 +40,7 @@ func newFixture(t *testing.T) (string, *sql.DB) {
 // The seeds name their columns rather than relying on the fixture's order.
 // A column added, dropped or moved in the schema then fails as a named-column
 // error that says which column, instead of an arity mismatch or, worse, a row
-// written into the neighbouring column.
+// written into the neighboring column.
 const insertDumpRun = `INSERT INTO dump_runs
     (snapshot_at, silver_schema_version, run_dir)
     VALUES (?,?,?)`
@@ -106,8 +106,8 @@ func seed(t *testing.T, db *sql.DB) {
 			id, d, acct, amt, kind, merchant, merchant, category, "C1",
 			txnDate, silvertest.Day(2026, 3, 12), nil, pending, "activity", "{}")
 	}
-	// A purchase, a fee, a merchant refund (categorised), the monthly bill
-	// (uncategorised — the tell that separates it from a refund), the
+	// A purchase, a fee, a merchant refund (categorized), the monthly bill
+	// (uncategorized — the tell that separates it from a refund), the
 	// reversal of the fee, and a pending purchase.
 	tx("100000000000000001", silvertest.Day(2026, 2, 10), -60.00, "DEBIT",
 		"Merchandise & Supplies", "EXAMPLE STORE", silvertest.Day(2026, 2, 9), 0)
@@ -316,13 +316,13 @@ func TestTransactionKinds(t *testing.T) {
 	}{
 		{"100000000000000001", canonical.TxKindPurchase, "-60"},
 		{"100000000000000002", canonical.TxKindFee, "-12"},
-		// A CATEGORISED credit is a merchant refund.
+		// A CATEGORIZED credit is a merchant refund.
 		{"100000000000000003", canonical.TxKindRefund, "15"},
-		// An UNCATEGORISED credit is the monthly bill — the tell that lets
+		// An UNCATEGORIZED credit is the monthly bill — the tell that lets
 		// the internal-transfer matcher pair it with the cash account's
 		// withdrawal and retire the `card_spend` placeholder.
 		{"100000000000000004", canonical.TxKindCardPayment, "400"},
-		// A fee REVERSAL is a categorised credit like any other, so the
+		// A fee REVERSAL is a categorized credit like any other, so the
 		// direction is read before the category: it nets against the fee
 		// inside the spending base. Kinded `fee`, it would read as a
 		// second charge.
@@ -439,7 +439,7 @@ func TestPendingAndChargeDateRideInThePayload(t *testing.T) {
 
 // TestAnUnknownDirectionFallsBackWithoutLosingTheRow pins BOTH signs of the
 // fallback. A direction this build does not know keeps the row, kinded from
-// the sign silver already normalised — purchase when it reduced the balance,
+// the sign silver already normalized — purchase when it reduced the balance,
 // card_payment when it increased it — and never as `other`: that is the
 // deliberate departure from docs/DESIGN.md §6.8, and `other` would drop the
 // row out of both the spending base and the matcher pool. The raw value is

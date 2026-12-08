@@ -234,7 +234,7 @@ type Fund struct {
 	Risk      map[string]map[string]float64
 	RiskAsOf  *time.Time
 	NetAssets *float64
-	// Lines summarises the fund's composition at the instant.
+	// Lines summarizes the fund's composition at the instant.
 	Lines *LineSummary
 	// FilingFloatingPct is the share of the lines of its filing at the
 	// instant that float, in percent, where it has one; FilingName the

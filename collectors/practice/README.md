@@ -37,7 +37,7 @@ first download decides the currency, and later downloads keep it.
 Any username works, and any password but one. Nobody has an account at
 the practice bank, so make them up.
 
-The bank refuses one password: `wrong-password`. Use it to practise a
+The bank refuses one password: `wrong-password`. Use it to practice a
 refused sign-in. To sign in after that, change `PRACTICE_PASSWORD`
 in `practice.env` in the secrets folder, then run the login again.
 
@@ -75,7 +75,7 @@ and saves them in `practice.env` in the secrets folder
 ([the setup declaration](../README.md#the-setup-declaration--setuptxt)).
 Without a terminal it prints what to set up and stops.
 
-`download` honours the shared
+`download` honors the shared
 [`--lookback` window](../README.md#collector-cli-conventions), up to
 the one year the bank shows. `download --dry-run` checks the session
 and names what a run would write. It signs in nowhere and writes
@@ -118,7 +118,7 @@ Each `download` writes one UTC-timestamped bronze run dir under
 | `positions.csv` | Each fund at the close of each day: units, price, value and cost. |
 
 The manifest follows the
-[shared `status` lifecycle](../README.md#debug-artefacts-run-status-and-pruning-bronze),
+[shared `status` lifecycle](../README.md#debug-artifacts-run-status-and-pruning-bronze),
 so `load` never reads a run that stopped half way. A run writes no
 debug files. The silver DB is `practice.db`, beside the run dirs.
 

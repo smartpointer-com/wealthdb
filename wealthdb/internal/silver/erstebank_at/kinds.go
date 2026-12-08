@@ -42,7 +42,7 @@ func txKind(r bank.Row, card bool) (kind canonical.TxKind, known, resign bool) {
 }
 
 // checkingTxKind maps a checking row and reports whether its type was
-// recognised. An unrecognised type is a withdrawal or a deposit by its
+// recognized. An unrecognized type is a withdrawal or a deposit by its
 // sign.
 //
 // BANKFEE is the account-closing entry (Abschluss), which carries the
@@ -104,7 +104,7 @@ func btoi(b bool) int {
 	return 0
 }
 
-// cardTxKind maps a card row and reports whether its type was recognised.
+// cardTxKind maps a card row and reports whether its type was recognized.
 // George books every card row as CREDITCARD, so the kind comes from the
 // row's shape: a charge is a purchase, a credit from a merchant (it carries
 // the merchant category code) a refund, and a credit with no merchant the

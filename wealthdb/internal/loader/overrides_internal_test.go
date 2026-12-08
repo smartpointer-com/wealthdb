@@ -256,7 +256,7 @@ func TestSupersessionClosingZeroesWhatWasStillHeld(t *testing.T) {
 		t.Errorf("payload = %s, want the marker, not the holding it ends", got.Payload)
 	}
 	if !strings.Contains(string(got.Payload), "supersession_marker") {
-		t.Errorf("payload = %s, want the row to say it was synthesised", got.Payload)
+		t.Errorf("payload = %s, want the row to say it was synthesized", got.Payload)
 	}
 }
 
@@ -317,7 +317,7 @@ func TestSupersessionClosingEndsEveryCurrencyItHeld(t *testing.T) {
 			t.Errorf("%v: silver_source_id = %q, want the source being loaded", key, b.SilverSourceID)
 		}
 		if !strings.Contains(string(b.Payload), "supersession_marker") {
-			t.Errorf("%v: payload = %s, want the row to say it was synthesised", key, b.Payload)
+			t.Errorf("%v: payload = %s, want the row to say it was synthesized", key, b.Payload)
 		}
 	}
 }

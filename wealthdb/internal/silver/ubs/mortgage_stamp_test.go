@@ -13,7 +13,7 @@ import (
 // carried the word HYPOTHEK, which is what the narrative rule fires on.
 // The export era prints the same stamp in `Description2` and composes a
 // bare "Maturity" — so the same payment on the same account stopped
-// being recognised, and the statement drew it as a move to an account
+// being recognized, and the statement drew it as a move to an account
 // nobody collects.
 //
 // Every value below is synthetic: a placeholder branch, a placeholder

@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
-from collectorkit.statement import (identity_problems, labelled_amounts,
+from collectorkit.statement import (identity_problems, labeled_amounts,
                                     row_date, section_problems)
 
 
@@ -54,8 +54,8 @@ BLOB = ("SUMMARY Previous Balance $1,234.56 Payments, Credits -$40.00 "
         "Warning: text New Balance $1,275.15 Credit Line $5,000 Fees none")
 
 
-def test_labelled_amounts_finds_the_first_amount_after_each_label():
-    assert labelled_amounts(BLOB, LABELS, AMOUNT) == {
+def test_labeled_amounts_finds_the_first_amount_after_each_label():
+    assert labeled_amounts(BLOB, LABELS, AMOUNT) == {
         "previous": "$1,234.56",
         "payments": "-$40.00",
         "purchases": "+$79.99",
@@ -67,13 +67,13 @@ def test_labelled_amounts_finds_the_first_amount_after_each_label():
 
 
 def test_a_label_followed_by_no_amount_is_none():
-    assert labelled_amounts("Fees none", {"fees": "Fees"}, AMOUNT) == \
+    assert labeled_amounts("Fees none", {"fees": "Fees"}, AMOUNT) == \
         {"fees": None}
-    assert labelled_amounts("Fees\n  $3.00", {"fees": "Fees"}, AMOUNT) == \
+    assert labeled_amounts("Fees\n  $3.00", {"fees": "Fees"}, AMOUNT) == \
         {"fees": "$3.00"}
-    assert labelled_amounts("", {"fees": "Fees"}, AMOUNT) == {"fees": None}
+    assert labeled_amounts("", {"fees": "Fees"}, AMOUNT) == {"fees": None}
     # A label is matched literally, its punctuation included.
-    assert labelled_amounts("Payments Credits $1.00",
+    assert labeled_amounts("Payments Credits $1.00",
                             {"p": "Payments, Credits"}, AMOUNT) == {"p": None}
 
 

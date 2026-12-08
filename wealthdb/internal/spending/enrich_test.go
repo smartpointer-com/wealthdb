@@ -223,7 +223,7 @@ func TestPassPrecedence(t *testing.T) {
 		// Provider only.
 		txn{"bank", "T-PROVIDER", "CARD1", "purchase", day(10), -50,
 			"Corner Market", "", "Groceries"},
-		// Rule AND provider: the issuer labelled an ATM withdrawal
+		// Rule AND provider: the issuer labeled an ATM withdrawal
 		// "Shopping". A rule knows what the issuer cannot.
 		txn{"bank", "T-RULE-OVER-PROVIDER", "CARD1", "purchase", day(10), -200,
 			"ATM Withdrawal Main Street", "", "Shopping"},
@@ -256,7 +256,7 @@ func TestPassPrecedence(t *testing.T) {
 //
 // The same Chase-shaped narrative lands twice. Once with the card's
 // own `card_payment` leg in gold — the card is collected, its
-// purchases are itemised, and the matcher nets the bill out as
+// purchases are itemized, and the matcher nets the bill out as
 // `internal_transfer`. Once with no leg anywhere — a card wealthdb
 // does not collect, or the deep era before the card's ledger begins —
 // and the bill is the only trace of that spending, so the rule keeps
@@ -266,7 +266,7 @@ func TestPassPrecedence(t *testing.T) {
 //
 // The last act is the day the card gets collected: its leg lands, the
 // next pass pairs it, and the bill leaves the base — replaced by the
-// purchases the card now itemises.
+// purchases the card now itemizes.
 func TestPassUnpairedCardPaymentIsCardSpend(t *testing.T) {
 	db, ctx := openGold(t)
 	const bill = "PAYMENT TO CHASE CARD ENDING IN ####"
@@ -297,7 +297,7 @@ func TestPassUnpairedCardPaymentIsCardSpend(t *testing.T) {
 
 	base := spendingBaseIDs(t, db, ctx)
 	if _, ok := base["T-BILL-PAIRED"]; ok {
-		t.Error("the paired bill is in the spending base; its card is itemised, so it is an own-account move")
+		t.Error("the paired bill is in the spending base; its card is itemized, so it is an own-account move")
 	}
 	if _, ok := base["T-BILL-UNPAIRED"]; !ok {
 		t.Error("the unpaired bill fell out of the spending base; it is the only trace of that card's spending")
@@ -310,7 +310,7 @@ func TestPassUnpairedCardPaymentIsCardSpend(t *testing.T) {
 	}
 
 	// The card is collected: its leg lands, and the bill is replaced by
-	// the purchases it now itemises.
+	// the purchases it now itemizes.
 	seedTxns(t, db, ctx,
 		txn{"bank", "T-LATE-LEG", "CARD1", "card_payment", day(41), 950, "", "", ""})
 	runPass(t, db, ctx, Options{})
@@ -331,7 +331,7 @@ func TestPassUnpairedCardPaymentIsCardSpend(t *testing.T) {
 // holder and is not a merchant, so the label comes from the built-in
 // card rule's issuer table rather than from the merchant store.
 //
-// Every other line in the fixture is the boundary. A bill recognised
+// Every other line in the fixture is the boundary. A bill recognized
 // only by a masked card number names no issuer. A gift and an
 // own-account move are deltas and carry no merchant at all, whatever
 // the store holds for their signatures — the own-account move here is
@@ -352,7 +352,7 @@ func TestPassUnpairedCardPaymentIsCardSpend(t *testing.T) {
 // paid from a Chase account pairs same-source; an Amex card paid from any bank
 // pairs across sources, which is the commoner arrangement and the one the
 // `card_spend` placeholder was written for. The card's leg is the collector's
-// `card_payment` projection of an UNCATEGORISED credit — the tell that
+// `card_payment` projection of an UNCATEGORIZED credit — the tell that
 // separates the monthly bill from a merchant refund — so this also pins that
 // mapping: kind the bill `refund` instead and the pair never forms.
 func TestPassAmexBillPairsWithTheCollectedCard(t *testing.T) {
@@ -453,7 +453,7 @@ func TestPassCardBillCarriesItsIssuer(t *testing.T) {
 	const chaseBill = "PAYMENT TO CHASE CARD ENDING IN ####"
 	const maskedBill = "0000XXXXXXXX0000 03.09.26"
 	seedTxns(t, db, ctx,
-		// A bill whose narrative names its issuer, and one recognised
+		// A bill whose narrative names its issuer, and one recognized
 		// only by the masked card number it was topped up with.
 		txn{"bank", "T-BILL-NAMED", "CASH1", "withdrawal", day(40), -950, "", chaseBill, ""},
 		txn{"bank", "T-BILL-MASKED", "CASH1", "withdrawal", day(41), -120, maskedBill, "", ""},
@@ -533,22 +533,22 @@ func TestPassCardBillCarriesItsIssuer(t *testing.T) {
         SELECT transaction_external_id FROM spend_txn_enrichment
          WHERE merchant_label IS NOT NULL ORDER BY 1`)
 	if err != nil {
-		t.Fatalf("read the labelled rows: %v", err)
+		t.Fatalf("read the labeled rows: %v", err)
 	}
 	defer rows.Close()
-	var labelled []string
+	var labeled []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			t.Fatalf("scan the labelled rows: %v", err)
+			t.Fatalf("scan the labeled rows: %v", err)
 		}
-		labelled = append(labelled, id)
+		labeled = append(labeled, id)
 	}
 	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate the labelled rows: %v", err)
+		t.Fatalf("iterate the labeled rows: %v", err)
 	}
-	if strings.Join(labelled, ",") != "T-BILL-NAMED" {
-		t.Errorf("labelled rows = %v, want only T-BILL-NAMED", labelled)
+	if strings.Join(labeled, ",") != "T-BILL-NAMED" {
+		t.Errorf("labeled rows = %v, want only T-BILL-NAMED", labeled)
 	}
 }
 
@@ -607,7 +607,7 @@ func TestPassIsIdempotent(t *testing.T) {
 	db, ctx := openGold(t)
 	seedTxns(t, db, ctx,
 		txn{"bank", "T1", "CARD1", "purchase", day(10), -50, "Corner Market", "", "Groceries"},
-		txn{"bank", "T2", "CARD1", "purchase", day(11), -20, "Blue Harbour Cafe", "", "Beverages"},
+		txn{"bank", "T2", "CARD1", "purchase", day(11), -20, "Blue Harbor Cafe", "", "Beverages"},
 		txn{"bank", "T3", "CASH1", "withdrawal", day(12), -100, "ATM Main Street", "", ""},
 		txn{"bank", "T4", "CASH1", "withdrawal", day(20), -400, "Autopay", "", ""},
 		txn{"bank", "T5", "CARD1", "card_payment", day(20), 400, "", "", ""},
@@ -1132,7 +1132,7 @@ func TestPinNearMisses(t *testing.T) {
 
 	res := runPass(t, db, ctx, Options{Pins: pins})
 	if res.PinRows != 1 {
-		t.Errorf("PinRows = %d, want 1 (a pin describes one identity, not its neighbourhood)", res.PinRows)
+		t.Errorf("PinRows = %d, want 1 (a pin describes one identity, not its neighborhood)", res.PinRows)
 	}
 	base := spendingBaseIDs(t, db, ctx)
 	if _, ok := base["T-HIT"]; ok {
@@ -1182,7 +1182,7 @@ func TestPassKeepsSpendingWithALookalikeCredit(t *testing.T) {
 // supplied, and contribution/distribution because both are booked from
 // the funding account's own perspective. A kind added here buys false
 // pairs, and a false pair deletes a real spending line rather than
-// mis-labelling one; a kind dropped leaves own-account moves
+// mis-labeling one; a kind dropped leaves own-account moves
 // one-legged, and a one-legged outgoing leg is indistinguishable from
 // spending. The fixture puts one transaction of every canonical kind
 // on a single account, so the pool's answer is about the kind and
@@ -1326,13 +1326,13 @@ func TestPassRekeysMerchantVerdicts(t *testing.T) {
 	db, ctx := openGold(t)
 	seedTxns(t, db, ctx,
 		txn{"bank", "T1", "CARD1", "purchase", day(10), -50, "Corner Market", "", ""},
-		txn{"bank", "T2", "CARD1", "purchase", day(11), -60, "Blue Harbour Cafe", "", ""})
+		txn{"bank", "T2", "CARD1", "purchase", day(11), -60, "Blue Harbor Cafe", "", ""})
 	if _, err := db.ExecContext(ctx, `
         INSERT INTO spend_txn_enrichment (silver_source_id, transaction_external_id,
                                           merchant_signature, signature_version,
                                           spend_detailed, provenance, assigned_at)
              VALUES ('bank', 'T1', 'CORNER MKT OLD', 0, NULL, 'signature-only', 100),
-                    ('bank', 'T2', 'HARBOUR OLD',    0, NULL, 'signature-only', 100);
+                    ('bank', 'T2', 'HARBOR OLD',    0, NULL, 'signature-only', 100);
 
         INSERT INTO spend_merchant_categories (merchant_signature, merchant_name, spend_detailed,
                                                signature_version, assigned_at, model_name)
@@ -1340,7 +1340,7 @@ func TestPassRekeysMerchantVerdicts(t *testing.T) {
                     -- Already current-version: a moved signature here is a
                     -- data change, not an algorithm change, so nothing is
                     -- carried forward.
-                    ('HARBOUR OLD', 'Blue Harbour Cafe', 'FOOD_AND_DRINK_COFFEE',
+                    ('HARBOR OLD', 'Blue Harbor Cafe', 'FOOD_AND_DRINK_COFFEE',
                      `+fmt.Sprint(SignatureVersion)+`, 100, 'test-model');
     `); err != nil {
 		t.Fatalf("seed old-version overlay: %v", err)
@@ -1369,13 +1369,13 @@ func TestPassRekeysMerchantVerdicts(t *testing.T) {
 		t.Errorf("carried verdict signature_version = %d, want %d", version, SignatureVersion)
 	}
 
-	var carriedHarbour int
+	var carriedHarbor int
 	if err := db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM spend_merchant_categories WHERE merchant_signature = ?`,
-		Normalize("Blue Harbour Cafe", "")).Scan(&carriedHarbour); err != nil {
-		t.Fatalf("count harbour verdicts: %v", err)
+		Normalize("Blue Harbor Cafe", "")).Scan(&carriedHarbor); err != nil {
+		t.Fatalf("count harbor verdicts: %v", err)
 	}
-	if carriedHarbour != 0 {
+	if carriedHarbor != 0 {
 		t.Errorf("a current-version verdict was carried forward; only OLDER versions re-key")
 	}
 
@@ -1394,7 +1394,7 @@ func TestPassRekeysMerchantVerdicts(t *testing.T) {
 
 // TestPassRekeyLeavesAnExistingNewKeyVerdictAlone pins the carry's
 // last condition: a verdict already standing at the NEW key is never
-// overwritten, so a real re-categorisation is not undone by a stale
+// overwritten, so a real re-categorization is not undone by a stale
 // copy left at an old key. The condition is also what keeps the
 // re-key from raising: the merchant store is keyed by signature, so
 // inserting a second row at a key that already holds one violates the
@@ -1466,7 +1466,7 @@ func TestPassRekeyLeavesASplitVerdictBehind(t *testing.T) {
 	db, ctx := openGold(t)
 	seedTxns(t, db, ctx,
 		txn{"bank", "T1", "CASH1", "withdrawal", day(10), -120, "Northwind Telecom", "", ""},
-		txn{"bank", "T2", "CASH1", "withdrawal", day(11), -300, "Harbour Insurance", "", ""},
+		txn{"bank", "T2", "CASH1", "withdrawal", day(11), -300, "Harbor Insurance", "", ""},
 		txn{"bank", "T3", "CARD1", "purchase", day(12), -50, "Corner Market", "", ""})
 	if _, err := db.ExecContext(ctx, `
         INSERT INTO spend_txn_enrichment (silver_source_id, transaction_external_id,
@@ -1492,7 +1492,7 @@ func TestPassRekeyLeavesASplitVerdictBehind(t *testing.T) {
 		t.Errorf("SplitVerdicts = %d, want 1", res.SplitVerdicts)
 	}
 
-	for _, creditor := range []string{"Northwind Telecom", "Harbour Insurance"} {
+	for _, creditor := range []string{"Northwind Telecom", "Harbor Insurance"} {
 		if got := storedVerdictCount(t, db, ctx, Normalize(creditor, "")); got != 0 {
 			t.Errorf("%q holds %d verdict(s); the notice's verdict must be carried onto neither creditor", creditor, got)
 		}
@@ -1539,7 +1539,7 @@ func TestPassRekeyLeavesTheEbillMarkersBehind(t *testing.T) {
 	}
 	seedTxns(t, db, ctx,
 		ebill("T1", 10, "EBILL-RECHNUNG", "Northwind Telecom AG"),
-		ebill("T2", 11, "EBILL-RECHNUNG", "Harbour Insurance AG"),
+		ebill("T2", 11, "EBILL-RECHNUNG", "Harbor Insurance AG"),
 		ebill("T3", 12, "EBILL INVOICE", "Example Energy AG"),
 		ebill("T4", 13, "EBILL INVOICE", "Example Fuel AG"),
 		ebill("T5", 14, "E-BILL", "Example Water AG"),
@@ -1577,7 +1577,7 @@ func TestPassRekeyLeavesTheEbillMarkersBehind(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ id, creditor string }{
-		{"T1", "NORTHWIND TELECOM AG"}, {"T2", "HARBOUR INSURANCE AG"},
+		{"T1", "NORTHWIND TELECOM AG"}, {"T2", "HARBOR INSURANCE AG"},
 		{"T3", "EXAMPLE ENERGY AG"}, {"T4", "EXAMPLE FUEL AG"},
 		{"T5", "EXAMPLE WATER AG"}, {"T6", "EXAMPLE CLINIC AG"},
 	} {
@@ -1618,7 +1618,7 @@ func TestPassRekeyTreatsAPartialMoveAsASplit(t *testing.T) {
 	stay := Normalize("Corner Market", "")
 	seedTxns(t, db, ctx,
 		txn{"bank", "T1", "CARD1", "purchase", day(10), -50, "Corner Market", "", ""},
-		txn{"bank", "T2", "CARD1", "purchase", day(11), -60, "Blue Harbour Cafe", "", ""})
+		txn{"bank", "T2", "CARD1", "purchase", day(11), -60, "Blue Harbor Cafe", "", ""})
 	if _, err := db.ExecContext(ctx, `
         INSERT INTO spend_txn_enrichment (silver_source_id, transaction_external_id,
                                           merchant_signature, signature_version,
@@ -1638,7 +1638,7 @@ func TestPassRekeyTreatsAPartialMoveAsASplit(t *testing.T) {
 	if res.RekeyedVerdicts != 0 || res.SplitVerdicts != 1 {
 		t.Errorf("(Rekeyed, Split) = (%d, %d), want (0, 1)", res.RekeyedVerdicts, res.SplitVerdicts)
 	}
-	if got := storedVerdictCount(t, db, ctx, Normalize("Blue Harbour Cafe", "")); got != 0 {
+	if got := storedVerdictCount(t, db, ctx, Normalize("Blue Harbor Cafe", "")); got != 0 {
 		t.Errorf("the row that left took the verdict with it")
 	}
 	var version int
@@ -1699,7 +1699,7 @@ func merchantLabel(i int) string {
 
 // TestPassRekeyCollapsesSeveralOldKeysOntoOne is the split's mirror
 // image: several old keys whose rows now share ONE new signature. It
-// is the shape a memo-split normalisation produces, where narratives
+// is the shape a memo-split normalization produces, where narratives
 // that differed only by the payer's own words collapse onto the bank's
 // booking type. Each old key moved whole, so none is a split, and the
 // new key can hold only one verdict: the first in row order carries,
@@ -2007,7 +2007,7 @@ func TestSyncAccountScopeIsDeterministic(t *testing.T) {
 }
 
 // sameOnRerun compares two pass results for the idempotence checks,
-// with Cashflow.FirstPass normalised away.
+// with Cashflow.FirstPass normalized away.
 //
 // That one field is deliberately NOT idempotent: it reports that the
 // boundary table was EMPTY when the pass began, which is true of the

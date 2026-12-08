@@ -60,7 +60,7 @@ type Options struct {
 	// InContainer says the engine runs in a container, where localhost
 	// is the container itself and not this computer.
 	InContainer bool
-	// Colors colours the output: for a terminal that takes colours.
+	// Colors colors the output: for a terminal that takes colors.
 	Colors Palette
 }
 
@@ -234,7 +234,7 @@ const todoWidth = 72 - 6
 // ToDo is the block a setup command ends with: the commands to run
 // next, numbered, each on a line of its own with space around it,
 // between two rules. It stands apart from the text before it, so it
-// reads as an instruction. No step gives no block. p colours the title,
+// reads as an instruction. No step gives no block. p colors the title,
 // the commands and what each does.
 func ToDo(p Palette, steps []Step) string {
 	if len(steps) == 0 {
@@ -467,7 +467,7 @@ func (w *setup) renderMenu(items []menuItem, cursor int, raw bool, rows int) str
 			rest = fmt.Sprintf("%-28s %s", it.title, it.value)
 		}
 		if raw && i == cursor {
-			// The marked line: a > before it, and in colours a bar of
+			// The marked line: a > before it, and in colors a bar of
 			// reverse video across the menu's width.
 			at = len(body)
 			line := fmt.Sprintf(" > %s  %s", num, rest)

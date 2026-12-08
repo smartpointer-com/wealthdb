@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour tests for host-lib's helpers: host_has_flag,
+# Behavior tests for host-lib's helpers: host_has_flag,
 # host_print_banner, the SILVER_DB_GIVEN that host_resolve_dirs sets,
 # host_begin, host_run and host_login_probe, run in a small wrapper
 # whose interpreter is a stub that prints its argv, and the environment

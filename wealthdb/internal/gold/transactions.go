@@ -99,7 +99,7 @@ type TransactionRow struct {
 	PayerName      *string
 	IncomePrimary  *string
 	IncomeDetailed *string
-	// CheckNumber is the cheque number for an outgoing paper cheque,
+	// CheckNumber is the check number for an outgoing paper check,
 	// nil on everything else (gold migration 0075).
 	CheckNumber *string
 	// InstrumentHint is the token an adapter resolved this row's

@@ -9,11 +9,11 @@ import hashlib
 import re
 
 
-# Account-suffix-only matcher for sanitising filenames / dir names.
+# Account-suffix-only matcher for sanitizing filenames / dir names.
 # Schwab renders the dropdown right-column as `<U+2026>NNN`
 # (Unicode ellipsis followed by the last-3-to-5 digits of the
 # account). Match both that form and the ASCII `...NNN` form
-# defensively — copy-paste of the live label can normalise either
+# defensively — copy-paste of the live label can normalize either
 # way depending on the rendering path.
 _SUFFIX_RE = re.compile(r"(?:…|\.{3})(\d{3,5})")
 

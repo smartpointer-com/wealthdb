@@ -24,11 +24,11 @@ phone number in E.164 format (`+CC<digits>`).
 
 `--check` probes existing state with one cheap GET against the
 heartbeat endpoint. No credential submit, no MFA push. Allowed
-without prior authorisation per root AGENTS.md §2.
+without prior authorization per root AGENTS.md §2.
 
 Non-`--check` invocation mints a fresh session AND sends an SMS
 to the registered phone. Only allowed with explicit
-authorisation per root AGENTS.md §2.
+authorization per root AGENTS.md §2.
 """
 
 from __future__ import annotations
@@ -95,7 +95,7 @@ def looks_like_e164(s: str) -> bool:
 
 def _redact_login(s: str) -> str:
     """Mask the middle of a phone-number-shaped string for logs.
-    Shows first 4 + last 2 chars — enough to recognise which number
+    Shows first 4 + last 2 chars — enough to recognize which number
     was used, without the full value landing in terminal scrollback."""
     if len(s) < 6:
         return "<too short>"

@@ -137,7 +137,7 @@ How the common cases read:
 - A card purchase raises what is owed, so `debt_repaid` falls: it reads as
   money spent. The bill's payment is a flow out and `debt_repaid` rises:
   the two cancel.
-- A mortgage instalment leaves as a flow. Its principal comes back through
+- A mortgage installment leaves as a flow. Its principal comes back through
   `debt_repaid`. Its interest stays spent.
 - A new loan: its cash arrives as a flow and `debt_repaid` is negative. The
   two cancel.
@@ -496,7 +496,7 @@ per holding and quarter, in every reporting currency, and
   against no flow. The chain would then miss most of the flow's effect.
   So at each boundary the chain adds what each account
   moved since it last valued (`unvaluedAt`, `Flow.ValuedOn`): its flows, and
-  the legs of any pair netting cancelled, flows keeping their days. The
+  the legs of any pair netting canceled, flows keeping their days. The
   window's opening value counts the same way.
 - **The valuation has to confirm it.** Money can leave an account by a path
   no flow records, such as a purchase, and a flow can be dated after the
@@ -534,7 +534,7 @@ per holding and quarter, in every reporting currency, and
 - **Onboarding books the debut value.** A staggered constituent's real
   pre-debut flows are dropped first (their fate in the pre-debut region,
   `fateOf`), then synthetic onboarding books the first-snapshot value,
-  less the pre-debut legs netting cancelled. Under per-entity-once it
+  less the pre-debut legs netting canceled. Under per-entity-once it
   books the group's step (`groupOnboardStep`), which offsets the same
   legs and is floored at zero. A per-constituent amount reduced by such
   legs can be negative ("Staggered-inception subsumption").
@@ -597,7 +597,7 @@ macro of its own:
   `journal`), never deposit/withdrawal: a deposit+withdrawal of equal size
   can be a genuine pair of external movements, so netting them would cancel
   real external capital. An internal move booked as deposit/withdrawal
-  surfaces as two external flows, not silently cancelled. A leg pairs by
+  surfaces as two external flows, not silently canceled. A leg pairs by
   what it moved:
   - **In kind.** A leg whose transaction names an instrument moved a
     holding, unless the instrument is money: class `cash` outside a fund,
@@ -720,7 +720,7 @@ macro of its own:
     zeroing therefore leaves on the day the value shows the money gone. A
     source or portfolio whose accounts all empty out ends its chain on its
     return up to the exit, not on a fall to zero. A leg that netting
-    cancelled against another member is an inside move, so a grain that
+    canceled against another member is an inside move, so a grain that
     holds both books nothing for it. A window that ends after the zeroing
     but before the exit leg still books the exit: the account's own tail
     legs past the window's end count too, unnetted, as the roll reads
@@ -732,7 +732,7 @@ macro of its own:
     a write-off should.
   - **On the spine's final day** no exit leg has arrived yet. The closure
     books the carried value, less what already left since the last
-    valuation: a real flow, a cross-matched leg, or a leg netting cancelled
+    valuation: a real flow, a cross-matched leg, or a leg netting canceled
     against money that stays inside. A drain then counts once. Only this
     final-day flow is synthetic, so only it moves the bridge's
     `onboarded`.
@@ -819,7 +819,7 @@ chained TWR below −100%.
 
 - A constituent debuting at `d > winFrom` has every own external flow dated
   `≤ d` **dropped** from the aggregate flow series; onboarding books the
-  **first-snapshot value** at `d`, less the legs netting cancelled (below).
+  **first-snapshot value** at `d`, less the legs netting canceled (below).
   An account already alive at
   `winFrom` keeps all in-window flows and gets no onboarding.
 - The **closure mirror** (`lastNonzeroDay`): a closing constituent's flows
@@ -834,7 +834,7 @@ chained TWR below −100%.
   capital is subsumed. A surviving journal-OUT sits on an *alive* account
   whose value series reflects the drop, so it is real, not an orphaned
   phantom.
-- **A cancelled pre-debut leg reduces onboarding** by its signed amount,
+- **A canceled pre-debut leg reduces onboarding** by its signed amount,
   where the partner's account is on the spine by then and shows the leg by
   the window's end. The debut value holds that money and the pair's other
   leg is gone, so booking the value in full would read an internal move as
@@ -897,16 +897,16 @@ chained TWR below −100%.
   `TestPerEntityOnceZeroDebutCarriesItsFunding`,
   `TestZeroHeadAgreesAcrossPaths`, `TestZeroHeadDecidesOnceAcrossCurrencies`.
 - **The same holds at a closure.** A leg the closure day first shows,
-  cancelled against money that stays inside, leaves the synthetic closure
+  canceled against money that stays inside, leaves the synthetic closure
   flow.
 - **Per-entity-once offsets the same legs** (`groupOnboardStep`). Its
-  step is the debuting accounts' first value, less their cancelled
+  step is the debuting accounts' first value, less their canceled
   pre-debut legs, less a sibling's drop on the debut day. Funding days
   before the debut is an inside move there too, and so is funding from
-  another source at a grain that holds both. A cancelled leg that the
+  another source at a grain that holds both. A canceled leg that the
   sibling's drop on the debut day shows is taken off once, not twice.
   The step is floored at zero. Guard:
-  `TestPerEntityOnceOffsetsCancelledFunding`.
+  `TestPerEntityOnceOffsetsCanceledFunding`.
 
 Onboarding still legitimately recognizes **untracked pre-existing
 capital** — a late account whose backfill carries no funding transactions
@@ -919,7 +919,7 @@ double-count. Guard: `TestStaggeredJournalFundedNoPhantom`.
 
 Source economics differ: NAV-only tiny bases, drained closures, conduit
 cash. A single hardcoded model is wrong for most sources. Per-source
-`if` branches in shared engine code would leak one source's behaviour
+`if` branches in shared engine code would leak one source's behavior
 into another, because at the global grain every constituent merges into
 one entity. So the engine reads a declarative
 `ReturnsPolicy` per source instead, and the returns calculation names no
@@ -970,7 +970,7 @@ source.
   account and funds securities in another account of the same
   relationship. Its policy sets four knobs:
   - `OnboardScope = OnboardPerEntityOnce`: the relationship's inception
-    step-up is booked once, net of the cancelled legs that funded it and
+    step-up is booked once, net of the canceled legs that funded it and
     of same-day negative sibling funding drops, floored at 0. An internal
     cash→securities move onboards nothing.
   - `ConduitKinds = [cash]`: cash feeds the value spine but gets no

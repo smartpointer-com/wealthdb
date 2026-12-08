@@ -50,8 +50,8 @@ document (one card, no product segments, its own period line and sign
 convention) read for two things on two gates: its period balances, which load
 for EVERY era into `statement_balances`, and its transactions, which stay
 below the account's export seam like the deposit pass's. Above the seam a
-statement is read for one thing only: the payee of an export-era cheque,
-which the export reduces to `CHECK <n>` (`annotate_export_cheques`).
+statement is read for one thing only: the payee of an export-era check,
+which the export reduces to `CHECK <n>` (`annotate_export_checks`).
 
 The card period balances then anchor `derive_card_balances`, which
 reconstructs the running balance neither card export carries. It rolls the
@@ -150,7 +150,7 @@ BALANCE_BASIS_DERIVED = "derived"
 # ============================================================
 # download.py stamps every roster record with `product` ('dda' for the
 # deposit accounts, 'card' for the credit cards) and files each account's
-# artefacts under its external id (`transactions/<ext>.{csv,qfx}`,
+# artifacts under its external id (`transactions/<ext>.{csv,qfx}`,
 # `statements/<ext>/`). Both products land in the same silver tables,
 # discriminated by accounts.product.
 PRODUCT_CARD = "card"
@@ -413,7 +413,7 @@ def is_card_export(qfx_text: str, csv_text: str) -> bool:
 # product's exports state identically — a field one format mangles or omits
 # would reintroduce exactly the divergence the content key removes. That
 # admits (account, post date, amount) everywhere, plus the descriptor on the
-# card ledger, where the two files differ in one known, normalisable way
+# card ledger, where the two files differ in one known, normalizable way
 # (`card_descriptor_key`). It admits no descriptor on the DEPOSIT ledger: the
 # QFX splits it into `<NAME>` + `<MEMO>` while the CSV `Description` is one
 # longer field, and the two do not reduce to a common form. Nor the check
@@ -622,7 +622,7 @@ def merge_transactions(account_external_id: str, qfx_rows: list[dict],
 #   make identity move when a row is re-priced.)
 #
 # The card content key is also one field wider than the deposit one: the two
-# card exports state the descriptor in a single known, normalisable way apart
+# card exports state the descriptor in a single known, normalizable way apart
 # (`card_descriptor_key`), where the deposit exports do not.
 
 def card_descriptor_key(description: str | None) -> str:
@@ -1259,40 +1259,40 @@ def load_statement_transactions(conn: sqlite3.Connection, bronze_dir: Path,
 
 
 # ============================================================
-# Export cheques — the payee the statement prints
+# Export checks — the payee the statement prints
 # ============================================================
 #
-# Both exports reduce a cheque to `CHECK <n>`. One the payee converted to an
+# Both exports reduce a check to `CHECK <n>`. One the payee converted to an
 # electronic debit prints on the statement as `Check # <n> <payee> Payment
 # Arc ID: …`, so the statement names who was paid where the export does not,
-# and the narrative is what categorises a row. The statement pass imports
+# and the narrative is what categorizes a row. The statement pass imports
 # rows only below the export seam, so this pass reads the statements covering
-# export-era cheques for that alone: a deposit export row whose narrative is
-# a bare cheque takes the narrative of the one statement row with its number
-# and amount, when that row names more than the cheque. A paper cheque, which
+# export-era checks for that alone: a deposit export row whose narrative is
+# a bare check takes the narrative of the one statement row with its number
+# and amount, when that row names more than the check. A paper check, which
 # the statement prints without a payee, keeps the export's narrative.
 #
 # The row's id carries no text (`deposit_content_key`), so the rewrite
 # re-keys nothing, and a re-load never overwrites it (`_insert_transaction`
 # ignores an id already present). `payload.description_basis` marks a
-# narrative read off the statement, and `payload.cheque_statement_read` a row
+# narrative read off the statement, and `payload.check_statement_read` a row
 # whose covering statement has been read, so each is read once; a row no
 # statement covers yet is tried again on the next load.
 
-_BARE_CHEQUE_RE = re.compile(r"^\s*CHECK\s*#?\s*(\d+)\s*$", re.I)
-_STATEMENT_CHEQUE_RE = re.compile(r"^\s*Check\s*#\s*\d+\s*", re.I)
+_BARE_CHECK_RE = re.compile(r"^\s*CHECK\s*#?\s*(\d+)\s*$", re.I)
+_STATEMENT_CHECK_RE = re.compile(r"^\s*Check\s*#\s*\d+\s*", re.I)
 
 
 def _names_a_payee(description: str | None) -> bool:
-    """Whether a statement cheque row's narrative says more than the cheque
+    """Whether a statement check row's narrative says more than the check
     it is: text with a letter in it once the `Check # <n>` opener is gone."""
-    rest = _STATEMENT_CHEQUE_RE.sub("", description or "", count=1)
+    rest = _STATEMENT_CHECK_RE.sub("", description or "", count=1)
     return any(ch.isalpha() for ch in rest)
 
 
-def annotate_export_cheques(conn: sqlite3.Connection, bronze_dir: Path,
+def annotate_export_checks(conn: sqlite3.Connection, bronze_dir: Path,
                             card_ids: set[str] | None = None) -> int:
-    """Give each export-era cheque the payee its statement prints, and
+    """Give each export-era check the payee its statement prints, and
     return how many rows took one. Cheap when there is nothing to do: the
     statements are opened only for rows still owed a read, and the bronze
     tree is walked for its card set only when some row is and `card_ids`
@@ -1303,11 +1303,11 @@ def annotate_export_cheques(conn: sqlite3.Connection, bronze_dir: Path,
             "check_number, description, payload FROM transactions "
             f"WHERE {_EXPORT_SOURCES_SQL} AND upper(description) LIKE 'CHECK%'",
             EXPORT_SOURCES):
-        m = _BARE_CHEQUE_RE.match(desc or "")
+        m = _BARE_CHECK_RE.match(desc or "")
         if not m:
             continue
         body = _payload_dict(payload)
-        if body.get("cheque_statement_read"):
+        if body.get("check_statement_read"):
             continue
         todo.append((fitid, acct, posted, amount,
                      (check or m.group(1)).strip(), body))
@@ -1336,7 +1336,7 @@ def annotate_export_cheques(conn: sqlite3.Connection, bronze_dir: Path,
                    for t in seg.transactions
                    if (t.check_number or "").strip() == number
                    and _cents(t.amount) == _cents(amount)]
-        body["cheque_statement_read"] = True
+        body["check_statement_read"] = True
         description = None
         if len(matches) == 1 and _names_a_payee(matches[0].description):
             description = " ".join(matches[0].description.split())
@@ -1348,7 +1348,7 @@ def annotate_export_cheques(conn: sqlite3.Connection, bronze_dir: Path,
             (description, silver.canonical_json(body), fitid))
     conn.commit()
     if named:
-        log.info("statements: %d export cheque(s) took the payee their "
+        log.info("statements: %d export check(s) took the payee their "
                  "statement prints", named)
     return named
 
@@ -1912,7 +1912,7 @@ def derive_card_balances(conn: sqlite3.Connection, bronze_dir: Path,
     destructive pass in the loader — it rewrites `transactions.balance`
     authoritatively, clearing every row a landing span did not reach — and a
     deposit row's balance is the provider's own CSV column, which nothing can
-    restore. A roster row alone must never authorise that (a mis-stamped or
+    restore. A roster row alone must never authorize that (a mis-stamped or
     corrupted `accounts.product` would otherwise wipe a deposit account's
     provider balances), and neither must a card-shaped export alone. Where
     the two disagree, nothing is rewritten. `card_export_ids` passes the
@@ -1940,7 +1940,7 @@ def derive_card_balances(conn: sqlite3.Connection, bronze_dir: Path,
 # ============================================================
 
 def _read_text(path: Path, limit: int | None = None) -> str:
-    """A bronze text artefact, or "" when it isn't there. `limit` caps the
+    """A bronze text artifact, or "" when it isn't there. `limit` caps the
     read at that many characters."""
     if not path.is_file():
         return ""
@@ -1977,7 +1977,7 @@ def card_export_ids_in_tree(bronze_dir: Path) -> set[str]:
     the runs read are the ones `load_run` reads, so an account is in this set
     exactly when its silver rows were keyed by the card path. That is what
     makes it the right second signal for `derive_card_balances`, whose
-    rewrite must never be authorised by a roster claim: a roster is a per-run
+    rewrite must never be authorized by a roster claim: a roster is a per-run
     assertion that can go missing or arrive mis-stamped, while the export
     file either has the card's header and message set or it does not."""
     ids: set[str] = set()
@@ -2265,10 +2265,10 @@ def _post_passes(conn: sqlite3.Connection, load: loader.Load) -> None:
                         conn, sha, STATEMENT_GENERATION_SCOPE,
                         STATEMENT_GENERATION, 0)
         _set_post_passes_pending(conn, False)
-    # On every load, not only when the passes above are owed: a cheque
+    # On every load, not only when the passes above are owed: a check
     # can reach the export before the statement that names its payee
-    # does, and the pass reads nothing once every cheque is settled.
-    annotate_export_cheques(conn, bronze_dir, card_ids)
+    # does, and the pass reads nothing once every check is settled.
+    annotate_export_checks(conn, bronze_dir, card_ids)
     # The entries of an older parser generation are never read again.
     _parse_cache().sweep({DEPOSIT_CACHE_NAMESPACE, CARD_CACHE_NAMESPACE})
 

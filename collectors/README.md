@@ -28,9 +28,9 @@ Every collector exposes the same four steps:
 | Step | Produces | What it does |
 | --- | --- | --- |
 | `login` | a session/token in `~/.secrets/` | Authenticate; usually prompts for MFA. Where `download` mints its own session, `login` is a no-op that says so. When a credential is missing, `login` asks for it at a terminal, or says what to set up (see [The setup declaration](#the-setup-declaration--setuptxt)). |
-| `download` | **bronze** under `$XDG_DATA_HOME/wealthdb/<source>/<UTC-ts>/` | Fetch raw artefacts (JSON / CSV / XLS / PDF / zip), exactly as the source returns them. |
+| `download` | **bronze** under `$XDG_DATA_HOME/wealthdb/<source>/<UTC-ts>/` | Fetch raw artifacts (JSON / CSV / XLS / PDF / zip), exactly as the source returns them. |
 | `load` | **silver** `$XDG_DATA_HOME/wealthdb/<source>/<source>.db` | Parse bronze into a source-shaped SQLite. Idempotent — already-loaded dumps are skipped. |
-| `prune` | reclaimed disk | Delete debug artefacts from complete dumps + whole non-complete dumps, plus aged-out entries of the host-side debug cache. Never touches a `load` input. See [Debug artefacts, run status, and pruning bronze](#debug-artefacts-run-status-and-pruning-bronze). |
+| `prune` | reclaimed disk | Delete debug artifacts from complete dumps + whole non-complete dumps, plus aged-out entries of the host-side debug cache. Never touches a `load` input. See [Debug artifacts, run status, and pruning bronze](#debug-artifacts-run-status-and-pruning-bronze). |
 
 Bronze is immutable raw capture; silver is the parsed, queryable
 form and the **input contract** to gold. One silver DB per source.
@@ -169,11 +169,11 @@ session cookie.
 ```
 $XDG_DATA_HOME/wealthdb/<source>/
 ├── 20260101T120000Z/      one bronze dump per run (UTC timestamp)
-│   └── …                  raw artefacts
+│   └── …                  raw artifacts
 └── <source>.db            silver SQLite
 ```
 
-**Docker mounts** (the containerised collectors): the wrapper
+**Docker mounts** (the containerized collectors): the wrapper
 bind-mounts `~/.secrets → /secrets` and `$XDG_DATA_HOME/wealthdb/<source> →
 /data`, so inside the container credentials are at
 `/secrets/<source>.env` and bronze/silver at `/data`. It also mounts the
@@ -267,7 +267,7 @@ Each collector declares itself once, as `SPEC` in its `collector.py`.
 - whether a download signs in on a trusted device (`trusted_device`):
   with the trust it fires no challenge, and with no terminal a lapsed
   trust ends it with exit `6`;
-- whether a download honours `--lookback` or always fetches the whole
+- whether a download honors `--lookback` or always fetches the whole
   history, and the shortest window it fetches (`min_lookback_days`)
   when its source publishes days late;
 - whether a download reads gold (`reads_gold`), so that it runs after
@@ -304,7 +304,7 @@ The wrapper therefore:
   orchestrator's `login → download → load` never trips.
   `prune` runs host-side (a file walk needs no container), so it can
   reclaim disk while a `download` is mid-flight.
-- honours the **uniform directory-override flags**: `--secrets-dir`
+- honors the **uniform directory-override flags**: `--secrets-dir`
   and `--data-dir` on every verb, and `--silver-db` on a verb that
   reads silver. Their precedence (highest first):
 
@@ -502,9 +502,9 @@ runs before each verb of `checks`, in both wrapper families:
   only, when stderr is a terminal, and a scheduled run's output stays
   as it is. `WEALTHDB_SETUP_NEXT=1` prints it without a terminal, `0`
   never. A help flag and a session probe (`--check`) do not get it.
-- On a terminal, the block and the setup's instructions are coloured
-  as `wealthdb config` colours: titles bold, commands to run cyan,
-  what each does dimmed. `NO_COLOR` or `TERM=dumb` turns the colours
+- On a terminal, the block and the setup's instructions are colored
+  as `wealthdb config` colors: titles bold, commands to run cyan,
+  what each does dimmed. `NO_COLOR` or `TERM=dumb` turns the colors
   off; `WEALTHDB_SETUP_COLOR=1` or `0` decides them.
 
 A message or a help text names a collector's command as
@@ -548,7 +548,7 @@ are the escape, not opt-ins. The canonical spelling per concept:
 | login identity env | `${PREFIX}_USERNAME` | — |
 | other credentials env | under `${PREFIX}_*`, unless a share is deliberate and documented | — |
 | env file | `/secrets/<source>.env` (container) / `~/.secrets/<source>.env` (host) | — |
-| env-file override | `--env-file` flag; a host-venv wrapper also honours a `${PREFIX}_ENV_FILE` env var | — |
+| env-file override | `--env-file` flag; a host-venv wrapper also honors a `${PREFIX}_ENV_FILE` env var | — |
 | credential precedence | the env file wins over an inherited shell env value | — |
 | session-state file | `<source>-state.json` / `<source>-token.json` / `<source>-profile/` | — |
 | load-only bronze layout | `<data-dir>/bronze/` (the svb shape) | — |
@@ -595,7 +595,7 @@ the resolved window, and a per-facet window multiplies the ways a run can
 under-fetch without saying so. One flag, one window, one answer to "what
 did this run cover".
 
-- **Bounded collectors** honour the window. One whose source publishes
+- **Bounded collectors** honor the window. One whose source publishes
   days late declares the shortest window it fetches
   (`min_lookback_days`), and widens a shorter one to it, so a short
   daily window misses no day: fred, curves, ecb.
@@ -614,7 +614,7 @@ Both tiers wire the one shared group,
 [`collectorkit.cli`](../shared/collectorkit/collectorkit/cli.py)
 `add_standard_args(parser, verb=…)` + `resolve_standard(args, …)`, so a
 standard optional flag always parses cleanly — it never argparse-rejects.
-Every standard flag is honoured everywhere it can be. Where a source
+Every standard flag is honored everywhere it can be. Where a source
 structurally cannot narrow a fetch, the collector says so at runtime
 (`warn_lookback_ignored`) rather than ignoring the flag in silence.
 
@@ -639,7 +639,7 @@ structurally cannot narrow a fetch, the collector says so at runtime
   engine it asks for the wanted list.
 - **viac** `--no-transaction-documents` opts out of only the per-event
   receipt PDFs — a narrower concept than `--no-documents`; viac's document
-  centre always downloads on its date window.
+  center always downloads on its date window.
 - **plaid** keeps one token file per linked login (a Plaid Item),
   `plaid-token-<item>.json`, instead of a single `<source>-token.json`.
   One collector serves many Items, and an access token Plaid shows only
@@ -795,13 +795,13 @@ paths differ) — a pointer, not data. A profile signed into by hand
 the saved login. The in-memory cache stays on, and IndexedDB (`storage/`)
 is deliberately untouched — SPAs keep real session state there. None of it
 is observable to web content, so it is safe on the stealth paths. Debugging
-uses `--trace`, which is a richer artefact than a cache blob store.
+uses `--trace`, which is a richer artifact than a cache blob store.
 A launch site that skips the helper — including an entrypoint that
 hand-writes prefs — fails `make test-collectorkit`.
 
 ### download.py — bronze
 
-`download.py` writes raw artefacts, exactly as the source returns them,
+`download.py` writes raw artifacts, exactly as the source returns them,
 into a fresh UTC-stamped run dir under `--bronze-dir` (the resolved data dir),
 via [`collectorkit.bronze`](../shared/collectorkit/collectorkit/bronze.py)
 (`ts_slug` / `run_dir` for the directory; `atomic_write_bytes` /
@@ -954,7 +954,7 @@ Two more prove that a restructuring kept the code and the calls:
   pins their order. `COLLECTORKIT_RECORD_TRACES=1` writes the fixtures
   anew after an intended change to a walk.
 
-### Debug artefacts, run status, and pruning bronze
+### Debug artifacts, run status, and pruning bronze
 
 A bronze run dir holds **only what `load` reads**, plus the run's
 manifest (`run.json`, and any always-on provenance sidecar the
@@ -964,7 +964,7 @@ writes for troubleshooting — screenshots, HTML/DOM dumps, Playwright
 traces, failure captures — are not `load` inputs and are governed by one
 uniform convention:
 
-- **`--debug` (default off).** No debug artefact lands in a bronze run
+- **`--debug` (default off).** No debug artifact lands in a bronze run
   dir unless `download` (or `login`) is passed `--debug`. Left on for
   every nightly run, per-landmark captures dwarf the structured data and
   become the bulk of the tree; off by default, a routine dump writes only
@@ -982,7 +982,7 @@ uniform convention:
   credential the harness knows — raw, percent-encoded (either hex case),
   JSON-escaped, and the HTML-entity spellings a serialized DOM carries.
   A base64 or other opaque re-encoding is the spelling it cannot
-  recognise, and it does not pretend to. `scrub_dom()` blanks password
+  recognize, and it does not pretend to. `scrub_dom()` blanks password
   inputs out of a serialized DOM before it is written, because a sign-in
   form carries the typed password in a `value` attribute.
   `redact_headers()` / `redact_url()` / `redact_body()` mask a session
@@ -995,8 +995,8 @@ uniform convention:
   its mask from the jar instead (`session_redactor()`, or `SessionMask`
   where the jar belongs to a persistent browser profile): that session is
   what such a run could leak, and an SPA prints it into the markup a
-  capture serialises. The collectorkit suite pins each of these on the
-  BEHAVIOUR rather than on a file name — a module that serialises a page
+  capture serializes. The collectorkit suite pins each of these on the
+  BEHAVIOR rather than on a file name — a module that serializes a page
   fails `make test-collectorkit` without `scrub_dom()`, a call to
   `capture_page()` fails without a `redact=`, and a harness that records
   a HAR fails without `redact_har()`, with no per-collector exemptions.
@@ -1008,7 +1008,7 @@ uniform convention:
   raised is cleaned too. A base64 response body is the one part dropped
   rather than masked there, because no value-based pass can see inside
   it and leaving it would put a whole body in a file that reads as
-  redacted. A trace is the one artefact nothing rewrites:
+  redacted. A trace is the one artifact nothing rewrites:
   `trace.zip` / `trace-chunks/` are opt-in everywhere and a zip of
   driver-written blobs, and a trace cannot be redacted after the fact —
   its DOM snapshots store every input's value. A path that types a
@@ -1026,7 +1026,7 @@ uniform convention:
   (an `in-progress` marker from a crashed walk, a `dry-run` shell, a
   `failed` run, or no `run.json` at all). A manifest with no `status` field is classified
   by each collector from its own terminal signal: the manifest itself,
-  or a terminal artefact where the collector writes no `run.json`. `load`
+  or a terminal artifact where the collector writes no `run.json`. `load`
   takes a run whose status is `complete` or absent and skips every other
   status (`collectorkit.bronze.classify_run`; `prune` applies the same
   function). `prune` reclaims the runs `load` skips. Two collectors
@@ -1036,11 +1036,11 @@ uniform convention:
     UBS deletes a queue file the moment it is fetched, so the zips of a
     crashed download are the only copy.
   - **ubs-web** has a second loadable status, `partial`. A `download
-    --only PASS` run covers one pass and finalises as `partial`. `load`
+    --only PASS` run covers one pass and finalizes as `partial`. `load`
     reads it, and `prune` keeps it.
 
 - **`prune`** deletes, across every timestamped run dir under the bronze
-  root: the collector's nominated **debug-artefact subdirs from complete
+  root: the collector's nominated **debug-artifact subdirs from complete
   dumps**, and **whole non-complete dumps**. It runs host-side (like
   `load`), previews with `--dry-run`, and guards in-flight downloads with
   `--min-age-hours` (default 1) keyed on the newest write in the dir, so a
@@ -1068,7 +1068,7 @@ a reviewed, unit-tested engine. Each collector with run dirs ships a
 config holds:
 
 - the debug subdirs and globs that `collector.py` names (none for a
-  collector that writes no debug artefact);
+  collector that writes no debug artifact);
 - an `is_complete(run_dir, meta)` predicate. It is the lenient rule
   (`prune.lenient_classification`) unless the collector passes its own,
   as `prune.spec_config(SPEC, is_complete)`. Its own predicate builds
@@ -1095,7 +1095,7 @@ The engine guarantees, for every collector:
 makes byte-identical files share one copy, across the complete, quiescent
 dumps of every collector or of one `--source`, and previews with
 `--dry-run`. No content changes, but a sweep runs after `load`, never
-between `download` and `load`: a containerised load can read a stale
+between `download` and `load`: a containerized load can read a stale
 file-share cache of a swept file. `wealthdb collect help` describes it.
 
 Load-only collectors have no `<UTC-ts>/` run-dir layout, and the two ship

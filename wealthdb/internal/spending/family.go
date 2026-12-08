@@ -9,7 +9,7 @@ import (
 // between them.
 //
 // One pass writes both. The expensive parts — the signature
-// normaliser, the internal-transfer matcher, the precedence lattice,
+// normalizer, the internal-transfer matcher, the precedence lattice,
 // the re-assert, the signature-version re-key — are direction-agnostic
 // and are written once; what a family brings is a vocabulary, a set of
 // tables to write it into, and which tiers have anything to say about
@@ -20,9 +20,9 @@ import (
 //
 // The rule for what belongs here: a field, if the two families differ
 // by a NAME (a table, a column, a macro); a hook, if they differ by
-// BEHAVIOUR. An empty labelCol is a column that family does not have —
+// BEHAVIOR. An empty labelCol is a column that family does not have —
 // spending's card rule writes an issuer label and income has no
-// analogue, so income leaves it out of the insert rather than carrying
+// analog, so income leaves it out of the insert rather than carrying
 // a column it would never fill.
 //
 // The validity predicates are deliberately NOT here. They gate the
@@ -212,7 +212,7 @@ type builtinFacts struct {
 	// kind is the transaction kind, accountKind the kind of the account
 	// it sits on.
 	kind, accountKind string
-	// The narrative: the normalised signature and the two raw fields
+	// The narrative: the normalized signature and the two raw fields
 	// it was built from, and the source's own category.
 	signature, counterparty, description, providerCategory string
 	// filed is the provider's filing of the row as the provider tier

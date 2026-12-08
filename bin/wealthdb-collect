@@ -12,7 +12,7 @@
 #   login      sign in to the source (prompts for 2FA)
 #   download   download the latest accounts + holdings
 #   load       load that download into the database
-#   prune      reclaim bronze disk: delete debug artefacts from complete
+#   prune      reclaim bronze disk: delete debug artifacts from complete
 #              dumps + whole non-complete (crashed/dry-run) dumps. Never
 #              touches a load input. Preview with --dry-run.
 #   dedup      (top-level, no source) reclaim disk by sharing byte-identical
@@ -20,7 +20,7 @@
 #              hard-link filesystem), --strategy clone for copy-on-write
 #              reflinks where supported. Complete, quiescent dumps only;
 #              content-preserving, but in an orchestrated run it must come
-#              AFTER load, never between download and load (a containerised
+#              AFTER load, never between download and load (a containerized
 #              load can hit stale Docker-VM file-share caches on the swept
 #              files — see collectorkit.dedup). Sweeps every collector
 #              subtree under --data-dir (or one --source). Preview with

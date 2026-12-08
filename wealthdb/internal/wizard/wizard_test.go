@@ -210,10 +210,10 @@ func (h *harness) cfgOf() *config.Config {
 }
 
 // num is the number the Banks and brokers list gives collector name:
-// its place in the catalogue, the same for the whole run.
+// its place in the catalog, the same for the whole run.
 func num(t *testing.T, name string) string {
 	t.Helper()
-	for i, c := range silver.Catalogue() {
+	for i, c := range silver.Catalog() {
 		if c.Name == name {
 			return fmt.Sprint(i + 1)
 		}
@@ -382,10 +382,10 @@ func TestWizardFromNothing(t *testing.T) {
 	if !strings.HasSuffix(out, block) {
 		t.Errorf("the run does not end with the to-do block:\n%s", out)
 	}
-	// After a pick the catalogue is not listed again, so the command
+	// After a pick the catalog is not listed again, so the command
 	// stays on the screen above the prompt.
 	if n := strings.Count(out, "Add one:"); n != 1 {
-		t.Errorf("the catalogue is listed %d times, want once:\n%s", n, out)
+		t.Errorf("the catalog is listed %d times, want once:\n%s", n, out)
 	}
 	after := out[strings.Index(out, "Added VIAC."):]
 	if !strings.Contains(after[:strings.Index(after, "Step 3 of 4")],
@@ -1429,10 +1429,10 @@ func TestTheMenusFirstLineFitsALongConfigPath(t *testing.T) {
 
 func TestRefusedConfigIsLeftAlone(t *testing.T) {
 	h := newHarness(t)
-	body := `{"gold_db": "/x/g.db", "default_currency": "USD", "colour": "blue"}`
+	body := `{"gold_db": "/x/g.db", "default_currency": "USD", "color": "blue"}`
 	h.write(body, 0o600)
 	_, err := h.run("eur")
-	if err == nil || !strings.Contains(err.Error(), `unknown field "colour"`) {
+	if err == nil || !strings.Contains(err.Error(), `unknown field "color"`) {
 		t.Errorf("err = %v", err)
 	}
 	if h.read() != body {
@@ -1785,13 +1785,13 @@ func TestLoadedSourceTakesNoFeedWithoutData(t *testing.T) {
 	}
 }
 
-// q is the answer that stops, so no line of a list is labelled q: the
+// q is the answer that stops, so no line of a list is labeled q: the
 // 17th is r, and every label names its own line.
-func TestNoLineIsLabelledQ(t *testing.T) {
+func TestNoLineIsLabeledQ(t *testing.T) {
 	for i := range 2000 {
 		l := letter(i)
 		if strings.Contains(l, "q") {
-			t.Fatalf("line %d is labelled %q", i+1, l)
+			t.Fatalf("line %d is labeled %q", i+1, l)
 		}
 		if k, ok := letterIndex(l); !ok || k != i {
 			t.Fatalf("letterIndex(%q) = %d, %v; want %d", l, k, ok, i)
@@ -1819,7 +1819,7 @@ func TestNoLineIsLabelledQ(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out, "\n    r  VIAC (s17) ") || strings.Contains(out, "\n    q  ") {
-		t.Errorf("the 17th source is not labelled r:\n%s", out)
+		t.Errorf("the 17th source is not labeled r:\n%s", out)
 	}
 	if !strings.Contains(out, "\nVIAC (s17) (s17)\n") || strings.Contains(out, "Stopped") {
 		t.Errorf("r does not open the 17th source:\n%s", out)
@@ -1893,7 +1893,7 @@ func TestCommandsNameTheConfig(t *testing.T) {
 
 	// A config the engine refuses names the command that runs the setup
 	// again.
-	h.write(`{"gold_db": "/x/g.db", "default_currency": "USD", "colour": "blue"}`, 0o600)
+	h.write(`{"gold_db": "/x/g.db", "default_currency": "USD", "color": "blue"}`, 0o600)
 	if _, err = h.run(); err == nil || !strings.HasSuffix(err.Error(), "\nFix the file, then run "+prog+" config again") {
 		t.Errorf("err = %v", err)
 	}

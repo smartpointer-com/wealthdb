@@ -3,7 +3,7 @@
 An explore session opens a headed browser in the container's display, lets
 a person drive the source's UI over VNC, and records what happens, so a
 collector's login and download can be written from real traces. The
-artefacts land in one debug dir, outside bronze:
+artifacts land in one debug dir, outside bronze:
 
   - ``network.har``     Playwright's own recording, scrubbed of credentials
                         once the context close has flushed it.
@@ -502,7 +502,7 @@ class Session:
         Entered by hand rather than through the stack so the close can
         swallow the error its exit raises when the browser window was
         closed first — browser.close() against a dead browser. The
-        artefacts are flushed by then, so that error is noise, not a
+        artifacts are flushed by then, so that error is noise, not a
         failed session.
         """
         # The hardened prefs disable Firefox's password manager so a saved
@@ -518,7 +518,7 @@ class Session:
             except Exception as exc:
                 if "closed" not in repr(exc).lower():
                     raise
-                self.log.info("browser already closed on exit (artefacts "
+                self.log.info("browser already closed on exit (artifacts "
                               "flushed): %s", debugcap.safe_error(exc))
         stack.callback(close)
         return context
@@ -583,7 +583,7 @@ class Session:
                     "url": debugcap.redact_url(f.url)}))
 
     def _save_download(self, download) -> None:
-        # Materialised now: Playwright discards the bytes when the Download
+        # Materialized now: Playwright discards the bytes when the Download
         # object is collected.
         self.downloads += 1
         out = self.downloads_dir / safe_download_name(
@@ -706,7 +706,7 @@ class Session:
         self.log.info("recording started — %s Then EITHER close the browser "
                       "window OR press Ctrl-C ONCE in the terminal to stop "
                       "(only Ctrl-C writes the HAR). Both paths flush "
-                      "artefacts: %sthe line-buffered clicks.jsonl / "
+                      "artifacts: %sthe line-buffered clicks.jsonl / "
                       "network.jsonl land on disk continuously.", walk,
                       f"trace chunks every {self.chunk_interval}s + "
                       if self.trace else "")
@@ -782,10 +782,10 @@ class Session:
             self.context.tracing.stop(path=str(self.trace_path))
 
     def report(self) -> None:
-        """Log where the artefacts are. Call once the stack has unwound, so
+        """Log where the artifacts are. Call once the stack has unwound, so
         the HAR it names has been flushed and scrubbed."""
         log = self.log
-        log.info("artefacts written:")
+        log.info("artifacts written:")
         log.info("  clicks:        %s  (events + lifecycle)", self.clicks_path)
         log.info("  network:       %s  (requests + responses, crash-safe)",
                  self.network_path)
@@ -894,7 +894,7 @@ def main(site: Site, argv: list[str], doc: str,
          prefill: Callable | None = None) -> int:
     """One explore session of `site`, from the command line `argv`: ready
     the profile, read the credentials, record until the browser closes,
-    then report where the artefacts are. `doc` is the harness's docstring.
+    then report where the artifacts are. `doc` is the harness's docstring.
 
     `prefill(page, username, password, filled)` fills the sign-in form
     and says whether it filled anything. Without it, :func:`prefill_login`

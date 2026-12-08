@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of shared/brew/formula.sh: the formula it prints holds
+# Behavior test of shared/brew/formula.sh: the formula it prints holds
 # no Metabase (the dashboards download theirs on first start), installs
 # from the main branch without a release and from the release's archive
 # alone with one, keeps the build to what a checksum names, refuses half

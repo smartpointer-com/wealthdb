@@ -84,7 +84,7 @@ MAX_ACTIVITY_WINDOW_DAYS = 30
 
 # How far back an activity backfill reaches when the page publishes no
 # date bounds to clamp against — which is the current generation's
-# behaviour, since its date inputs carry no min/max. Fidelity's own
+# behavior, since its date inputs carry no min/max. Fidelity's own
 # retention on this export has been ~4-5 years; five is the generous
 # reading. It matters because `--lookback all` asks for thirty years,
 # and every year past retention is a month of identical empty exports.
@@ -260,7 +260,7 @@ SEL_TIMEPICKER_OPEN = (
 # (`from-date-too-old-error`, `date-range-too-large-error`).
 SEL_ACTIVITY_FROM_DATE = "#input-from-date, #customized-timeperiod-from-date"
 SEL_ACTIVITY_TO_DATE = "#input-to-date, #customized-timeperiod-to-date"
-# Apply is an unlabelled submit button, so it is addressed through the
+# Apply is an unlabeled submit button, so it is addressed through the
 # form the date inputs sit in rather than by name: both the form id and
 # the button id are generated per render.
 SEL_ACTIVITY_APPLY = (

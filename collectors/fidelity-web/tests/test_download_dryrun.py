@@ -1,5 +1,5 @@
 """
-Regression tests for download.walk() persistence behaviour.
+Regression tests for download.walk() persistence behavior.
 
 The invariant under test (root AGENTS.md §2 "export nothing"):
 ``download --dry-run`` must persist NOTHING under the bronze dest —
@@ -71,7 +71,7 @@ def test_dry_run_persists_nothing_to_bronze(tmp_path):
 
 
 def test_real_run_writes_run_dir(tmp_path, monkeypatch):
-    # Stub the per-phase scrapes so a non-dry-run walk finalises
+    # Stub the per-phase scrapes so a non-dry-run walk finalizes
     # without a live session. This makes the dry-run test above
     # non-vacuous: the same code path DOES write when not dry-run.
     for name in (

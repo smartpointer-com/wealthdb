@@ -295,7 +295,7 @@ record's does.
 
 fidelity-web's and svb's statements fill them from the lines below a
 bond's row ([fidelity-web](../../collectors/fidelity-web/DESIGN.md)
-§4.5, [svb](../../collectors/svb/DESIGN.md#modelling-decisions)). Two
+§4.5, [svb](../../collectors/svb/DESIGN.md#modeling-decisions)). Two
 other sources add to them:
 
 - UBS: the `Rating` column of the positions export is the position's
@@ -845,7 +845,7 @@ the instrument included.
   yield.
 - Each month of the calendar counts once. A pay month and one 11 or 12
   months after it are one payment, the same one a year on: a pay day
-  drifts by days each year, into its own month or a neighbouring one.
+  drifts by days each year, into its own month or a neighboring one.
 - The count goes no faster than the two closest of those months allow,
   round the year: October and July are three months apart. Nor does it
   go faster than the two closest pay months in time allow: a monthly
@@ -864,8 +864,8 @@ the instrument included.
   - the holding covered a quarter before the older month, or a quarter
     after the newer, and nothing was paid in it.
 
-  The quarter is the month three months off and its neighbour beyond
-  it, as a pay day may drift into a neighbouring month. The holding
+  The quarter is the month three months off and its neighbor beyond
+  it, as a pay day may drift into a neighboring month. The holding
   must cover that quarter, from as far before it as a record window may
   reach:
   - at least 35 days, the window of a share of the United States;

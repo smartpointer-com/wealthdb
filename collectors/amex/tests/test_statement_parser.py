@@ -66,7 +66,7 @@ def statement(*, previous="100.00", payments="-40.00", charges="+60.00",
         f" Payments -${mag(payments):.2f}" if payment_rows else " Payments $0.00",
     ]
     if credit_rows:
-        # The summary itemises its credits per card member, which leaves the
+        # The summary itemizes its credits per card member, which leaves the
         # label standing bare where a total would otherwise follow it.
         given = sum(mag(a) for *_, a in credit_rows)
         out += [" Credits", f"    A CARD MEMBER 3-05678          -${given:.2f}"]
@@ -191,7 +191,7 @@ def test_a_credits_subsection_is_its_own_kind():
 
 
 def test_the_summary_credits_label_does_not_stamp_the_detail_below_it():
-    # The bare "Credits" the summary prints when it itemises them per card
+    # The bare "Credits" the summary prints when it itemizes them per card
     # member stands above the whole detail region, so the payments in it
     # would carry the credit section's kind. Nothing downstream catches
     # that: payments and credits share one summary figure, so the rows
@@ -295,7 +295,7 @@ def test_an_unknown_heading_is_caught_by_the_per_section_check():
     # Rows under a heading this parser does not know inherit the preceding
     # section's kind, which leaves the whole-period total untouched — so the
     # check has to be section by section. Caught here through the
-    # NEIGHBOURING section's sum; the absent-section case is below.
+    # NEIGHBORING section's sum; the absent-section case is below.
     text = statement(payment_rows=PAY, charge_rows=BUY).replace(
         " New Charges\n", " Some Section This Parser Does Not Know\n", 1)
     p = sp.parse_card_statement_text(text)

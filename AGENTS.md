@@ -77,7 +77,7 @@ The session token / cookie jar is the keys to the kingdom.
   wrote itself (`shared/wrappers/setup-lib.sh`).
 - Never lower a secrets/state file below `chmod 0600`, or store
   it wider than `~/.secrets/`.
-- Never default a debug/transient artefact (trace, screenshot,
+- Never default a debug/transient artifact (trace, screenshot,
   log) under `~/.secrets/` — debug paths must be user-provided
   with no secrets-dir fallback.
 - An env file is a bash script. Read it by sourcing it in a bash
@@ -161,7 +161,7 @@ over it.
 
 A brief for a sub-agent gets the same care. Give the *shape* of a
 value (`####XXXXXXXX####`), never a real value, not even masked or
-labelled "synthetic" — the agent reuses it verbatim as a fixture, and
+labeled "synthetic" — the agent reuses it verbatim as a fixture, and
 it lands in a tracked file. After any agent commit that touches
 fixtures, grep the tree for every real token handled in that session,
 not just the one that was noticed.
@@ -182,7 +182,7 @@ not just the one that was noticed.
 - **No AI-attribution trailer** — no `Co-Authored-By: Claude`, no
   "generated with" line. Use the repo's normal git identity.
 - Stage specific files by name; avoid `git add -A` so stray
-  secrets/artefacts do not slip in.
+  secrets/artifacts do not slip in.
 
 ## 6. Code quality & style
 
@@ -192,12 +192,12 @@ Hold every change to the bar a senior engineer would.
   outdated comments, and obvious simplification / optimization the
   change opens up. No comment may survive that no longer matches
   the code it describes.
-- **Comprehensive unit tests, and they must pass.** New behaviour
+- **Comprehensive unit tests, and they must pass.** New behavior
   ships with tests that cover it; run the relevant `make test-<x>`
   (and the full `make test` before a milestone commit) and keep it
   green, and `make lint` clean. Ad-hoc verification is additive,
   never a substitute.
-- **Comments and docs describe behaviour, not an operator.**
+- **Comments and docs describe behavior, not an operator.**
   Narrate what the code does and why; describe a choice's *effect*,
   not the person making it. Do not lean on a stand-in like "the
   user" / "the owner" — rephrase to remove it. First/second person
@@ -332,7 +332,7 @@ Underneath, each component also builds directly:
   few real examples.** Big picture first, then example commands
   (each one verified to run), then where the output goes. Exact
   syntax, flag inventories, internal mechanism names and config or
-  ledger catalogues belong in `help` output and topic docs.
+  ledger catalogs belong in `help` output and topic docs.
 - **Docs describe the present.** No origin story — no "began as",
   "used to", "now also". A feature reads as if it had always been
   there. Version history belongs in release notes and git.

@@ -565,7 +565,7 @@ class _Doc:
 
 def _read_docs(files: list[Path], contributors: set[str], conn,
                extract) -> list[_Doc] | None:
-    """Read, recognise, parse and bind every file; a file that fails any step
+    """Read, recognize, parse and bind every file; a file that fails any step
     is skipped and never stops the others. None means stop and keep the
     stored layer (A4): the extractor is missing, or a listing that
     contributed before can no longer be read."""

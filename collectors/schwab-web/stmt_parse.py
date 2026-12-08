@@ -99,7 +99,7 @@ def parse_transactions(text: str, statement_year: int | None = None) -> list[Tra
     eras Schwab has shipped:
 
       * 2025+: single "Transaction Details" section, rich
-        per-row columns including realised-gain term tags.
+        per-row columns including realized-gain term tags.
       * 2020-2024: multiple "Transaction Detail - <Category>"
         sub-sections (Purchases & Sales / Deposits & Withdrawals
         / Dividends & Interest / …) each with their own
@@ -191,7 +191,7 @@ def parse_cash_summary(text: str) -> dict | None:
       * 2025+: single-line "Transactions - Summary" block with
         eight $-prefixed columns.
       * 2020-2024: multi-line "Cash Transactions Summary" block
-        with one labelled row per category (Starting Cash /
+        with one labeled row per category (Starting Cash /
         Deposits and other Cash Credits / Investments Sold /
         Dividends and Interest / Withdrawals and other Debits /
         Investments Purchased / Fees and Charges / Ending Cash).

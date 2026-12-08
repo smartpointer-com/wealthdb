@@ -16,7 +16,7 @@
 #   download | login    No-op (explains the sideload model).
 #   prune               No-op. The bronze holds the load-input statement PDFs
 #                       themselves — no timestamped run dirs and no debug
-#                       artefacts to reclaim — so there is nothing to prune and
+#                       artifacts to reclaim — so there is nothing to prune and
 #                       the PDFs are never deleted.
 #
 # Uniform directory overrides (CLI flag > ${PREFIX}_* env > WEALTHDB_* env
@@ -70,7 +70,7 @@ EOF
 svb: prune is a no-op. The bronze holds the SVB statement PDFs (+ an optional
 signature.txt and the derived-marks.xlsx workbook) — the load inputs
 themselves, git-ignored and the only copy.
-There are no timestamped run dirs, no download stage, and no debug artefacts to
+There are no timestamped run dirs, no download stage, and no debug artifacts to
 reclaim, so there is nothing to prune. The statement PDFs are never deleted.
 EOF
         exit 0

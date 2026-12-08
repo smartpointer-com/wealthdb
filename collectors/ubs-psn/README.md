@@ -15,7 +15,7 @@ source-specific design notes.
 
 | Script | Purpose |
 | --- | --- |
-| [`download.py`](download.py) | Fetches all pending PSN data from UBS over SFTP Pull and stores the per-order-type zips locally, organised by UTC timestamp. `--recover` replays the server's ~2-month dated archive instead. |
+| [`download.py`](download.py) | Fetches all pending PSN data from UBS over SFTP Pull and stores the per-order-type zips locally, organized by UTC timestamp. `--recover` replays the server's ~2-month dated archive instead. |
 | [`load.py`](load.py) | Parses bronze dumps into a queryable SQLite silver database. Applies pending migrations on startup; each dump loads atomically. Idempotent — already-loaded dumps are skipped. |
 | [`prune.py`](prune.py) | Reclaims bronze disk by removing zip-less shells (crashed runs, pulls that found nothing queued) and legacy debug captures. A run dir holding any zip is never a deletion candidate. See [Reclaiming disk](#reclaiming-disk). |
 
@@ -26,8 +26,8 @@ Each script lists its flags with `--help`, for example
 
 ### How it works
 
-Per the UBS PSN SFTP Pull factsheet, each authorised order type is exposed
-at `download/<TYPE>/<TYPE>.zip`. UBS materialises a given queue zip only
+Per the UBS PSN SFTP Pull factsheet, each authorized order type is exposed
+at `download/<TYPE>/<TYPE>.zip`. UBS materializes a given queue zip only
 when new data is queued for that type, and removes it from the server
 after a successful download. Next to the queue file the server retains
 dot-prefixed dated archive copies (`.<TYPE>_<YYYYMMDD>.zip`) reaching back
@@ -141,7 +141,7 @@ Each run dir also holds two records:
   `download/<ORDERTYPE>/` dir, with the accepted host-key fingerprint and
   a capture stamp. It is written before the first fetch on every run.
 - `run.json` follows the fleet status lifecycle
-  ([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze)).
+  ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)).
   It also records `mode`, which is `"download"` or `"recover"`. A run
   that downloaded nothing ends with `{"status": "empty"}`. Its shell
   stays so the listing that explains it can be read, and `prune`
@@ -249,7 +249,7 @@ Reload semantics:
   their position in the statement, the second taking a `#1` suffix on
   the shared id.
 
-Identifier canonicalisation (migration 0002):
+Identifier canonicalization (migration 0002):
 
 - `account_external_id` on the **cash** side is always the IBAN. MT940
   `:25:` arrives in UBS's internal padded-account-number form and is
@@ -309,7 +309,7 @@ wealthdb collect ubs-psn prune             # delete it
 ```
 
 `prune` uses the fleet prune engine
-([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze))
+([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze))
 but is deliberately narrow here. A run dir holding any zip is never a
 deletion candidate, whatever its `run.json` says, because a fetched
 queue zip cannot be fetched again. From such a dump it reclaims only a

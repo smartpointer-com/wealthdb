@@ -22,7 +22,7 @@ _STATEMENT_LABEL_YEAR_RE = re.compile(r"\b(20\d{2})\b")
 
 def _statement_label_year(label: str) -> int | None:
     """Extract the year from a statement-row aria-label, or None if
-    no recognisable year token is present (the row is then kept; the
+    no recognizable year token is present (the row is then kept; the
     safer default is to download than to silently skip)."""
     m = _STATEMENT_LABEL_YEAR_RE.search(label)
     return int(m.group(1)) if m else None

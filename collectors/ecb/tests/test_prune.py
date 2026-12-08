@@ -1,7 +1,7 @@
 """
 Unit tests for the ecb collector's prune.py.
 
-ecb's only bronze-resident debug artefact is the HTTP trace `download
+ecb's only bronze-resident debug artifact is the HTTP trace `download
 --debug` writes under <run>/screenshots/ (debug_subdirs); every other file
 in a complete run dir (run.json + ecb.csv) is a load input. The
 shared engine's own suite (shared/collectorkit/tests/test_prune.py)

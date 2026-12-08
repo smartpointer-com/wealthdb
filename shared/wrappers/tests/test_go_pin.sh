@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of shared/update/pin-go.py:
+# Behavior test of shared/update/pin-go.py:
 #   - in this checkout, wealthdb/Dockerfile builds FROM a golang tag
 #     pinned by digest;
 #   - --digest pins the digest given, in the FROM line alone, keeping

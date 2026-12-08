@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of `wealthdb collect plaid setup`, the first collection
+# Behavior test of `wealthdb collect plaid setup`, the first collection
 # of one bank, with the collector's scripts stood in for:
 #   - a bank not linked yet: link, then download its whole history, then
 #     load it, each by the wrapper's own verb;

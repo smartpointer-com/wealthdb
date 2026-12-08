@@ -143,7 +143,7 @@ wealthdb collect angellist prune             # delete it
 ```
 
 `prune` follows the
-[shared run-status lifecycle](../README.md#debug-artefacts-run-status-and-pruning-bronze):
+[shared run-status lifecycle](../README.md#debug-artifacts-run-status-and-pruning-bronze):
 
 - It deletes whole non-complete run dirs. A `download` that crashed
   leaves `status: "in-progress"` in `run.json`, or no `run.json` at all.

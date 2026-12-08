@@ -199,7 +199,7 @@ func TestSpendingTransactionPrivacyClasses(t *testing.T) {
 
 // spendTestCounterparty is the synthetic narrative the privacy tests
 // key on. Deliberately multi-word: that is the shape a wire / P2P /
-// cheque line takes when it carries a person's name, and the shape an
+// check line takes when it carries a person's name, and the shape an
 // identifier-based redactor prints in full.
 const spendTestCounterparty = "SAMPLE PAYEE ZZ"
 
@@ -485,9 +485,9 @@ func TestSpendingCLIEndToEnd(t *testing.T) {
 		if !strings.Contains(byID, "FOOD_AND_DRINK_GROCERIES") {
 			t.Errorf("category_id lost the vendored value:\n%s", byID)
 		}
-		// The backlog is a labelled bucket, never a blank row.
+		// The backlog is a labeled bucket, never a blank row.
 		if !strings.Contains(detailed, "(uncategorized)") {
-			t.Errorf("backlog is not labelled:\n%s", detailed)
+			t.Errorf("backlog is not labeled:\n%s", detailed)
 		}
 	})
 

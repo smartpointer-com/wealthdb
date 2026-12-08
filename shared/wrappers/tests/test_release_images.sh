@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of shared/release/images.sh against a stand-in docker,
+# Behavior test of shared/release/images.sh against a stand-in docker,
 # in a small git tree of its own:
 #   - a release image is built from the files git tracks in the
 #     collector's folder, as the working tree has them: an edit not yet

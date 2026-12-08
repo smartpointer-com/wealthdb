@@ -667,7 +667,7 @@ def test_each_scope_reaches_its_reader_with_its_kind(monkeypatch, scope):
 # The advice and the statement walker read the SAME archive, and most
 # of the advices are issued for payments the account's own statement
 # went on to print in its ledger. The statement mints its id, so the
-# primary key cannot recognise the pair. Both are written; the adapter
+# primary key cannot recognize the pair. Both are written; the adapter
 # keeps the ledger's row where it holds the advice's movement.
 
 def _stmt_row(conn, account, *, credit=None, debit=None, desc="CREDIT"):
@@ -1274,7 +1274,7 @@ def test_a_supplied_statement_is_indexed_from_its_own_text(
 
 def test_a_supplied_pdf_the_loader_cannot_identify_is_not_indexed(
         tmp_path, monkeypatch, caplog):
-    """Loud, and with no row: a document catalogued under no type would
+    """Loud, and with no row: a document cataloged under no type would
     sit in the archive looking ingested while nothing could ever parse it."""
     conn = fresh_db(tmp_path)
     d = _supplied_dir(tmp_path, "mystery.pdf")

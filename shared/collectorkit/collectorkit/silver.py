@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 # Migration filenames look like `0001_initial.sql`, `12_add_x.sql`, etc.
 MIGRATION_FILE_RE = re.compile(r"^(\d+)_.*\.sql$")
 
-# The files SQLite keeps beside a database while it is open or journalling.
+# The files SQLite keeps beside a database while it is open or journaling.
 SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 
 # Silver holds transactions, balances and holdings — the same financial
@@ -41,7 +41,7 @@ def own_only(path: Path) -> None:
     --force` deletes and recreates the DB, so a mode set once does not
     survive a rebuild. Called before the first
     PRAGMA, because SQLite gives the `-wal` and `-shm` sidecars the mode the
-    database file has when journalling turns them on.
+    database file has when journaling turns them on.
     """
     try:
         path.chmod(_DB_MODE)
@@ -113,7 +113,7 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
 def open_db_default_isolation(path: Path) -> sqlite3.Connection:
     """Open (creating parent dirs) the silver DB in sqlite3's default
     (implicit-transaction) isolation model, with foreign keys enforced and
-    WAL journalling.
+    WAL journaling.
 
     The counterpart to `open_db` for collectors whose load.py wraps each
     dump in the connection-as-context-manager (`with conn:` — BEGIN on
@@ -231,12 +231,12 @@ def snapshot_loaded(conn: sqlite3.Connection, snapshot_at: int) -> bool:
 def canonical_json(obj, *, ascii: bool = False) -> str:
     """Stable, compact JSON for silver `payload` columns and content-based
     dedup: sorted keys and no separator whitespace so two equivalent
-    payloads serialise byte-for-byte identically.
+    payloads serialize byte-for-byte identically.
 
     `default=str` lets non-JSON-native scalars a payload may carry — Decimal,
-    date/datetime — serialise as their string form rather than raising.
+    date/datetime — serialize as their string form rather than raising.
 
-    `ascii` selects the ``ensure_ascii`` behaviour: the default (False)
+    `ascii` selects the ``ensure_ascii`` behavior: the default (False)
     emits non-ASCII characters literally (UTF-8), while ``ascii=True``
     escapes them to ``\\uXXXX`` — the form the schwab-api / ubs-psn /
     equityzen loaders store.
@@ -298,7 +298,7 @@ def record_document(conn: sqlite3.Connection, row) -> bool:
 # Parser generations
 # ============================================================
 #
-# A pass that materialises rows PARSED OUT OF A DOCUMENT keys those rows on
+# A pass that materializes rows PARSED OUT OF A DOCUMENT keys those rows on
 # a hash of what the parser emitted, so editing the parser changes the ids.
 # The inserts converge on the id (`INSERT OR IGNORE` / `OR REPLACE`), which
 # makes re-loading under the SAME parser idempotent — and re-loading under a
@@ -322,7 +322,7 @@ def record_document(conn: sqlite3.Connection, row) -> bool:
 
 def stale_generation(conn: sqlite3.Connection, scope: str,
                      generation: str) -> bool:
-    """Whether `scope`'s materialised rows were produced by a parser
+    """Whether `scope`'s materialized rows were produced by a parser
     generation other than `generation`, and so need re-deriving.
 
     A silver DB predating the stamp holds no row for the scope and reads as

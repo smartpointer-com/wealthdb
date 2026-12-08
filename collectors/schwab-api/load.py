@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-import _txartefacts
+import _txartifacts
 from collectorkit import (bronze, cli, compress, loader, parse, prune, series,
                           silver)
 
@@ -55,7 +55,7 @@ def parse_schwab_timestamp(s: str) -> int:
     """Parse Schwab's `time` field (e.g. '2024-01-01T12:00:00+0000') to Unix seconds.
 
     Schwab emits a numeric-only offset (`+0000`); Python's fromisoformat needs
-    `+00:00`, so the offset is normalised before parsing."""
+    `+00:00`, so the offset is normalized before parsing."""
     if re.search(r"[+-]\d{4}$", s):
         s = s[:-5] + s[-5:-2] + ":" + s[-2:]
     return int(datetime.fromisoformat(s).timestamp())
@@ -118,15 +118,15 @@ def canonical_json(obj) -> str:
 
 
 def read_json(path: Path):
-    """Parse a bronze JSON artefact, resolving its on-disk variant.
+    """Parse a bronze JSON artifact, resolving its on-disk variant.
 
     `path` is the LOGICAL (uncompressed) name; download / recompress may
     have written it as `<name>.zst`, so resolve the variant first (plain
     wins over `.zst`) and decompress by suffix in memory. A `.zst` and a
     plain `.json` load to the identical parsed object, so silver is
     byte-identical either way. Callers that need a distinct signal for a
-    missing artefact front-run this with a `resolve_variant` guard; when
-    they don't, a truly absent artefact raises FileNotFoundError."""
+    missing artifact front-run this with a `resolve_variant` guard; when
+    they don't, a truly absent artifact raises FileNotFoundError."""
     resolved = compress.resolve_variant(path)
     if resolved is None:
         raise FileNotFoundError(path)
@@ -135,21 +135,21 @@ def read_json(path: Path):
 
 
 def read_optional(path: Path, *, warn: bool = True):
-    """Parse the artefact at logical `path` like `read_json`, or return None
+    """Parse the artifact at logical `path` like `read_json`, or return None
     when it is absent: logged as a warning unless `warn` is False (for
     `instruments.json`, which is optional by design)."""
     if compress.resolve_variant(path) is None:
         if warn:
-            log.warning("Missing artefact: %s", path)
+            log.warning("Missing artifact: %s", path)
         return None
     return read_json(path)
 
 
 def transaction_files(dump_dir: Path) -> list[Path]:
-    """On-disk `transactions_*.json` artefacts in a dump, resolving
+    """On-disk `transactions_*.json` artifacts in a dump, resolving
     compressed variants. Thin wrapper over the shared enumerator so the
-    loader and downloader agree on artefact resolution."""
-    return _txartefacts.transaction_files(dump_dir)
+    loader and downloader agree on artifact resolution."""
+    return _txartifacts.transaction_files(dump_dir)
 
 
 # --------------------------------------------------------------------------
@@ -163,7 +163,7 @@ open_db = silver.open_db_default_isolation
 
 
 # --------------------------------------------------------------------------
-# Per-artefact loaders. All take `conn` already inside a transaction.
+# Per-artifact loaders. All take `conn` already inside a transaction.
 # --------------------------------------------------------------------------
 
 def _build_account_metadata(
@@ -171,7 +171,7 @@ def _build_account_metadata(
     accounts_positions: list[dict] | None,
     user_preference: dict | None,
 ) -> list[dict]:
-    """Merge per-account info from the three Schwab artefacts.
+    """Merge per-account info from the three Schwab artifacts.
 
     Returns a list of dicts keyed by accountNumber/hashValue with three
     promoted fields:
@@ -181,7 +181,7 @@ def _build_account_metadata(
 
     Missing sources or missing accounts within a source leave the
     corresponding fields as None."""
-    # Index sibling artefacts by accountNumber.
+    # Index sibling artifacts by accountNumber.
     type_by_acct: dict[str, str | None] = {}
     for wrapper in accounts_positions or []:
         sa = wrapper.get("securitiesAccount") or {}
@@ -250,7 +250,7 @@ def _strip_user_preference_noise(pref: dict) -> dict:
 
 
 def load_user_preference(conn, snapshot_at: int, pref: dict | None) -> int:
-    """Insert the parsed user_preference artefact (None when absent) when
+    """Insert the parsed user_preference artifact (None when absent) when
     its canonical payload differs from the latest row."""
     if pref is None:
         return 0
@@ -299,7 +299,7 @@ def load_accounts_positions(
     conn, snapshot_at: int, wrappers: list[dict] | None,
     acct_map: dict[str, str],
 ) -> tuple[int, int]:
-    """Insert the parsed accounts_positions artefact (None when absent).
+    """Insert the parsed accounts_positions artifact (None when absent).
     Returns (positions_inserted, balances_inserted)."""
     if wrappers is None:
         return 0, 0
@@ -451,7 +451,7 @@ def load_instruments(conn, snapshot_at: int, response: dict | None) -> int:
     """Insert one row per symbol from the parsed instruments.json, None when
     absent.
 
-    Optional artefact — written by download.py's default instrument lookup
+    Optional artifact — written by download.py's default instrument lookup
     (suppressed only by --no-instruments). Dedup per symbol: insert only when
     the new canonical payload differs from the most recent row for that symbol.
     Direct text comparison, matches the accounts/user_preference pattern."""
@@ -533,7 +533,7 @@ def _synthesize_option_description(
 def load_synthesized_instruments(conn, snapshot_at: int,
                                  instruments: dict | None,
                                  windows: list[dict]) -> int:
-    """Synthesise instruments table rows for bonds and options.
+    """Synthesize instruments table rows for bonds and options.
 
     Schwab does not return descriptions for FIXED_INCOME or OPTION
     instruments through /instruments (or /quotes for expired contracts).
@@ -542,16 +542,16 @@ def load_synthesized_instruments(conn, snapshot_at: int,
     put/call) to build a usable description locally.
 
     This dump's parsed transaction windows are scanned for every unique
-    (symbol, FIXED_INCOME|OPTION), a record is synthesised per symbol and
+    (symbol, FIXED_INCOME|OPTION), a record is synthesized per symbol and
     INSERTed into the instruments table with the same
-    content-dedup pattern as load_instruments. The synthesised payload
+    content-dedup pattern as load_instruments. The synthesized payload
     is shaped to match what /instruments would have returned, so
     downstream consumers can treat all instrument rows uniformly.
 
     When the same symbol is *also* present in this dump's parsed
     `instruments` (rare, but Schwab does occasionally return a live
     option contract through /instruments), the API row wins and nothing
-    is synthesised — Schwab's record is authoritative when available."""
+    is synthesized — Schwab's record is authoritative when available."""
     api_symbols: set[str] = set()
     for inst in (instruments or {}).get("instruments") or []:
         sym = inst.get("symbol")
@@ -618,7 +618,7 @@ def load_synthesized_instruments(conn, snapshot_at: int,
 def load_open_orders(
     conn, snapshot_at: int, data: dict | None, acct_map: dict[str, str]
 ) -> int:
-    """Insert the parsed open_orders artefact (None when absent)."""
+    """Insert the parsed open_orders artifact (None when absent)."""
     if data is None:
         return 0
     rows = []
@@ -656,12 +656,12 @@ def pending_dumps(conn: sqlite3.Connection, bronze_dir: Path, *,
     A dump `prune` classifies non-complete is skipped and left pending:
     an "in-progress" marker from a crashed or still-running download, or
     a run dir with neither a manifest nor the terminal `open_orders.json`
-    (a download that died before its first artefact). Its artefacts are
+    (a download that died before its first artifact). Its artifacts are
     partial, and loading them would record the dump as done with, say,
     account rows built without their positions. Sharing prune's
     predicate keeps the two in step: a dump load skips is one prune
     reclaims, and a legacy dump prune keeps (no manifest, terminal
-    artefact present) still loads."""
+    artifact present) still loads."""
     if not bronze_dir.is_dir():
         raise SystemExit(f"Bronze directory not found: {bronze_dir}")
     dumps = list(bronze.iter_run_dirs(bronze_dir))
@@ -692,17 +692,17 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> tuple[int, ...]:
     log.info("Loading dump %s (snapshot_at=%d)", dump_dir.name, snapshot_at)
 
     # accounts list is needed up-front to translate plaintext accountNumber
-    # to hashValue for the other artefacts.
+    # to hashValue for the other artifacts.
     accounts_path = dump_dir / "account_numbers.json"
     if compress.resolve_variant(accounts_path) is None:
         raise FileNotFoundError(
-            f"Required artefact missing: {accounts_path}. Cannot translate "
+            f"Required artifact missing: {accounts_path}. Cannot translate "
             f"plaintext account numbers to hashes."
         )
     accounts_data = read_json(accounts_path)
     acct_map = {a["accountNumber"]: a["hashValue"] for a in accounts_data}
 
-    # Each artefact is read (and decompressed) once, here, and handed to
+    # Each artifact is read (and decompressed) once, here, and handed to
     # the per-table loaders. The accounts silver row merges three of them,
     # so _build_account_metadata includes the optional companions when
     # present.

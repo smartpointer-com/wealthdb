@@ -172,7 +172,7 @@ func (r *termsRow) rate(own canonical.PayloadTerms, desc canonical.BondTerms) {
 
 // figiSectors maps OpenFIGI's market sector to a bond sector.
 var figiSectors = map[string]canonical.Sector{"Govt": canonical.SectorGovernment, "Muni": canonical.SectorMunicipal,
-	"Corp": canonical.SectorCorporate, "Mtge": canonical.SectorSecuritised}
+	"Corp": canonical.SectorCorporate, "Mtge": canonical.SectorSecuritized}
 
 // writeInstrumentTerms rewrites instrument_terms: per field, the source's
 // own figure, else the description's, else OpenFIGI's ticker's; a bond's

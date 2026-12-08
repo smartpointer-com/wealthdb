@@ -19,12 +19,12 @@ import (
 // builder as a fallback identity resolver for DIVIDEND_OR_INTEREST
 // rows where the payload's transferItems leg is cash-only.
 //
-// Match is exact-after-normalisation only (uppercase, strip
+// Match is exact-after-normalization only (uppercase, strip
 // non-alphanumerics, drop trailing " ETF"/" INC"/" CO"/" LTD"/
 // " FUND"/" TRUST"). A description the positions state under two
 // keys resolves to neither, whatever the instruments table says.
 // Conservative: dividends whose description
-// doesn't have a normalised-exact twin in positions land with
+// doesn't have a normalized-exact twin in positions land with
 // no instrument link rather than risking a mismatch. Heavily
 // truncated Schwab descriptions ("ISHARES TREASURY FLOATNGRATE
 // BD ETF" vs "iShares Treasury Floating Rate Bond ETF") won't
@@ -150,7 +150,7 @@ func (c *apiReader) scanInstrumentDescriptions(ctx context.Context, out map[stri
 //     CORP, COMPANY, CL[A-Z], CLASS[A-Z].
 //
 // Empty input returns "". The function is symmetric — the
-// caller normalises both sides before comparing.
+// caller normalizes both sides before comparing.
 func normalizeSchwabDescription(s string) string {
 	// Word-level cleanup before the squash. Schwab's positions
 	// payload abbreviates "Class A" to "A" (no "CLASS" word), the

@@ -154,7 +154,7 @@ month, until the Item is removed.
 **Writes are never added.** A write is a route that exists to create,
 change or remove something. Writes include every route that:
 
-- moves money or authorises a movement, such as `/transfer/create`,
+- moves money or authorizes a movement, such as `/transfer/create`,
   `/transfer/authorization/create`, `/payment_initiation/payment/create`
   or `/wallet/transaction/execute`;
 - gives, changes or revokes another party's access, such as processor

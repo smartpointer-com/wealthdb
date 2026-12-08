@@ -1,4 +1,4 @@
-"""Loading the household spec and the catalogue.
+"""Loading the household spec and the catalog.
 
 The generator reads these files and nothing else. Their hashes, and one
 of the generator's own code, are recorded in every silver file, so an
@@ -19,21 +19,21 @@ SPEC_PATH = DEMO_DIR / "household.json"
 # The silver schema the kind's adapter reads; every file is written from it.
 SCHEMA_PATH = DEMO_DIR.parent / "wealthdb" / "internal" / "silver" / "synthetic" / "testdata" / "silver_schema.sql"
 CODE_FILES = sorted([DEMO_DIR / "generate.py", *(DEMO_DIR / "demohouse").glob("*.py")]) + [SCHEMA_PATH]
-CATALOGUE_DIR = DEMO_DIR / "catalogue"
-CATALOGUE_FILES = ("instruments.json", "merchants.json", "payers.json", "funds.json")
+CATALOG_DIR = DEMO_DIR / "catalog"
+CATALOG_FILES = ("instruments.json", "merchants.json", "payers.json", "funds.json")
 
 
 class Inputs:
-    """The spec and the catalogue, indexed for the simulation."""
+    """The spec and the catalog, indexed for the simulation."""
 
-    def __init__(self, spec, instruments, splits, merchants, payers, spec_hash, catalogue_hash, code_hash):
+    def __init__(self, spec, instruments, splits, merchants, payers, spec_hash, catalog_hash, code_hash):
         self.spec = spec
         self.instruments = instruments
         self.splits = splits
         self.merchants = merchants
         self.payers = payers
         self.spec_hash = spec_hash
-        self.catalogue_hash = catalogue_hash
+        self.catalog_hash = catalog_hash
         self.code_hash = code_hash
 
     @property
@@ -63,13 +63,13 @@ def _read(path):
     return raw, json.loads(raw)
 
 
-def load(spec_path=SPEC_PATH, catalogue_dir=CATALOGUE_DIR):
+def load(spec_path=SPEC_PATH, catalog_dir=CATALOG_DIR):
     spec_raw, spec = _read(pathlib.Path(spec_path))
-    catalogue_dir = pathlib.Path(catalogue_dir)
+    catalog_dir = pathlib.Path(catalog_dir)
     digest = hashlib.sha256()
     parts = {}
-    for name in CATALOGUE_FILES:
-        raw, data = _read(catalogue_dir / name)
+    for name in CATALOG_FILES:
+        raw, data = _read(catalog_dir / name)
         digest.update(name.encode() + b"\0" + raw + b"\0")
         parts[name] = data
     instruments = _instrument_versions(parts["instruments.json"], spec)
@@ -94,7 +94,7 @@ def isin_check_digit(body):
 
 
 def ladder_issues(ladder):
-    """The discount notes of a ladder, as catalogue instruments: one per
+    """The discount notes of a ladder, as catalog instruments: one per
     issue, each maturing the day the next one is issued, numbered in the
     order they are issued. A note's ISIN is the ladder's prefix, the
     issue's number in two digits, and a last digit one past the check
@@ -118,7 +118,7 @@ def ladder_issues(ladder):
 
 def _instrument_versions(cat, spec):
     """Index instruments, each with the descriptive versions it passes
-    through: the catalogue entry from the start of history, or from its
+    through: the catalog entry from the start of history, or from its
     issue if later, then one version per rename from its date."""
     start = dates.epoch(dates.parse(spec["calendar"]["history_start"]))
     out = {}
@@ -148,7 +148,7 @@ def _version(inst, valid_from, name, payload=None):
 def stated_terms(inst, coupon_pct=None):
     """The terms a source's instrument record states, as the yield pass
     reads them: its coupon in percent and its maturity, where the
-    catalogue marks the bond `states_terms`. A floating note states the
+    catalog marks the bond `states_terms`. A floating note states the
     coupon of its current period, `coupon_pct`. Any other instrument
     states none."""
     if not inst.get("states_terms"):

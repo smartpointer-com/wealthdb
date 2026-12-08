@@ -35,7 +35,7 @@ and captures the investor GraphQL responses as raw bronze.
         identical copy from a prior complete run is HARDLINKED into the new run
         dir and the fetch is skipped (any hardlink error falls through to a real
         fetch — a document degrades to a fetch, never to a miss);
-      - any other / unrecognised document type is fetch-verified too (the
+      - any other / unrecognized document type is fetch-verified too (the
         safe default — always fetched, a byte-identical copy still deduped).
     Every run dir stays self-contained (a hardlink is a real in-run file), so
     the loader needs no cross-run fallback. --documents-force bypasses the
@@ -83,7 +83,7 @@ DEFAULT_PROFILE_DIR = Path("/secrets/equityzen-profile")
 DEFAULT_BRONZE_DIR = Path("/data")
 
 # Document metadata (id / type / downloadUrl) rides on getMyInvestmentDetails
-# (node.documents[]), so no separate document-centre query is needed.
+# (node.documents[]), so no separate document-center query is needed.
 WANTED_OPS = {"getBuyerInvestments", "getMyInvestmentDetails"}
 
 
@@ -221,7 +221,7 @@ def _document_class(doc: dict) -> str | None:
     serving a superseded copy — a correctness bug. Executed-once legal / offering
     documents (``_LINK_TYPES``, an explicit allow-list) are
     immutable and unparsed → `immutable` → link-mode (hardlink the prior
-    identical copy, skip the fetch). Any other / unrecognised type is left
+    identical copy, skip the fetch). Any other / unrecognized type is left
     unclassified → the helper fetch-verifies it (the safe default: always
     fetched, a byte-identical copy still deduped).
     """
@@ -325,7 +325,7 @@ def main(argv: list[str]) -> int:
 
     # Captures land in the run dir, and --dry-run returns before one is ever
     # created (prune's contract: no dry-run shell to reclaim), so --debug
-    # degrades to a warning there rather than materialising a dir the walk
+    # degrades to a warning there rather than materializing a dir the walk
     # promised not to write. Otherwise the first capture creates it — a run
     # that fails the auth gate never reaches the manifest write, and that is
     # exactly the run worth seeing. Such a dir has no terminal run.json, so
@@ -401,7 +401,7 @@ def main(argv: list[str]) -> int:
             log.info("--dry-run: no bronze written")
             return 0
 
-        # First on-disk artefact of a real walk: drop an in-progress marker so
+        # First on-disk artifact of a real walk: drop an in-progress marker so
         # a crash here leaves a run.json whose status flags the dump
         # non-complete (prune reclaims it once quiescent). The terminal manifest
         # write below atomically overwrites it with status="complete".

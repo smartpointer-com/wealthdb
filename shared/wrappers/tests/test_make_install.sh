@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of the Makefile's install, uninstall and update in a
+# Behavior test of the Makefile's install, uninstall and update in a
 # tree that config.mk gives a prefix:
 #   - in a git checkout, install copies the files git tracks, config.mk,
 #     .image-tag, a release's images.lock and a native tree's engine:

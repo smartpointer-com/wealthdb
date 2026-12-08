@@ -1,7 +1,7 @@
 """The row helpers the ubs-web load's passes share: the DD.MM.YYYY date
-spelling, payload canonicalisation, the mortgage rate type, the rule
+spelling, payload canonicalization, the mortgage rate type, the rule
 that no older dump overwrites a newer row, the head of every write to
-`transactions`, and the bronze artefact reader."""
+`transactions`, and the bronze artifact reader."""
 
 from __future__ import annotations
 
@@ -87,12 +87,12 @@ _TXN_INSERT = (
 _TXN_NOT_OLDER = "WHERE excluded.snapshot_at >= transactions.snapshot_at"
 
 
-def _read_artefact_json(path: Path, kind: str):
-    """Read one bronze JSON artefact, or None when it does not read. An
-    unreadable file warns, so one corrupt artefact costs its own facet
+def _read_artifact_json(path: Path, kind: str):
+    """Read one bronze JSON artifact, or None when it does not read. An
+    unreadable file warns, so one corrupt artifact costs its own facet
     rather than the whole dump."""
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        log.warning("unreadable %s artefact %s: %s", kind, path.name, e)
+        log.warning("unreadable %s artifact %s: %s", kind, path.name, e)
         return None

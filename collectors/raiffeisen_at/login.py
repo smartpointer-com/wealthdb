@@ -283,14 +283,14 @@ def _fill_verfueger(page, full_id: str, kennung: str) -> bool:
     """Fill the Verfüger field with the full (prefixed) id, then verify by
     read-back that it carries the region prefix — so a wrong region can never
     submit under the wrong Mandant (DESIGN.md §B). The field debounces a
-    canonicalising lookup, so the read-back tolerates a reformatted value as
+    canonicalizing lookup, so the read-back tolerates a reformatted value as
     long as the prefix holds."""
     field = page.locator(elba.SEL_VERFUEGER).first
     with contextlib.suppress(Exception):
         field.click(timeout=4000)
         field.fill("")
         field.fill(full_id)
-    pump(page, 800)                      # let the canonicalising lookup settle
+    pump(page, 800)                      # let the canonicalizing lookup settle
     with contextlib.suppress(Exception):
         got = field.input_value()
         if got and got.startswith(kennung):

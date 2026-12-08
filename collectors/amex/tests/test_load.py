@@ -98,7 +98,7 @@ def _balances(**amounts):
 
 def write_run(root: Path, slug: str, *, accounts=None, activity=None,
               statements=None, status="complete", until=None) -> Path:
-    """Materialise one bronze run dir. `until` is the activity window's end,
+    """Materialize one bronze run dir. `until` is the activity window's end,
     which is the key the run's own balance row is recorded under."""
     run = root / slug
     (run / "activity").mkdir(parents=True, exist_ok=True)
@@ -225,7 +225,7 @@ def test_an_unmapped_category_code_keeps_the_code_and_no_label():
 
 
 def test_a_row_with_no_category_lands_blank():
-    # A bill payment: Amex leaves it uncategorised, which is what the gold
+    # A bill payment: Amex leaves it uncategorized, which is what the gold
     # adapter reads to tell a payment from a refund.
     rows = load.activity_rows(_activity([_tx(1, category="")]))
     assert rows[0]["category"] is None and rows[0]["category_code"] is None
@@ -1110,7 +1110,7 @@ def test_one_unreadable_document_still_lets_the_others_land(db, tmp_path,
 
 
 # ============================================================
-# A window the source honoured only in part
+# A window the source honored only in part
 # ============================================================
 
 def test_a_short_activity_payload_is_flagged_at_load_time(db, tmp_path,

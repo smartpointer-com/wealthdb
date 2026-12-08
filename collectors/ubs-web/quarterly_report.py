@@ -35,16 +35,16 @@ from pdf_common import (
 # the columns. The reader handles three layouts:
 #
 #   with a sector:  name, region, a date, sector, then invested,
-#                   realised, residual and total value, MOIC;
+#                   realized, residual and total value, MOIC;
 #   with a NAV:     name, geography, strategy, a date, then commitment,
 #                   its share, invested, funded, distributed, DPI,
 #                   current NAV, total value, MOIC, IRR;
 #   with a stage:   name, [currency, vintage,] geography, stage, then
-#                   committed, invested, funded, realised and total
+#                   committed, invested, funded, realized and total
 #                   value, MOIC.
 #
 # The residual value is the table's own column, the current NAV, or the
-# total value less the realised value. A table runs across pages and
+# total value less the realized value. A table runs across pages and
 # closes on a "Total" line. The lines count only as a whole: their
 # residual values must sum to that total's, within the table's rounding,
 # or the report says its lines are not reconciled. Pie charts are never

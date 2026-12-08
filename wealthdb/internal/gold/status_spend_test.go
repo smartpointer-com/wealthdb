@@ -136,7 +136,7 @@ func TestStatusSpendCountersSkippedWithoutVerbose(t *testing.T) {
 }
 
 // TestStatusCountsAKindGuessedBySign pins the drift counter for the
-// adapters that do NOT fall to `other` on an unrecognised source kind:
+// adapters that do NOT fall to `other` on an unrecognized source kind:
 // they park the raw value in payload.source_kind and kind the row by
 // its sign instead, so the row reads as an ordinary purchase or bill
 // everywhere downstream and no `other` counter can see it.
@@ -221,7 +221,7 @@ func TestStatusForSourcesCountsEachSourceApart(t *testing.T) {
 			continue
 		}
 		if r.Status.UncategorizedSpendCount != c.uncategorized || r.Status.ExcludedUnmappedCount != c.mapped {
-			t.Errorf("%s: uncategorised %d, excluded-unmapped %d; want %d and %d", r.Status.SilverSourceID,
+			t.Errorf("%s: uncategorized %d, excluded-unmapped %d; want %d and %d", r.Status.SilverSourceID,
 				r.Status.UncategorizedSpendCount, r.Status.ExcludedUnmappedCount, c.uncategorized, c.mapped)
 		}
 	}

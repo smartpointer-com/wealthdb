@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Prune debug artefacts and non-complete dumps from the schwab-web
+Prune debug artifacts and non-complete dumps from the schwab-web
 bronze tree.
 
 A run dir holds the load inputs (``statements/<suffix>/`` PDFs, the

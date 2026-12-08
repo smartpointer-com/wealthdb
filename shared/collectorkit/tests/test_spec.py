@@ -221,7 +221,7 @@ def _tree(root: Path) -> Path:
 @fleet
 @pytest.mark.parametrize("name", [n for n in NAMES
                                   if (COLLECTORS / n / "prune.py").is_file()])
-def test_each_declaration_prunes_its_debug_artefacts_and_crashed_runs(
+def test_each_declaration_prunes_its_debug_artifacts_and_crashed_runs(
         name, tmp_path):
     s = spec.load(COLLECTORS / name)
     config = prune.spec_config(s)

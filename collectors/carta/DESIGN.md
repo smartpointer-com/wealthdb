@@ -137,7 +137,7 @@ snapshots.
 **Tax documents.** Even the API only surfaces *fund-LP* documents
 (`fundInvestmentDocuments`); equity tax forms (3921 for ISO exercise,
 1099-B) are not API-exposed at all — they live in the holder web UI's
-documents/tax centre. So the **web scraper is the only path to the tax docs
+documents/tax center. So the **web scraper is the only path to the tax docs
 regardless**, API access or not.
 
 **Cadence.** Carta refreshes most operational data once a day (around noon
@@ -154,7 +154,7 @@ carta.com, and records a session driven by hand over VNC:
 - an optional Playwright trace (`--trace`, off by default; see
   [`collectorkit.explore`](../../shared/collectorkit/collectorkit/explore.py)).
 
-Artefacts land under `/debug/<UTC-ts>/`, never under `/data`. The
+Artifacts land under `/debug/<UTC-ts>/`, never under `/data`. The
 persistent Camoufox profile carries the post-2FA session between runs.
 Re-run it whenever Carta moves its UI or endpoints.
 
@@ -214,9 +214,9 @@ below. (No values reproduced here — PII.)
   **Liquidity events (acquisition).** When a company is acquired, the exit
   shows up in the holdings data, not as a transaction: every security flips to
   `status="Acquisition"` + `is_canceled=1` with `value` zeroed,
-  `totals.quantity_canceled` carries the cancelled count, and
+  `totals.quantity_canceled` carries the canceled count, and
   holdings-dashboard's `show_offboarded_banner=true`. The gold adapter drops
-  cancelled securities (no longer a current holding). The **payout / proceeds
+  canceled securities (no longer a current holding). The **payout / proceeds
   amount is NOT exposed to the holder**: the payments endpoint each row
   advertises via `transaction_receipts_update_url`
   (`/api/payments/corporation/{cid}/transaction-receipts/certificates/{id}/`)
@@ -339,7 +339,7 @@ session that bounced to the login host fails the run.
 ### run.json status and prune
 
 `run.json` follows the
-[fleet status lifecycle](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[fleet status lifecycle](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 The carta specifics:
 
 - A run dir with no `run.json` is non-complete. `load` skips it and
@@ -352,7 +352,7 @@ The carta specifics:
   The landing page is carta's only rendered surface; every later fetch is
   JSON replay whose failures land in `run.json`'s `errors`. `--debug` is a
   no-op under `--dry-run`.
-- The `explore` artefacts live in the debug dir outside bronze. The
+- The `explore` artifacts live in the debug dir outside bronze. The
   wrapper passes that dir to `prune` as `--debug-dir`.
 - `load` runs in the container only because it needs `poppler-utils`.
   `prune` runs host-side.
@@ -394,7 +394,7 @@ is stored to source precision: cap-table numbers as the API's JSON numbers
 
 A single download is reconstructed into a **time series of per-position
 changes**, not one download-dated snapshot — otherwise historical as-of
-queries are wrong (a fund NAV is a quarter-end figure; a stake cancelled on
+queries are wrong (a fund NAV is a quarter-end figure; a stake canceled on
 its company's acquisition date stops being held on that date — a download
 today must report neither "as of today").
 
@@ -499,7 +499,7 @@ expose:
   statement's inception-to-date figure. The notice lump is emitted as one
   residue row dated at that notice — a bound, not an event, and its
   description says so. A side-loaded `<entity_external_id>-transactions.csv`
-  can itemise the lump: rows of kind `capital_call`
+  can itemize the lump: rows of kind `capital_call`
   or `distribution` dated on or before it are emitted at their own dates, and
   the lump keeps only what they leave. A row dated after the lump is skipped,
   and rows that exceed it are kept with a warning, since they are dated and the
@@ -541,7 +541,7 @@ Only rows loaded from partner-metrics carry it.
 period, year-to-date and inception-to-date figures. Its `fund_metrics` row
 carries the inception-to-date `management_fees`, `net_operating_income`,
 `realized_gain`, `unrealized_gain` and `carried_interest`, signed as printed:
-a parenthesised figure is negative, and the nil dash is 0. A line the
+a parenthesized figure is negative, and the nil dash is 0. A line the
 statement does not print is NULL. Together with the contributions and
 distributions these lines add up to the ending balance. When partner-metrics
 shares its figures at a statement's own date, the statement adds these

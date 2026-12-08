@@ -68,7 +68,7 @@ func TestInspect(t *testing.T) {
 		{"object only", `{}`, StateUnfinished, ""},
 		{"valid", `{"gold_db": "/tmp/g.db", "default_currency": "USD"}`, StateValid, ""},
 		{"bad json", `{"gold_db": `, StateRefused, "parse"},
-		{"unknown member", `{"gold_db": "/tmp/g.db", "colour": 1}`, StateRefused, "unknown field"},
+		{"unknown member", `{"gold_db": "/tmp/g.db", "color": 1}`, StateRefused, "unknown field"},
 		{"bad currency", `{"gold_db": "/tmp/g.db", "default_currency": "usd"}`, StateRefused, "ISO 4217"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

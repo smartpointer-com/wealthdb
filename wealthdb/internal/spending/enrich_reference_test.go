@@ -23,7 +23,7 @@ import (
 
 // stampMovementReference writes the reference a source stamped on a movement
 // onto rows already seeded. It goes into the payload rather than a column
-// because that is where it reaches gold: an adapter normalises its feed's own
+// because that is where it reaches gold: an adapter normalizes its feed's own
 // reference into one key, and the pass reads that key for every source.
 func stampMovementReference(t *testing.T, db *sql.DB, ctx context.Context, source, id, ref string) {
 	t.Helper()

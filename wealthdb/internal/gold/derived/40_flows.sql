@@ -128,7 +128,7 @@ CREATE MACRO detailed_stays_in_income(p_detailed) AS (
 -- TIMESTAMP WITH TIME ZONE and would truncate in the session's zone
 -- rather than UTC, and from a BIGINT, so a literal instant does not
 -- overflow an INTEGER. Any other part is passed through to date_trunc,
--- so an unrecognised one raises rather than bucketing wrongly;
+-- so an unrecognized one raises rather than bucketing wrongly;
 -- validating the choice belongs to the caller.
 CREATE MACRO spend_period_bucket(p_period, p_at) AS (
     CASE WHEN p_period = 'total' THEN NULL
@@ -154,7 +154,7 @@ CREATE MACRO spend_match_amount(p_net, p_quantity, p_instrument, p_currency) AS 
 -- over EVERY account in gold, not just the accounts spending is scoped
 -- to.
 --
--- The internal-transfer matcher exists to recognise that money leaving
+-- The internal-transfer matcher exists to recognize that money leaving
 -- one tracked account arrived in another. It can only pair legs it can
 -- SEE. A pool drawn from the spending accounts alone would hold one leg
 -- of a movement into an investment account and not the other:
@@ -319,7 +319,7 @@ CREATE MACRO income_scoped_accounts() AS TABLE (
 --     corrected — nets against what it reverses inside its own type,
 --     the way a refund nets inside a merchant's category. On
 --     `capital_gain` and `staking` a negative row need not be a
---     reversal at all: a fund can pay out a realised LOSS and a
+--     reversal at all: a fund can pay out a realized LOSS and a
 --     proof-of-stake chain can slash a stake, which is why
 --     canonical/sign.go pins neither kind's sign. The same arithmetic
 --     nets it inside the same type, which is the right answer either
@@ -354,7 +354,7 @@ CREATE MACRO income_scoped_accounts() AS TABLE (
 --     `corporate_action`, `journal`, `other` and the FX kinds are
 --     absent. Sale proceeds are the holder's own capital coming back,
 --     and a `contribution` is that capital going out — the
---     private-market analogue of a buy — so a positive one is a
+--     private-market analog of a buy — so a positive one is a
 --     commitment refunded rather than anything earned; a securities
 --     transfer, a card bill's own leg and a bookkeeping entry are not
 --     receipts; an FX leg moves one currency into another rather than
@@ -513,8 +513,8 @@ CREATE MACRO income_withheld_outccy(p_from, p_to, p_ccy, p_period) AS TABLE (
 -- private fund's distribution returns contributed capital first, so
 -- most of what it pays out is basis rather than income; it is therefore
 -- excluded until proven otherwise, and a rule or a pin promotes the
--- exception. `capital_gain` is the near neighbour that stays income: a
--- public fund's payout of realised gains returns no basis at all, and
+-- exception. `capital_gain` is the near neighbor that stays income: a
+-- public fund's payout of realized gains returns no basis at all, and
 -- the holding is still held.
 --
 -- `interest` is floored only when POSITIVE, and the guard is kept
@@ -888,7 +888,7 @@ CREATE MACRO report_income_summary(p_from, p_to, p_ccy, p_period) AS TABLE (
 -- attribute it to one row of this report. The memo lives on the summary,
 -- where the window is the only grain it needs.
 CREATE MACRO report_income_types(p_from, p_to, p_ccy, p_period, p_level) AS TABLE (
-    WITH labelled AS (
+    WITH labeled AS (
         SELECT spend_period_bucket(p_period, occurred_at) AS period_start,
                COALESCE(CASE WHEN p_level = 'primary' THEN income_primary ELSE income_detailed END,
                         '(uncategorized)') AS type,
@@ -902,7 +902,7 @@ CREATE MACRO report_income_types(p_from, p_to, p_ccy, p_period, p_level) AS TABL
                COUNT(value_outccy) AS n_converted,
                SUM(CASE WHEN value_outccy > 0 THEN  value_outccy ELSE 0 END) AS income_raw,
                SUM(CASE WHEN value_outccy < 0 THEN -value_outccy ELSE 0 END) AS reversals_raw
-          FROM labelled
+          FROM labeled
          GROUP BY 1, 2, 3),
     vals AS (
         SELECT period_start, type, type_label, txn_count,
@@ -941,7 +941,7 @@ CREATE MACRO report_income_transactions(p_from, p_to, p_ccy) AS TABLE (
 
 CREATE MACRO cashflow_class_label(p_class) AS (
     CASE p_class
-        -- Operating in: money from labour, from assets, from
+        -- Operating in: money from labor, from assets, from
         -- entitlements, and everything else that arrived.
         WHEN 'earnings'       THEN 'Earnings'
         WHEN 'yield'          THEN 'Yield'
@@ -955,7 +955,7 @@ CREATE MACRO cashflow_class_label(p_class) AS (
         WHEN 'giving'         THEN 'Giving'
         -- The backlog is a node on each side, not a leaf hidden inside
         -- one: both families made it a visible label on purpose.
-        WHEN '(uncategorized)' THEN 'Uncategorised'
+        WHEN '(uncategorized)' THEN 'Uncategorized'
         -- Investing: the whole under the default grain, the rows with
         -- no instrument, then the asset classes.
         WHEN 'investments'       THEN 'Investments'
@@ -1328,7 +1328,7 @@ CREATE MACRO report_spending_summary(p_from, p_to, p_ccy, p_period) AS TABLE (
 -- or joins on it is untouched; the label is what a reader sees. A line
 -- no tier placed reads "(uncategorized)" in both, as it did.
 CREATE MACRO report_spending_categories(p_from, p_to, p_ccy, p_period, p_level) AS TABLE (
-    WITH labelled AS (
+    WITH labeled AS (
         SELECT spend_period_bucket(p_period, occurred_at) AS period_start,
                COALESCE(CASE WHEN p_level = 'primary' THEN spend_primary ELSE spend_detailed END,
                         '(uncategorized)') AS category,
@@ -1342,7 +1342,7 @@ CREATE MACRO report_spending_categories(p_from, p_to, p_ccy, p_period, p_level) 
                COUNT(value_outccy) AS n_converted,
                SUM(CASE WHEN value_outccy < 0 THEN -value_outccy ELSE 0 END) AS spend_raw,
                SUM(CASE WHEN value_outccy > 0 THEN  value_outccy ELSE 0 END) AS refunds_raw
-          FROM labelled
+          FROM labeled
          GROUP BY 1, 2, 3),
     vals AS (
         SELECT period_start, category, category_label, txn_count,
@@ -1835,7 +1835,7 @@ CREATE MACRO cashflow_txn_nodes(p_from, p_to) AS TABLE (
                    --
                    -- The `cash` guard makes the config refusal structural
                    -- rather than a promise kept only at parse time:
-                   -- `cash` is labelled "Cash savings", which is the
+                   -- `cash` is labeled "Cash savings", which is the
                    -- Sankey's own residual node, and node names must be
                    -- unique across the edge list.
                    WHEN 'investing' THEN
@@ -1962,7 +1962,7 @@ CREATE MACRO cashflow_txn_nodes(p_from, p_to) AS TABLE (
                    WHEN 'vehicle_receipt' THEN 'From giving vehicles'
                    WHEN 'unnamed'         THEN 'No far account'
                    WHEN 'out_of_pool'     THEN 'Fenced-out account'
-                   WHEN '(uncategorized)' THEN 'Uncategorised'
+                   WHEN '(uncategorized)' THEN 'Uncategorized'
                END,
                gc.label, gp.primary_label,
                cashflow_class_label(g.grp)) AS group_label,
@@ -2069,7 +2069,7 @@ CREATE MACRO report_transactions(p_from, p_to, p_ccy) AS TABLE (
 );
 
 CREATE MACRO cashflow_lines_base(p_from, p_to) AS TABLE (
-    -- Every mortgage instalment there has ever been, not merely the
+    -- Every mortgage installment there has ever been, not merely the
     -- ones the window asks about: an interval's principal is shared out
     -- among the payments INSIDE THE INTERVAL, and which of those the
     -- reader happens to be looking at cannot change the answer.
@@ -2223,7 +2223,7 @@ CREATE MACRO cashflow_lines_outccy(p_from, p_to, p_ccy) AS TABLE (
 -- cashflow_nodes_outccy: the lines, converted, with the investing
 -- grain applied.
 --
--- The one place `--investing` is honoured. Under `whole`, the default,
+-- The one place `--investing` is honored. Under `whole`, the default,
 -- every asset class folds into one node and the groups fold with it:
 -- a class on the other side cannot be drawn as a child of a node on
 -- this one, so "as a whole" means as a whole. Under `class` the fold is

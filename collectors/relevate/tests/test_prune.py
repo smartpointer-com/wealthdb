@@ -3,7 +3,7 @@ Unit tests for relevate's prune.py.
 
 tmp_path bronze trees, synthetic fixtures only (no real ids /
 balances / account numbers). relevate drives no browser, so its only
-bronze-resident debug artefact is the HTTP trace `download --debug`
+bronze-resident debug artifact is the HTTP trace `download --debug`
 writes under <run>/screenshots/ (``debug_subdirs``). The shared engine's
 own suite (shared/collectorkit/tests/test_prune.py) covers the age
 guard, symlinks, corrupt manifests and --dry-run. These tests cover
@@ -124,7 +124,7 @@ def run_main(root: Path, *extra: str) -> int:
 
 def test_main_reclaims_debug_trace_and_noncomplete_dumps(tmp_path):
     # The --debug HTTP trace is a diagnostic, not a load input, so prune
-    # reclaims it while every artefact beside it survives, the document
+    # reclaims it while every artifact beside it survives, the document
     # PDF read cross-dump included. A stale dump with no run.json is not
     # complete and goes whole.
     d = make_dump(tmp_path, OLD_TS, status="complete", screenshots=True,

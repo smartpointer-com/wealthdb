@@ -81,7 +81,7 @@ func TestCashflowDeltasLeaveBothBases(t *testing.T) {
 		t.Error("spending_lines_base dropped an ordinary purchase")
 	}
 	for id, why := range map[string]string{
-		"T-LOAN-OUT": "a loan instalment reduces a liability rather than buying anything",
+		"T-LOAN-OUT": "a loan installment reduces a liability rather than buying anything",
 		"T-RET-OUT":  "a contribution to a retirement plan is the holder's money moving, not spend",
 		"T-EDU-OUT":  "the same for an education plan",
 		"T-HSA-OUT":  "the same for a health account",

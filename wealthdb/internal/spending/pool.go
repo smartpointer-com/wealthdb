@@ -15,7 +15,7 @@ import (
 // carrying only the fields a verdict is derived from. It serves both
 // populations: rows from the enrichment population arrive with a
 // provider category, rows read from the matcher pool leave it empty
-// because nothing but the matcher may categorise them.
+// because nothing but the matcher may categorize them.
 type candidate struct {
 	key         txKey
 	accountKind string
@@ -49,7 +49,7 @@ type passEvidence struct {
 }
 
 // evidenceRow is one transaction's row of txn_evidence(), with its own
-// account and its counter account normalised as the stated counter
+// account and its counter account normalized as the stated counter
 // accounts compare them.
 type evidenceRow struct {
 	key                                 txKey

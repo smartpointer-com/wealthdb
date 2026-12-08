@@ -19,7 +19,7 @@ Allowed — only these surfaces may be navigated or clicked:
   page that follows it.
 - Read-only listing pages for: consolidated portfolio,
   per-exchange / per-wallet positions, transaction history,
-  realised gains, tax-report views, balance history.
+  realized gains, tax-report views, balance history.
 - Date-range / period filter inputs and "Apply" / "Search"
   buttons on the above pages.
 - Export / download buttons that produce CSV, XLS, JSON, or PDF
@@ -33,7 +33,7 @@ Forbidden — do not navigate to, click, or scrape:
 - **Import management** (`Add new exchange`, `New import`, any
   exchange-API / CSV-upload / wallet-watch configuration).
 - **Address book / tag management** (renaming exchanges,
-  re-categorising transactions, editing notes).
+  re-categorizing transactions, editing notes).
 - **Account / profile mutations** (email, password, 2FA factor,
   API key, billing settings).
 - **Tax-method changes** (FIFO / LIFO / specific-lot selection,

@@ -118,14 +118,14 @@ func readsAsBond(s security) bool {
 }
 
 // pairFor maps a security that is not cash to its (asset class, vehicle)
-// pair, and reports whether Plaid's type was recognised. A type Plaid
+// pair, and reports whether Plaid's type was recognized. A type Plaid
 // leaves as `other`, or one no case knows, falls back on the security's
 // CFI code (ISO 10962). Category C is a collective investment vehicle: an
 // ETF in group E, else a fund, with its exposure read off its name as for
 // Plaid's own types. Anything else is (other, other). A security whose
 // verdict is a bond (readsAsBond) is (fixed_income, bond) whatever its
-// loose type, and counts as unrecognised. The caller keeps the raw type of
-// an unrecognised one in the payload.
+// loose type, and counts as unrecognized. The caller keeps the raw type of
+// an unrecognized one in the payload.
 func pairFor(s security) (canonical.AssetClass, canonical.Vehicle, bool) {
 	if s.bond {
 		return canonical.AssetClassFixedIncome, canonical.VehicleBond, false

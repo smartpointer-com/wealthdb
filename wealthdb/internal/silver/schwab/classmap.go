@@ -190,7 +190,7 @@ var schwabRegistrationToWrapper = map[string]canonical.TaxWrapper{
 
 // taxWrapperForRegistration returns the canonical TaxWrapper
 // for a Schwab statement registration label, or "" if the label
-// is unrecognised or empty.
+// is unrecognized or empty.
 func taxWrapperForRegistration(label string) canonical.TaxWrapper {
 	if w, ok := schwabRegistrationToWrapper[label]; ok {
 		return w

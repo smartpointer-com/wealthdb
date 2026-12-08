@@ -81,7 +81,7 @@ func RunSpans(ctx context.Context, db *sql.DB, kind, q string) ([]Span, error) {
 	label := kind + " Status windows"
 	return Query(ctx, db, label, q, func(rows *sql.Rows) (Span, error) {
 		var sp Span
-		return sp, labelled(label, rows.Scan(&sp.Since, &sp.Until))
+		return sp, labeled(label, rows.Scan(&sp.Since, &sp.Until))
 	})
 }
 

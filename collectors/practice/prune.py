@@ -14,7 +14,7 @@ is removed, across every timestamped run dir under ``--bronze-dir``:
 
 Every file in a complete run dir is a ``load`` input (the ``run.json``
 manifest and the bank's four CSV statements) and is never touched. A
-download writes no debug artefact.
+download writes no debug artifact.
 
 Completeness signal: the ``run.json`` ``status`` field
 (``"in-progress"`` at run-dir creation, atomically overwritten with

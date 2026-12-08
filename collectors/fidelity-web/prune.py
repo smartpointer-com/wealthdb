@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Prune debug artefacts and non-complete dumps from the fidelity-web
+Prune debug artifacts and non-complete dumps from the fidelity-web
 bronze tree.
 
 Thin wrapper over :mod:`collectorkit.prune` (the shared, unit-tested

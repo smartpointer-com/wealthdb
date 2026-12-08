@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of shared/deb/build.sh against a stand-in docker, in a
+# Behavior test of shared/deb/build.sh against a stand-in docker, in a
 # small git tree of its own:
 #   - with no WEALTHDB_IMAGE_TAG, the build image is tagged latest and
 #     built FROM the Go image wealthdb/Dockerfile names (as on a CI

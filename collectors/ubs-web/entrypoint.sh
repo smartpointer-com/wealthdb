@@ -27,7 +27,7 @@ Usage:
 
 Subcommands:
   login     Mint or refresh the Playwright session state.
-  download  Export bronze artefacts from the netbanking UI.
+  download  Export bronze artifacts from the netbanking UI.
   load      Parse bronze into the silver SQLite database.
   explore   Record a hand-driven session over VNC into /debug.
   prune     Delete non-complete dumps from the bronze tree.

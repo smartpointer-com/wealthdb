@@ -23,14 +23,14 @@ func TestNormalize(t *testing.T) {
 		{"counterparty wins over description",
 			"Corner Market", "POS PURCHASE CORNER MKT 7788", "CORNER MARKET"},
 		{"description is the fallback when no merchant column",
-			"", "Blue Harbour Cafe", "BLUE HARBOUR CAFE"},
+			"", "Blue Harbor Cafe", "BLUE HARBOR CAFE"},
 		{"both blank yields no signature", "  ", "", ""},
 		{"case and punctuation fold away",
-			"blue-harbour   cafe, inc.", "", "BLUE HARBOUR CAFE INC"},
+			"blue-harbor   cafe, inc.", "", "BLUE HARBOR CAFE INC"},
 		{"a leading processor token is the rail, not the merchant",
-			"SQ *Blue Harbour Cafe", "", "BLUE HARBOUR CAFE"},
+			"SQ *Blue Harbor Cafe", "", "BLUE HARBOR CAFE"},
 		{"a processor token elsewhere is part of the name",
-			"Harbour SQ Cafe", "", "HARBOUR SQ CAFE"},
+			"Harbor SQ Cafe", "", "HARBOR SQ CAFE"},
 		{"reference numbers drop out so every visit shares a signature",
 			"Corner Market #90210 REF 01234567", "", "CORNER MARKET REF"},
 		{"short digit runs are part of the name",
@@ -38,8 +38,8 @@ func TestNormalize(t *testing.T) {
 		{"accents fold to their ASCII spelling",
 			"Café Grünhafen", "", "CAFE GRUENHAFEN"},
 		{"an over-long narrative is capped at a whole token",
-			"Blue Harbour Cafe And Roastery Of The Northern Districts Limited Partnership", "",
-			"BLUE HARBOUR CAFE AND ROASTERY OF THE NORTHERN DISTRICTS LIMITED"},
+			"Blue Harbor Cafe And Roastery Of The Northern Districts Limited Partnership", "",
+			"BLUE HARBOR CAFE AND ROASTERY OF THE NORTHERN DISTRICTS LIMITED"},
 		// The one place a token is cut mid-word: dropping it whole
 		// would leave no signature at all, and an empty key drops the
 		// row out of every store.
@@ -89,7 +89,7 @@ func TestNormalizeFallsBackToDescription(t *testing.T) {
 			"TEL1W OBJECTION TO UBS; WITHIN 30 DAYS; EXAMPLE TELECOM (SCHWEIZ) AG; 9999 MUSTERSTADT",
 			"EXAMPLE TELECOM SCHWEIZ AG MUSTERSTADT", false},
 		{"a bare booking code",
-			"ZV01", "Blue Harbour Cafe 7788", "BLUE HARBOUR CAFE", false},
+			"ZV01", "Blue Harbor Cafe 7788", "BLUE HARBOR CAFE", false},
 		{"a counterparty that is only a reference number",
 			"01234567", "Corner Market", "CORNER MARKET", false},
 
@@ -99,7 +99,7 @@ func TestNormalizeFallsBackToDescription(t *testing.T) {
 		// the bank's filing of where to send the post, so the two rows
 		// below key on the payee; what the description holds past it
 		// still reaches the rule tier, which reads the raw fields.
-		{"the bank's name, its card-centre qualifier a care-of line",
+		{"the bank's name, its card-center qualifier a care-of line",
 			"UBS SWITZERLAND AG", "UBS SWITZERLAND AG;C/O UBS CARD CENTER",
 			"UBS SWITZERLAND AG", false},
 		{"a creditor cut from its address",
@@ -111,7 +111,7 @@ func TestNormalizeFallsBackToDescription(t *testing.T) {
 
 		// The counterparty stands.
 		{"an informative counterparty that is not a prefix",
-			"Blue Harbour Cafe", "Card purchase Blue Harbour Cafe Zurich", "BLUE HARBOUR CAFE", false},
+			"Blue Harbor Cafe", "Card purchase Blue Harbor Cafe Zurich", "BLUE HARBOR CAFE", false},
 		{"a description that adds only reference numbers is not longer",
 			"Corner Market", "Corner Market 90210", "CORNER MARKET", false},
 		{"a code with no description stays the code",
@@ -203,14 +203,14 @@ func TestNormalizeIgnoresMemo(t *testing.T) {
 // the same merchant reached through different narrative decorations
 // collapses to one key, or every verdict is bought once per spelling.
 func TestNormalizeIsStable(t *testing.T) {
-	want := Normalize("Blue Harbour Cafe", "")
+	want := Normalize("Blue Harbor Cafe", "")
 	for _, variant := range []string{
-		"BLUE HARBOUR CAFE",
-		"blue harbour cafe",
-		"Blue  Harbour   Cafe",
-		"SQ *BLUE HARBOUR CAFE",
-		"Blue-Harbour-Cafe 7788",
-		"DIRECT DEBIT; CRD1W OBJECTION TO UBS; WITHIN 30 DAYS; BLUE HARBOUR CAFE",
+		"BLUE HARBOR CAFE",
+		"blue harbor cafe",
+		"Blue  Harbor   Cafe",
+		"SQ *BLUE HARBOR CAFE",
+		"Blue-Harbor-Cafe 7788",
+		"DIRECT DEBIT; CRD1W OBJECTION TO UBS; WITHIN 30 DAYS; BLUE HARBOR CAFE",
 	} {
 		if got := Normalize(variant, ""); got != want {
 			t.Errorf("Normalize(%q) = %q, want %q", variant, got, want)
@@ -544,7 +544,7 @@ func TestNormalizeDropsPhoneNumbers(t *testing.T) {
 			"EXAMPLE SHOP 00 00 00 00 00", "", "EXAMPLE SHOP 00 00 00 00 00"},
 		{"a numbered chain",
 			"Kiosk 24 Seven", "", "KIOSK 24 SEVEN"},
-		{"a numbered chain spelt in digits",
+		{"a numbered chain spelled in digits",
 			"Kiosk 24/7", "", "KIOSK 24 7"},
 		{"the digits lead the name",
 			"24/7 Kiosk", "", "24 7 KIOSK"},
@@ -633,7 +633,7 @@ func TestTransferShaped(t *testing.T) {
 		"BARGELDBEZUG BAHNHOFPLATZ",
 		"CORNER MARKET",
 		"WIRELESS SERVICES MONTHLY",
-		"BLUE HARBOUR CAFE",
+		"BLUE HARBOR CAFE",
 		"",
 		// The same Swiss rail's OTHER half, which is most of it: a
 		// consumer-to-business payment, printed by the card feed as a
@@ -837,8 +837,8 @@ func TestMT940PaymentNarrativeCandidacy(t *testing.T) {
 // something beside it.
 //
 // Every case here is synthetic. The boundary the predicate must not
-// cross is the last group: an organisation whose name is two or three
-// plain words is still an organisation when a marker says so, and the
+// cross is the last group: an organization whose name is two or three
+// plain words is still an organization when a marker says so, and the
 // markers are the only thing standing between this fence and every
 // two-word merchant on a card statement.
 func TestPersonShaped(t *testing.T) {
@@ -860,7 +860,7 @@ func TestPersonShaped(t *testing.T) {
 		"MIGROS",                 // one token is a brand, never a person
 		"EXAMPLE",                //
 		"",                       //
-		"BLUE HARBOUR PAYROLL",   // an institutional word
+		"BLUE HARBOR PAYROLL",    // an institutional word
 		"EXAMPLE PENSIONSKASSE",  //
 		"SAMPLE TAX OFFICE",      //
 		"ACME CORP",              // a legal form
@@ -871,7 +871,7 @@ func TestPersonShaped(t *testing.T) {
 		"EXAMPLE ENERGIA OYJ",    // a Nordic form (canonical.LegalForms)
 		"EXAMPLE INCORPORATED",   //
 		"CORNER MARKET",          // a trade word
-		"BLUE HARBOUR CAFE",      //
+		"BLUE HARBOR CAFE",       //
 		"STORE 4711",             // a digit anywhere clears it
 		"EXAMPLE 12 SAMPLE",      //
 		"JANE EXAMPLE IBAN CH00", // a rail token: transfer-shaped, not person-shaped
@@ -918,7 +918,7 @@ func TestUninformative(t *testing.T) {
 		{"code plus reference number", "ZV01 7788", true},
 		{"digits split by separators", "12-345", true},
 		{"nothing at all", "", true},
-		{"a real merchant", "BLUE HARBOUR CAFE", false},
+		{"a real merchant", "BLUE HARBOR CAFE", false},
 		{"a merchant with digits in it", "KIOSK 24 SEVEN", false},
 		{"a non-ASCII merchant name", "Café Grünhafen", false},
 		{"a three-letter abbreviation is a word", "NWH 12", false},
@@ -959,20 +959,20 @@ func TestNormalizeDropsTheAddressBehindThePayee(t *testing.T) {
 		want         string
 	}{
 		{"the address behind the payee is not part of the name",
-			"Blue Harbour Cafe", "Blue Harbour Cafe;CH 8000 Zurich",
-			"BLUE HARBOUR CAFE"},
+			"Blue Harbor Cafe", "Blue Harbor Cafe;CH 8000 Zurich",
+			"BLUE HARBOR CAFE"},
 		{"the same payee at a differently-spelled address folds together",
-			"Blue Harbour Cafe", "Blue Harbour Cafe;CH Zurich 8000",
-			"BLUE HARBOUR CAFE"},
+			"Blue Harbor Cafe", "Blue Harbor Cafe;CH Zurich 8000",
+			"BLUE HARBOR CAFE"},
 		{"a structured narrative reduces to its payee segment",
-			"", "Z44?Blue Harbour Cafe;Hafenstrasse 1;CH 8000 Zurich;INVOICE 4471",
-			"BLUE HARBOUR CAFE"},
+			"", "Z44?Blue Harbor Cafe;Hafenstrasse 1;CH 8000 Zurich;INVOICE 4471",
+			"BLUE HARBOR CAFE"},
 		{"the field tag varies across bookings and is never the merchant",
-			"", "Z59?Blue Harbour Cafe;Hafenstrasse 1;CH 8000 Zurich",
-			"BLUE HARBOUR CAFE"},
+			"", "Z59?Blue Harbor Cafe;Hafenstrasse 1;CH 8000 Zurich",
+			"BLUE HARBOR CAFE"},
 		{"a description richer than the counterparty still wins, less its address",
-			"Blue Harbour", "Blue Harbour Cafe;CH 8000 Zurich",
-			"BLUE HARBOUR CAFE"},
+			"Blue Harbor", "Blue Harbor Cafe;CH 8000 Zurich",
+			"BLUE HARBOR CAFE"},
 		// Nothing but the tag yields no key at all (version 10). The
 		// head is empty and the whole line is the tag, so falling back
 		// to it would put the bank's filing back as the key — and the
@@ -984,11 +984,11 @@ func TestNormalizeDropsTheAddressBehindThePayee(t *testing.T) {
 		// description the other way round, and trimming that to the
 		// first segment would file every direct debit under one key.
 		{"an untagged narrative keeps the merchant behind the booking type",
-			"", "Direct debit;Blue Harbour Cafe;bill of 03.2026",
-			"DIRECT DEBIT BLUE HARBOUR CAFE BILL OF 03"},
+			"", "Direct debit;Blue Harbor Cafe;bill of 03.2026",
+			"DIRECT DEBIT BLUE HARBOR CAFE BILL OF 03"},
 		{"an untagged narrative is not trimmed even when it leads with a payee",
-			"", "Blue Harbour Cafe;CH 8000 Zurich",
-			"BLUE HARBOUR CAFE CH ZURICH"},
+			"", "Blue Harbor Cafe;CH 8000 Zurich",
+			"BLUE HARBOR CAFE CH ZURICH"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1034,7 +1034,7 @@ func TestMechanismOnly(t *testing.T) {
 		{"REMOTE ONLINE DEPOSIT 1", true},
 		{"WIRED FUNDS RECEIVED", true},
 		{"MOBILE CHECK DEPOSIT", true},
-		{"CHECK", true}, // a cheque whose serial the reduction dropped
+		{"CHECK", true}, // a check whose serial the reduction dropped
 		{"CHECK 1234", true},
 		{"CHECK INTO CASH", false},
 		{"EXAMPLE CORP ACCTVERIFY", true}, // the verification literal alone decides

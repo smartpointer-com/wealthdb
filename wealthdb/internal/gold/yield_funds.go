@@ -197,7 +197,7 @@ SELECT f.fund_ref, COALESCE(f.fund_name, ''),
 	}, append([]any{in.AsOf}, args()...)...)
 }
 
-// readFundLines summarises each fund's lines at the instant
+// readFundLines summarizes each fund's lines at the instant
 // (yield.LineSummary): the yield and the duration their prices imply,
 // weighted by value. A line's own stated yield and duration win; else
 // its price implies them, from its coupon, maturity and face (its

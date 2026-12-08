@@ -312,7 +312,7 @@ K1_LINES_EXPECTED = {
 def test_k1_basis_and_gain_lines(tmp_path):
     """Lines 19(c), 8 and 9(a) land in their own columns, in minor units, as
     printed; a blank cell or a row without the cell is NULL, never 0. The
-    neighbouring 9(b) and 13(f) gain lines do not leak into them."""
+    neighboring 9(b) and 13(f) gain lines do not leak into them."""
     db = tmp_path / "angellist.db"
     write_k1_lines_csv(tmp_path / "docs")
     assert load.main(["--bronze-dir", str(tmp_path / "bronze"), "--silver-db", str(db),

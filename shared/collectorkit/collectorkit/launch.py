@@ -22,7 +22,7 @@ way they are a second copy of data the collector already has:
   store with no request ordering, timings, or replayable structure. The
   financial XHR endpoints send `no-store` and never cache anyway, so
   nothing diagnostic is lost; the collectors' `--trace` (a Playwright
-  trace) is the strictly better debugging artefact.
+  trace) is the strictly better debugging artifact.
 - Firefox `places.sqlite` / `favicons.sqlite` are a browsing history of
   those same sessions.
 - `datareporting/` is telemetry the collectors never read.

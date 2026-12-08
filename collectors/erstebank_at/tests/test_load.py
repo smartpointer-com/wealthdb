@@ -224,7 +224,7 @@ def test_daily_closes_resolve_rows_out_of_order():
     assert closes[d2] == 400
 
 
-def test_daily_closes_fill_an_ambiguous_day_from_its_neighbour():
+def test_daily_closes_fill_an_ambiguous_day_from_its_neighbor():
     # Day 2 has two zero-amount rows at the same balance: no single answer,
     # so its close comes from day 1 plus its amounts.
     rows = [(1, 100, 100), (2, 0, 100), (2, 0, 100), (3, -50, 50)]

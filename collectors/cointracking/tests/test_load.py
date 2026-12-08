@@ -287,7 +287,7 @@ def test_bronze_csv_resolution_prefers_plain(tmp_path):
 
 
 def _seed_run(root: Path, slug: str, status: str | None) -> Path:
-    """Materialise a run dir with a run.json carrying `status`
+    """Materialize a run dir with a run.json carrying `status`
     (omitted entirely when None) plus a cu_<id>/ so it looks real."""
     run_dir = root / slug
     (run_dir / f"cu_{CU}").mkdir(parents=True, exist_ok=True)
@@ -377,7 +377,7 @@ OVERVIEW_HEADER = (
 
 
 def _seed_overview(root: Path, slug: str, rows: list[str]) -> tuple[Path, dict]:
-    """Materialise a bronze run whose cu_<CU> overview.csv holds `rows`
+    """Materialize a bronze run whose cu_<CU> overview.csv holds `rows`
     under OVERVIEW_HEADER (all fields already quoted)."""
     run_dir = root / slug
     (run_dir / f"cu_{CU}").mkdir(parents=True, exist_ok=True)

@@ -167,7 +167,7 @@ type dailyServer struct {
 func newDailyServer(s *mcpServer) *dailyServer {
 	d := &dailyServer{s: s}
 	// Stateless with JSON responses: no session ids, so a restarted
-	// container needs no client to initialise again, and no event
+	// container needs no client to initialize again, and no event
 	// stream, because the server never pushes.
 	//
 	// The SDK's own Host check is off because httpFront makes the same

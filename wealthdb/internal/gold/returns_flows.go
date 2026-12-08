@@ -226,7 +226,7 @@ type movedLegs struct {
 	fundedFrom map[*accountData]map[int64]float64
 	// carries are the pairs that carry their transit, in pair order.
 	carries []carry
-	// passIn is each closing account's zero-tail legs that netting cancelled
+	// passIn is each closing account's zero-tail legs that netting canceled
 	// against money coming in from inside: what a sibling passed through the
 	// emptied account after its zeroing, which the zeroing never showed.
 	passIn map[*accountData][]returns.Flow
@@ -287,7 +287,7 @@ func (m *movedLegs) settle(flows []returns.Flow, l flowLeg, f fate) []returns.Fl
 	return flows
 }
 
-// pair settles two legs the netter cancelled. They stay what the accounts moved
+// pair settles two legs the netter canceled. They stay what the accounts moved
 // only where neither leg is dropped; with transit, the receiving leg's money
 // is carried between the legs instead (carry). A funding leg leaves its
 // debut's onboarding, and its partner's legs that the funding explains are
@@ -557,9 +557,9 @@ func heldBy(assets []*accountData, day int64) []*accountData {
 // OnboardScope splits the onboarding GRAIN — the AMOUNT booked when a
 // constituent debuts after w.from:
 //   - OnboardPerConstituent (default): the debuting account's OWN value, less
-//     the legs netting cancelled against a live partner (movedLegs).
+//     the legs netting canceled against a live partner (movedLegs).
 //   - OnboardPerEntityOnce: the newly-debuting constituents' first value MINUS
-//     the legs netting cancelled against a live partner, as above, and MINUS
+//     the legs netting canceled against a live partner, as above, and MINUS
 //     same-day sibling FUNDING drops those legs do not explain (NOT the raw
 //     calendar aggregate delta — see groupOnboardStep: same-day external
 //     deposits and market moves on siblings are excluded so they aren't
@@ -588,7 +588,7 @@ func (m *movedLegs) onboarding(flows []returns.Flow, assets []*accountData, w da
 			continue // conduit: value only, no per-account onboarding
 		}
 		// Default per-constituent onboarding: the debuting account's own value,
-		// less what netting already cancelled as a sibling's funding of it. That
+		// less what netting already canceled as a sibling's funding of it. That
 		// money was in the entity before the debut, and its out-leg is gone, so
 		// it is no new capital.
 		debut := a.firstDay()
@@ -723,10 +723,10 @@ func groupDebutDays(grp []*accountData, w daySpan) []int64 {
 // first value NET OF two offsets — NOT the raw aggregate calendar delta (the
 // group's total value on day minus its total on day-1):
 //
-//   - the pre-debut legs netting cancelled against a live partner (moved.funded),
+//   - the pre-debut legs netting canceled against a live partner (moved.funded),
 //     as per-constituent onboarding offsets them: a sibling's funding days before
 //     the debut, or another source's at a grain that holds both;
-//   - same-day sibling FUNDING drops, less what such cancelled legs already
+//   - same-day sibling FUNDING drops, less what such canceled legs already
 //     explain (moved.fundedFrom), so one move never offsets twice.
 //
 // The raw delta would absorb EVERY value movement across ALL group accounts on
@@ -768,7 +768,7 @@ func groupOnboardStep(grp []*accountData, day int64, w daySpan, moved *movedLegs
 		}
 		prev := returns.ZeroedValue(vPrev, day-1, a.closureDay())
 		cur := returns.ZeroedValue(vCur, day, a.closureDay())
-		// A cancelled leg that funded a debut and that this day's value shows
+		// A canceled leg that funded a debut and that this day's value shows
 		// is offset through funded already.
 		if drop := prev - cur + moved.fundedFrom[a][day]; drop > 0 {
 			siblingFundingDrop += drop

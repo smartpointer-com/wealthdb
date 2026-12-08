@@ -17,7 +17,7 @@ naive keys fall short:
 * ignores comments, formatting, and docstrings — two sources that differ
   only in those hash the same (a position-stripped, docstring-stripped
   AST dump), while any change that affects execution changes the hash.
-  For Python the AST *is* the exact semantic normalisation; it needs no
+  For Python the AST *is* the exact semantic normalization; it needs no
   external formatter and, unlike one, drops comments outright;
 * spans the transitive FIRST-PARTY import closure of the given root
   modules — their own directory plus the ``collectorkit`` package — so
@@ -55,7 +55,7 @@ from types import ModuleType
 def strip_docstrings(tree: ast.AST) -> None:
     """Drop the docstring statement from every module/class/function so a
     docstring edit doesn't change the dump. Docstrings are documentation,
-    not behaviour — no parser reads its own ``__doc__`` to produce rows."""
+    not behavior — no parser reads its own ``__doc__`` to produce rows."""
     for node in list(ast.walk(tree)):
         if not isinstance(
             node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
@@ -174,7 +174,7 @@ def _closure_files(roots: list[ModuleType]) -> list[Path]:
 
 
 def tool_version(argv: tuple[str, ...]) -> str:
-    """What an extraction binary reports about itself, normalised to one
+    """What an extraction binary reports about itself, normalized to one
     line.
 
     Version banners go to stdout on some tools and stderr on others
@@ -210,7 +210,7 @@ def parser_fingerprint(
     python: bool = True,
 ) -> str:
     """A 32-hex-char fingerprint of the parsing logic rooted at ``roots``:
-    the normalised source of their first-party import closure, plus the
+    the normalized source of their first-party import closure, plus the
     installed versions of ``extra_dists`` (the third-party extraction
     stack), the self-reported version of each argv in ``extra_tools`` (the
     extraction BINARIES, for collectors that shell out rather than import),

@@ -54,7 +54,7 @@ func AssetClasses() []AssetClass {
 	return out
 }
 
-// Valid reports whether the receiver is a recognised exposure value.
+// Valid reports whether the receiver is a recognized exposure value.
 // The gold writer and config validation call it before an
 // asset_class reaches gold. A source's own 1-D labels are not
 // exposures and are not accepted here.
@@ -87,7 +87,7 @@ func StatedExposure(s string) error {
 	case AssetClassCash:
 		return errors.New("`cash` is not a deployment of capital, and its class label is the statement's own residual node")
 	case AssetClassOther:
-		return errors.New("`other` is reserved for a row whose instrument dimension is missing; leave the row uncategorised instead")
+		return errors.New("`other` is reserved for a row whose instrument dimension is missing; leave the row uncategorized instead")
 	}
 	if !AssetClass(s).Valid() {
 		return fmt.Errorf("%q is not an exposure (docs/TAXONOMY.md §2); exposure only — a payment order states what the money bought, not how it is held", s)
@@ -131,7 +131,7 @@ var vehicleValues = map[Vehicle]struct{}{
 	VehicleEscrow: {}, VehicleOther: {},
 }
 
-// Valid reports whether the receiver is a recognised Vehicle value.
+// Valid reports whether the receiver is a recognized Vehicle value.
 func (v Vehicle) Valid() bool {
 	_, ok := vehicleValues[v]
 	return ok

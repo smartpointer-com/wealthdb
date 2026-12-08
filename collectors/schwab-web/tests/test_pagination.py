@@ -82,7 +82,7 @@ def test_no_marker_means_single_page():
     link.click.assert_not_called()
 
 
-def test_unrecognised_marker_id_stops():
+def test_unrecognized_marker_id_stops():
     page, link = _mk_page(["bogus-id"], [])
     assert download.click_next_page(page, "pagination") is False
     link.click.assert_not_called()
@@ -99,5 +99,5 @@ def test_covered_link_is_dismissed_before_clicking(monkeypatch):
     assert link.click.call_count == 1
 
 
-# _dismiss_open_modal's own escalation behaviour (settled probes,
+# _dismiss_open_modal's own escalation behavior (settled probes,
 # Escape, close control) is covered in test_modal_dismiss.py.

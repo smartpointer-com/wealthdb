@@ -1,7 +1,7 @@
 # Shared functions for the collector wrappers that run a collector's
 # .py directly on a host venv rather than in a container — the pure
 # host-venv collectors and the host-side subcommands of the hybrid
-# ones. The host-venv analogue of wrapper-lib.sh: no Docker, no
+# ones. The host-venv analog of wrapper-lib.sh: no Docker, no
 # mounts — it resolves the secrets / data / silver paths the same way
 # (paths-lib.sh) and runs the collector's own .py under its .venv.
 #

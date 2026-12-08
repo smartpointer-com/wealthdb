@@ -169,7 +169,7 @@ var plaidPFCv2 = []string{
 //
 //   - a card bill is `card_spend`, and the matcher outranks it when the
 //     card's own leg is in gold;
-//   - a mortgage instalment is `mortgage_transfer`;
+//   - a mortgage installment is `mortgage_transfer`;
 //   - a student, personal, cash-advance or car payment is
 //     `debt_repayment`.
 //
@@ -213,7 +213,7 @@ var plaidIncomeCategories = plaidTranslations(canonical.ValidIncomeDetailed, map
 //
 //   - A transfer's category does not say whose account the far side is.
 //     That is the matcher's to find and a rule's to state.
-//   - A buy-now-pay-later instalment is the only trace of a purchase.
+//   - A buy-now-pay-later installment is the only trace of a purchase.
 //   - LOAN_PAYMENTS_OTHER_PAYMENT can be a card bill or a loan payment.
 //   - An early wage advance (LOAN_DISBURSEMENTS_EWA) is usually wages paid
 //     early and taken back from the next pay, and sometimes a loan. It

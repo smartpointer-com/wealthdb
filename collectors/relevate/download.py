@@ -4,7 +4,7 @@ REST bronze dump for Relevate (portal.pens-expert.ch).
 
 Replays the `/middlelayer/v2/` REST surface from a persisted
 session (cookies established by `login.py`) and lands JSON + PDF
-artefacts in a versioned bronze tree:
+artifacts in a versioned bronze tree:
 
     /data/<UTC-ts>/
     ├── run.json
@@ -38,7 +38,7 @@ investor profiles, account-opening docs) hardlink an identical copy
 from a prior complete run instead of re-fetching (a hardlink error
 falls through to a real fetch — never a miss); parsed / tax-adjacent
 kinds (quarterly reports, credit notes, leaving statements) and any
-unrecognised kind are always fetched and content-compared (a
+unrecognized kind are always fetched and content-compared (a
 byte-identical copy is still hardlinked to reclaim disk, a re-issue
 keeps its fresh bytes). Every run dir stays self-contained (a
 hardlink is a real in-run file), so the loader needs no cross-run
@@ -86,8 +86,8 @@ DASHBOARD_REFERER = f"{BASE}/dashboard/"
 DEFAULT_BRONZE_DIR = Path("/data")
 
 # Endpoints. Note the inconsistent casing of "Portfolio" vs
-# "portfolio" — the API spells them so; do NOT normalise.
-# /portfolio/services (400 without query params that cannot be synthesised)
+# "portfolio" — the API spells them so; do NOT normalize.
+# /portfolio/services (400 without query params that cannot be synthesized)
 # and /contact/language (405 on GET) are deliberately omitted.
 EP_INVESTMENT_OVERVIEW = "/middlelayer/v2/portfolio/investment-overview"
 EP_DOCUMENTS_INDEX = "/middlelayer/v2/documents"
@@ -1051,7 +1051,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     p.add_argument(
         "--debug", action="store_true",
-        help=("Capture debug artefacts into the bronze run dir (default "
+        help=("Capture debug artifacts into the bronze run dir (default "
               "off): an HTTP trace at <run>/screenshots/http-trace.jsonl, "
               "one line per Relevate request with its status, timing, size "
               "and rate-limit headers — the shape of the exchange, which "

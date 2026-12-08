@@ -3,7 +3,7 @@
 
 Launches Camoufox in the container's Xvfb display on the Carta holder UI
 and records the session driven over VNC — the HAR, the network and click
-logs, and downloads (the artefacts are described in collectorkit.explore)
+logs, and downloads (the artifacts are described in collectorkit.explore)
 — so login.py and download.py can be written from real traces. Read the
 HAR against the observed endpoint map in DESIGN.md §3 — internal shapes
 differ from the public /v1alpha1/ map of §2.
@@ -24,7 +24,7 @@ from real captures.
 
 Recording stops when the last browser window is closed (Camoufox's
 persistent context fires `close`) or after `--max-duration` (default 1h) as
-a safety net. Artefacts land under `/debug/<UTC-ts>/` so the bronze + silver
+a safety net. Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver
 tree under `/data` stays clean.
 """
 from __future__ import annotations

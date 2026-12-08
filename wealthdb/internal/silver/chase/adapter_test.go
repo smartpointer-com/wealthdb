@@ -524,7 +524,7 @@ func TestCardTransactions(t *testing.T) {
 		{"card:card-1:c5:0", canonical.TxKindRefund, "10"},
 		{"card:card-1:c10:0", canonical.TxKindPurchase, "-20"},
 		{"card:card-1:c6:0", canonical.TxKindFee, "-95"},
-		// Unrecognised type → other, source sign preserved.
+		// Unrecognized type → other, source sign preserved.
 		{"card:card-1:c7:0", canonical.TxKindOther, "-50"},
 	}
 	for _, exp := range cases {
@@ -553,7 +553,7 @@ func TestCardTransactions(t *testing.T) {
 	}
 
 	// Merchant → Counterparty, provider category → ProviderCategory, both
-	// verbatim. An uncategorised payment carries neither.
+	// verbatim. An uncategorized payment carries neither.
 	spend := byID["card:card-1:c1:0"]
 	if spend.Counterparty == nil || *spend.Counterparty != "EXAMPLE GROCER" {
 		t.Errorf("Counterparty = %v, want EXAMPLE GROCER", spend.Counterparty)
@@ -580,7 +580,7 @@ func TestCardTransactions(t *testing.T) {
 		t.Errorf("payload lost the collector's keys: %v", p)
 	}
 	if _, ok := p["source_kind"]; ok {
-		t.Errorf("a recognised type must not annotate source_kind: %v", p)
+		t.Errorf("a recognized type must not annotate source_kind: %v", p)
 	}
 
 	// The unmapped type keeps its raw string in the payload.
@@ -712,7 +712,7 @@ func TestCardTxKindQFXFallback(t *testing.T) {
 	for _, c := range cases {
 		got, known := cardTxKind(c.raw, canonical.NewDecimalFromInt(c.amt))
 		if !known {
-			t.Errorf("cardTxKind(%q, %d): not recognised, want %q", c.raw, c.amt, c.want)
+			t.Errorf("cardTxKind(%q, %d): not recognized, want %q", c.raw, c.amt, c.want)
 		}
 		if got != c.want {
 			t.Errorf("cardTxKind(%q, %d) = %q, want %q", c.raw, c.amt, got, c.want)
@@ -720,16 +720,16 @@ func TestCardTxKindQFXFallback(t *testing.T) {
 	}
 }
 
-// TestCheckNumberOnlyOnAnOutflow pins gold's contract for the cheque
+// TestCheckNumberOnlyOnAnOutflow pins gold's contract for the check
 // number (migration 0075): it names an OUTGOING payment, so the sign
 // decides whether silver's column reaches gold at all.
 //
 // The gate is not pedantry. Silver fills `check_number` from two places
-// with different meanings — the QFX CHECKNUM field, which is a cheque,
+// with different meanings — the QFX CHECKNUM field, which is a check,
 // and a deposit export whose column is headed "Check or Slip #", where
 // an inflow carries a deposit SLIP number. Only the sign tells them
-// apart, and a slip number surfaced as a cheque number would send the
-// holder looking for a cheque they never wrote.
+// apart, and a slip number surfaced as a check number would send the
+// holder looking for a check they never wrote.
 func TestCheckNumberOnlyOnAnOutflow(t *testing.T) {
 	path, db := newFixture(t)
 	seed(t, db)
@@ -738,9 +738,9 @@ func TestCheckNumberOnlyOnAnOutflow(t *testing.T) {
 		silvertest.Exec(t, db, insertTxn, fitid, silvertest.Day(2026, 3, 2), "acct-1", amt, "DEBIT",
 			"desc "+fitid, checkNo, nil, "csv", "{}", nil, nil, nil, nil)
 	}
-	row("chk-out", -250.00, "9042") // a cheque the holder wrote
+	row("chk-out", -250.00, "9042") // a check the holder wrote
 	row("chk-in", 250.00, "980321") // a deposit SLIP riding in on a credit
-	row("plain-out", -75.00, nil)   // an ordinary outflow, no cheque
+	row("plain-out", -75.00, nil)   // an ordinary outflow, no check
 	row("zero", 0.00, "9043")       // not an outflow: no money left
 
 	_, tb := project(t, path)
@@ -750,14 +750,14 @@ func TestCheckNumberOnlyOnAnOutflow(t *testing.T) {
 	}
 
 	if v := got["chk-out"]; v == nil || *v != "9042" {
-		t.Errorf("outgoing cheque: CheckNumber = %v, want 9042", v)
+		t.Errorf("outgoing check: CheckNumber = %v, want 9042", v)
 	}
 	for _, id := range []string{"chk-in", "plain-out", "zero"} {
 		if v := got[id]; v != nil {
 			t.Errorf("%s: CheckNumber = %q, want nil — only an outflow carries one", id, *v)
 		}
 	}
-	// Every other row the fixture seeds carries no cheque number, so a
+	// Every other row the fixture seeds carries no check number, so a
 	// gate that leaked would show up here rather than only on the four
 	// rows above.
 	for _, tx := range tb.Transactions {

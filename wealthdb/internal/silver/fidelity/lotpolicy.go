@@ -45,5 +45,5 @@ func lotAction(kind canonical.TxKind, description string) canonical.TxAction {
 	case strings.HasPrefix(d, "EXPIRED"):
 		return canonical.TxActionExpiry
 	}
-	return canonical.TxActionReorganisation
+	return canonical.TxActionReorganization
 }

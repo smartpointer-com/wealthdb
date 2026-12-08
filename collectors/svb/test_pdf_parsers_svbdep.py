@@ -6,7 +6,7 @@ are what the OCR of a statement looks like: layout-ordered lines,
 including the character losses the recognition actually makes. The PDF
 and OCR seam itself (``parse_svbdep_statement_pdf``) is exercised with
 the OCR call stood in for, one text per raster scale, so the gates and
-their escalation are tested without a real PDF or a real recogniser.
+their escalation are tested without a real PDF or a real recognizer.
 
 Every fixture is **synthetic** (repo policy §4): all-zero account
 serials in the 10-digit shape these products use, a fabricated
@@ -164,7 +164,7 @@ def _patch_ocr(monkeypatch, by_scale):
 
 def test_a_refused_section_is_retried_at_a_finer_raster(monkeypatch):
     """A refusal says the recognition missed something, not that the
-    document is unreadable. The recognisers differ on the worst scans,
+    document is unreadable. The recognizers differ on the worst scans,
     so the escalation is what lets one parser serve both."""
     assert ps.OCR_RETRY_SCALE > ckpdf.OCR_SCALE, "no escalation to test"
     misread = _COMBINED_TEXT.replace("$-1,400.00 $1,600.00",
@@ -199,7 +199,7 @@ def test_a_clean_read_is_not_retried(monkeypatch):
 
 def test_an_unread_title_is_retried_before_it_is_dropped(monkeypatch):
     # Every PDF reaching this parser is already known to be a scan from
-    # this archive, so an unrecognised title says the recognition missed
+    # this archive, so an unrecognized title says the recognition missed
     # it far more often than it says the document is foreign.
     # The ledger is broken in the same read: a page degraded enough to lose
     # its title is degraded elsewhere too, so this also pins that the finer
@@ -218,7 +218,7 @@ def test_an_unread_title_is_retried_before_it_is_dropped(monkeypatch):
 
 def test_a_statement_whose_sections_vanish_is_retried(monkeypatch):
     # The account headings are what the section split keys on, so losing
-    # them yields a recognised statement with nothing in it — and every
+    # them yields a recognized statement with nothing in it — and every
     # arithmetic gate then passes vacuously. That must read as a refusal,
     # not as a clean document, or the whole statement goes missing while
     # being counted as loaded.
@@ -316,7 +316,7 @@ def test_classify_each_form_by_its_title():
 
 def test_the_annual_form_is_told_from_a_monthly_one():
     # It names a loan too; only its own title separates them, so it is
-    # recognised first rather than parsed as an unreadable monthly one.
+    # recognized first rather than parsed as an unreadable monthly one.
     assert ps.classify_ocr_text(_ANNUAL_TEXT) == ps.FAMILY_ANNUAL_LOAN
 
 
@@ -493,7 +493,7 @@ def test_single_account_layout_survives_the_ocr_losses():
 
 
 # Two tokens of page-edge furniture ahead of a ledger line, as the
-# recogniser reads them onto a row near the page's edge.
+# recognizer reads them onto a row near the page's edge.
 _FURNITURE = "- 4 "
 _SAVINGS_INTEREST_ROW = "01-31 Interest Credited Deposit $20.00 $4,020.00"
 
@@ -623,7 +623,7 @@ def test_a_separator_slip_does_not_cost_the_period():
 
 
 def test_a_separator_slip_does_not_cost_the_mortgage_date():
-    # The loan statement dates its header with slashes, but the recogniser
+    # The loan statement dates its header with slashes, but the recognizer
     # is as free to lose one there as anywhere else — and this date is the
     # one every row on the statement is stamped at.
     for sep in ("/", "-", ".", ":"):

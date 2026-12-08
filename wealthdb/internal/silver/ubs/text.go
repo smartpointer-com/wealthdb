@@ -540,7 +540,7 @@ func isDepositProductBooking(bookingType string) bool {
 // It asks webKind with no direction set. A type bookingTypes gives a
 // kind or a trade resolves to it; anything else, with no direction to
 // fall back on, resolves to TxKindOther. A type added to the table is
-// recognised here for free.
+// recognized here for free.
 //
 // A type whose kind the direction decides (every payment order, `ORDER`
 // among them) has no kind in bookingTypes, so this returns false for it.

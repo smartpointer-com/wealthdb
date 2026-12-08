@@ -470,7 +470,7 @@ type IncomeRule struct {
 // CashflowConfig is the `cashflow` block of wealthdb.cfg: one block,
 // three fields, all optional.
 //
-// It is deliberately small. Cashflow adds no categorisation tier and
+// It is deliberately small. Cashflow adds no categorization tier and
 // buys nothing from a model, so there is no endpoint to point at and
 // no backlog to steer; the rules, pins and transfer overrides that
 // decide what a row IS are the two families', and a verdict written
@@ -494,7 +494,7 @@ type CashflowConfig struct {
 	// the engine default (canonical.WrapperBoundaries); an unknown
 	// wrapper or destination fails the load naming the entry.
 	//
-	// Per WRAPPER, not per account. An account a source mis-labelled
+	// Per WRAPPER, not per account. An account a source mis-labeled
 	// is fixed with the existing per-account `tax_wrapper` override, so
 	// that every consumer of the wrapper agrees about whose money it
 	// is. The two knobs also take effect on different triggers: this

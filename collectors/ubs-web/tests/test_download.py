@@ -123,7 +123,7 @@ class _FakeSyncPlaywright:
 
 
 def _mock_playwright_layer(monkeypatch):
-    """Neutralise the browser layer so main() exercises pure control
+    """Neutralize the browser layer so main() exercises pure control
     flow: no real Chromium, no network, no live UBS session."""
     fake_mod = types.ModuleType("playwright.sync_api")
     fake_mod.sync_playwright = lambda: _FakeSyncPlaywright()
@@ -157,7 +157,7 @@ def test_dry_run_download_persists_nothing_to_bronze(tmp_path, monkeypatch):
 
 def test_dry_run_with_debug_still_persists_nothing(tmp_path, monkeypatch):
     # --debug must not resurrect a bronze write under --dry-run: there is
-    # no run dir for captures to live in, and materialising one would
+    # no run dir for captures to live in, and materializing one would
     # write to bronze. The gate warns instead.
     _mock_playwright_layer(monkeypatch)
     dest = tmp_path / "bronze"
@@ -364,7 +364,7 @@ def test_the_rate_pass_runs_alone_under_only(tmp_path, monkeypatch):
 def test_a_failed_rate_pass_leaves_the_rest_of_the_dump(tmp_path,
                                                         monkeypatch):
     """The rate pass's own failure is caught inside the pass: the dump
-    still finalises, and run.json says what failed."""
+    still finalizes, and run.json says what failed."""
     monkeypatch.setattr(download, "_capture_cards", lambda *a, **k: None)
 
     def _boom(*_a, **_kw):
@@ -461,7 +461,7 @@ def test_a_frame_of_another_page_is_a_missed_entry():
 def test_an_unreachable_card_surface_leaves_the_rest_of_the_dump(tmp_path,
                                                                  monkeypatch):
     # No apikey observed is the realistic failure; the run still completes
-    # and still finalises as a complete dump.
+    # and still finalizes as a complete dump.
     manifest, _ = _card_run(tmp_path, monkeypatch, capture=lambda: None)
     assert manifest["status"] == "complete"
     assert "cards" not in manifest

@@ -360,6 +360,7 @@ func declaredValue(dim, key string) (string, error) {
 			return "", fmt.Errorf("%q is not a 3-letter ISO 4217 code", key)
 		}
 	case canonical.DimensionSector:
+		key = canonical.SectorSpelling(key)
 		if !canonical.Sector(key).Valid() {
 			return "", fmt.Errorf("%q is not one of %s", key, joinNames(canonical.Sectors()))
 		}

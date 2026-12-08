@@ -41,7 +41,7 @@ Allowed — only these surfaces may be navigated, clicked, or queried:
   basis / FMV / status / distributions), `getEquityDetails` (share-lot
   detail), `getBuyerDocuments` + `getK1EquivalentDocuments` +
   `getBuyerInfoForDocuments` + `getTaxCompletedDocumentsYearsEzConstant`
-  (document / tax centre).
+  (document / tax center).
 - The corresponding read-only pages: `/welcome/`, `/portfolio/`,
   `/portfolio/<dealId>/`, `/equity/<uuid>/`, `/documents/`.
 - Document-download endpoints (K-1-equivalent / statement PDFs + zip
@@ -129,7 +129,7 @@ company / SPV / fund name or id, share count, basis, FMV, or document into
 a tracked file (source, fixtures, comments, commit messages). Synthetic
 placeholders only — e.g. company "ACME-CO", `dealId 1234`,
 `equityBlockUuid "00000000-0000-0000-0000-000000000000"`, round example
-figures. Raw artefacts live only under `$XDG_DATA_HOME/wealthdb/equityzen/`,
+figures. Raw artifacts live only under `$XDG_DATA_HOME/wealthdb/equityzen/`,
 `~/.secrets/`, and the explore debug dir (`~/.cache/wealthdb/debug/equityzen/`),
 never in the repo. The explore harness redacts the username + password
 from `network.jsonl` and from the HAR, but response bodies there carry full

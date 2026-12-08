@@ -58,7 +58,7 @@ Allowed — only these surfaces may be navigated or clicked:
   rewards balance), the card transaction history with its date-range /
   filter / search controls, and the card's statement listing plus
   statement-PDF download. Reading a card reads a liability — nothing on
-  these surfaces may submit, schedule, enrol, or change anything; see the
+  these surfaces may submit, schedule, enroll, or change anything; see the
   card-management entry in the forbidden list.
 - The statements & documents area: listing statements and other
   documents, opening / downloading statement PDFs.
@@ -74,9 +74,9 @@ Forbidden — do not navigate to, click, or scrape:
   "Pay", "Transfer", "Send", "Deposit", "Schedule" control.
 - **Credit-card management — every card write surface.** Card
   *management* — lock/unlock, replacement, PIN, spending limits, travel
-  notices, digital-wallet enrolment — is forbidden, and with it every
+  notices, digital-wallet enrollment — is forbidden, and with it every
   other control that mutates card state at the provider: card payments
-  (one-off or scheduled) and autopay enrolment or changes, balance
+  (one-off or scheduled) and autopay enrollment or changes, balance
   transfers and cash advances, disputes and transaction challenges,
   rewards redemption, credit-limit requests, and card
   statement-delivery settings. Card *reads* are in scope (see the allow
@@ -151,7 +151,7 @@ rationale.
 The explore debug dir (`~/.cache/wealthdb/debug/chase/`) carries full
 response bodies and downloaded statements. The harness masks the
 credentials in what it writes, but an opt-in Playwright trace stays
-unredacted ([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze)),
+unredacted ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)),
 and everything else in there is real account data. Treat the dir as
 sensitive and never commit anything derived from it without stripping
 identifiers first.

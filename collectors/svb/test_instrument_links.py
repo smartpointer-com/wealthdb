@@ -146,7 +146,7 @@ def test_a_missing_month_leaves_the_window_without_an_opening():
     assert links.unlinked == {"b": (il.NO_BRACKET, "EXAMPLECOMPANYCLA")}
 
 
-def test_a_lost_holdings_table_leaves_both_neighbouring_windows_unproved():
+def test_a_lost_holdings_table_leaves_both_neighboring_windows_unproved():
     links = il.link([
         _jan(holdings=[("AAAA", EXAMPLE, 10)], moves=[("a", EXAMPLE, 10)]),
         _feb(holdings=None, moves=[("b", EXAMPLE, 5)]),
@@ -219,7 +219,7 @@ def test_a_reversal_leaves_the_proof_with_the_row_it_reverses():
 
 def test_a_later_reversal_carries_its_rows_key_into_a_window_without_it():
     # Sold in February and held by no statement after; the sale is
-    # cancelled and booked again in March, whose holdings never name it.
+    # canceled and booked again in March, whose holdings never name it.
     links = il.link([
         _jan(holdings=[("AAAA", EXAMPLE, 100)], moves=[("buy", EXAMPLE, 100)]),
         _feb(holdings=[], moves=[("sell", EXAMPLE, -100)]),

@@ -2,7 +2,7 @@
 # first run, for each platform and Python: every wheel pinned by
 # version and by SHA-256 (shared/wrappers/host-lib.sh). Written by
 # `make update-wheels` from requirements.txt; not edited by hand.
-# requirements.txt sha256:95866acde5b31297e776c9c7a707b76928a7848cdef8b481f4dfb16235942957
+# requirements.txt sha256:2e67fde842b44b929c39b8872c5ae964525b02220e6c6fa5dc4470ce06ad9010
 
 [macos-arm64-cp312] 8 MB
 anyio==4.16.0 --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026

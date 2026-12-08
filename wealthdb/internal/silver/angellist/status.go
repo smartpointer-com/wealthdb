@@ -11,7 +11,7 @@ import (
 
 // clock: a new download, any dump past the watermark, re-emits the full
 // event history (silver.FullSpan). A download can revise any position's
-// marks at any past event date (a K-1 finalises, a statement restates),
+// marks at any past event date (a K-1 finalizes, a statement restates),
 // and the adapter forward-fills complete per-event portfolios, so
 // re-emit-all is the natural unit. The snapshot range runs from the
 // earliest content date to the latest: the position event dates

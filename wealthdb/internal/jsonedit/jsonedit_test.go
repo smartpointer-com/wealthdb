@@ -103,7 +103,7 @@ func checkUntouched(t *testing.T, before, after []byte, w window) {
 }
 
 // itemWindow is what removing item i of the container n may change: the
-// item and the separator between it and a neighbour.
+// item and the separator between it and a neighbor.
 func itemWindow(n *node, i int) window {
 	var spans [][2]int
 	for _, m := range n.members {

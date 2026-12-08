@@ -127,7 +127,7 @@ func TestWriteTableColumnAlignment(t *testing.T) {
 func TestWriteTableMultibyteRunePadding(t *testing.T) {
 	// A cell with a multibyte rune ('®': one column, two UTF-8
 	// bytes) must pad to the same DISPLAY width as its ASCII
-	// neighbours — byte-based padding left such rows one column
+	// neighbors — byte-based padding left such rows one column
 	// short.
 	var buf bytes.Buffer
 	err := WriteTable(&buf, Table{

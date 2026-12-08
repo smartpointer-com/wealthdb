@@ -1,7 +1,7 @@
-# Python, test, editor and OS artefacts are ignored by the root
+# Python, test, editor and OS artifacts are ignored by the root
 # .gitignore. This file adds what this collector must never commit.
 
-# Playwright debugging artefacts — may contain logged-in screenshots
+# Playwright debugging artifacts — may contain logged-in screenshots
 # or session state. Never commit.
 trace*.zip
 screenshots/

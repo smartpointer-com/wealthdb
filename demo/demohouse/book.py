@@ -84,7 +84,7 @@ class Book:
 
     def __init__(self, market, instruments):
         self.market = market
-        self.instruments = instruments  # id -> catalogue entry (current version)
+        self.instruments = instruments  # id -> catalog entry (current version)
         self.accounts = {}
         self.sources = {}               # source id -> {"cadence", "states_basis", "accounts": [...]}
         # source id -> {table: rows}: positions, lots, cash, transactions, realized, capital
@@ -119,7 +119,7 @@ class Book:
         return self.accounts[aid]
 
     def note_instrument(self, source, instrument):
-        """Record every catalogue version of the instrument for the source."""
+        """Record every catalog version of the instrument for the source."""
         inst = self.instruments[instrument]
         for version in inst["versions"]:
             key = (instrument, version["valid_from"])

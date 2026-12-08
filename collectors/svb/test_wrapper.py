@@ -1,4 +1,4 @@
-"""Behaviour tests for the `svb` host wrapper's command dispatch.
+"""Behavior tests for the `svb` host wrapper's command dispatch.
 
 svb is a load-only collector: `login`, `download`, and `prune` are documented
 no-ops (see DESIGN.md "Bronze layout and `prune`"). These tests lock in that the

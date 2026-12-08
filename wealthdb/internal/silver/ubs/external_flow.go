@@ -13,7 +13,7 @@ import (
 // transaction payload's counter_account normalizes to. account_external_id IS the
 // IBAN (schema: "IBAN no-spaces upper"), so this is a name-free, PII-free key:
 // membership decides internal-vs-external without any holder name. Used by the
-// PDF-backfill cash-flow classifier to recognise inter-own-account moves as a
+// PDF-backfill cash-flow classifier to recognize inter-own-account moves as a
 // SUPPLEMENT to its internal-transfer rule (pdfInternalTransfer): it can demote
 // a KNOWN own counter to internal, but it cannot promote — that rule is checked
 // first and is authoritative, so an own mandate/portfolio destination absent
@@ -90,7 +90,7 @@ func pdfCashIsExternal(p webTxPayload, own map[string]bool, outbound, railEra bo
 	if ctr != "" && own[ctr] {
 		return false // inter-own-account move: a KNOWN own counter demotes regardless of booking shape
 	}
-	// Mortgage amortisation + structured-product maturity/closing net inside the
+	// Mortgage amortization + structured-product maturity/closing net inside the
 	// relationship (payoff of an own liability / roll of an own product), not owner
 	// capital crossing the boundary.
 	bt := strings.ToUpper(strings.TrimSpace(p.BookingType))

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of the local Camoufox browser archive:
+# Behavior test of the local Camoufox browser archive:
 #   - camoufox-archive.py's checksum covers each entry's path, mode and
 #     content and each link's target, and not the order tar wrote them in,
 #     how gzip packed them or a ./ before each name;

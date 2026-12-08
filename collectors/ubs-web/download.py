@@ -16,9 +16,9 @@ Reuses the Playwright session minted by login.py to export:
     account API responses, and the legacy account pages the browser
     renders for the accounts they miss
 
-Files land in <bronze-dir>/<UTC-timestamp>/<artefact>. Read-only — see
+Files land in <bronze-dir>/<UTC-timestamp>/<artifact>. Read-only — see
 AGENTS.md §1. Per AGENTS.md §2, non-dry-run invocations must be
-explicitly authorised.
+explicitly authorized.
 """
 
 from __future__ import annotations
@@ -1159,7 +1159,7 @@ def write_run_json(run: bronze.Run, since: date, until: date,
     atomic write overwrites the "in-progress" marker dropped at run-dir
     creation. A walk that ran one pass covers one surface, and saying
     "complete" of it would tell every reader the others were looked at
-    and found empty, so it finalises as "partial"; `load` reads it and
+    and found empty, so it finalizes as "partial"; `load` reads it and
     `prune` keeps it (load.PARTIAL_STATUS)."""
     accounts = results.get("transactions", [])
     documents = results.get("documents", [])
@@ -1821,7 +1821,7 @@ def main(argv: list[str]) -> int:
 
     # Captures live inside the run dir, so a --dry-run (run_dir is None,
     # by design — see _open_run) has nowhere to put them and the
-    # gate degrades to a warning rather than materialising a dir the walk
+    # gate degrades to a warning rather than materializing a dir the walk
     # promised not to write.
     debug_dir = run_dir if args.debug else None
     if args.debug and run_dir is None:

@@ -18,7 +18,7 @@ import (
 // Every value is synthetic.
 func TestCollectMerchantCandidatesDropsTheMemo(t *testing.T) {
 	t.Parallel()
-	const narrative = "Blue Harbour Cafe; Harbour Road 3"
+	const narrative = "Blue Harbor Cafe; Harbor Road 3"
 	db, ctx := openCategorizeGold(t)
 	if _, err := db.ExecContext(ctx, `
         INSERT INTO transactions (silver_source_id, transaction_external_id, occurred_at,
@@ -33,7 +33,7 @@ func TestCollectMerchantCandidatesDropsTheMemo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("collectMerchantCandidates: %v", err)
 	}
-	if len(cands) != 1 || cands[0].Signature != "BLUE HARBOUR CAFE HARBOUR ROAD 3" {
+	if len(cands) != 1 || cands[0].Signature != "BLUE HARBOR CAFE HARBOR ROAD 3" {
 		t.Fatalf("candidates = %v, want the narrative's signature alone", signaturesOf(cands))
 	}
 	if len(cands[0].Samples) != 1 || cands[0].Samples[0].Descriptor != narrative {

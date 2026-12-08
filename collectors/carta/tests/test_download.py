@@ -14,7 +14,7 @@ carta mode mapping:
     fund cash flows) and tax docs (K-1, 1042-S) — → ALWAYS fetched and
     content-compared (unchanged one hardlinked, a restated/corrected one KEPT —
     the re-issue case link-mode would miss);
-  * an unrecognised type → always fetched (fail-safe);
+  * an unrecognized type → always fetched (fail-safe);
   * a row with no document_url / id → NO_BLOB (null-blob-by-design, not an
     error); a real fetch failure → an error;
   * the within-run guard collapses a paginated duplicate to a single fetch;
@@ -52,7 +52,7 @@ BODY2 = b"%PDF-1.4 corrected synthetic body " + b"y" * 200
 OLD = "20260101T010000Z"
 CUR = "20260201T010000Z"
 
-# A document_url shaped like Carta's (relative → normalised to APP by
+# A document_url shaped like Carta's (relative → normalized to APP by
 # _process_document) and its signed-CDN envelope target.
 DOC_URL = "/api/investors/funds/1/lp_documents/synthetic/download/"
 SIGNED_URL = "https://documents.carta.com/synthetic/blob.pdf"
@@ -533,7 +533,7 @@ class _FakeContext:
 
 
 # firm_id resolves from navigation-config; the portfolio holds no entities,
-# so the walk finalises immediately after the landing.
+# so the walk finalizes immediately after the landing.
 _ROUTES = {"navigation-config": {"organizationPk": 9},
            "list_individual_portfolio_investments": []}
 
@@ -647,7 +647,7 @@ def test_captable_accessible_no_access_skips():
 
 def test_captable_accessible_fetches_otherwise():
     # Any other level, a missing key, an unreadable dashboard, or schema
-    # drift keeps the fetch-and-see behaviour.
+    # drift keeps the fetch-and-see behavior.
     assert download._captable_accessible(
         {"captable_access_level": "summary cap table"}) is True
     assert download._captable_accessible({}) is True

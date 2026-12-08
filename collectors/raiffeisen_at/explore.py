@@ -4,7 +4,7 @@
 Launches Camoufox in the container's Xvfb display on Mein ELBA (the
 Austrian Raiffeisen retail e-banking portal) and records the session
 driven over VNC — the HAR, the network and click logs, downloads, and a
-DOM snapshot of every distinct screen (the artefacts are described in
+DOM snapshot of every distinct screen (the artifacts are described in
 collectorkit.explore) — so login.py and download.py can be written from
 real traces. A login form or 2FA challenge in a cross-origin iframe never
 reaches the top-document click listener — and a server-rendered data path
@@ -28,7 +28,7 @@ surfaces (checking + savings) only.
 
 Recording stops when the last browser window is closed (Camoufox's
 persistent context fires `close`) or after `--max-duration` (default 1h) as
-a safety net. Artefacts land under `/debug/<UTC-ts>/` so the bronze + silver
+a safety net. Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver
 tree under `/data` stays clean.
 """
 from __future__ import annotations
@@ -59,7 +59,7 @@ HOST_RE = re.compile(r"(^|\.)raiffeisen\.at$", re.I)
 # login form whose shape is not pinned: they anchor on standard HTML
 # conventions plus German attribute hooks (`verfueger` / `benutzer`
 # id/name substrings lead, the generic/email conventions trail as
-# defence). login.py drives the mapped form with its own selectors
+# defense). login.py drives the mapped form with its own selectors
 # (elba_client). Display-text selectors are avoided throughout (German
 # UI; ids/roles only).
 USER_SELECTOR = (

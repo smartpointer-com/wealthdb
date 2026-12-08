@@ -139,7 +139,7 @@ func (w *setup) sourcesSummary() string {
 
 // editSources is the Banks and brokers section. The configured
 // sources, with their state, and the collected data no entry names take
-// letters; the catalogue takes numbers, fixed for the run, and leaves
+// letters; the catalog takes numbers, fixed for the run, and leaves
 // out a collector the config names already (all but a per-item one,
 // which takes an entry per login). Enter leaves; in the wizard, not
 // before a source is listed. The line that says an exchange-rate source
@@ -149,7 +149,7 @@ func (w *setup) sourcesSummary() string {
 // (offerFound), and to remove the practice bank once a real bank has
 // loaded (offerDropPractice).
 func (w *setup) editSources() error {
-	cat := silver.Catalogue()
+	cat := silver.Catalog()
 	hinted := w.fxNeeded()
 	added, err := w.offerFound()
 	if err != nil {
@@ -163,7 +163,7 @@ func (w *setup) editSources() error {
 			return err
 		}
 	}
-	// The catalogue is listed on the way in and when asked for (?). It
+	// The catalog is listed on the way in and when asked for (?). It
 	// is not listed again after a pick, so the command the pick names
 	// stays on the screen above the prompt.
 	list := true
@@ -216,10 +216,10 @@ func (w *setup) editSources() error {
 			}
 			// What a collector covers wraps within an 80-column window,
 			// under its own column.
-			covers := wrap(c.Covers, 80-catalogueIndent)
+			covers := wrap(c.Covers, 80-catalogIndent)
 			fmt.Fprintf(w.out, "  %s  %-34s %s\n", w.out.Key(fmt.Sprintf("%3d", i+1)), c.Display, w.out.Help(covers[0]))
 			for _, more := range covers[1:] {
-				fmt.Fprintf(w.out, "%*s%s\n", catalogueIndent, "", w.out.Help(more))
+				fmt.Fprintf(w.out, "%*s%s\n", catalogIndent, "", w.out.Help(more))
 			}
 		}
 		// One clause per way to answer, joined into one question.
@@ -325,9 +325,9 @@ func joinClauses(clauses []string) string {
 	return b.String()
 }
 
-// catalogueIndent is the column where a catalogue line's description
+// catalogIndent is the column where a catalog line's description
 // starts: two spaces, the number, two spaces, the name and a space.
-const catalogueIndent = 2 + 3 + 2 + 34 + 1
+const catalogIndent = 2 + 3 + 2 + 34 + 1
 
 // offerFound offers, on the way into the section, to add all at once
 // the collected data that no entry names: a bank linked and downloaded
@@ -403,7 +403,7 @@ func (w *setup) offerDropPractice() error {
 	return w.remove(*practice, loaded)
 }
 
-// labels are the letters a line of a list is labelled with. q is not
+// labels are the letters a line of a list is labeled with. q is not
 // one: it is the answer that stops, at every prompt.
 const labels = "abcdefghijklmnoprstuvwxyz"
 

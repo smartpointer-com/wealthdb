@@ -53,7 +53,7 @@ that fits a remote source that emits successive dumps does not apply to a
 hand-edited spreadsheet.
 
 The fleet-wide **`prune`** verb follows from this shape. There are no run
-dirs and no debug artefacts, so there is nothing to reclaim. The shared
+dirs and no debug artifacts, so there is nothing to reclaim. The shared
 prune engine
 ([`collectorkit.prune`](../../shared/collectorkit/collectorkit/prune.py))
 walks only timestamped run dirs, so it would always be empty-handed here.
@@ -96,7 +96,7 @@ one default account.
 **positions.csv** holds one row per held asset.
 
 - A position naming an account that `accounts.csv` does not declare is a
-  load error, not a silently synthesised sleeve.
+  load error, not a silently synthesized sleeve.
 - `kind` is the coarse classification. Its vocabulary lives in
   `load.py`'s `POSITION_KINDS`, not in a DB constraint, so a new kind
   needs no migration.
@@ -129,7 +129,7 @@ accounts, already captured by the bank collectors: a purchase, a capital
 call, a fee, a distribution, the proceeds landing. A file here would only
 duplicate them.
 
-**Conversion (convertible_note → equity)** is modelled **purely
+**Conversion (convertible_note → equity)** is modeled **purely
 position-side**, with no exit and no transaction:
 
 - the note gets `closed_at` = the conversion date;

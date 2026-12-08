@@ -31,7 +31,7 @@ cointracking.info, and records the live session. It is built on
 `collectorkit.explore`. The main channels:
 
 1. **HAR** — full network capture via Playwright's `record_har_path`.
-   The primary artefact for finding internal REST endpoints. Every
+   The primary artifact for finding internal REST endpoints. Every
    fetch, XHR and form submit appears with headers and bodies.
    Playwright writes it whole, so the harness rewrites it once the close
    has flushed it, with credentials, cookies and query-string tokens
@@ -56,7 +56,7 @@ Recording stops when the last browser window closes (Camoufox's
 persistent context fires `close`) or on Ctrl-C. `--max-duration`
 (default 1 hour) stops a forgotten session.
 
-Artefacts land under `/debug/<UTC-ts>/`, mounted from the host debug dir
+Artifacts land under `/debug/<UTC-ts>/`, mounted from the host debug dir
 (`${XDG_CACHE_HOME:-~/.cache}/wealthdb/debug/cointracking`). They never
 land under `/data`, so the bronze tree holds only `load` inputs. `prune`
 reclaims the debug dir.
@@ -188,7 +188,7 @@ predicate. After a sweep, a `load --force` rebuild must produce
 identical silver.
 
 **`run.json` status.** The fleet lifecycle is in
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 Here the walk writes the `in-progress` marker right after creating the
 run dir, and the full manifest with `"status": "complete"` after the
 last portfolio. A crash before the `mkdir` leaves no `run.json`. A
@@ -334,7 +334,7 @@ transaction id hashes the export's text and does not move.
 
 `prune.py` is a thin wrapper over the shared `collectorkit.prune`
 engine. The engine's safety envelope is described in
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 cointracking's configuration:
 
 - **Completeness:** `prune.lenient_classification`. A readable
@@ -423,7 +423,7 @@ every exchange, needs only a client module with the same
 `prices.py` the engine. `fetch_prices.py` is the standalone CLI, and
 `load.py` runs the same engine after ingest:
 
-| Trigger | Mode | Behaviour |
+| Trigger | Mode | Behavior |
 |---|---|---|
 | `load` (default) | missing | Fill (held, unpriced) gaps, and always re-fetch the latest priced day per coin |
 | `fetch-prices --missing` | missing | Same as above; for use after `load --no-fetch-prices` |

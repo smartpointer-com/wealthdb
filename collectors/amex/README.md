@@ -157,9 +157,9 @@ When a passcode does fire, `download` asks for it **in the terminal** and
 registers the device while there, so later runs skip it. The wrapper
 forwards stdin only when stdin and stdout are both TTYs. With no terminal,
 a challenge fails loudly instead of blocking, so an unattended run fails
-cleanly. `--cli-mfa` and `--no-cli-mfa` force either behaviour.
+cleanly. `--cli-mfa` and `--no-cli-mfa` force either behavior.
 
-A **captcha** cannot be answered from a terminal. `download` recognises one
+A **captcha** cannot be answered from a terminal. `download` recognizes one
 and stops at once, naming `vnc-login`. Captcha reputation builds per
 account and decays with idle time. The remedy is to wait, not to retry, so
 real runs should never follow each other quickly.
@@ -208,7 +208,7 @@ land in `~/.cache/wealthdb/debug/amex/screenshots/`. Each `explore` run
 writes to `~/.cache/wealthdb/debug/amex/<UTC-ts>/`. On `login --check`,
 `--debug` only raises the log level. Both trees hold real account data,
 so treat them as sensitive. Captures are redacted as described in
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 An `explore --trace` bundle is never redacted and holds the credential, so
 delete it once read.
 

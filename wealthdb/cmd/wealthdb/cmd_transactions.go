@@ -179,7 +179,7 @@ func buildTransactionColumnRegistry(outCcy string, kindOf func(string) string,
 		privateCol("payer", PrivacyFreeText, func(r gold.TransactionRow) string { return strOrEmpty(r.PayerName) }),
 		textCol("income_primary", func(r gold.TransactionRow) *string { return r.IncomePrimary }),
 		textCol("income_detailed", func(r gold.TransactionRow) *string { return r.IncomeDetailed }),
-		// The cheque number of an outgoing paper cheque, for matching a
+		// The check number of an outgoing paper check, for matching a
 		// row against the holder's own paper records. It names no third
 		// party, so it is not free text — but it is an identifier tied
 		// to the holder's own account, which is what PrivacyAccountID

@@ -164,7 +164,7 @@ def load_securities_valued(conn, entity_id, edir: Path, *,
     """Side-loaded valuation override: each share certificate is held from its
     issue date and re-valued at every FMV step in the timeline
     (quantity x FMV-as-of), so the share count *and* the per-share price both
-    move correctly over time. Options / other lines carry value 0. A cancelled
+    move correctly over time. Options / other lines carry value 0. A canceled
     entity exits every line at cancel_ts (dropped from gold positions).
     `exercises` as for _insert_security. Returns the number of delta rows
     written."""

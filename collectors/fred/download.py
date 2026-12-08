@@ -149,7 +149,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--env-file", type=Path, default=None,
         help="Credentials env file, sourced as bash before the API key is "
-             "resolved (also honours the FRED_ENV_FILE env var). The wrapper "
+             "resolved (also honors the FRED_ENV_FILE env var). The wrapper "
              "already sources <secrets-dir>/fred.env, so this is for running "
              "download.py directly.",
     )
@@ -171,7 +171,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     p.add_argument(
         "--debug", action="store_true",
-        help="Capture debug artefacts into the bronze run dir (default "
+        help="Capture debug artifacts into the bronze run dir (default "
              "off): an HTTP trace at <run>/screenshots/http-trace.jsonl, "
              "one line per FRED request with its status, timing, size and "
              "rate-limit headers — the shape of the exchange, which the "

@@ -124,7 +124,7 @@ Forbidden — do not navigate to, click, or scrape:
   and any George app approval other than the sign-in's own.
 - **Card lifecycle and card settings** — limits, blocks / unblocks,
   geo-blocking, PIN, activation, replacement, online-payment (3-D Secure)
-  settings, digital-wallet enrolment, instalment or "pay later" options
+  settings, digital-wallet enrollment, installment or "pay later" options
   on a card charge. Reading a card's data is allowed; changing anything
   about the card is not.
 - **Savings and securities** — any savings account (Sparen,
@@ -200,7 +200,7 @@ DESIGN.md is expected.
 The explore debug dir (`~/.cache/wealthdb/debug/erstebank_at/`) carries
 full response bodies and downloaded documents. The harness masks the user
 name and session tokens
-([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze)),
+([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)),
 but everything else there is real account data. Treat the dir as
 sensitive. Never commit anything derived from it without stripping
 identifiers first.

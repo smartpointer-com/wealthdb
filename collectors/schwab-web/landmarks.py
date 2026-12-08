@@ -1,7 +1,7 @@
 """
 URL and DOM landmarks for Schwab client-web Playwright flows.
 
-Centralising these means selector / URL drift can be fixed in one
+Centralizing these means selector / URL drift can be fixed in one
 place. Each constant carries a comment describing the surface it
 identifies; bump them in lockstep when Schwab restyles.
 
@@ -314,7 +314,7 @@ def looks_locked(page_text: str) -> bool:
 # ============================================================
 
 # Schwab's Statements filter tops out at Last10Years. A window reaching
-# further back cannot be honoured, so the walk covers less than was asked
+# further back cannot be honored, so the walk covers less than was asked
 # for — worth one warning rather than a silent shortfall.
 LAST_10_YEARS_DAYS = 3650
 

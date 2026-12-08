@@ -41,7 +41,7 @@ class LedgerNotes:
     transfer_overrides: list = dataclasses.field(default_factory=list)
     # Declarations-ledger records of the terms and ratings of what the
     # household holds, which no source states: the spec's and the
-    # catalogue's, written as the household takes each holding on.
+    # catalog's, written as the household takes each holding on.
     declarations: list = dataclasses.field(default_factory=list)
 
 
@@ -500,7 +500,7 @@ class Simulation:
 
     def _declare(self, source, iid):
         """The records of a bond the household takes on that its name and
-        its source leave unstated, from the catalogue: a discount note pays
+        its source leave unstated, from the catalog: a discount note pays
         no coupon and counts ACT/360; a floating note's coupon floats, at
         its payments a year; a callable bond's call date; a rating."""
         inst = self.inputs.instruments[iid]
@@ -562,7 +562,7 @@ class Simulation:
     def _spend(self, aid, day, m, amount, *, ccy=None, store_rng=None):
         """One purchase from merchant m: a `purchase` on a card, a
         `withdrawal` on a bank account. The provider files it under the
-        merchant's category unless the catalogue says it files nothing."""
+        merchant's category unless the catalog says it files nothing."""
         kind = "purchase" if self.book.account(aid).kind == "card" else "withdrawal"
         desc = m["descriptor"]
         if "{n}" in desc:

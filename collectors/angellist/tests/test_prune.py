@@ -34,7 +34,7 @@ VIEWER_BLOB = json.dumps({"currentUser": {"slug": "synthetic-user"}})
 
 def make_dump(root: Path, slug: str, status: str | None = "complete",
               run_json: bool = True, screenshots: bool = True) -> Path:
-    """Build a bronze run dir with angellist's artefacts. ``status=None``
+    """Build a bronze run dir with angellist's artifacts. ``status=None``
     with ``run_json=True`` writes a statusless manifest. ``screenshots``
     adds the `--debug` capture dir."""
     d = root / slug

@@ -28,8 +28,8 @@ INSERT INTO schema_meta VALUES (1, 0);
 # moves no level.
 ADVISING = rebuild.REBUILD_LEVEL_DDL + ";\nINSERT INTO schema_meta VALUES (2, 0);\n"
 
-ADVICE = ((1, "the colour of old items"), (2, "the size of old items"))
-LINE_1 = ("this silver was built before it held the colour of old items; "
+ADVICE = ((1, "the color of old items"), (2, "the size of old items"))
+LINE_1 = ("this silver was built before it held the color of old items; "
           "`toy load --force` rebuilds it from bronze and fills it")
 LINE_2 = ("this silver was built before it held the size of old items; "
           "`toy load --force` rebuilds it from bronze and fills it")

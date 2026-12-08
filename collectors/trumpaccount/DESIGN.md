@@ -4,7 +4,7 @@ Design notes for the Trump account collector:
 
 - scope (§1);
 - the discovery harness (§2) and what it walks (§3);
-- the source's behaviour (§A–§H), from the captures;
+- the source's behavior (§A–§H), from the captures;
 - the silver and the gold mapping (§4).
 
 [README.md](README.md) covers usage. [AGENTS.md](AGENTS.md) holds the
@@ -43,7 +43,7 @@ allow and forbid surface.
 recording is `collectorkit.explore`'s. One run records, under
 `/debug/<UTC-ts>/` (host: `~/.cache/wealthdb/debug/trumpaccount/`):
 
-| Artefact | Purpose |
+| Artifact | Purpose |
 | --- | --- |
 | `network.har` | Every request and response, rewritten through the redactor once the context closes. A run stopped with Ctrl-C writes it; a closed browser window does not. |
 | `network.jsonl` | The crash-safe, line-flushed twin of the HAR, with text bodies inline. |
@@ -57,7 +57,7 @@ The harness:
 - pre-fills the sign-in form only in trumpaccount.com frames, and only
   when the email and the password fields sit in one frame;
 - takes DOM snapshots of trumpaccount.com frames only, so an identity
-  check framed from withpersona.com is never serialised;
+  check framed from withpersona.com is never serialized;
 - masks the credentials, the session cookies, the bearer headers, the
   tokens a sign-in answers with, and the keys of a presigned download
   link in every capture.
@@ -72,9 +72,9 @@ with an order's detail, and a trade confirmation. §A–§F record what the
 captures show, and §G what the downloads measure.
 
 The surfaces still open are the statement listing, the activity report
-and the tax centre (§E).
+and the tax center (§E).
 
-## Source behaviour (§A–§H)
+## Source behavior (§A–§H)
 
 The evidence comes from VNC-driven `explore` captures (§3) and from the
 downloads (§G). Endpoints below are masked (`<account_number>`,
@@ -197,7 +197,7 @@ Open:
   served. A feed that names another page is not written, and the run is
   short.
 - **Dividends.** `GET api.robinhood.com/dividends/?account_numbers=…`
-  lists them. The help centre states that they are reinvested.
+  lists them. The help center states that they are reinvested.
 
 Open:
 
@@ -237,7 +237,7 @@ Open:
 
 - the statement listing's call, and its reach;
 - the activity report's request, format and columns;
-- the tax centre.
+- the tax center.
 
 ### §F — Holdings and the account's value
 
@@ -346,7 +346,7 @@ The verb split follows from §G. The profile rarely keeps a session, so
 
 Still open:
 
-- **Access from abroad.** The help centre states that long stays outside
+- **Access from abroad.** The help center states that long stays outside
   the US get additional reviews, and that sign-ins from some countries
   are blocked. Whether a sign-in from outside the US raises an extra
   check is open.

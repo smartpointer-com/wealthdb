@@ -74,7 +74,7 @@ func TestStatFailureIsAnError(t *testing.T) {
 	}
 }
 
-func TestExistingWriteableDB(t *testing.T) {
+func TestExistingWritableDB(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "exists.db")
 	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
@@ -84,8 +84,8 @@ func TestExistingWriteableDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Detect: %v", err)
 	}
-	if d.Mode != ModeReadWrite || d.Reason != ReasonDBWriteable {
-		t.Errorf("got %+v, want ModeReadWrite/ReasonDBWriteable", d)
+	if d.Mode != ModeReadWrite || d.Reason != ReasonDBWritable {
+		t.Errorf("got %+v, want ModeReadWrite/ReasonDBWritable", d)
 	}
 }
 
@@ -107,8 +107,8 @@ func TestReadOnlyFile(t *testing.T) {
 	if d.Mode != ModeReadOnly {
 		t.Errorf("mode = %v, want ModeReadOnly", d.Mode)
 	}
-	if d.Reason != ReasonFileNotWriteable {
-		t.Errorf("reason = %v, want ReasonFileNotWriteable", d.Reason)
+	if d.Reason != ReasonFileNotWritable {
+		t.Errorf("reason = %v, want ReasonFileNotWritable", d.Reason)
 	}
 }
 
@@ -139,7 +139,7 @@ func TestReadOnlyDir(t *testing.T) {
 	if d.Mode != ModeReadOnly {
 		t.Errorf("mode = %v, want ModeReadOnly", d.Mode)
 	}
-	if d.Reason != ReasonDirNotWriteable {
-		t.Errorf("reason = %v, want ReasonDirNotWriteable", d.Reason)
+	if d.Reason != ReasonDirNotWritable {
+		t.Errorf("reason = %v, want ReasonDirNotWritable", d.Reason)
 	}
 }

@@ -37,7 +37,7 @@ ISIN_RE = re.compile(r"\b([A-Z]{2}[A-Z0-9]{9}\d)\b")
 
 # Swiss number format: optional minus, digits with thousands separator,
 # decimal point + 1+ decimals. The thousands separator in the PDF is the
-# typographic right-single-quote U+2019 ('); the loader-side normalisation
+# typographic right-single-quote U+2019 ('); the loader-side normalization
 # also accepts the ASCII apostrophe (') so synthetic test fixtures don't
 # have to embed the Unicode character.
 SWISS_THSEP = r"[’']"

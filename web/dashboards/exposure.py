@@ -6,7 +6,7 @@ from sqlkit import (BENCHMARK_COLOR, BENCHMARK_SERIES, BENCHMARK_TAG, _beside, _
                     _table_columns, tooltip_viz, twin_name, _window_end)
 
 
-# The colour Metabase gives each share column on its own, kept for the
+# The color Metabase gives each share column on its own, kept for the
 # portfolio's series on a card that breaks out by series.
 EXPOSURE_BAR_COLORS = {"share_pct": "#7172AD", "class_share_pct": "#A989C5"}
 
@@ -22,7 +22,7 @@ def exposure_cards(f):
     card reads. Sizes and cycles plot a share of the public equity
     instead, and the debt cards one of the debt, or of the debt and
     cash. A breakdown reads the latest day in the window and plots each
-    share: a bar carries its figure, a map colours each country by its
+    share: a bar carries its figure, a map colors each country by its
     share. Its base card keeps the value as a column and shows it in the
     tooltip; its privacy card has the share alone, a share being
     scale-free. A chart over time shows each month end's shares on both,

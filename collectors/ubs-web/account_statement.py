@@ -222,7 +222,7 @@ def _stmt_amount(tokens: list[str]) -> float | None:
 
 
 def _stmt_find_header(rows: list[Row]) -> dict | None:
-    """Return the ledger header's per-column anchor x-centres.
+    """Return the ledger header's per-column anchor x-centers.
 
     The REAL ledger header carries the full label set; a decoy
     summary box ("Your account at a glance  Debits Credits Balance")
@@ -232,16 +232,16 @@ def _stmt_find_header(rows: list[Row]) -> dict | None:
         if all(t in texts for t in
                ("Date", "Information", "Value", "Debits", "Credits",
                 "Balance")):
-            def centre(label: str, words=r.words) -> float | None:
+            def center(label: str, words=r.words) -> float | None:
                 for w in words:
                     if w.text == label:
                         return (w.x0 + w.x1) / 2
                 return None
             return {
-                "Debits": centre("Debits"),
-                "Credits": centre("Credits"),
-                "ValueDate": centre("Value"),
-                "Balance": centre("Balance"),
+                "Debits": center("Debits"),
+                "Credits": center("Credits"),
+                "ValueDate": center("Value"),
+                "Balance": center("Balance"),
                 "top": r.top,
             }
     return None
@@ -264,7 +264,7 @@ def _stmt_assign_numeric(word: Word, anchors: dict) -> str | None:
 def _stmt_counter_account(cont_lines: list[str]) -> str | None:
     """Pull a counter-account reference (CH-IBAN or HYPOTHEK stamp)
     from a movement's continuation lines, for the gold engine's
-    internal-transfer / mortgage netting. Whitespace-normalised."""
+    internal-transfer / mortgage netting. Whitespace-normalized."""
     for c in cont_lines:
         if iban := iban_in(c):
             return iban

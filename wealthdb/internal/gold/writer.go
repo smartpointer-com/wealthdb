@@ -35,7 +35,7 @@ type Writer struct {
 }
 
 // InsertChunkRows is the row count per multi-row VALUES statement.
-// Large enough that per-statement setup is amortised into noise,
+// Large enough that per-statement setup is amortized into noise,
 // small enough that the bind-parameter count (rows × columns) stays
 // modest. Exported with InsertChunked so a caller's test can seed a
 // batch that straddles a chunk boundary, which is where a bind list

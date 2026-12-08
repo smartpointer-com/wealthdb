@@ -65,7 +65,7 @@ def parse_statement_account_number(path) -> str | None:
 
 
 def parse_distribution_pdf(path) -> list[dict]:
-    """Open a 3rd-Party-Distribution PDF and return normalised silver
+    """Open a 3rd-Party-Distribution PDF and return normalized silver
     rows. Thin wrapper over `letters.parse` so the row logic is
     unit-testable without a real PDF."""
     name = str(path).rsplit("/", 1)[-1]

@@ -24,11 +24,11 @@ import (
 // ids. A narrative that states no IBAN returns empty, which is the common
 // case — most rows pay a third party whose account gold does not hold.
 // Case-insensitive because normalizeIBAN raises the case anyway, and a
-// matcher stricter than the normaliser it feeds would drop a row for a
+// matcher stricter than the normalizer it feeds would drop a row for a
 // difference that makes no difference.
 var counterAccountInNarrative = regexp.MustCompile(`(?i)IBAN:\s*([A-Z]{2}[0-9]{2}[0-9A-Z ]{10,32}?)\s*(?:;|$)`)
 
-// counterAccountFromNarrative returns the normalised counter IBAN a row's
+// counterAccountFromNarrative returns the normalized counter IBAN a row's
 // narrative names, or "" where it names none.
 func counterAccountFromNarrative(p webTxPayload) string {
 	for _, s := range []string{p.Description3, p.Description1} {
@@ -104,7 +104,7 @@ func withCounterLeg(payload json.RawMessage, currency, amount string) json.RawMe
 //
 // The export era states it in `Description2` and nowhere else. The statement
 // era composed the same stamp into the description itself, which is why a
-// mortgage payment from the statement era is recognised by the narrative rule
+// mortgage payment from the statement era is recognized by the narrative rule
 // and one from the export era is not: the bank stopped printing the word where
 // the composed description could reach it, and nothing else on the row said so.
 var mortgageStampInNarrative = regexp.MustCompile(`(?i)\bHYPOTHEK\s+([0-9]+\s*\.\s*[A-Z0-9]+\s+[0-9]{4})\b`)

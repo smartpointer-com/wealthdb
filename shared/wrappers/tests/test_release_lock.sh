@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of shared/release/lock.py, against a fake registry on
+# Behavior test of shared/release/lock.py, against a fake registry on
 # this computer: it serves an index per repository and tag, asks for a
 # token the way GHCR does, and answers 404 for anything else.
 #   - the lock pins each collector's image by the digest of its index's

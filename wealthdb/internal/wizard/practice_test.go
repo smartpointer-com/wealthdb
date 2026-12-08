@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// The catalogue ends with the practice bank, alone under the Testing
+// The catalog ends with the practice bank, alone under the Testing
 // heading. A pick writes its entry and names its sign-in.
 func TestPracticeBankIsListedUnderTesting(t *testing.T) {
 	h := newHarness(t)

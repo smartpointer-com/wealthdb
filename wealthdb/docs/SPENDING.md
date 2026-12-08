@@ -1,7 +1,7 @@
 # Spending
 
 How gold turns transactions on the tracked accounts into
-categorised spend: the vocabulary, the tiers that assign from it, the
+categorized spend: the vocabulary, the tiers that assign from it, the
 order they win in, and the two gates that decide what a third-party
 model is ever shown.
 
@@ -52,7 +52,7 @@ than the one it reads, so no Go-side predicate restates any of it:
 | `spend_enrichment_population(f, t)` | what the enrichment pass may write a verdict for |
 | `spend_matcher_pool(f, t)` | what the internal-transfer matcher sees — deliberately BROADER on two axes: the transfer-eligible KINDS, which include the income side the spending base excludes, on EVERY account rather than the scoped ones. ONE pool for both families: income reads its verdicts and pairs nothing ([INCOME.md](INCOME.md) §1). The legs the pass builds from it also carry the reference their source stamped, which is not a column of the macro but a second read over `transactions` (§3, *The reference road*) |
 | `spending_lines_own(f, t)` | the population with its category resolved, less own-account moves, capital deployed, debt repayments and crossings to untracked plans (§2) |
-| `spending_lines_base(f, t)` | what a report charts: `spending_lines_own` plus each linked repayment, as a refund in its outflow's category (§3, *Reimbursements*). A bill on a card not itemised (`card_spend`) and a cash gift (`gift`) stay in |
+| `spending_lines_base(f, t)` | what a report charts: `spending_lines_own` plus each linked repayment, as a refund in its outflow's category (§3, *Reimbursements*). A bill on a card not itemized (`card_spend`) and a cash gift (`gift`) stay in |
 
 The layering is not decoration. The enrichment pass is the thing that
 *decides* which rows are own-account moves, so it cannot read a
@@ -104,7 +104,7 @@ exactly, with only trailing whitespace trimmed, so a refreshed CSV
 diffs cleanly against the table.
 
 It is vendored rather than fetched, so a taxonomy revision arrives as
-a reviewable diff instead of silently re-labelling history. Gold's
+a reviewable diff instead of silently re-labeling history. Gold's
 `spend_categories` dimension holds this table. The derived set stamps
 it whole: each value with its label, its catch-all flag and its roles
 (`canonical.CategoryRoles`: which base it leaves and where the cash
@@ -126,12 +126,12 @@ It leaves out the other five, each for its own reason:
   it reached. The matcher pairs an own-account move, and the crossing
   deltas below name the rest.
 - `LOAN_PAYMENTS` and `LOAN_DISBURSEMENTS` are a debt paid down and
-  money borrowed. Deltas name both. An instalment is `debt_repayment`,
+  money borrowed. Deltas name both. An installment is `debt_repayment`,
   `card_spend` or `mortgage_transfer`. Money borrowed is the income
   side's `loan_proceeds`, or `mortgage_transfer` for a mortgage
   tranche.
 - `OTHER` is Plaid's bucket for a row it could not place. A row no
-  tier places stays uncategorised instead, and so stays in the model
+  tier places stays uncategorized instead, and so stays in the model
   tier's backlog (§3).
 
 `LOAN_PAYMENTS` is the load-bearing drop. A mortgage payment leaving a
@@ -139,7 +139,7 @@ cash account is classified `internal_transfer` by a built-in rule,
 because the mortgage is itself a tracked account
 (`AccountKindMortgage`): the payment moves value between two accounts
 the product already holds, which makes it an own-account move by the
-product's own definition rather than spend. An instalment to a lender
+product's own definition rather than spend. An installment to a lender
 the product does NOT hold is the `debt_repayment` delta below, which is
 what the dropped primary was for minus the interest share nothing in
 the data splits out.
@@ -158,17 +158,17 @@ in the dimension:
 |---|---|
 | `internal_transfer` | *(both)* movement between two accounts the product already tracks, either leg — card payments, funding wires, mortgage payments, a pension contribution arriving |
 | `cash_withdrawal` | cash taken out at an ATM or a counter; what it was then spent on is unobservable |
-| `card_spend` | a credit-card bill paid to an issuer whose card is not itemised in wealthdb — generic card spend, in the base until the card is collected |
+| `card_spend` | a credit-card bill paid to an issuer whose card is not itemized in wealthdb — generic card spend, in the base until the card is collected |
 | `gift` | *(both)* a cash gift or family support, given or received — with no merchant, employer or issuer behind it; not a gift item bought in a shop, and not a donation to a non-profit |
 | `investment` | capital deployed from a cash account — a securities subscription, a deposit into a wallet — to a destination the product does not track; not consumed, and not an own-account move |
 | `other` | *(both)* money moved that no rule, matcher or model could place — a payment on the outflow side, a receipt on the inflow side |
-| `debt_repayment` | an instalment to a lender the product does not track — a car or student loan serviced, a credit line paid down; a liability reduced rather than anything consumed |
+| `debt_repayment` | an installment to a lender the product does not track — a car or student loan serviced, a credit line paid down; a liability reduced rather than anything consumed |
 | `retirement_transfer` | *(both)* a crossing to or from a retirement plan the product does not track; the row's own direction says which |
 | `education_transfer` | *(both)* the same for an education plan or savings account |
 | `health_transfer` | *(both)* the same for a health savings account |
 | `trust_transfer` | *(both)* the same for a trust that is a separate taxpayer |
 | `deposit_transfer` | *(both)* the same for a bank's own deposit product the collector does not list as an account — a call deposit, a fixed-term deposit, a notice account; the interest it pays is income and is not this |
-| `mortgage_transfer` | *(both)* an instalment paid to, or a tranche drawn from, a mortgage servicer the product does not hold as an account; drawn under financing, where the interest/principal split applies, rather than as a crossing |
+| `mortgage_transfer` | *(both)* an installment paid to, or a tranche drawn from, a mortgage servicer the product does not hold as an account; drawn under financing, where the interest/principal split applies, rather than as a crossing |
 
 The last seven serve the cash flow statement
 ([CASHFLOW.md](CASHFLOW.md)) and leave `spending_lines_base`:
@@ -178,7 +178,7 @@ The last seven serve the cash flow statement
   anything. That is `investment`'s argument read against a debt.
 
 No spending report shows them. They exist so the movement has an
-honest home rather than reading as uncategorised spend.
+honest home rather than reading as uncategorized spend.
 
 `cash_withdrawal` is its own primary rather than a guess, so a report
 can show how much of a period's spending is simply unattributable
@@ -203,11 +203,11 @@ delta, so the model may never emit it; the rule tier and the pins are
 what place it.
 
 `card_spend` encodes the opposite policy, and is the one delta that
-*is* spending: **an unpaired card bill is spend on an unitemised card,
+*is* spending: **an unpaired card bill is spend on an unitemized card,
 never an own-account move.** A household pays its card bills from its
 cash accounts. When wealthdb collects the card, the bill pairs with
 the card's own `card_payment` leg through the matcher and nets out as
-`internal_transfer` — correctly, because the purchases are itemised on
+`internal_transfer` — correctly, because the purchases are itemized on
 the card. When it does not — and no user collects every card — the
 bill is the only trace of that spending, and filing it as
 `internal_transfer` deletes real consumption from every total,
@@ -216,7 +216,7 @@ rule (§3) places `card_spend`: a placeholder primary, **included** in
 `spending_lines_base`, whose exclusion list names each excluded
 value, not "every delta". It is shown as its own line
 in every category report so it is
-visible rather than hidden, and replaced by itemised purchases the day
+visible rather than hidden, and replaced by itemized purchases the day
 the card is collected, because the matcher outranks the rule. It is a
 delta, so the model may never emit it; the built-in rule, a config
 rule, a pin, or the provider tier where the bank's own booking type
@@ -281,8 +281,8 @@ share.
 It differs from a delta in the one way that matters: **the model MAY
 emit an extension.** A delta is decided from structure a merchant name
 cannot reveal — whose account the money reached, whether a card is
-itemised — so the gauntlet refuses one. An extension is an ordinary
-merchant judgement of exactly the kind a merchant name answers.
+itemized — so the gauntlet refuses one. An extension is an ordinary
+merchant judgment of exactly the kind a merchant name answers.
 
 It goes under an existing primary rather than becoming one, which is
 the opposite of the choice `gift` made. A delta earns its own primary
@@ -430,7 +430,7 @@ per-transaction verdict beats the merchant-wide one. The macro lives in
 `spending_lines_base` and the transaction reports read that
 macro, so the lattice has exactly one definition. The merchant store is
 reached *through* the enrichment row's signature, which is why the pass
-records a signature even for rows it cannot categorise. The same macro
+records a signature even for rows it cannot categorize. The same macro
 publishes the merchant column, in three steps (§7):
 
 1. a delta line shows its issuer label or nothing at all, whatever the
@@ -550,14 +550,14 @@ properties a cheaper incremental pass would have to give up:
 - **Idempotence.** A full re-assert has no accumulated state to be
   wrong about, so a re-run after a crash or a partial load produces
   exactly what an unbroken run would have.
-- **Evolution.** When a rule or the normalisation changes, the whole
+- **Evolution.** When a rule or the normalization changes, the whole
   history moves at once instead of leaving a stratum of rows enriched
   by whichever build first saw them.
 
 The pass runs after the per-source loop, not per source: the
 withdrawal that funds a card payment and the card payment itself
 routinely arrive from two different sources, and neither leg is
-recognisable as internal until both are in gold.
+recognizable as internal until both are in gold.
 
 ### The matcher
 
@@ -632,7 +632,7 @@ first, and a leg with a partner on another account keeps it. A leg
 still unpaired then pairs with an opposite leg on its own account,
 within the window and the tolerance, when the two read as one movement
 out and back: the same merchant signature on both, or a reversal's
-wording on either (a refunded fee, a cancelled or returned wire, a
+wording on either (a refunded fee, a canceled or returned wire, a
 `STORNO`). A payment out and a credit that merely share an account and
 a size stay two rows. A reversal pair's legs read `internal_transfer`,
 with their own account as the far account, so they leave income and
@@ -710,7 +710,7 @@ bank-side half of the same movement often carries only the issuer's
 name, the holder's own, or nothing, so a card payment demands nothing
 of its partner and a leg that names no rail constrains nothing at all.
 Without this the receipt pairs with whatever is nearest in amount — a
-utility bill, a cheque, a payment to a person — and because a pair
+utility bill, a check, a payment to a person — and because a pair
 removes BOTH legs, that debit is real spending that silently
 disappears, in the one direction a chart cannot show.
 
@@ -905,7 +905,7 @@ of being settled share no number and no reference can join them. A card
 billed in one currency and settled from an account in another therefore
 leaves both legs one-legged, unless a configured name joins them in the
 converted phase (*Named counterparties*). Then its purchases are
-itemised *and* its bill stays in the base as `card_spend` — the same
+itemized *and* its bill stays in the base as `card_spend` — the same
 spending, counted twice. The card rule is not narrowed to prevent it:
 the alternative, suppressing `card_spend` wherever the source holds any
 card account, would delete a genuine bill for a card that is not
@@ -927,9 +927,9 @@ code.
 
 | rule | verdict | why |
 |---|---|---|
-| `card_payment` | `card_spend` | A card bill with no counter-leg in gold is a bill for a card wealthdb does not itemise — a card no collector exists for, or the deep era, where a card payment is dated before the card's own ledger begins — and the bill is the only trace of that spending. So it is kept in the base as generic card spend, not deleted as an own-account move; a bill whose card *is* in gold never reaches this verdict, because the matcher outranks it. Matched on card-payment phrases and an issuer table, never on a store card that names its merchant, and refused outright on a row the `atm` rule matches — cash taken at a machine carries the same masked card number — or a row the provider filed under another value. A match on a named issuer's descriptor also LABELS the bill with that issuer, which is what the line carries as its merchant (§7). |
+| `card_payment` | `card_spend` | A card bill with no counter-leg in gold is a bill for a card wealthdb does not itemize — a card no collector exists for, or the deep era, where a card payment is dated before the card's own ledger begins — and the bill is the only trace of that spending. So it is kept in the base as generic card spend, not deleted as an own-account move; a bill whose card *is* in gold never reaches this verdict, because the matcher outranks it. Matched on card-payment phrases and an issuer table, never on a store card that names its merchant, and refused outright on a row the `atm` rule matches — cash taken at a machine carries the same masked card number — or a row the provider filed under another value. A match on a named issuer's descriptor also LABELS the bill with that issuer, which is what the line carries as its merchant (§7). |
 | `atm` | `cash_withdrawal` | The money is gone, but *what it bought* has no record anywhere. Stands down on a row the provider filed as a bank fee or as a payment on a debt, since the fee for taking cash and the repayment of a cash advance are booked in the same words as the cash. |
-| `mortgage` | `mortgage_transfer` | A mortgage instalment is debt service; counting it as spend would double-count against the liability it reduces. It matches a NARRATIVE, so it fires whether or not the lender is tracked, and the value reaches the cash flow statement's `financing · Mortgage` with or without a far account. A payment the matcher pairs with a mortgage gold holds is an own-account move instead. The rule places the payment whole. Only the principal share is an own-account move, and the cash flow statement derives the interest/principal split from the mortgage balance ([CASHFLOW.md](CASHFLOW.md) §5); a rule sees one row's text and never a balance. |
+| `mortgage` | `mortgage_transfer` | A mortgage installment is debt service; counting it as spend would double-count against the liability it reduces. It matches a NARRATIVE, so it fires whether or not the lender is tracked, and the value reaches the cash flow statement's `financing · Mortgage` with or without a far account. A payment the matcher pairs with a mortgage gold holds is an own-account move instead. The rule places the payment whole. Only the principal share is an own-account move, and the cash flow statement derives the interest/principal split from the mortgage balance ([CASHFLOW.md](CASHFLOW.md) §5); a rule sees one row's text and never a balance. |
 | `investment_fee` | `BANK_FEES_INVESTMENT_FEES` | A custodian's per-security pass-through, such as an ADR depositary charge, booked once per security per period. The narrative names the security and never a payee, so nothing else can reach it. It is a cost of INVESTING rather than of banking, which is what the extension exists to say. Stands down where the provider named a specific bank fee, as every fee rule does. |
 | `wire_fee` | `BANK_FEES_OTHER_BANK_FEES` | Sits on the same statements as the pass-through above and is deliberately not one: paying to move money is a banking service, and filing it as an investment fee would overstate what holding the assets costs. Not the wire itself, which no rule places — that is the matcher's to pair or nobody's to guess. |
 | `withholding` | `GOVERNMENT_AND_NON_PROFIT_WITHHOLDING_TAX` | Tax deducted at source on foreign dividend income. The gross dividend is booked as income, so leaving the withholding out would report the gross as though it were net. |
@@ -963,7 +963,7 @@ The card rule also stands down where the provider filed the row under
 another value, whether the provider tier claims it or only records it.
 AUTOPAY, EPAY and "AUTOMATIC PAYMENT" say how a bill was paid. They do
 not say to whom. A lender or a utility is paid that way as often as a
-card. A provider that filed the row as a loan instalment or a utility
+card. A provider that filed the row as a loan installment or a utility
 bill has said to whom, and its verdict stands. A filing under a
 catch-all is recorded and declined, so the row goes on to the model,
 which reads the merchant name. The rules after the card rule still read
@@ -1030,7 +1030,7 @@ one per statement format. Some examples, with digits masked:
   `CITI CREDIT CARD PAYMENT`;
 - `UBS SWITZERLAND AG;C/O UBS CARD CENTER`, the Swiss direct-debit
   shapes `…; UBS CARD CENTER; CREDIT CARD STATEMENT …` and
-  `…; CARD PAYMENT …`, and `VIS1W`, the objection code the card centre
+  `…; CARD PAYMENT …`, and `VIS1W`, the objection code the card center
   prints on its own direct debit.
 
 A masked card number as the whole counterparty is a card top-up. Two
@@ -1048,7 +1048,7 @@ Each descriptor is a whole-word phrase matched *anywhere* in the
 signature or in either narrative field. So the mandate notice a direct
 debit puts before the creditor
 (`DIRECT DEBIT; <CODE> OBJECTION TO <BANK>; WITHIN 30 DAYS;`, §4)
-makes no difference, whether or not the normaliser stripped it. The
+makes no difference, whether or not the normalizer stripped it. The
 one-token mask is the exception. Its digits differ per card, so it is
 matched as a token *shape* rather than a phrase. The shape is narrow:
 exactly four digits, eight `X` and four digits, so a plain 16-digit
@@ -1062,7 +1062,7 @@ generic card spend, which is the information the placeholder exists to
 keep. It would also put a retailer's name in the merchant column of a
 line that is not its purchases.
 
-The name in each entry is what a bill matched by it is **labelled**
+The name in each entry is what a bill matched by it is **labeled**
 with, and the label is the merchant column of the `card_spend` line
 (§7). It is the rule's own output, carried out of the tier beside the
 category and stored on the enrichment row. No other tier writes one. A
@@ -1224,8 +1224,8 @@ translate *means*:
   this build translates, which is narrower than what a provider can
   publish. A value it does not hold is one nobody reviewed. It falls
   through to the model tier and is *counted* as drift, never guessed
-  into a plausible neighbour. A wrong category is invisible in a
-  report, while an uncategorised row shows as backlog and an
+  into a plausible neighbor. A wrong category is invisible in a
+  report, while an uncategorized row shows as backlog and an
   unmapped-value count shows as drift. `wealthdb categorize` prints
   those counts, and `load` prints the pass's.
 
@@ -1326,7 +1326,7 @@ than a tier that outranks it.
 ## 4. Merchant signatures
 
 `spending.Normalize` reduces a narrative to the key that groups every
-visit to one merchant into a single thing worth categorising once. Each
+visit to one merchant into a single thing worth categorizing once. Each
 field goes through these steps:
 
 1. fold to upper-case ASCII, Latin-1 accents included, because the
@@ -1515,14 +1515,14 @@ merely carries the word: only a field that holds the marker and nothing
 else is the rail.
 
 `SignatureVersion` stamps every signature the current rules produce.
-It tells a change to the normalisation apart from a change in the data.
+It tells a change to the normalization apart from a change in the data.
 The merchant store keys paid-for verdicts by signature, and a silent
-re-normalisation would orphan them behind keys nothing computes any
+re-normalization would orphan them behind keys nothing computes any
 more. On a bump, the pass carries older-version verdicts forward onto
 the new keys, under these rules:
 
 - only where the new key has no verdict yet, so a stale copy never
-  undoes a real re-categorisation;
+  undoes a real re-categorization;
 - `model_name` is kept verbatim, so a carried verdict does not claim to
   be new work;
 - **only across a one-to-one move**: every row that carried the old key
@@ -1546,7 +1546,7 @@ the old key and others leave, is a split too. The rows that stayed keep
 their verdict.
 
 `wealthdb categorizations --forget` (§8) removes a verdict outright.
-Forgetting an artefact's key *before* a bump keeps it from carrying
+Forgetting an artifact's key *before* a bump keeps it from carrying
 anywhere, one-to-one move or not.
 
 A bump can come from an adapter change as well as from a Normalize
@@ -1608,7 +1608,7 @@ It is a **fence, not a classifier**. The rule tier decides what such a
 row *is*; this decides what may be shown to a model at all. A P2P
 narrative carries a counterparty's NAME where a merchant would be and
 an IBAN carries an account number, so the fence errs towards firing —
-a false positive costs nothing worse than one uncategorised row.
+a false positive costs nothing worse than one uncategorized row.
 
 The fence gates **candidacy, at every context level**. A wire never
 becomes a candidate whatever the context is set to. This is what makes
@@ -1640,7 +1640,7 @@ leaves the machine, so a key is refused when ANY row under it is
 fenced, whichever other row would have carried it in. `wealthdb
 categorize` therefore reads the fence over the whole spending
 population once and applies the result at all three places a signature
-leaves: the candidate list, the neighbour lists the `transaction` level
+leaves: the candidate list, the neighbor lists the `transaction` level
 attaches, and the anchor block. Reading it row by row at each site
 would fence less — a key admitted from a clean row while the rail sits
 on a row that site never sees.
@@ -1657,7 +1657,7 @@ because a credit transfer's narrative IS the sender.
 `spending.PersonShaped` is the arm that closes it, and it is the one
 fence that reads the name itself. A signature is person-shaped when it
 has **two or more tokens**, **every one of them letters only**, **no
-organisation marker** and **no rail token**. The markers are what a
+organization marker** and **no rail token**. The markers are what a
 business puts in its name that a person never does — legal forms (`AG`,
 `GMBH`, `LLC`, `SARL`), institutional words (`BANK`, `PAYROLL`,
 `PENSION`, `FINANZAMT`), trade words (`STORE`, `CAFE`, `MARKET`) — whole
@@ -1684,7 +1684,7 @@ what it fenced, and says so by name when it is off.
 all-letter signature distinguishes `JANE EXAMPLE` from `MORGAN
 STANLEY`, `SWISS POST` or `GENERAL ELECTRIC` — so on a non-card account
 the arm refuses all of them. That is not a corner case: a great many
-organisation names carry no legal form, no institutional word and no
+organization names carry no legal form, no institutional word and no
 trade word, and a bank account is where a household's direct debits,
 standing orders and inbound wires live. The arm is on by default
 because the product is published and a person's name reaching a
@@ -1706,7 +1706,7 @@ carries no account kind to exempt a card by, so the anchor filter cannot
 read this arm on it; `categorizations --forget` is what removes one.
 
 ATM narratives are deliberately not fenced **by the rail arm**: they
-name a bank and a place, never a person, and the rule tier categorises
+name a bank and a place, never a person, and the rule tier categorizes
 them (`cash_withdrawal`) without any model involvement — so fencing them
 would achieve nothing and would hide a rule-tier regression. The person
 arm does not exempt them, and does not need to: a placed row is not in
@@ -1771,11 +1771,11 @@ They are about waste rather than privacy:
   (`credit; Ref 7`) is not refused.
 - **`spending.MechanismOnly`**: a signature that names how the money
   moved and no party (`MOBILE DEPOSIT`, `REMOTE ONLINE DEPOSIT`,
-  `WIRED FUNDS RECEIVED`, a cheque printed as `CHECK` and its serial),
+  `WIRED FUNDS RECEIVED`, a check printed as `CHECK` and its serial),
   or one that carries `ACCTVERIFY`, the entry description NACHA
   mandates on a verification micro-deposit.
 
-The plan prints a count per gate, so a row that stayed uncategorised
+The plan prints a count per gate, so a row that stayed uncategorized
 for any of these reasons is accounted for:
 
 - "N signature(s) fenced as transfer-shaped and never sent";
@@ -1852,8 +1852,8 @@ that arrives before any waiting.
 whether the model behaved and nothing about whether the spending
 picture is right:
 
-- **categorisation rate per source** — one source falling behind the
-  others is usually a normalisation or adapter problem, not a model
+- **categorization rate per source** — one source falling behind the
+  others is usually a normalization or adapter problem, not a model
   one;
 - **provider-map misses** — a card issuer's categorical vocabulary has
   moved and the map has not; a bank's untranslated booking types are
@@ -1878,9 +1878,9 @@ picture is right:
   so the cut cannot swallow the pairs that are least self-evident;
 - **the largest unmatched legs**, including the opposite-sign
   cross-currency near-pairs no phase could pair;
-- **a stratified sample of what is still uncategorised**, spread
+- **a stratified sample of what is still uncategorized**, spread
   across sources rather than taken from the head of the biggest one,
-  then every other uncategorised signature, one per line. A signature
+  then every other uncategorized signature, one per line. A signature
   can carry a person's name, and this listing has no `-p`, so the
   report is narrative data.
 
@@ -2008,11 +2008,11 @@ a booking code, the provider's own filing of the row, or a payment
 mechanism. One such key covers every
 row the bank filed that way, so a verdict bought at it would be
 bought for all of them. Those gates fence the STORE, not this column,
-and the normaliser keeps such a fold rather than storing an empty
+and the normalizer keeps such a fold rather than storing an empty
 signature — so a line whose whole narrative was the bank's own tag
 shows that tag here, and ranks under it in a report that ranks
 merchants. The alternative is a blank, which says less and hides a
-line a reader could recognise.
+line a reader could recognize.
 
 **Verbatim, not cased for display.** A store name is prose and a
 signature is upper-cased tokens (§4), and the column keeps both as
@@ -2042,7 +2042,7 @@ column follows whichever value won.
 
 **A card bill is the one exception, and it names its ISSUER**.
 A `card_spend` line is a bill for a card wealthdb
-does not itemise, so there are no purchases to name — that absence is
+does not itemize, so there are no purchases to name — that absence is
 the whole reason the placeholder exists — and the issuer the bill was
 paid to is the only handle there is on which card the money went to.
 Without it the line is one undifferentiated bucket per period. The
@@ -2051,7 +2051,7 @@ of a narrative naming the payer's own bank: it comes from the
 card-payment rule's issuer table (§3), carried out of the tier as a
 label and stored on the enrichment row (`merchant_label`), and the
 macro reads it exactly where the store's name is refused. It is the
-card rule's alone — a bill recognised by a generic card-payment phrase
+card rule's alone — a bill recognized by a generic card-payment phrase
 or by a masked card number names no issuer and stays blank, and the
 model tier, the provider tier, a config rule, a pin and the matcher
 never write one — so an issuer appears in the column only on a line
@@ -2068,7 +2068,7 @@ Delta-ness is read off the `spend_categories` dimension rather than
 restated as a list: a delta is primary-level (`spend_primary =
 spend_detailed`, §2), so a delta added to `canonical` is
 blank in the merchant column with no change to the macro — and, being
-unlabelled, blank whatever the enrichment row holds. Everything
+unlabeled, blank whatever the enrichment row holds. Everything
 downstream inherits the column from `spend_txn_categories()` by name —
 `spending_lines_base`, the three spending reports,
 `report_spending_transactions_multi`, `report_transactions` (so
@@ -2106,7 +2106,7 @@ for every row the fence let through *and* every row it stopped.
 Free text means the cell is replaced whole by `***`, in every output
 format, whatever the value looks like. That last part is the point.
 The narratives that carry a person's name — a wire, a P2P transfer, a
-cheque payee — are multi-word, so a redactor that first asks "is this
+check payee — are multi-word, so a redactor that first asks "is this
 shaped like an identifier?" hides the harmless single tokens and
 prints the names in full. A merchant name is the other half of the
 same trap: a single legible token, exactly what such a redactor waves
@@ -2260,7 +2260,7 @@ whatever the store does not cover.
 
 Forgetting is also how a verdict is kept out of a signature-version
 re-key (§4). The pass carries a verdict only across a one-to-one move
-and leaves a split behind, but an artefact whose rows all happen to
+and leaves a split behind, but an artifact whose rows all happen to
 move to one creditor would still follow them; forgetting its key before
 the bump stops it carrying anywhere. Forgetting it after the bump only
 tidies the store — by then the rows have moved on.
@@ -2303,7 +2303,7 @@ Each decision points to the section that argues it.
 - **A line with no store row falls back to its own signature,
   verbatim** (§7). The signature is already a merchant
   identity, and verbatim is the only rendering stable by construction.
-- **Merchant-keyed categorisation**, stored globally (§6). A merchant is
+- **Merchant-keyed categorization**, stored globally (§6). A merchant is
   the same merchant whichever card met it.
 - **The description outranks a counterparty that names no merchant**
   (§4, cases 3 and 4). An adapter's counterparty can be a promotion of

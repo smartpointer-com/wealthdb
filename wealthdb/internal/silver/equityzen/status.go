@@ -26,7 +26,7 @@ SELECT (SELECT MIN(CAST(strftime('%s', as_of_date) AS INTEGER)) FROM positions W
 
 // clock: a new download, any dump past the watermark, re-emits the full
 // event history (silver.FullSpan). A download can revise any deal's marks at any past event
-// date (a tender records, a statement NAV finalises), and the adapter
+// date (a tender records, a statement NAV finalizes), and the adapter
 // forward-fills complete per-event portfolios, so re-emit-all is the
 // natural unit. A dump that stopped listing a deal is a snapshot at the
 // dump time (snapshots.go), which can lie after every mark: the snapshot

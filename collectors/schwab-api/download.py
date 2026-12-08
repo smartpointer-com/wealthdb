@@ -3,10 +3,10 @@
 Schwab Trader API portfolio downloader (read-only).
 
 Fetches account metadata, positions, and transactions from the Schwab
-Trader API and writes the raw JSON responses to disk, organised by UTC
+Trader API and writes the raw JSON responses to disk, organized by UTC
 timestamp. Performs no write operations against the API.
 
-Each bronze DATA artefact is zstd-compressed in place as it lands
+Each bronze DATA artifact is zstd-compressed in place as it lands
 (`accounts_positions.json` → `accounts_positions.json.zst`, and likewise
 for account_numbers / user_preference / transactions_NNN / open_orders /
 instruments), via `collectorkit.compress` with a decompress-and-verify
@@ -40,7 +40,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import _tokenclient
-import _txartefacts
+import _txartifacts
 from collectorkit import bronze, cli, compress, debugcap, envfile
 
 # schwab-py is a thin wrapper over the Schwab Trader API. _tokenclient
@@ -49,7 +49,7 @@ from collectorkit import bronze, cli, compress, debugcap, envfile
 
 log = logging.getLogger("schwab-api")
 
-# Read-only artefact names. Filenames never contain account numbers (plain
+# Read-only artifact names. Filenames never contain account numbers (plain
 # or hashed) so that ls'ing a bronze dir does not leak identifiers.
 ARTIFACT_ACCOUNT_NUMBERS = "account_numbers.json"
 ARTIFACT_USER_PREFERENCE = "user_preference.json"
@@ -63,9 +63,9 @@ ARTIFACT_INSTRUMENTS = "instruments.json"
 TRANSACTION_WINDOW_DAYS = 365
 
 # Order statuses considered "open" — i.e. the order can still execute,
-# be cancelled, or be replaced. Excludes terminal states (FILLED,
+# be canceled, or be replaced. Excludes terminal states (FILLED,
 # CANCELED, REJECTED, EXPIRED, REPLACED). UNKNOWN is kept in case
-# Schwab introduces a new status this list does not yet recognise.
+# Schwab introduces a new status this list does not yet recognize.
 OPEN_ORDER_STATUSES = {
     "WORKING",
     "NEW",
@@ -168,14 +168,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
              "description, exchange, type, assetType) is looked up for every "
              "instrument that appeared in either, via "
              "/marketdata/v1/instruments, and written to a separate "
-             "instruments.json artefact. Pass this to skip that lookup.",
+             "instruments.json artifact. Pass this to skip that lookup.",
     )
     p.add_argument(
         "--dry-run",
         action="store_true",
         help="Connect, refresh tokens, list account hashes via "
              "/accounts/accountNumbers, and exit. Does not fetch positions "
-             "or transactions and does not write artefacts.",
+             "or transactions and does not write artifacts.",
     )
     p.add_argument(
         "--read-timeout", type=float, default=DEFAULT_READ_TIMEOUT_S,
@@ -188,11 +188,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     p.add_argument(
         "--debug", action="store_true",
-        help="Capture debug artefacts into the bronze run dir (default "
+        help="Capture debug artifacts into the bronze run dir (default "
              "off): an HTTP trace at <run>/screenshots/http-trace.jsonl, "
              "one line per Schwab request with its status, timing, size "
              "and rate-limit headers — including every transient retry, "
-             "which the artefacts beside it do not record. Bodies are not "
+             "which the artifacts beside it do not record. Bodies are not "
              "duplicated and no credential is written. `prune` reclaims "
              "the trace; `load` never reads it. (The browser-flow page "
              "captures / traces belong to login.py and land outside "
@@ -208,13 +208,13 @@ def write_json(path: Path, payload) -> None:
     log.info("Wrote %s (%d bytes)", path, path.stat().st_size)
 
 
-def write_data_artefact(path: Path, payload) -> Path:
-    """Write a bronze DATA artefact as JSON, then zstd-compress it in
+def write_data_artifact(path: Path, payload) -> Path:
+    """Write a bronze DATA artifact as JSON, then zstd-compress it in
     place (best-effort). Returns the on-disk path.
 
     The `run.json` manifest is written by the run itself
     (`bronze.open_run`) and so is never compressed, while every data
-    artefact goes through here — the separation makes the run.json
+    artifact goes through here — the separation makes the run.json
     exclusion self-evident rather than a per-call omission."""
     write_json(path, payload)
     return compress.compress_best_effort(path, log)
@@ -351,7 +351,7 @@ def fetch_open_orders(client, since: date, until: date, *,
 
     Schwab requires from_entered_datetime/to_entered_datetime; the window
     is the last OPEN_ORDERS_LOOKBACK_DAYS, since orders entered before
-    that have either filled, been cancelled, or expired.
+    that have either filled, been canceled, or expired.
 
     get_orders_for_all_linked_accounts() is called once without a status
     filter (one request returns all statuses), then any order whose
@@ -371,14 +371,14 @@ def fetch_open_orders(client, since: date, until: date, *,
 
 
 def collect_instrument_symbols_from_run(run_dir: Path) -> list[str]:
-    """Scan the bronze artefacts in `run_dir` for every distinct symbol.
+    """Scan the bronze artifacts in `run_dir` for every distinct symbol.
 
     Walks accounts_positions.json and every transactions_*.json file,
     extracting `instrument.symbol` from positions and from each
     transferItems entry. The result is the de-duplicated, sorted list of
-    symbols to look up via /instruments. Each artefact is resolved
+    symbols to look up via /instruments. Each artifact is resolved
     to its on-disk variant and decompressed in memory — by the time this
-    runs the data artefacts are already zstd-compressed in place."""
+    runs the data artifacts are already zstd-compressed in place."""
     symbols: set[str] = set()
 
     ap_path = compress.resolve_variant(run_dir / ARTIFACT_ACCOUNTS_POSITIONS)
@@ -391,7 +391,7 @@ def collect_instrument_symbols_from_run(run_dir: Path) -> list[str]:
                     if sym:
                         symbols.add(sym)
 
-    for txn_path in _txartefacts.transaction_files(run_dir):
+    for txn_path in _txartifacts.transaction_files(run_dir):
         with compress.open_text(txn_path) as f:
             data = json.load(f)
             for txn in data.get("transactions") or []:
@@ -404,7 +404,7 @@ def collect_instrument_symbols_from_run(run_dir: Path) -> list[str]:
 
 
 def fetch_instruments(client, symbols: list[str], *, trace=_NO_TRACE) -> dict:
-    """GET /instruments?projection=symbol-search with class-share normalisation.
+    """GET /instruments?projection=symbol-search with class-share normalization.
 
     Schwab is inconsistent across its own endpoints on class-share
     tickers: /accounts and /transactions emit the dot form (BRK.B),
@@ -412,10 +412,10 @@ def fetch_instruments(client, symbols: list[str], *, trace=_NO_TRACE) -> dict:
     sent symbol containing '.', *both* forms go into the same request.
     Schwab returns whichever variant it actually knows about, and the
     returned `symbol` field has '/' rewritten back to '.' so the bronze
-    file is symbol-consistent with sibling artefacts and silver joins
+    file is symbol-consistent with sibling artifacts and silver joins
     cleanly downstream.
 
-    Symbols that Schwab still does not recognise after this fallback
+    Symbols that Schwab still does not recognize after this fallback
     are logged for visibility but not retried. They are typically:
     OCC-style option contracts (occ symbols are not indexed here),
     bond CUSIPs (use /instruments/{cusip}, not symbol-search), and
@@ -433,10 +433,10 @@ def fetch_instruments(client, symbols: list[str], *, trace=_NO_TRACE) -> dict:
         trace=trace,
     )
 
-    # Normalise '/'  ->  '.' on returned symbols, and dedup in the rare
+    # Normalize '/'  ->  '.' on returned symbols, and dedup in the rare
     # case where Schwab returned both variants for one ticker.
     seen: set[str] = set()
-    normalised: list[dict] = []
+    normalized: list[dict] = []
     for inst in response.get("instruments") or []:
         sym = inst.get("symbol") or ""
         if "/" in sym:
@@ -444,8 +444,8 @@ def fetch_instruments(client, symbols: list[str], *, trace=_NO_TRACE) -> dict:
             inst["symbol"] = sym
         if sym and sym not in seen:
             seen.add(sym)
-            normalised.append(inst)
-    response["instruments"] = normalised
+            normalized.append(inst)
+    response["instruments"] = normalized
 
     missing = [s for s in symbols if s not in seen]
     if missing:
@@ -524,7 +524,7 @@ def run(args: argparse.Namespace) -> int:
         for entry in account_numbers:
             h = entry.get("hashValue", "")
             log.info("  account hash %s... (truncated)", h[:8])
-        log.info("Dry run complete. No artefacts written.")
+        log.info("Dry run complete. No artifacts written.")
         return 0
 
     # Without --lookback the window is collectorkit's shared default
@@ -534,15 +534,15 @@ def run(args: argparse.Namespace) -> int:
     since, until = cli.resolve_lookback(args)
     log.info("Transaction window: %s -> %s", since, until)
 
-    log.info("Writing artefacts to %s", run_dir)
+    log.info("Writing artifacts to %s", run_dir)
 
-    write_data_artefact(run_dir / ARTIFACT_ACCOUNT_NUMBERS, account_numbers)
+    write_data_artifact(run_dir / ARTIFACT_ACCOUNT_NUMBERS, account_numbers)
 
     user_pref = fetch_user_preference(client, trace=trace)
-    write_data_artefact(run_dir / ARTIFACT_USER_PREFERENCE, user_pref)
+    write_data_artifact(run_dir / ARTIFACT_USER_PREFERENCE, user_pref)
 
     positions = fetch_accounts_with_positions(client, trace=trace)
-    write_data_artefact(run_dir / ARTIFACT_ACCOUNTS_POSITIONS, positions)
+    write_data_artifact(run_dir / ARTIFACT_ACCOUNTS_POSITIONS, positions)
 
     # Transactions are fetched per account-hash, chunked into <=1y windows
     # to stay under Schwab's request-range cap. Filenames are numbered
@@ -561,12 +561,12 @@ def run(args: argparse.Namespace) -> int:
                 "window_end": end.isoformat(),
                 "transactions": txns,
             }
-            write_data_artefact(
+            write_data_artifact(
                 run_dir / ARTIFACT_TRANSACTIONS_TEMPLATE.format(n=n), payload)
             n += 1
 
     # Open orders are fetched once (cross-account, not per-account) and
-    # filtered client-side to non-terminal statuses. Closed/cancelled/
+    # filtered client-side to non-terminal statuses. Closed/canceled/
     # expired orders are intentionally dropped — this dump keeps only
     # orders that can still affect the portfolio.
     orders_since = today - timedelta(days=OPEN_ORDERS_LOOKBACK_DAYS)
@@ -578,13 +578,13 @@ def run(args: argparse.Namespace) -> int:
         "status_filter": sorted(OPEN_ORDER_STATUSES),
         "orders": open_orders,
     }
-    write_data_artefact(run_dir / ARTIFACT_OPEN_ORDERS, open_orders_payload)
+    write_data_artifact(run_dir / ARTIFACT_OPEN_ORDERS, open_orders_payload)
     log.info("Open orders: %d", len(open_orders))
 
     # Optional instrument-metadata fetch. Schwab omits `description` on
     # equity positions/transactions but populates it via /instruments
     # (any projection). Every symbol that appeared in the state/event
-    # artefacts just written is looked up in one batch.
+    # artifacts just written is looked up in one batch.
     instruments_count = None
     if args.with_instruments:
         symbols = collect_instrument_symbols_from_run(run_dir)
@@ -594,7 +594,7 @@ def run(args: argparse.Namespace) -> int:
             fetch_instruments(client, symbols, trace=trace) if symbols
             else {"instruments": []}
         )
-        write_data_artefact(run_dir / ARTIFACT_INSTRUMENTS, instruments_response)
+        write_data_artifact(run_dir / ARTIFACT_INSTRUMENTS, instruments_response)
         instruments_count = len(instruments_response.get("instruments") or [])
         log.info("Instruments: %d returned", instruments_count)
 

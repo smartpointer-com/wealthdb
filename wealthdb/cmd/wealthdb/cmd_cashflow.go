@@ -275,7 +275,7 @@ var defaultCashflowPlanColumns = []string{"period", "investment_income", "princi
 var cashflowPlanTags = []tagNote{
 	{gold.PlanProjected, "investment_income, principal_returned and vehicles_income are the income projection's"},
 	{gold.PlanTrailing, "the other parts are monthly averages of the look-back"},
-	{gold.PlanTerms, "a mortgage's instalments end at its terms' maturity"},
+	{gold.PlanTerms, "a mortgage's installments end at its terms' maturity"},
 	{gold.PlanThin, "the look-back holds under " + strconv.Itoa(gold.PlanThinMonths) + " months"},
 }
 
@@ -382,7 +382,7 @@ func buildCashflowSankeyColumnRegistry(outCcy string) []columnSpec[gold.Cashflow
 		countCol("stage", func(r gold.CashflowSankeyRow) int64 { return r.Stage }),
 		// Node names are vocabulary, never a merchant, a payer, an
 		// account or an instrument — which is why the privacy twin of
-		// this view needs normalisation alone and no redaction.
+		// this view needs normalization alone and no redaction.
 		strCol("source", func(r gold.CashflowSankeyRow) string { return r.Source }),
 		strCol("target", func(r gold.CashflowSankeyRow) string { return r.Target }),
 		strCol("source_id", func(r gold.CashflowSankeyRow) string { return r.SourceID }),
@@ -596,7 +596,7 @@ Notes
   this one, as the summary counts them.
   cashflow.projection.lookback_months sets how many (default ` + strconv.Itoa(config.DefaultCashflowLookbackMonths) +
 		`, at
-  most ` + strconv.Itoa(config.MaxCashflowLookbackMonths) + `). debt_service runs each mortgage's average instalment to
+  most ` + strconv.Itoa(config.MaxCashflowLookbackMonths) + `). debt_service runs each mortgage's average installment to
   its maturity. Other financing outflows stay at their average.
 
   net is investment_income + other_income - operating_out -

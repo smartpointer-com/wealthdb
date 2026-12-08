@@ -7,7 +7,7 @@ Proof that nothing real is in the demo: both files are attached read-only
 in one DuckDB session and every identifying field is intersected —
 account, portfolio and instrument ids, display names, nicknames,
 symbols, ISINs, CUSIPs, counterparties, descriptions, merchant and payer
-signatures, cheque numbers, fund references and fund lines, security
+signatures, check numbers, fund references and fund lines, security
 keys and names, rate series ids, the funds that state figures or rate
 risk of their own, the keys of companies' reported figures, the notes
 of the declarations ledger's records, (date, amount) pairs of
@@ -50,7 +50,7 @@ TEXT_FIELDS = [
     ("transaction id", "transactions", "transaction_external_id"),
     ("counterparty", "transactions", "counterparty"),
     ("description", "transactions", "description"),
-    ("cheque number", "transactions", "check_number"),
+    ("check number", "transactions", "check_number"),
     ("merchant signature", "spend_txn_enrichment", "merchant_signature"),
     ("payer signature", "income_txn_enrichment", "payer_signature"),
     ("fund reference", "fund_compositions", "fund_ref"),

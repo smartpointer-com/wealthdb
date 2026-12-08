@@ -200,7 +200,7 @@ func TestYieldRejects(t *testing.T) {
 
 		// conventions
 		`{"conventions": {"usd": {"frequency": 2, "day_count": "30/360"}}}`:          `yield.conventions["usd"]: "usd" is not a 3-letter ISO 4217 code`,
-		`{"conventions": {"USD:treasury": {"frequency": 2, "day_count": "30/360"}}}`: `yield.conventions["USD:treasury"]: "treasury" is not one of government, municipal, corporate, securitised, bill`,
+		`{"conventions": {"USD:treasury": {"frequency": 2, "day_count": "30/360"}}}`: `yield.conventions["USD:treasury"]: "treasury" is not one of government, municipal, corporate, securitized, bill`,
 		`{"conventions": {"USD:": {"frequency": 2, "day_count": "30/360"}}}`:         `yield.conventions["USD:"]: "" is not one of`,
 		`{"conventions": {"USD:bill:x": {"frequency": 0, "day_count": "ACT/360"}}}`:  `"bill:x" is not one of`,
 		`{"conventions": {"USD": {"day_count": "30/360"}}}`:                          `yield.conventions["USD"]: frequency is required`,
@@ -296,5 +296,26 @@ func TestYieldHorizon(t *testing.T) {
 		if got := c.cfg.YieldHorizon(); got != c.want {
 			t.Errorf("%+v: %d, want %d", c.cfg.Yield, got, c.want)
 		}
+	}
+}
+
+// A market named with a segment's former spelling reads as the market;
+// naming it both ways is refused.
+func TestYieldConventionFormerSpelling(t *testing.T) {
+	t.Parallel()
+	c, err := yieldConfig(t, `{"conventions": {"USD:securitised": {"frequency": 12, "day_count": "30/360"}}}`)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	i := slices.IndexFunc(c.YieldRows().Conventions, func(cv canonical.YieldConvention) bool {
+		return cv.Market == "USD:securitized" && cv.Origin == canonical.OriginConfig
+	})
+	if i < 0 {
+		t.Errorf("conventions = %+v, want USD:securitized from the config", c.YieldRows().Conventions)
+	}
+	_, err = yieldConfig(t, `{"conventions": {"USD:securitised": {"frequency": 12, "day_count": "30/360"},
+        "USD:securitized": {"frequency": 12, "day_count": "30/360"}}}`)
+	if err == nil || !strings.Contains(err.Error(), "name the same market") {
+		t.Errorf("both spellings: err = %v, want them refused", err)
 	}
 }

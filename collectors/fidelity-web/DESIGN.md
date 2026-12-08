@@ -131,7 +131,7 @@ bronze subdirectory holds documents that arrive out-of-band.
 │                                               (+ <ts>-<label>.dominv.json with --explore) — NOT compressed
 ├── 20260525T120000Z/
 │   └── …
-├── manual/                                     hand-dropped artefacts (documents that arrive out-of-band)
+├── manual/                                     hand-dropped artifacts (documents that arrive out-of-band)
 ├── supplied-statements/                        statement PDFs supplied out-of-band (→ historical_position_snapshots + transactions + closed_lots, §4.5)
 └── fidelity-web.db                             silver SQLite (default location)
 ```
@@ -139,7 +139,7 @@ bronze subdirectory holds documents that arrive out-of-band.
 (HTML/CSV shown as `.zst`; pre-compression dumps carry the plain
 names, and both forms load — see **Bronze compression** below.)
 
-**Bronze compression.** Each HTML/CSV artefact is zstd-compressed in
+**Bronze compression.** Each HTML/CSV artifact is zstd-compressed in
 place as it lands (`collectorkit.compress.compress_best_effort`: atomic
 tmp+rename, decompress-and-sha256-verify before the plain file is
 unlinked, mtime carried over). HTML/CSV-shaped bronze compresses to a
@@ -151,7 +151,7 @@ any `documents/Statement*.csv` companions, and the DAF's
 (already internally compressed; excluding them avoids spending CPU to
 grow the file), nor is `run.json` (it must stay greppable — it is the
 status-lifecycle handshake `prune` keys on), nor the `--debug`
-`screenshots/` tree (debug artefacts `prune` owns).
+`screenshots/` tree (debug artifacts `prune` owns).
 
 Compression failures downgrade to a warning and leave the plain file in
 place: every reader resolves the on-disk variant via
@@ -159,7 +159,7 @@ place: every reader resolves the on-disk variant via
 half-adopted tree is a valid tree, not an error state.
 
 Unlike cointracking — whose DuckDB loader streams `.csv.zst` natively,
-so nothing is ever materialised — fidelity-web's silver is SQLite and
+so nothing is ever materialized — fidelity-web's silver is SQLite and
 the loader parses HTML/CSV **in Python**, so the loader itself
 decompresses (`compress.open_text`). That is why fidelity-web is a
 **hybrid** collector (Docker image for the Camoufox `download`; a host
@@ -170,7 +170,7 @@ name (`balances.html`, never `balances.html.zst`), and the activity
 `source_sha256` is the decompressed hash — so `load --force` on a
 compressed tree yields byte-identical silver to `load --force` on the
 same tree uncompressed, and the `content_sha256` dedup still collapses
-the same artefact across runs regardless of compression state.
+the same artifact across runs regardless of compression state.
 
 Pre-compression run dirs are converted by the manual `recompress` verb
 (thin wrapper over `collectorkit.recompress`: prune-grade safety
@@ -184,7 +184,7 @@ The captures are diagnostic-only and opt-in (`--debug`, implied by
 landmark is far larger than the structured load inputs of the same
 run. `prune` deletes them, along with non-complete dumps, under the
 fleet rules in
-[collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze).
+[collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze).
 A `--dry-run` creates no run dir at all.
 
 Filename conventions:
@@ -241,7 +241,7 @@ creation, `complete` at the end, and it stays `complete` however the
 phases fared. That is deliberate. `complete` is what keeps a dump
 loadable and out of `prune`'s delete path, and a dump whose activity
 phase failed still holds good positions, balances, documents and DAF
-artefacts. Downgrading the status would hand all of that to prune and
+artifacts. Downgrading the status would hand all of that to prune and
 block the positions load besides. Phase completeness and *dump*
 completeness are different axes and live in different fields.
 
@@ -254,7 +254,7 @@ manifest, and `coverage` shows the gap.
 `EXIT_PHASE_INCOMPLETE` (4) when any attempted phase has
 `complete: false`, and 0 when every one of them covered its ground —
 including a phase that legitimately had nothing to fetch. It is
-emitted *after* the manifest is finalised, so the alarm never costs
+emitted *after* the manifest is finalized, so the alarm never costs
 the dump its loadability, and it is distinct from the credential (2)
 and login (3) codes so a nightly summary tells "the session died"
 apart from "a phase quietly died". The propagation chain carries it
@@ -376,7 +376,7 @@ canonical id lives inside the per-phase CSVs.
 
 ## 4. Silver schema
 
-Materialised in `migrations/0001_initial.sql`, evolved by numbered
+Materialized in `migrations/0001_initial.sql`, evolved by numbered
 migration files in the same directory. The loader (`load.py`)
 applies any pending numbered migration on every run, so silver
 databases always conform to the latest schema.
@@ -386,7 +386,7 @@ databases always conform to the latest schema.
 | Table | Archetype | PK | Promoted columns |
 | --- | --- | --- | --- |
 | `schema_meta` | meta | `silver_schema_version` | `applied_at` |
-| `dump_runs` | meta | `snapshot_at` | `silver_schema_version`, `run_dir`, `mode`, `activity_since`, `activity_until`, `positions_present`, `activity_present`, `documents_present`. A `*_present` flag says the phase left artefacts in the dump. `positions_present` is 0 for a dump whose positions the completeness gate held back (§12.3). |
+| `dump_runs` | meta | `snapshot_at` | `silver_schema_version`, `run_dir`, `mode`, `activity_since`, `activity_until`, `positions_present`, `activity_present`, `documents_present`. A `*_present` flag says the phase left artifacts in the dump. `positions_present` is 0 for a dump whose positions the completeness gate held back (§12.3). |
 | `portfolios` | snapshot | `(snapshot_at, portfolio_external_id)` | `kind` (`529` / `trust_managed` / `daf` / `other`); rest in `payload` |
 | `accounts` | snapshot | `(snapshot_at, account_external_id)` | `portfolio_external_id`, `nickname`, `management_style`; rest in `payload` |
 | `positions` | snapshot | `(snapshot_at, account_external_id, instrument_key)` | `description`, `quantity`, `last_price`, `current_value`, `cost_basis_total`, `average_cost_basis`, `type`, `currency`, `asset_class`, `is_core_position`; dividend-view fields (`ex_date`, `amount_per_share`, `pay_date`, `distribution_yield`, `sec_yield`, `est_annual_income`); rest in `payload` |
@@ -445,7 +445,7 @@ Fidelity surfaces money-market core positions (`CORE_X`, `CORE_Y`,
 `*` or `**` suffix on the Symbol column — a channel signal
 marking the cash-sweep core. The loader **strips** the suffix
 on the way into silver and promotes the signal to a separate
-`is_core_position INTEGER` column. Without this normalisation the
+`is_core_position INTEGER` column. Without this normalization the
 same fund would have two identities across tables (`CORE_X**` in
 positions, `CORE_X` in transactions); with it, `instrument_key`
 joins cleanly.
@@ -480,7 +480,7 @@ convention.
 
 ### 4.4 Portfolio classification
 
-Fidelity's account selector renders accounts under labelled
+Fidelity's account selector renders accounts under labeled
 groups (`<section aria-label="…">` blocks). `download.py`
 captures the label as `portfolio` on each account_dimensions
 entry. The loader maps the literal label to a stable `kind`:
@@ -493,7 +493,7 @@ entry. The loader maps the literal label to a stable `kind`:
 
 `accounts.portfolio_external_id` is the literal label (so gold
 can re-derive the mapping if it wants a different taxonomy);
-`portfolios.kind` is the loader's normalised classification.
+`portfolios.kind` is the loader's normalized classification.
 Any future Fidelity group label drops cleanly into `other`
 without a schema change.
 
@@ -550,7 +550,7 @@ archive (`historical_position_snapshots`), with each holding's cost
 basis and unrealized gain or loss as printed. A bond's holding also
 keeps its terms in `payload`. **Account-level activity**
 goes to `transactions`: the statement's `Withdrawals`, `Deposits` and
-`Fees and Charges` sections — wires, cheques, tax payments and
+`Fees and Charges` sections — wires, checks, tax payments and
 account fees. The scraped activity feed omits these rows, and for
 the era before the first scrape the statement is the only source.
 The feed's own `REDEMPTION FROM CORE ACCOUNT` row books the cash
@@ -583,7 +583,7 @@ each as printed. The row's coupon column gives `interest_rate`, a
 number of percent. A metadata line wrapped over two lines reads whole,
 also where a boilerplate line stands between it and the row. The search
 for a row's CUSIP stops at the next holding's row, so a row with no key
-of its own never takes its neighbour's CUSIP or terms. Gold's yield pass
+of its own never takes its neighbor's CUSIP or terms. Gold's yield pass
 reads these keys (wealthdb docs/YIELD.md §3).
 
 Everything else the statement prints under Activity is deliberately
@@ -624,7 +624,7 @@ event.
 
 An account that appears in historical statements but in no live
 download gets a placeholder `accounts` (+ `portfolios`) master row.
-The loader synthesises it at the account's last historical
+The loader synthesizes it at the account's last historical
 `as_of_date`, so gold's historical-account projection has something
 to join against. Gold then ends the account at the first later
 snapshot that reports again the accounts it was last reported with,
@@ -767,7 +767,7 @@ indexes it in `documents` (`balances_html` / `performance_html`).
   `data-testid$='-totalaccountvalue-label'` elements. The actions
   menu offers 'Create Balance Letter', 'Print' and 'Glossary of
   terms'. The letter is a multi-step wizard (letter type → accounts
-  → Generate → PDF) whose letters are eligibility artefacts, not a
+  → Generate → PDF) whose letters are eligibility artifacts, not a
   snapshot of the balance table, so the walk never opens it.
 - **Performance** — a Highcharts SVG plus collapsible tiles of
   return percentages and benchmark deltas. The only download-shaped
@@ -824,7 +824,7 @@ page never loads fails on its own and the later phases still run
 and document-center hosts as a session timeout. The DAF hop does the
 same for a bounce to the sign-in page.
 
-## 6. Anti-bot configuration (Camoufox + behavioural mimicry)
+## 6. Anti-bot configuration (Camoufox + behavioral mimicry)
 
 The working config: **Camoufox + `os="macos"` + `humanize=True` +
 `geoip=True`**, headed against Xvfb. This combination gets the
@@ -834,13 +834,13 @@ vendor). The configurations and their results at credential submit:
 | Rung | Configuration | Result |
 | --- | --- | --- |
 | 1 | Vanilla Playwright Chromium | Akamai blocks credential submit (`dom-system-error-header` "Sorry, we can't complete this action right now"). |
-| 3a | Camoufox + `os="macos"`, no behavioural mimicry | Same block. The static fingerprint stack alone is not enough. |
+| 3a | Camoufox + `os="macos"`, no behavioral mimicry | Same block. The static fingerprint stack alone is not enough. |
 | 3b | + `humanize=True` (cursor trajectories) + `geoip=True` (locale/tz match egress IP) + **one initial VNC-driven login** to seed the Akamai trust cookie | Works. Subsequent auto-driven logins (CLI-MFA or auto-MFA-skip via device-trust cookie) succeed. |
 
 The first-ever login on a fresh profile dir requires the VNC
 handoff — clicking "Log in" by hand in a VNC client generates
 real Firefox-sourced mousedown/mouseup events that satisfy
-Akamai's behavioural-score gate. Once Akamai's trust cookie is
+Akamai's behavioral-score gate. Once Akamai's trust cookie is
 in the profile dir, automated clicks on the button work fine.
 
 `vnc-login` (the `--vnc` flag) drives this: it pre-fills the
@@ -1058,7 +1058,7 @@ load-bearing and easy to miss:
 | Picker open state | `aria-expanded='true'` on the pill (legacy: the Recent/Custom radios existing at all) |
 | Custom tab | `input.fds-segment__radio[type='radio'][value='custom' i]` — matched case-INSENSITIVELY because the generation before spelled the same value `Custom`; then `input#Custom[type='radio']`, then legacy `apex-kit-segment[pvd-value='Custom']` |
 | Custom-tab date inputs | `#input-from-date` / `#input-to-date` (legacy `#customized-timeperiod-from-date` / `-to-date`). HTML5 `<input type="date">`, ISO YYYY-MM-DD. The current generation sets **no `min`/`max`** — the retention floor is enforced by the panel's own validation instead, so the bounds probe finds nothing to clamp to |
-| Apply (Custom tab) | `form:has(#input-from-date) button[type='submit']` — the button is unlabelled and its id is per-render, so it is addressed through the form the date inputs sit in (legacy `button[aria-label='Apply Customized Time Period']`) |
+| Apply (Custom tab) | `form:has(#input-from-date) button[type='submit']` — the button is unlabeled and its id is per-render, so it is addressed through the form the date inputs sit in (legacy `button[aria-label='Apply Customized Time Period']`) |
 | Download dropdown trigger | `button[aria-label='Download']`. Disabled while the SPA re-fetches; the busy state is `fds-disabled` on the wrapping custom element, NOT the native `disabled` attribute — reading only the native one reports a busy button as ready |
 | CSV item inside popover | `#download-csv-button` — the custom element's own light-DOM id, the one stable handle (legacy `#downloadContent button:has-text('CSV')`) |
 
@@ -1332,7 +1332,7 @@ number is 7 digits, confirming §3.1's exclusion criterion.
 | --- | --- | --- |
 | Account master | `givingAccounts/<acctNbr>` | balance + `balanceDate`, pending buckets (grant / contribution / adjustment / …), YTD + two prior-year contribution and YTD grant totals, program-membership flags, registration code |
 | Pool positions | `poolBalances?accountNumber&endDate&numberOfDays=1` | per pool: `poolId`, `poolName`, `poolCategory`, `unitQuantity`, `poolUnitPrice`, `marketValue`, `percentage`; plus `poolPriceDate` + `totalMarketValue`. `numberOfDays` suggests a history series — unverified (§12.4) |
-| Grant history | `transactionHistory/grants?accountId&page&size` (+`fromDate`/`endDate` or `viewingFilter=SINCE_INCEPTION`) | paginated envelope (`totalItems`, `items[]`); each item carries `grantId`, `charityId`, `charityName`, `taxId`, `amount`, submit/approval/settlement/check dates, check status, EFT flag, `designation`, `acknowledgement` |
+| Grant history | `transactionHistory/grants?accountId&page&size` (+`fromDate`/`endDate` or `viewingFilter=SINCE_INCEPTION`) | paginated envelope (`totalItems`, `items[]`); each item carries `grantId`, `charityId`, `charityName`, `taxId`, `amount`, submit/approval/settlement/check dates, check status, EFT flag, `designation`, `acknowledgment` |
 | Grant detail | `transactionHistory/grants/<grantId>` | |
 | Contribution history | `transactionHistory/contributions?accountId&…` | same envelope; detail at `/contributions/<id>-1` |
 | Pool exchanges | `poolExchange?accountNumber&year` | year-scoped |
@@ -1383,7 +1383,7 @@ to cover both channels. The full phase:
    contributions, gifts — paged to `totalItems`; pool exchanges +
    adjustments unioned across the account's active years), the
    server-side CSV exports (zstd-compressed), and the PDF document
-   set. The window honours `--lookback` exactly like the retail
+   set. The window honors `--lookback` exactly like the retail
    phases (default 90 days; `--lookback all` or an ISO date backfills
    full history); silver is cumulative, so nightly windows keep
    recent events fresh while the initial backfill captures history.
@@ -1453,7 +1453,7 @@ the pool values must sum to the statement's own stated total and
 ending value, or the statement is skipped and logged. Pool names
 cross-walk to the live poolId via `positions.description`; a retired
 pool's rows keep the description with a NULL key, and gold
-synthesises their identity. The gold adapter classifies
+synthesizes their identity. The gold adapter classifies
 DAF-account historical rows as (multi_asset, fund) — pool names carry
 none of the shape signals the 529 heuristics key on — and the
 back-projected account master carries the §12.3 taxonomy, so the

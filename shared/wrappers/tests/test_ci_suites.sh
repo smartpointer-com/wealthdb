@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of .github/ci-suites.sh, under a stub make that lists
+# Behavior test of .github/ci-suites.sh, under a stub make that lists
 # the suites and collectors it is given:
 #   - it prints the collectors job's and the rest job's suites, in the
 #     list's order;

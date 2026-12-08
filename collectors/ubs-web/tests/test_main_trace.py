@@ -5,7 +5,7 @@ Each case runs `download.main` against a recording browser
 The trace it records (the launch, every page, locator, frame, request
 and context call, and every sleep, in order) must equal the stored one
 in `traces/<case>.trace`. A restructuring of the walk that keeps its
-behaviour keeps these files as they are; a trace that changes is a walk
+behavior keeps these files as they are; a trace that changes is a walk
 that sends something else. To record new traces on purpose, run the
 tests with `COLLECTORKIT_RECORD_TRACES=1` (`collectorkit.testing.RECORD_ENV`).
 

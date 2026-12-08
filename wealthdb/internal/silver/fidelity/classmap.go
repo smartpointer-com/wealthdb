@@ -71,12 +71,12 @@ var (
 	// (negative = margin debit).
 	histNetCashRe = regexp.MustCompile(`^NET CASH POSITION$`)
 	// The row an svb statement that prints no positions and states a
-	// $0 portfolio total materialises as. Value 0, so there is no
+	// $0 portfolio total materializes as. Value 0, so there is no
 	// exposure to classify — and it is a real observation of an empty
 	// month, not a closure: the same account can hold a residual the
 	// month after.
 	histNoPositionsRe = regexp.MustCompile(`^NO POSITIONS$`)
-	// The two rows the svb builder materialises from its OCRed deposit
+	// The two rows the svb builder materializes from its OCRed deposit
 	// and mortgage statements: a deposit account's balance, and a home
 	// loan's outstanding principal (carried negative). Neither has an
 	// instrument key to go on, and neither shape resembles a security,
@@ -138,7 +138,7 @@ func classifyHistoricalPair(instrumentKey, description string) (canonical.AssetC
 }
 
 // isStatementConstruct reports whether a keyless historical row is one
-// a statement builder materialises from a statement-level figure — the
+// a statement builder materializes from a statement-level figure — the
 // net cash sleeve, a stated-$0 month, a workbook mark, a deposit
 // balance, a loan's principal — rather than from a security line. It
 // has no symbol: its synthetic key is an identity the adapter made up,

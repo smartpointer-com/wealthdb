@@ -79,7 +79,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     p.add_argument(
         "--debug", action="store_true",
-        help="Capture debug artefacts into the bronze run dir (default "
+        help="Capture debug artifacts into the bronze run dir (default "
              "off): an HTTP trace at <run>/screenshots/http-trace.jsonl, "
              "one line per request with its status, timing, size and "
              "cache headers. `prune` reclaims the trace; `load` never "

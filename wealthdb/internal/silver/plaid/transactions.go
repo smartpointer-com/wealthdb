@@ -152,11 +152,11 @@ func (c *Connection) appendInvestmentLedger(ctx context.Context, w canonical.Win
 	if err != nil {
 		return err
 	}
-	cancelled, err := c.cancelledRows(ctx)
+	canceled, err := c.canceledRows(ctx)
 	if err != nil {
 		return err
 	}
-	nb := neighboursOf(rows)
+	nb := neighborsOf(rows)
 	for _, r := range rows {
 		a, ok := accounts[r.accountID]
 		if !ok || !investmentLedgerKind(a.kind) {
@@ -167,7 +167,7 @@ func (c *Connection) appendInvestmentLedger(ctx context.Context, w canonical.Win
 			return err
 		}
 		bk := book(r, m, nb)
-		if orig, ok := cancelled[r.cancels]; ok && norm(r.typ) == "cancel" {
+		if orig, ok := canceled[r.cancels]; ok && norm(r.typ) == "cancel" {
 			oa, ok := accounts[orig.accountID]
 			if !ok {
 				oa = a
@@ -236,7 +236,7 @@ func placeholderType(typ string) bool {
 }
 
 // booking is how an investment row books: its kind, whether Plaid's type
-// and subtype were recognised, its net amount, and whether it moves a
+// and subtype were recognized, its net amount, and whether it moves a
 // security in or out at no worth Plaid states.
 type booking struct {
 	kind     canonical.TxKind
@@ -251,15 +251,15 @@ type sameDay struct {
 	day               int64
 }
 
-// neighbours are what a row's neighbours on its posting date say about
+// neighbors are what a row's neighbors on its posting date say about
 // it: the days on which a security paid a dividend into an account, and
 // those on which it had a corporate action there.
-type neighbours struct {
+type neighbors struct {
 	dividends, actions map[sameDay]bool
 }
 
-func neighboursOf(rows []investmentRow) neighbours {
-	nb := neighbours{map[sameDay]bool{}, map[sameDay]bool{}}
+func neighborsOf(rows []investmentRow) neighbors {
+	nb := neighbors{map[sameDay]bool{}, map[sameDay]bool{}}
 	for _, r := range rows {
 		if r.securityID == "" {
 			continue
@@ -288,7 +288,7 @@ func neighboursOf(rows []investmentRow) neighbours {
 // option that expired) or has a corporate action on the same day (the
 // other leg of a merger). Any other such movement is marked
 // unvalued: gold cannot price it.
-func book(r investmentRow, m measured, nb neighbours) booking {
+func book(r investmentRow, m measured, nb neighbors) booking {
 	if k, ok := describedKind(r.typ, r.subtype, r.name); ok {
 		return booking{k, true, m.amount, false}
 	}
@@ -330,7 +330,7 @@ func book(r investmentRow, m measured, nb neighbours) booking {
 // On a bond, a cash `deposit` is its coupon, and a cash `withdrawal` the
 // interest accrued at its purchase: both are interest. A withdrawal on the
 // day the bond paid a dividend-typed coupon is still tax withheld.
-func securityCash(r investmentRow, m measured, nb neighbours) (canonical.TxKind, bool) {
+func securityCash(r investmentRow, m measured, nb neighbors) (canonical.TxKind, bool) {
 	if !m.secKnown || m.cash {
 		return "", false
 	}
@@ -427,9 +427,9 @@ func (c *Connection) readInvestmentRows(ctx context.Context, where string, args 
 	}, args...)
 }
 
-// cancelledRows are the rows a `cancel` row names, by id, wherever they are
+// canceledRows are the rows a `cancel` row names, by id, wherever they are
 // dated.
-func (c *Connection) cancelledRows(ctx context.Context) (map[string]investmentRow, error) {
+func (c *Connection) canceledRows(ctx context.Context) (map[string]investmentRow, error) {
 	rows, err := c.readInvestmentRows(ctx, `WHERE investment_transaction_id IN (
     SELECT cancel_transaction_id FROM investment_transactions
      WHERE cancel_transaction_id IS NOT NULL)`)

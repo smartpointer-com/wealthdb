@@ -112,7 +112,7 @@ def test_skips_already_loaded(tmp_path, caplog):
 @pytest.mark.parametrize("status", ["in-progress", "dry-run"])
 def test_skips_non_complete_dump(tmp_path, status):
     """A crashed download leaves status="in-progress" over partial
-    artefacts; the dump stays pending instead of loading half a snapshot."""
+    artifacts; the dump stays pending instead of loading half a snapshot."""
     dump = _seed_bronze(tmp_path / "bronze")
     (dump / "run.json").write_text(json.dumps({"status": status}),
                                    encoding="utf-8")
@@ -642,8 +642,8 @@ def _seed_full_bronze(root: Path, slug: str = RUN_SLUG) -> Path:
     return dump
 
 
-# The six compressible data artefacts; run.json is never in this set.
-_DATA_ARTEFACTS = (
+# The six compressible data artifacts; run.json is never in this set.
+_DATA_ARTIFACTS = (
     "account_numbers.json", "user_preference.json",
     "accounts_positions.json", "transactions_000.json",
     "open_orders.json", "instruments.json",
@@ -680,12 +680,12 @@ def test_compressed_bronze_converges_to_identical_silver(tmp_path):
     assert plain["account_balances"] and plain["user_preference"]
     assert len(plain["instruments"]) == 2   # VTI (API) + synthesized bond
 
-    # 2) A fresh tree with every data artefact compressed IN PLACE — the
+    # 2) A fresh tree with every data artifact compressed IN PLACE — the
     #    form download now writes. This dump has no run.json, so only
-    #    data artefacts exist to touch.
+    #    data artifacts exist to touch.
     bronze_zst = tmp_path / "zst"
     dump = _seed_full_bronze(bronze_zst)
-    for name in _DATA_ARTEFACTS:
+    for name in _DATA_ARTIFACTS:
         compress.compress_file(dump / name)
         assert not (dump / name).exists()
         assert (dump / (name + ".zst")).is_file()
@@ -745,13 +745,13 @@ def test_transaction_files_resolves_zst_only(tmp_path):
     assert data["transactions"][0]["activityId"] == "990000000001"
 
 
-def test_read_json_missing_artefact_raises(tmp_path):
+def test_read_json_missing_artifact_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         loader.read_json(tmp_path / "nope.json")
 
 
 def test_recompress_compresses_data_leaves_run_json(tmp_path):
-    """The recompress sweep converts the six data artefacts to .json.zst
+    """The recompress sweep converts the six data artifacts to .json.zst
     inside a complete dump and leaves run.json byte-identical (it is
     excluded from the patterns), and silver reloads to the same rows."""
     from collectorkit import recompress as rc_engine
@@ -773,7 +773,7 @@ def test_recompress_compresses_data_leaves_run_json(tmp_path):
     assert rc_engine.run(rc_mod.CONFIG, bronze,
                          dry_run=False, min_age_hours=0) == 0
 
-    for name in _DATA_ARTEFACTS:
+    for name in _DATA_ARTIFACTS:
         assert (dump / (name + ".zst")).is_file()
         assert not (dump / name).exists()
     # run.json untouched — byte-identical, never compressed.

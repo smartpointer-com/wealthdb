@@ -95,7 +95,7 @@ Forbidden — do not navigate to, click, or scrape:
 - **Card surfaces — read *and* write.** Scope is **deposit-only**, so
   any credit- or debit-card products the login exposes are out of scope
   entirely. Card *management* — lock/unlock, replacement, PIN, limits,
-  travel notices, digital-wallet enrolment — is forbidden on top of
+  travel notices, digital-wallet enrollment — is forbidden on top of
   that. (Reading cards would be a deliberate future scope expansion,
   not something to opt into unprompted.)
 - **Account lifecycle & offers** — opening or closing accounts, product
@@ -159,7 +159,7 @@ out of scope"), never what this login was seen to contain.
 The explore debug dir
 (`~/.cache/wealthdb/debug/firstcitizens/`) carries full response bodies
 and downloaded documents. The harness masks credentials and session
-tokens ([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze)),
+tokens ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)),
 but everything else there is real account data. Treat the dir as
 sensitive. Never commit anything derived from it without stripping
 identifiers first.

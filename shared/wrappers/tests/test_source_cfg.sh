@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: wrapper_source_cfg sources a collector's optional
+# Behavior test: wrapper_source_cfg sources a collector's optional
 # config file the way AGENTS.md §3 reads an env file (bash -n first,
 # then every assignment exported), before wrapper_init, so the file can
 # set both forwarded settings and the per-prefix knobs. The relevate and

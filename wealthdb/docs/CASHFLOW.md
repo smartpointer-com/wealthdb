@@ -11,7 +11,7 @@ expected to pay against the outflows of the months before (§12).
 This document is a **delta against [SPENDING.md](SPENDING.md) and
 [INCOME.md](INCOME.md)**. Cashflow is the third reading of one engine.
 It shares one enrichment pass, one precedence lattice, one
-internal-transfer matcher, one signature normaliser and one taxonomy.
+internal-transfer matcher, one signature normalizer and one taxonomy.
 Where a mechanism is shared, this file points at the section that
 explains it.
 
@@ -25,7 +25,7 @@ What cashflow adds is small:
   `categorize` gains nothing, and the backlog is the two families'.
 - **No new store.** Nothing is bought from a model, so `reload -a`
   carries nothing new across.
-- **The centre of gravity is SQL.** One resolution macro maps each line
+- **The center of gravity is SQL.** One resolution macro maps each line
   to a node. Everything above it is reports over that macro.
 
 ---
@@ -66,7 +66,7 @@ anything.
 
 What is deliberately **not** here:
 
-- **A P&L.** Investing shows cash moved, not gain realised. Selling at
+- **A P&L.** Investing shows cash moved, not gain realized. Selling at
   a loss is an inflow. Gains are [GAINS.md](GAINS.md)'s.
 - **Returns.** "External to the thing being measured" and "across the
   household's cash edge" are different edges. They agree on most rows
@@ -484,7 +484,7 @@ alike:
 | `benefits` | `INCOME_RETIREMENT_PENSION`, `INCOME_GOVERNMENT_BENEFITS`, `INCOME_UNEMPLOYMENT`, `INCOME_CHILD_SUPPORT`, `INCOME_ALIMONY`, `INCOME_LONG_TERM_DISABILITY`, `INCOME_MILITARY` |
 | `other_receipts` | `INCOME_TAX_REFUND`, `INCOME_REWARDS`, `INCOME_INSURANCE_PAYOUT`, `INCOME_OTHER`, and the receipt deltas: `gift`, `inheritance`, `cash_deposit`, `reimbursement`, `other` |
 
-Yield is what the household's assets produce without its labour, so
+Yield is what the household's assets produce without its labor, so
 rental income and royalties sit beside the dividends. A card credit or
 a referral bonus is a receipt, not income from wealth. The lists live
 in `cashflow_txn_nodes`. An income value they do not name lands in
@@ -500,7 +500,7 @@ do this:
 - fees are worth a line of their own: the cost of being invested
   belongs beside the tax, not inside a catch-all.
 
-The uncategorised class is its own node on each side, not a leaf inside
+The uncategorized class is its own node on each side, not a leaf inside
 Consumption. The families made the backlog a visible label on purpose.
 
 **`consumption` reads "Consumption", not "Spending".** The class is the
@@ -577,7 +577,7 @@ Financing has leaves on both classes. `loans` splits into
 `loan_proceeds` and `debt_repayment`: money borrowed against money
 repaid, the distinction the class exists to carry.
 
-`mortgage` has three leaves, decided by direction first. An instalment
+`mortgage` has three leaves, decided by direction first. An installment
 is an outflow and splits into **`Mortgage interest`** and **`Mortgage
 amortization`**. They are not the same kind of thing:
 
@@ -603,7 +603,7 @@ detach instead.
 **The split is derived, and it has to be.** No bank prints the share,
 and the narrative cannot yield it:
 
-- a tranche may book its scheduled amortisation in the same row as its
+- a tranche may book its scheduled amortization in the same row as its
   interest, under one booking type;
 - a closing may book the principal and the final interest as two rows
   identical in every field.
@@ -611,12 +611,12 @@ and the narrative cannot yield it:
 So the rule reads neither. Whatever a period retired of the mortgage's
 own outstanding balance was principal. The rest of what was paid into
 it that period was interest. Within a period the principal goes to the
-largest instalment first, capped at its face value. That is the order
+largest installment first, capped at its face value. That is the order
 the two really occur in on a closing. The balance is **observed**: the
 lender's own figure, carried as the mortgage account's position. So
 this estimates the split, not the debt.
 
-A snapshot is the balance **before** that day's instalment posts. An
+A snapshot is the balance **before** that day's installment posts. An
 interval runs from one observation up to, but not including, the next.
 A tranche that closes stops being snapshotted. Its last interval
 retires whatever was left.
@@ -631,7 +631,7 @@ single statement shows reads as repaid once its source runs more than
 has no company, so it ends only once its source runs a year past it.
 
 While a mortgage stands, its last interval retires nothing. Its
-instalments there draw as interest until its next observation loads.
+installments there draw as interest until its next observation loads.
 So a mortgage reported monthly, beside a custody feed that runs
 nightly, stands between its own observations. The rule compares
 instants, not days. A mortgage observed in its source's newest
@@ -639,7 +639,7 @@ snapshot stands, whatever the hour of that snapshot. A run that
 writes only cash balances moves no clock here.
 
 A mortgage the product does not hold has no balance to read. Its
-instalments keep their whole amount and draw as interest. That is the
+installments keep their whole amount and draw as interest. That is the
 conservative direction: it overstates what was consumed rather than
 inventing a repayment. Not holding the mortgage costs more:
 
@@ -671,7 +671,7 @@ tables. The policy is here.
 what Plaid's `LOAN_PAYMENTS` primary would, minus the interest share
 nothing in the data splits out. It is spending family and out of the
 spending base. Without it, a car or student loan paid to an untracked
-lender has no honest home in either family and reads as uncategorised
+lender has no honest home in either family and reads as uncategorized
 spending.
 
 `retirement_transfer`, `education_transfer`, `health_transfer` and
@@ -691,12 +691,12 @@ applies, not the vehicles section. Two tiers place it:
   legal entity. That name cannot go in a tracked built-in.
 
 An `internal_transfer` reaches the same node when its far account is a
-mortgage gold holds (§4, step 3). An instalment splits into interest and
+mortgage gold holds (§4, step 3). An installment splits into interest and
 principal where a link names the mortgage account: a matched pair, or a
 counter account the source stated. `debt_repayment` stays the value for
 every other untracked lender, because a mortgage is split into interest
 and principal and a car loan is not. A servicer with no balance series
-in gold has no principal to apportion against, so its instalments draw
+in gold has no principal to apportion against, so its installments draw
 whole as `Mortgage interest`.
 
 `deposit_transfer` is the fifth crossing, and the one with no wrapper
@@ -813,7 +813,7 @@ wrappers keep the engine default. An unknown wrapper or destination
 fails the load, naming the entry.
 
 It is **per wrapper, not per account**. An account a source
-mis-labelled is fixed with the per-account `tax_wrapper` override, so
+mis-labeled is fixed with the per-account `tax_wrapper` override, so
 every consumer of the wrapper agrees about whose money it is. The two
 knobs apply at different times:
 
@@ -893,7 +893,7 @@ Behind `-C`:
 `-p` redacts as the families do: account ids, amounts, and every name
 taken off a statement line. Other names follow [DESIGN.md](DESIGN.md)
 §4.6, *What `-p` hides*. Sections, classes, groups and shares stay
-legible. So the diagram's privacy twin needs **normalisation alone**:
+legible. So the diagram's privacy twin needs **normalization alone**:
 no node is ever a merchant, a payer, an account or an instrument.
 
 `wealthdb transactions` carries `cashflow_section`, `cashflow_class`
@@ -1122,7 +1122,7 @@ sides and its hub **in the query**. A node's side is the sign of its
 net over the filtered window. A pre-netted table would be netted over
 the wrong window the moment a reader moved a picker.
 
-The twin is **normalisation, not redaction**. With the hub at 100 there
+The twin is **normalization, not redaction**. With the hub at 100 there
 is nothing left to hide, because no node is ever a merchant, a payer,
 an account or an instrument. One card is the exception and drops
 columns, as every other twin card does. `Largest flows` names the
@@ -1183,8 +1183,8 @@ each writing two rows.
 ### The diagram's node order is the renderer's
 
 Within a column, the BI layer's Sankey orders nodes by force
-relaxation. Each node is pulled toward the weighted centre of its
-neighbours, and the column is re-sorted by position, for a fixed number
+relaxation. Each node is pulled toward the weighted center of its
+neighbors, and the column is re-sorted by position, for a fixed number
 of iterations. It converges to a fixed point that ignores the input
 order. Reversing the whole edge list gives an identical layout. The BI
 layer exposes no iteration count and no node-sort setting.
@@ -1204,7 +1204,7 @@ Two consequences:
   reappears between whichever classes still have leaves. Trading a node
   of the vocabulary for that would fit one window of one deployment. If
   the BI layer exposes the layout's iteration count, this becomes a
-  visualisation setting and stops being a data question.
+  visualization setting and stops being a data question.
 
 ### Until the first load, the statement is wrong
 
@@ -1302,10 +1302,10 @@ spreads over the months it has.
 | `vehicles_income` | the income projection's expected income and principal in the month on every account outside the pool: a vehicle's, a giving account's (§3), or one `cashflow.accounts` fences out. It stays there, so `net` leaves it out |
 | `other_income` | the operating income the income projection leaves out: wages, benefits, receipts, and yield it does not read (staking, royalties). The monthly average of the look-back |
 | `operating_out` | the operating outflows: the summary's `operating_out` over the look-back, its monthly average, positive. Taxes booked as spending stay inside it |
-| `debt_service` | each mortgage's instalment, continued to its maturity, and the other financing outflows (below) |
+| `debt_service` | each mortgage's installment, continued to its maturity, and the other financing outflows (below) |
 | `vehicles` | contributions to and draws from the vehicles, the monthly average of the look-back, signed as the statement signs it |
 | `net` | `investment_income + other_income - operating_out - debt_service + vehicles`, and `principal_returned` unless `--maturing roll` |
-| `quality` | the tags of the parts: `projected` (the income projection's), `trailing` (the look-back's averages), `terms` (a mortgage's instalments run to its terms' maturity), `thin` (the look-back holds under six months) |
+| `quality` | the tags of the parts: `projected` (the income projection's), `trailing` (the look-back's averages), `terms` (a mortgage's installments run to its terms' maturity), `thin` (the look-back holds under six months) |
 
 `-C +consumption,+fees,+taxes,+giving,+uncategorized` splits
 `operating_out` by its classes (§5). The rows end with `total` and
@@ -1313,8 +1313,8 @@ spreads over the months it has.
 
 Debt service:
 
-- A mortgage's instalment is what the look-back paid into it per
-  month, interest and amortization together, from its first instalment
+- A mortgage's installment is what the look-back paid into it per
+  month, interest and amortization together, from its first installment
   on.
 - It continues each month whose first day is on or before the
   mortgage's maturity: the latest of its tranches' terms.
@@ -1323,7 +1323,7 @@ Debt service:
 - A mortgage today's holdings no longer hold was repaid and counts
   nothing.
 - Any other financing outflow continues at its monthly average: a
-  loan's repayments, or a mortgage instalment with no far account.
+  loan's repayments, or a mortgage installment with no far account.
 
 The two halves meet without overlap:
 
@@ -1352,10 +1352,10 @@ budget:
 
 - outflows and other income are averages, not a list of recurring
   payments;
-- a mortgage's instalment is the one it was paid, continued; no
-  amortisation schedule is computed from its rate, and a one-off
+- a mortgage's installment is the one it was paid, continued; no
+  amortization schedule is computed from its rate, and a one-off
   repayment in the look-back is spread over its months like any
-  instalment;
+  installment;
 - no withholding is projected; the Income dashboard shows it.
 
 The Cash Flow dashboard's projection section shows it (§9;

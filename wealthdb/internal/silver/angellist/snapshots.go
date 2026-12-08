@@ -342,7 +342,7 @@ func emit(t int64, account string, k *silver.InKind, cc *costCarry, held []silve
 // custodyAccount is the one account for the whole AngelList LP book, as of
 // t. It custodies the holder's LP interests (not a brokerage), and the
 // holder self-directs which SPVs / funds to back — the GP's management
-// inside each vehicle is not modelled. Mirrors the carta / equityzen
+// inside each vehicle is not modeled. Mirrors the carta / equityzen
 // private-market accounts; config overrides win on overlap.
 func custodyAccount(account string, t int64) canonical.AccountChange {
 	a := silver.CustodyAccount(account, t)

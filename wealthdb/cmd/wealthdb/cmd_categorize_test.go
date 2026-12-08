@@ -29,14 +29,14 @@ import (
 
 func testCandidateSet() map[string]bool {
 	return map[string]bool{
-		"BLUE HARBOUR CAFE":  true,
+		"BLUE HARBOR CAFE":   true,
 		"NORTHWIND HARDWARE": true,
 	}
 }
 
 func TestParseAndValidateCategorizationsHappyPath(t *testing.T) {
 	t.Parallel()
-	body := `BLUE HARBOUR CAFE,Blue Harbour Cafe,FOOD_AND_DRINK_COFFEE
+	body := `BLUE HARBOR CAFE,Blue Harbor Cafe,FOOD_AND_DRINK_COFFEE
 NORTHWIND HARDWARE,Northwind Hardware,HOME_IMPROVEMENT_HARDWARE`
 	valid, invalid := parseAndValidateCategorizations(spendingCategorizeFamily, body, testCandidateSet())
 	if len(invalid) != 0 {
@@ -45,7 +45,7 @@ NORTHWIND HARDWARE,Northwind Hardware,HOME_IMPROVEMENT_HARDWARE`
 	if len(valid) != 2 {
 		t.Fatalf("want 2 valid, got %d", len(valid))
 	}
-	if valid[0].MerchantName != "Blue Harbour Cafe" || valid[0].Detailed != "FOOD_AND_DRINK_COFFEE" {
+	if valid[0].MerchantName != "Blue Harbor Cafe" || valid[0].Detailed != "FOOD_AND_DRINK_COFFEE" {
 		t.Errorf("row 0 = %+v", valid[0])
 	}
 }
@@ -70,7 +70,7 @@ func TestParseAndValidateCategorizationsRejectsDeltas(t *testing.T) {
 	}
 	for _, d := range deltas {
 		for _, spelling := range []string{d, strings.ToUpper(d), " " + d + " "} {
-			body := fmt.Sprintf("BLUE HARBOUR CAFE,Blue Harbour Cafe,%s", spelling)
+			body := fmt.Sprintf("BLUE HARBOR CAFE,Blue Harbor Cafe,%s", spelling)
 			valid, invalid := parseAndValidateCategorizations(spendingCategorizeFamily, body, testCandidateSet())
 			if len(valid) != 0 {
 				t.Fatalf("%q: a delta must never be stored, got %+v", spelling, valid)
@@ -97,32 +97,32 @@ func TestParseAndValidateCategorizationsGauntlet(t *testing.T) {
 		},
 		{
 			"category outside the taxonomy",
-			`BLUE HARBOUR CAFE,Blue Harbour Cafe,COFFEE_AND_SNACKS`,
+			`BLUE HARBOR CAFE,Blue Harbor Cafe,COFFEE_AND_SNACKS`,
 			"not a value of the taxonomy",
 		},
 		{
 			"a primary is not a detailed value",
-			`BLUE HARBOUR CAFE,Blue Harbour Cafe,FOOD_AND_DRINK`,
+			`BLUE HARBOR CAFE,Blue Harbor Cafe,FOOD_AND_DRINK`,
 			"not a value of the taxonomy",
 		},
 		{
 			"empty merchant name",
-			`BLUE HARBOUR CAFE,,FOOD_AND_DRINK_COFFEE`,
+			`BLUE HARBOR CAFE,,FOOD_AND_DRINK_COFFEE`,
 			"merchant_name is empty",
 		},
 		{
 			"merchant name echoes the signature",
-			`BLUE HARBOUR CAFE,BLUE HARBOUR CAFE,FOOD_AND_DRINK_COFFEE`,
+			`BLUE HARBOR CAFE,BLUE HARBOR CAFE,FOOD_AND_DRINK_COFFEE`,
 			"echoed input",
 		},
 		{
 			"too few columns",
-			`BLUE HARBOUR CAFE,FOOD_AND_DRINK_COFFEE`,
+			`BLUE HARBOR CAFE,FOOD_AND_DRINK_COFFEE`,
 			"expected exactly 3 columns",
 		},
 		{
 			"padded row cannot be disambiguated",
-			`BLUE HARBOUR CAFE,4,Blue Harbour Cafe,FOOD_AND_DRINK_COFFEE`,
+			`BLUE HARBOR CAFE,4,Blue Harbor Cafe,FOOD_AND_DRINK_COFFEE`,
 			"expected exactly 3 columns",
 		},
 	}
@@ -148,7 +148,7 @@ func TestParseAndValidateCategorizationsGauntlet(t *testing.T) {
 // line does not abort the rows around it.
 func TestParseAndValidateCategorizationsTolerances(t *testing.T) {
 	t.Parallel()
-	body := "```csv\nBLUE HARBOUR CAFE,Blue Harbour Cafe,food_and_drink_coffee\n" +
+	body := "```csv\nBLUE HARBOR CAFE,Blue Harbor Cafe,food_and_drink_coffee\n" +
 		"this is not csv at all\n" +
 		"NORTHWIND HARDWARE,Northwind Hardware,home_improvement_hardware\n```"
 	valid, invalid := parseAndValidateCategorizations(spendingCategorizeFamily, body, testCandidateSet())
@@ -167,12 +167,12 @@ func TestIsDeltaSpendCategory(t *testing.T) {
 	t.Parallel()
 	for _, s := range []string{"internal_transfer", "CASH_WITHDRAWAL", " other ", "investment", "Investment"} {
 		if !spendingCategorizeFamily.isDelta(s) {
-			t.Errorf("%q should be recognised as a delta", s)
+			t.Errorf("%q should be recognized as a delta", s)
 		}
 	}
 	for _, s := range []string{"", "FOOD_AND_DRINK_COFFEE", "food_and_drink_coffee", "NOT_A_CATEGORY"} {
 		if spendingCategorizeFamily.isDelta(s) {
-			t.Errorf("%q should NOT be recognised as a delta", s)
+			t.Errorf("%q should NOT be recognized as a delta", s)
 		}
 	}
 }
@@ -181,7 +181,7 @@ func TestIsDeltaSpendCategory(t *testing.T) {
 
 // scriptedLLM stands in for the model endpoint: it hands back a
 // prepared response per attempt and records the prompt it was given,
-// so a test can assert both the loop's behaviour and what the retry
+// so a test can assert both the loop's behavior and what the retry
 // actually told the model.
 type scriptedLLM struct {
 	responses []string
@@ -203,7 +203,7 @@ func (s *scriptedLLM) call(_ context.Context, _, user string) (string, error) {
 
 func twoCandidates() []merchantCandidate {
 	return []merchantCandidate{
-		{Signature: "BLUE HARBOUR CAFE", Txns: 4, PerSource: map[string]int{"bank": 4}},
+		{Signature: "BLUE HARBOR CAFE", Txns: 4, PerSource: map[string]int{"bank": 4}},
 		{Signature: "NORTHWIND HARDWARE", Txns: 2, PerSource: map[string]int{"bank": 2}},
 	}
 }
@@ -212,12 +212,12 @@ func TestCategorizeWithLLMRetriesWithFeedback(t *testing.T) {
 	t.Parallel()
 	llm := &scriptedLLM{responses: []string{
 		// A good row and a delta the gauntlet must refuse.
-		"BLUE HARBOUR CAFE,Blue Harbour Cafe,FOOD_AND_DRINK_COFFEE\n" +
+		"BLUE HARBOR CAFE,Blue Harbor Cafe,FOOD_AND_DRINK_COFFEE\n" +
 			"NORTHWIND HARDWARE,Northwind Hardware,internal_transfer",
 		// The retry drops the delta and re-answers. It also re-emits the
 		// first merchant with a different category, which must NOT
 		// displace the answer already accepted.
-		"BLUE HARBOUR CAFE,Blue Harbour Cafe,FOOD_AND_DRINK_RESTAURANT\n" +
+		"BLUE HARBOR CAFE,Blue Harbor Cafe,FOOD_AND_DRINK_RESTAURANT\n" +
 			"NORTHWIND HARDWARE,Northwind Hardware,HOME_IMPROVEMENT_HARDWARE",
 	}}
 
@@ -240,8 +240,8 @@ func TestCategorizeWithLLMRetriesWithFeedback(t *testing.T) {
 	for _, v := range valid {
 		byName[v.Signature] = v.Detailed
 	}
-	if byName["BLUE HARBOUR CAFE"] != "FOOD_AND_DRINK_COFFEE" {
-		t.Errorf("the first accepted verdict must win, got %q", byName["BLUE HARBOUR CAFE"])
+	if byName["BLUE HARBOR CAFE"] != "FOOD_AND_DRINK_COFFEE" {
+		t.Errorf("the first accepted verdict must win, got %q", byName["BLUE HARBOR CAFE"])
 	}
 	if byName["NORTHWIND HARDWARE"] != "HOME_IMPROVEMENT_HARDWARE" {
 		t.Errorf("retry verdict = %q", byName["NORTHWIND HARDWARE"])
@@ -261,7 +261,7 @@ func TestCategorizeWithLLMRetriesWithFeedback(t *testing.T) {
 func TestCategorizeWithLLMStopsAtMaxAttempts(t *testing.T) {
 	t.Parallel()
 	llm := &scriptedLLM{responses: []string{
-		"BLUE HARBOUR CAFE,Blue Harbour Cafe,FOOD_AND_DRINK_COFFEE\n" +
+		"BLUE HARBOR CAFE,Blue Harbor Cafe,FOOD_AND_DRINK_COFFEE\n" +
 			"NORTHWIND HARDWARE,Northwind Hardware,NOT_A_CATEGORY",
 	}}
 	var out, errOut bytes.Buffer
@@ -296,7 +296,7 @@ func TestCategorizeWithLLMPropagatesCallErrors(t *testing.T) {
 // The prompt's block headers, used to read back which signatures a
 // prompt actually carried as candidates and which as anchors.
 const (
-	candidateBlockHeader = "Merchants to categorise — merchant_signature,transaction_count:"
+	candidateBlockHeader = "Merchants to categorize — merchant_signature,transaction_count:"
 	anchorBlockHeader    = "INPUT rows:"
 )
 
@@ -332,7 +332,7 @@ func joinedWrites(writes [][]string) string {
 func fiveCandidates() []merchantCandidate {
 	var out []merchantCandidate
 	for _, sig := range []string{
-		"ASHGROVE BAKERY", "BLUE HARBOUR CAFE", "CEDAR POINT PHARMACY", "DUNMORE BOOKS", "ELMFIELD GARAGE",
+		"ASHGROVE BAKERY", "BLUE HARBOR CAFE", "CEDAR POINT PHARMACY", "DUNMORE BOOKS", "ELMFIELD GARAGE",
 	} {
 		out = append(out, merchantCandidate{Signature: sig, Txns: 1, PerSource: map[string]int{"bank": 1}})
 	}
@@ -376,7 +376,7 @@ func TestCategorizeWithLLMBatchesInOrder(t *testing.T) {
 		t.Fatalf("calls=%d invalid=%d valid=%d, want 3/0/5", calls, totalInvalid, len(valid))
 	}
 	wantCandidates := [][]string{
-		{"ASHGROVE BAKERY", "BLUE HARBOUR CAFE"},
+		{"ASHGROVE BAKERY", "BLUE HARBOR CAFE"},
 		{"CEDAR POINT PHARMACY", "DUNMORE BOOKS"},
 		{"ELMFIELD GARAGE"},
 	}
@@ -403,7 +403,7 @@ func TestCategorizeWithLLMBatchesInOrder(t *testing.T) {
 	if valid[0].Signature != "ASHGROVE BAKERY" || valid[4].Signature != "ELMFIELD GARAGE" {
 		t.Errorf("verdicts out of batch order: %v", valid)
 	}
-	if got := joinedWrites(*writes); got != "ASHGROVE BAKERY | BLUE HARBOUR CAFE / CEDAR POINT PHARMACY | DUNMORE BOOKS / ELMFIELD GARAGE" {
+	if got := joinedWrites(*writes); got != "ASHGROVE BAKERY | BLUE HARBOR CAFE / CEDAR POINT PHARMACY | DUNMORE BOOKS / ELMFIELD GARAGE" {
 		t.Errorf("the store wrote %s, want one write per batch", got)
 	}
 	for _, want := range []string{
@@ -424,7 +424,7 @@ func TestCategorizeWithLLMRetriesOnlyTheFailingBatch(t *testing.T) {
 	t.Parallel()
 	llm := &scriptedLLM{responses: []string{
 		"ASHGROVE BAKERY,Ashgrove Bakery,FOOD_AND_DRINK_COFFEE\n" +
-			"BLUE HARBOUR CAFE,Blue Harbour Cafe,FOOD_AND_DRINK_COFFEE",
+			"BLUE HARBOR CAFE,Blue Harbor Cafe,FOOD_AND_DRINK_COFFEE",
 		"CEDAR POINT PHARMACY,Cedar Point Pharmacy,MEDICAL_PHARMACIES_AND_SUPPLEMENTS\n" +
 			"DUNMORE BOOKS,Dunmore Books,internal_transfer",
 		"CEDAR POINT PHARMACY,Cedar Point Pharmacy,MEDICAL_PHARMACIES_AND_SUPPLEMENTS\n" +
@@ -470,7 +470,7 @@ func TestCategorizeWithLLMRetriesOnlyTheFailingBatch(t *testing.T) {
 func TestCategorizeWithLLMKeepsEarlyBatchesWhenALaterOneFails(t *testing.T) {
 	t.Parallel()
 	batch1 := "ASHGROVE BAKERY,Ashgrove Bakery,FOOD_AND_DRINK_COFFEE\n" +
-		"BLUE HARBOUR CAFE,Blue Harbour Cafe,FOOD_AND_DRINK_COFFEE"
+		"BLUE HARBOR CAFE,Blue Harbor Cafe,FOOD_AND_DRINK_COFFEE"
 	badBatch2 := "CEDAR POINT PHARMACY,Cedar Point Pharmacy,MEDICAL_PHARMACIES_AND_SUPPLEMENTS\n" +
 		"DUNMORE BOOKS,Dunmore Books,NOT_A_CATEGORY"
 
@@ -534,7 +534,7 @@ func TestCategorizeWithLLMHandsOverAFailedBatchsVerdicts(t *testing.T) {
 	call := func(_ context.Context, _, _ string) (string, error) {
 		n++
 		if n == 1 {
-			return "BLUE HARBOUR CAFE,Blue Harbour Cafe,FOOD_AND_DRINK_COFFEE\n" +
+			return "BLUE HARBOR CAFE,Blue Harbor Cafe,FOOD_AND_DRINK_COFFEE\n" +
 				"NORTHWIND HARDWARE,Northwind Hardware,NOT_A_CATEGORY", nil
 		}
 		return "", errors.New("read response: context deadline exceeded")
@@ -546,7 +546,7 @@ func TestCategorizeWithLLMHandsOverAFailedBatchsVerdicts(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "batch 1/1") {
 		t.Fatalf("err = %v, want the failing batch named", err)
 	}
-	if got := joinedWrites(*writes); got != "BLUE HARBOUR CAFE" {
+	if got := joinedWrites(*writes); got != "BLUE HARBOR CAFE" {
 		t.Errorf("the verdict accepted before the failure must be stored, got %q", got)
 	}
 }
@@ -704,7 +704,7 @@ func signaturesOf(cands []merchantCandidate) []string {
 func seedBacklogGold(t *testing.T) (*sql.DB, context.Context) {
 	t.Helper()
 	db, ctx := openCategorizeGold(t)
-	seedSpendTxn(t, db, ctx, "T-BACKLOG", "CARD1", "purchase", 10, -12.50, "Blue Harbour Cafe", "")
+	seedSpendTxn(t, db, ctx, "T-BACKLOG", "CARD1", "purchase", 10, -12.50, "Blue Harbor Cafe", "")
 	seedSpendTxn(t, db, ctx, "T-PROVIDER", "CARD1", "purchase", 11, -80, "Orchard Lane Market", "Groceries")
 	seedSpendTxn(t, db, ctx, "T-STORED", "CARD1", "purchase", 12, -40, "Northwind Hardware", "")
 	seedSpendTxn(t, db, ctx, "T-FENCED", "CASH1", "withdrawal", 13, -200, "Zelle Payment To Jordan Rivers", "")
@@ -729,8 +729,8 @@ func TestCollectMerchantCandidatesBacklogOnly(t *testing.T) {
 		t.Fatalf("collectMerchantCandidates: %v", err)
 	}
 	got := signaturesOf(cands)
-	if len(got) != 1 || got[0] != "BLUE HARBOUR CAFE" {
-		t.Errorf("default candidates = %v, want just BLUE HARBOUR CAFE "+
+	if len(got) != 1 || got[0] != "BLUE HARBOR CAFE" {
+		t.Errorf("default candidates = %v, want just BLUE HARBOR CAFE "+
 			"(a provider verdict and a stored verdict are both already answered; a bare code has nothing to name)", got)
 	}
 	if skipped.Fenced != 1 {
@@ -753,7 +753,7 @@ func TestCollectMerchantCandidatesAll(t *testing.T) {
 		t.Fatalf("collectMerchantCandidates: %v", err)
 	}
 	got := signaturesOf(cands)
-	want := []string{"BLUE HARBOUR CAFE", "NORTHWIND HARDWARE", "ORCHARD LANE MARKET"}
+	want := []string{"BLUE HARBOR CAFE", "NORTHWIND HARDWARE", "ORCHARD LANE MARKET"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("--all candidates = %v, want %v", got, want)
 	}
@@ -815,7 +815,7 @@ func TestCollectMerchantCandidatesFenceHoldsAtEveryContext(t *testing.T) {
 func TestCollectMerchantCandidatesSkipsUninformativeAtEveryContext(t *testing.T) {
 	t.Parallel()
 	db, ctx := openCategorizeGold(t)
-	seedSpendTxn(t, db, ctx, "T-REAL", "CARD1", "purchase", 10, -12.50, "Blue Harbour Cafe", "")
+	seedSpendTxn(t, db, ctx, "T-REAL", "CARD1", "purchase", 10, -12.50, "Blue Harbor Cafe", "")
 	seedSpendTxn(t, db, ctx, "T-CODE-1", "CASH1", "withdrawal", 10, -20, "ZV01", "")
 	seedSpendTxn(t, db, ctx, "T-CODE-2", "CASH1", "withdrawal", 11, -20, "ZV01", "")
 	seedSpendTxn(t, db, ctx, "T-NUMBER", "CASH1", "withdrawal", 12, -35, "42", "")
@@ -837,8 +837,8 @@ func TestCollectMerchantCandidatesSkipsUninformativeAtEveryContext(t *testing.T)
 					t.Errorf("%s: uninformative signature %q became a candidate", name, c.Signature)
 				}
 			}
-			if got := signaturesOf(cands); len(got) != 1 || got[0] != "BLUE HARBOUR CAFE" {
-				t.Errorf("%s: candidates = %v, want just BLUE HARBOUR CAFE (a bare code has nothing to name)", name, got)
+			if got := signaturesOf(cands); len(got) != 1 || got[0] != "BLUE HARBOR CAFE" {
+				t.Errorf("%s: candidates = %v, want just BLUE HARBOR CAFE (a bare code has nothing to name)", name, got)
 			}
 			if skipped.Uninformative != 2 {
 				t.Errorf("%s: uninformative = %d, want 2 distinct signatures over three rows", name, skipped.Uninformative)
@@ -874,7 +874,7 @@ func TestPrintNeverSent(t *testing.T) {
 func TestCollectMerchantCandidatesContextDepth(t *testing.T) {
 	t.Parallel()
 	db, ctx := openCategorizeGold(t)
-	seedSpendTxn(t, db, ctx, "T1", "CARD1", "purchase", 10, -12.50, "Blue Harbour Cafe", "")
+	seedSpendTxn(t, db, ctx, "T1", "CARD1", "purchase", 10, -12.50, "Blue Harbor Cafe", "")
 	seedSpendTxn(t, db, ctx, "T2", "CARD1", "purchase", 10, -60, "Orchard Lane Market", "")
 	runEnrichment(t, db, ctx)
 
@@ -887,7 +887,7 @@ func TestCollectMerchantCandidatesContextDepth(t *testing.T) {
 			t.Errorf("the merchant level must carry no narratives, got %+v", c.Samples)
 		}
 	}
-	if p := buildCategorizeUserPrompt(spendingCategorizeFamily, merchant, nil, config.SpendContextMerchant, nil); strings.Contains(p, "Blue Harbour Cafe") {
+	if p := buildCategorizeUserPrompt(spendingCategorizeFamily, merchant, nil, config.SpendContextMerchant, nil); strings.Contains(p, "Blue Harbor Cafe") {
 		t.Error("the merchant level must not send the raw narrative")
 	}
 
@@ -896,7 +896,7 @@ func TestCollectMerchantCandidatesContextDepth(t *testing.T) {
 		t.Fatalf("descriptor level: %v", err)
 	}
 	p := buildCategorizeUserPrompt(spendingCategorizeFamily, descriptor, nil, config.SpendContextDescriptor, nil)
-	if !strings.Contains(p, "Blue Harbour Cafe") {
+	if !strings.Contains(p, "Blue Harbor Cafe") {
 		t.Error("the descriptor level must send the raw narrative")
 	}
 	if strings.Contains(p, formatEpochDay(10)) || strings.Contains(p, "-12.50") {
@@ -959,11 +959,11 @@ func TestCollectMerchantAnchorsExcludesDeltasAndCandidates(t *testing.T) {
                                                signature_version, assigned_at, model_name) VALUES
             ('NORTHWIND HARDWARE', 'Northwind Hardware', 'HOME_IMPROVEMENT_HARDWARE', 1, 300, 'm'),
             ('SOUTHPORT LAUNDRY',  'Southport Laundry',  'internal_transfer',         1, 200, 'm'),
-            ('BLUE HARBOUR CAFE',  'Blue Harbour Cafe',  'FOOD_AND_DRINK_COFFEE',     1, 100, 'm')`); err != nil {
+            ('BLUE HARBOR CAFE',  'Blue Harbor Cafe',  'FOOD_AND_DRINK_COFFEE',     1, 100, 'm')`); err != nil {
 		t.Fatalf("seed merchant store: %v", err)
 	}
 
-	anchors, err := collectMerchantAnchors(ctx, db, spendingCategorizeFamily, 10, map[string]bool{"BLUE HARBOUR CAFE": true}, true)
+	anchors, err := collectMerchantAnchors(ctx, db, spendingCategorizeFamily, 10, map[string]bool{"BLUE HARBOR CAFE": true}, true)
 	if err != nil {
 		t.Fatalf("collectMerchantAnchors: %v", err)
 	}
@@ -1017,13 +1017,13 @@ func TestCollectMerchantAnchorsFencesTransferShaped(t *testing.T) {
 }
 
 // TestCollectSourceRatesCountsResolvedCategories pins the counting
-// rule, not one spelling of it: a row counts as categorised when the
+// rule, not one spelling of it: a row counts as categorized when the
 // resolved category is non-NULL, whichever scope answered. Reading
 // spend_txn_categories() and spelling the same COALESCE over the two
 // scopes inline resolve identically — the macro is that COALESCE over
-// those joins — so this holds either way and is a behaviour pin rather
+// those joins — so this holds either way and is a behavior pin rather
 // than a regression test for which one the reader uses. Over the
-// backlog fixture the categorised rows are the provider-placed one and
+// backlog fixture the categorized rows are the provider-placed one and
 // the one the merchant store answers; the untouched merchant, the
 // fenced narrative and the bare code are the remainder.
 func TestCollectSourceRatesCountsResolvedCategories(t *testing.T) {
@@ -1037,8 +1037,8 @@ func TestCollectSourceRatesCountsResolvedCategories(t *testing.T) {
 	if len(rates) != 1 || rates[0].Source != "bank" {
 		t.Fatalf("rates = %+v, want one row for the fixture's source", rates)
 	}
-	if rates[0].Total != 5 || rates[0].Categorised != 2 {
-		t.Errorf("rate = %d/%d, want 2/5", rates[0].Categorised, rates[0].Total)
+	if rates[0].Total != 5 || rates[0].Categorized != 2 {
+		t.Errorf("rate = %d/%d, want 2/5", rates[0].Categorized, rates[0].Total)
 	}
 }
 
@@ -1047,18 +1047,18 @@ func TestCollectSourceRatesCountsResolvedCategories(t *testing.T) {
 func TestPrintCategorizeSummaryCounters(t *testing.T) {
 	t.Parallel()
 	candidates := []merchantCandidate{
-		{Signature: "BLUE HARBOUR CAFE", Txns: 4, PerSource: map[string]int{"bank": 4}},
+		{Signature: "BLUE HARBOR CAFE", Txns: 4, PerSource: map[string]int{"bank": 4}},
 		{Signature: "NORTHWIND HARDWARE", Txns: 2, PerSource: map[string]int{"bank": 2}},
 		{Signature: "SOUTHPORT LAUNDRY", Txns: 7, PerSource: map[string]int{"other-bank": 7}},
 	}
 	valid := []categorization{
-		{Signature: "BLUE HARBOUR CAFE", MerchantName: "Blue Harbour Cafe", Detailed: "FOOD_AND_DRINK_COFFEE"},
+		{Signature: "BLUE HARBOR CAFE", MerchantName: "Blue Harbor Cafe", Detailed: "FOOD_AND_DRINK_COFFEE"},
 	}
-	leftovers := uncategorisedCandidates(candidates, valid)
+	leftovers := uncategorizedCandidates(candidates, valid)
 	canaries := &spendCanaries{
 		Rates: []sourceRate{
-			{Source: "bank", Total: 10, Categorised: 5},
-			{Source: "other-bank", Total: 4, Categorised: 4},
+			{Source: "bank", Total: 10, Categorized: 5},
+			{Source: "other-bank", Total: 4, Categorized: 4},
 		},
 		ProviderMisses: []providerMiss{{Source: "bank", Category: "Seasonal Offers", Count: 3}},
 		Pairs: []spending.Pair{{
@@ -1082,9 +1082,9 @@ func TestPrintCategorizeSummaryCounters(t *testing.T) {
 		"merchants asked:    3 (13 transaction(s))",
 		"LLM attempts:       2 over 1 batch(es)",
 		"rejected rows:      3",
-		"categorised:        1 merchant(s), covering 4 transaction(s)",
-		"left uncategorised: 2 merchant(s)",
-		"categorisation rate by source: bank=50.0% (5/10), other-bank=100.0% (4/4)",
+		"categorized:        1 merchant(s), covering 4 transaction(s)",
+		"left uncategorized: 2 merchant(s)",
+		"categorization rate by source: bank=50.0% (5/10), other-bank=100.0% (4/4)",
 		`provider-map misses: 1 value(s) over 3 row(s)`,
 		`"Seasonal Offers"`,
 		"internal-transfer pairs excluded from spending: 1",
@@ -1295,7 +1295,7 @@ func TestCategorizeDryRunIsReadOnlyAndSaysSo(t *testing.T) {
 	// backlog — that is what makes them an audit surface rather than a
 	// run log.
 	if !strings.Contains(so, "categorize: canaries") {
-		t.Errorf("the canaries must print even when there is nothing to categorise:\n%s", so)
+		t.Errorf("the canaries must print even when there is nothing to categorize:\n%s", so)
 	}
 
 	so, se, code = run(t, "-c", cfg, "categorize")
@@ -1323,7 +1323,7 @@ func TestCategorizeRefusesWithoutAModel(t *testing.T) {
 	}
 }
 
-// seedTwoMerchantVerdicts initialises gold and writes two merchant verdicts
+// seedTwoMerchantVerdicts initializes gold and writes two merchant verdicts
 // into it, returning the config path: the fixture the dump and the
 // --forget tests share.
 func seedTwoMerchantVerdicts(t *testing.T) (cfg string) {
@@ -1333,7 +1333,7 @@ func seedTwoMerchantVerdicts(t *testing.T) (cfg string) {
 	execGold(t, goldPathFromCfg(cfg), `
         INSERT INTO spend_merchant_categories (merchant_signature, merchant_name, spend_detailed,
                                                signature_version, assigned_at, model_name) VALUES
-            ('BLUE HARBOUR CAFE',  'Blue Harbour Cafe',  'FOOD_AND_DRINK_COFFEE',     1, 1700000000, 'test-model'),
+            ('BLUE HARBOR CAFE',  'Blue Harbor Cafe',  'FOOD_AND_DRINK_COFFEE',     1, 1700000000, 'test-model'),
             ('NORTHWIND HARDWARE', 'Northwind Hardware', 'HOME_IMPROVEMENT_HARDWARE', 1, 1700000000, 'test-model')`)
 	return cfg
 }
@@ -1376,7 +1376,7 @@ func TestCategorizationsDump(t *testing.T) {
 		// both stores, and `family` is what says which vocabulary a
 		// row's `detailed` belongs to.
 		"family", "signature", "name", "detailed",
-		"BLUE HARBOUR CAFE", "Blue Harbour Cafe",
+		"BLUE HARBOR CAFE", "Blue Harbor Cafe",
 		"FOOD_AND_DRINK_COFFEE", "test-model", "2023-11-14",
 	} {
 		if !strings.Contains(so, want) {
@@ -1388,7 +1388,7 @@ func TestCategorizationsDump(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("filtered dump: exit %d", code)
 	}
-	if strings.Contains(so, "BLUE HARBOUR CAFE") {
+	if strings.Contains(so, "BLUE HARBOR CAFE") {
 		t.Errorf("the -d filter must exclude other categories:\n%s", so)
 	}
 	if !strings.Contains(so, "NORTHWIND HARDWARE") {
@@ -1410,12 +1410,12 @@ func TestCategorizationsForget(t *testing.T) {
 	t.Parallel()
 	cfg := seedTwoMerchantVerdicts(t)
 	so, se, code := run(t, "-c", cfg, "categorizations",
-		"--forget", "BLUE HARBOUR CAFE", "--forget", "NO SUCH MERCHANT")
+		"--forget", "BLUE HARBOR CAFE", "--forget", "NO SUCH MERCHANT")
 	if code != 0 {
 		t.Fatalf("categorizations --forget: exit %d, stderr=%s", code, se)
 	}
 	for _, want := range []string{
-		`forgot "BLUE HARBOUR CAFE" — Blue Harbour Cafe [FOOD_AND_DRINK_COFFEE]`,
+		`forgot "BLUE HARBOR CAFE" — Blue Harbor Cafe [FOOD_AND_DRINK_COFFEE]`,
 		`no verdict stored at "NO SUCH MERCHANT"`,
 		"1 verdict(s) removed, 1 not found",
 	} {
@@ -1428,7 +1428,7 @@ func TestCategorizationsForget(t *testing.T) {
 	}
 
 	// A miss alone is still a clean exit.
-	if _, se, code := run(t, "-c", cfg, "categorizations", "--forget", "BLUE HARBOUR CAFE"); code != 0 {
+	if _, se, code := run(t, "-c", cfg, "categorizations", "--forget", "BLUE HARBOR CAFE"); code != 0 {
 		t.Errorf("a miss must not fail the command: exit %d, stderr=%s", code, se)
 	}
 }
@@ -1439,7 +1439,7 @@ func TestCategorizationsForget(t *testing.T) {
 func TestCategorizationsForgetDryRunAndReadOnly(t *testing.T) {
 	t.Parallel()
 	cfg := seedTwoMerchantVerdicts(t)
-	both := []string{"BLUE HARBOUR CAFE", "NORTHWIND HARDWARE"}
+	both := []string{"BLUE HARBOR CAFE", "NORTHWIND HARDWARE"}
 
 	so, se, code := run(t, "-c", cfg, "categorizations", "--forget", "NORTHWIND HARDWARE", "-n")
 	if code != 0 {
@@ -1473,7 +1473,7 @@ func TestCategorizationsForgetDryRunAndReadOnly(t *testing.T) {
 	}
 }
 
-// TestCategorizationsDumpPrivacy pins the dump's -p behaviour in every
+// TestCategorizationsDumpPrivacy pins the dump's -p behavior in every
 // format: the signature is a fold of the raw narrative and masks
 // whole, while the merchant name — which only exists because the
 // signature cleared the transfer fence, and which is what names a
@@ -1487,13 +1487,13 @@ func TestCategorizationsDumpPrivacy(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("%s: exit %d, stderr=%s", format, code, se)
 		}
-		if strings.Contains(so, "BLUE HARBOUR CAFE") {
+		if strings.Contains(so, "BLUE HARBOR CAFE") {
 			t.Errorf("%s: the signature survived -p:\n%s", format, so)
 		}
 		if !strings.Contains(so, "***") {
 			t.Errorf("%s: no free-text placeholder in the output:\n%s", format, so)
 		}
-		if strings.Contains(so, "Blue Harbour Cafe") {
+		if strings.Contains(so, "Blue Harbor Cafe") {
 			t.Errorf("%s: the merchant name survived -p:\n%s", format, so)
 		}
 		if !strings.Contains(so, "FOOD_AND_DRINK_COFFEE") {
@@ -1503,7 +1503,7 @@ func TestCategorizationsDumpPrivacy(t *testing.T) {
 
 	// Without -p the dump is verbatim, which is what --forget needs.
 	so, _, code := run(t, "-c", cfg, "categorizations")
-	if code != 0 || !strings.Contains(so, "BLUE HARBOUR CAFE") {
+	if code != 0 || !strings.Contains(so, "BLUE HARBOR CAFE") {
 		t.Errorf("the default dump must print signatures verbatim:\n%s", so)
 	}
 }
@@ -1514,12 +1514,12 @@ func TestCategorizationsForgetFlagMisuse(t *testing.T) {
 	t.Parallel()
 	cfg := seedTwoMerchantVerdicts(t)
 	for _, args := range [][]string{
-		{"--forget", "BLUE HARBOUR CAFE", "-d", "FOOD_AND_DRINK_COFFEE"},
-		{"--forget", "BLUE HARBOUR CAFE", "-f", "json"},
-		{"--forget", "BLUE HARBOUR CAFE", "-p"},
+		{"--forget", "BLUE HARBOR CAFE", "-d", "FOOD_AND_DRINK_COFFEE"},
+		{"--forget", "BLUE HARBOR CAFE", "-f", "json"},
+		{"--forget", "BLUE HARBOR CAFE", "-p"},
 		{"-n"},
 		{"--forget", ""},
-		{"--forget", "BLUE HARBOUR CAFE", "extra"},
+		{"--forget", "BLUE HARBOR CAFE", "extra"},
 	} {
 		if _, _, code := run(t, append([]string{"-c", cfg, "categorizations"}, args...)...); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
@@ -1683,7 +1683,7 @@ func TestPersonShapeFenceIsCardExemptAndOptional(t *testing.T) {
 // Every value is invented. The assertions are about a name reaching a
 // prompt, so the fixture is written as one: a person-shaped payee
 // beside an ordinary merchant on the same day and source, which is
-// also what makes the neighbour list non-trivial.
+// also what makes the neighbor list non-trivial.
 func TestCollectMerchantCandidatesFencesTheWholeRow(t *testing.T) {
 	t.Parallel()
 	const (
@@ -1700,7 +1700,7 @@ func TestCollectMerchantCandidatesFencesTheWholeRow(t *testing.T) {
 		10*gold.SecondsPerDay, payee, narrative, filing); err != nil {
 		t.Fatalf("seed the person-to-person row: %v", err)
 	}
-	seedSpendTxn(t, db, ctx, "T-SHOP", "CARD1", "purchase", 10, -12.50, "Blue Harbour Cafe", "")
+	seedSpendTxn(t, db, ctx, "T-SHOP", "CARD1", "purchase", 10, -12.50, "Blue Harbor Cafe", "")
 	runEnrichment(t, db, ctx)
 
 	// The key alone is exactly the payee, and every key-only refusal
@@ -1732,8 +1732,8 @@ func TestCollectMerchantCandidatesFencesTheWholeRow(t *testing.T) {
 			}
 			for _, c := range cands {
 				for _, s := range c.Samples {
-					if slices.Contains(s.Neighbours, key) {
-						t.Errorf("%s: the payee reached a neighbour list: %v", name, s.Neighbours)
+					if slices.Contains(s.Neighbors, key) {
+						t.Errorf("%s: the payee reached a neighbor list: %v", name, s.Neighbors)
 					}
 				}
 			}

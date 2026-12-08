@@ -221,7 +221,7 @@ def test_click_role_once_counts_a_raising_click_as_made(caplog):
 
 
 def test_click_role_by_default_tries_the_next_frame_after_a_raise():
-    # The read-only download walk keeps its retrying behaviour.
+    # The read-only download walk keeps its retrying behavior.
     raised = _RaisingClick()
     other = _RoleFrame("https://secure05c.chase.com/x", 1)
     page = _EvalPage([_ClickFrame("https://secure.chase.com/x", raised), other])

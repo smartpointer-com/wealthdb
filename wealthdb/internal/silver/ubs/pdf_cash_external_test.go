@@ -104,7 +104,7 @@ func TestPdfCashIsExternalDecisionMatrix(t *testing.T) {
 		{"own CH counterparty is internal", ownCH, "SALE", false, false, true, false},
 		{"empty counter is internal", "", "SALE", false, false, true, false},
 		{"non-CH/LI counter is internal", extDE, "SALE", false, false, true, false},
-		{"mortgage payoff is internal", extCH, "HYPOTHEK AMORTISATION", false, false, true, false},
+		{"mortgage payoff is internal", extCH, "HYPOTHEK AMORTIZATION", false, false, true, false},
 		{"structured-product maturity is internal", extCH, "PRODUCT MATURITY", false, false, true, false},
 		{"structured-product closing is internal", extCH, "POSITION CLOSING", false, false, true, false},
 		// Interbank-rail promotion, outbound: an owner-initiated payment
@@ -115,7 +115,7 @@ func TestPdfCashIsExternalDecisionMatrix(t *testing.T) {
 		{"outbound ATM cash, no counter", "", "ATM WITHDRAWAL", false, true, true, true},
 		{"rail booking title-cased matches exactly", "", "e-banking payment order", false, true, true, true},
 		// Interbank-rail promotion, inbound: the mirror shapes — an incoming
-		// wire, its e-banking flavour, salary. One-sided counting would
+		// wire, its e-banking flavor, salary. One-sided counting would
 		// fabricate return.
 		{"inbound bare credit, no counter", "", "CREDIT", false, false, true, true},
 		{"inbound e-banking credit, no counter", "", "E-BANKING CREDIT", false, false, true, true},

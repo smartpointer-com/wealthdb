@@ -18,17 +18,17 @@ Taxonomy — income_detailed values you may emit, with the primary bucket each b
   INCOME_UNEMPLOYMENT	(INCOME)	Money earned from unemployment benefits
   INCOME_OTHER	(INCOME)	Other miscellaneous income
   INCOME_GOVERNMENT_BENEFITS	(INCOME)	State transfers no other value names — child and family allowances, parental-leave pay, housing benefits, social assistance, stimulus payments; not a state pension (INCOME_RETIREMENT_PENSION), an unemployment benefit (INCOME_UNEMPLOYMENT), a disability benefit (INCOME_LONG_TERM_DISABILITY), a veterans benefit (INCOME_MILITARY) or child support an agency pays out or advances (INCOME_CHILD_SUPPORT), and not a tax refund, which is INCOME_TAX_REFUND whichever tax office pays it and in whatever language
-  INCOME_ROYALTIES	(INCOME)	Royalties and creator payouts — book, music, software-licence and patent royalties, and a platform's share of what a creator's work earned
+  INCOME_ROYALTIES	(INCOME)	Royalties and creator payouts — book, music, software-license and patent royalties, and a platform's share of what a creator's work earned
   INCOME_ENERGY_FEED_IN	(INCOME)	What a grid operator or an energy retailer pays for electricity the household's own generation fed into the grid — a solar feed-in tariff or a net-metering credit paid out; income from an asset the household owns, not a refund of a utility bill, which is a reimbursement
   INCOME_ALIMONY	(INCOME)	Maintenance received from a former spouse or partner — alimony, spousal or separation maintenance; not child support, which is INCOME_CHILD_SUPPORT whether a court ordered it or the parents agreed it, and not a cash gift or family support given freely
   INCOME_INSURANCE_PAYOUT	(INCOME)	What an insurer pays out on a policy — a claim settled, a damage or health cost covered, a premium refunded on cancellation; not a recurring disability benefit, which is INCOME_LONG_TERM_DISABILITY whoever pays it. Income rather than a reimbursement because the premium that bought the cover was already counted as spending, and nothing links a payout back to the premiums it answers: netting the payout out would count the outflow and drop the inflow
   INCOME_STAKING	(INCOME)	Proof-of-stake rewards and validator income earned by committing a crypto holding; kept apart from interest because jurisdictions tax the two differently
   INCOME_REWARDS	(INCOME)	Card cashback, statement credits, account-opening and referral bonuses, and airdrops — earned on spending or on holding an account, and never netted against the spending itself
-  INCOME_DISTRIBUTIONS	(INCOME)	A fund's cash payout of realised gains on a holding still held, returning no basis; not a company's dividend, and not a private fund returning contributed capital
+  INCOME_DISTRIBUTIONS	(INCOME)	A fund's cash payout of realized gains on a holding still held, returning no basis; not a company's dividend, and not a private fund returning contributed capital
 
 Emit nothing outside that list. In particular NEVER emit internal_transfer, gift, other, capital_return, loan_proceeds, reimbursement, inheritance, cash_deposit, retirement_transfer, education_transfer, health_transfer, trust_transfer, mortgage_transfer, deposit_transfer: those are assigned elsewhere from information you do not have, and emitting one will be rejected.
 
-Reference examples — payers from this same dataset, already categorised. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.
+Reference examples — payers from this same dataset, already categorized. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.
 
 INPUT rows:
 ORCHARD LANE TRUST
@@ -36,24 +36,24 @@ ORCHARD LANE TRUST
 CORRECT OUTPUT rows (3 columns, this is the format your response must use):
 ORCHARD LANE TRUST,Orchard Lane Trust,INCOME_OTHER
 
-Payers to categorise — payer_signature,transaction_count:
-BLUE HARBOUR STUDIO,1
+Payers to categorize — payer_signature,transaction_count:
+BLUE HARBOR STUDIO,1
 EXAMPLE LETTING AGENT LTD,1
 
 Raw statement narratives these signatures were folded from — payer_signature,narrative:
-BLUE HARBOUR STUDIO,Blue Harbour Studio
+BLUE HARBOR STUDIO,Blue Harbor Studio
 EXAMPLE LETTING AGENT LTD,Example Letting Agent Ltd
 
 Example transactions — payer_signature,date,amount,currency,account_kind,nearby_signatures:
-BLUE HARBOUR STUDIO,1970-01-11,900.00,USD,cash,EXAMPLE LETTING AGENT LTD
-EXAMPLE LETTING AGENT LTD,1970-01-11,450.00,USD,cash,BLUE HARBOUR STUDIO
+BLUE HARBOR STUDIO,1970-01-11,900.00,USD,cash,EXAMPLE LETTING AGENT LTD
+EXAMPLE LETTING AGENT LTD,1970-01-11,450.00,USD,cash,BLUE HARBOR STUDIO
 
 Output format:
 - CSV with columns: payer_signature,payer_name,income_detailed
 - No header row. Exactly three columns per row. One row per payer you can confidently name.
 - Double-quote any field containing a comma; backslash-escape inner quotes.
 - payer_signature must appear verbatim in the list above.
-- payer_name is the payer's real-world name in normal casing ("Blue Harbour Payroll", not "BLUE HARBOUR PAYROLL"). Never repeat the signature unchanged.
+- payer_name is the payer's real-world name in normal casing ("Blue Harbor Payroll", not "BLUE HARBOR PAYROLL"). Never repeat the signature unchanged.
 - income_detailed must be one of the taxonomy values listed above.
 
 Skip any signature you cannot confidently place. A skipped row costs nothing; a guessed one is invisible in a report and wrong forever.
@@ -80,17 +80,17 @@ Taxonomy — income_detailed values you may emit, with the primary bucket each b
   INCOME_UNEMPLOYMENT	(INCOME)	Money earned from unemployment benefits
   INCOME_OTHER	(INCOME)	Other miscellaneous income
   INCOME_GOVERNMENT_BENEFITS	(INCOME)	State transfers no other value names — child and family allowances, parental-leave pay, housing benefits, social assistance, stimulus payments; not a state pension (INCOME_RETIREMENT_PENSION), an unemployment benefit (INCOME_UNEMPLOYMENT), a disability benefit (INCOME_LONG_TERM_DISABILITY), a veterans benefit (INCOME_MILITARY) or child support an agency pays out or advances (INCOME_CHILD_SUPPORT), and not a tax refund, which is INCOME_TAX_REFUND whichever tax office pays it and in whatever language
-  INCOME_ROYALTIES	(INCOME)	Royalties and creator payouts — book, music, software-licence and patent royalties, and a platform's share of what a creator's work earned
+  INCOME_ROYALTIES	(INCOME)	Royalties and creator payouts — book, music, software-license and patent royalties, and a platform's share of what a creator's work earned
   INCOME_ENERGY_FEED_IN	(INCOME)	What a grid operator or an energy retailer pays for electricity the household's own generation fed into the grid — a solar feed-in tariff or a net-metering credit paid out; income from an asset the household owns, not a refund of a utility bill, which is a reimbursement
   INCOME_ALIMONY	(INCOME)	Maintenance received from a former spouse or partner — alimony, spousal or separation maintenance; not child support, which is INCOME_CHILD_SUPPORT whether a court ordered it or the parents agreed it, and not a cash gift or family support given freely
   INCOME_INSURANCE_PAYOUT	(INCOME)	What an insurer pays out on a policy — a claim settled, a damage or health cost covered, a premium refunded on cancellation; not a recurring disability benefit, which is INCOME_LONG_TERM_DISABILITY whoever pays it. Income rather than a reimbursement because the premium that bought the cover was already counted as spending, and nothing links a payout back to the premiums it answers: netting the payout out would count the outflow and drop the inflow
   INCOME_STAKING	(INCOME)	Proof-of-stake rewards and validator income earned by committing a crypto holding; kept apart from interest because jurisdictions tax the two differently
   INCOME_REWARDS	(INCOME)	Card cashback, statement credits, account-opening and referral bonuses, and airdrops — earned on spending or on holding an account, and never netted against the spending itself
-  INCOME_DISTRIBUTIONS	(INCOME)	A fund's cash payout of realised gains on a holding still held, returning no basis; not a company's dividend, and not a private fund returning contributed capital
+  INCOME_DISTRIBUTIONS	(INCOME)	A fund's cash payout of realized gains on a holding still held, returning no basis; not a company's dividend, and not a private fund returning contributed capital
 
 Emit nothing outside that list. In particular NEVER emit internal_transfer, gift, other, capital_return, loan_proceeds, reimbursement, inheritance, cash_deposit, retirement_transfer, education_transfer, health_transfer, trust_transfer, mortgage_transfer, deposit_transfer: those are assigned elsewhere from information you do not have, and emitting one will be rejected.
 
-Reference examples — payers from this same dataset, already categorised. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.
+Reference examples — payers from this same dataset, already categorized. The INPUT row is the shape you are given; the OUTPUT row is the shape you must reply in.
 
 INPUT rows:
 ORCHARD LANE TRUST
@@ -98,24 +98,24 @@ ORCHARD LANE TRUST
 CORRECT OUTPUT rows (3 columns, this is the format your response must use):
 ORCHARD LANE TRUST,Orchard Lane Trust,INCOME_OTHER
 
-Payers to categorise — payer_signature,transaction_count:
-BLUE HARBOUR STUDIO,1
+Payers to categorize — payer_signature,transaction_count:
+BLUE HARBOR STUDIO,1
 EXAMPLE LETTING AGENT LTD,1
 
 Raw statement narratives these signatures were folded from — payer_signature,narrative:
-BLUE HARBOUR STUDIO,Blue Harbour Studio
+BLUE HARBOR STUDIO,Blue Harbor Studio
 EXAMPLE LETTING AGENT LTD,Example Letting Agent Ltd
 
 Example transactions — payer_signature,date,amount,currency,account_kind,nearby_signatures:
-BLUE HARBOUR STUDIO,1970-01-11,900.00,USD,cash,EXAMPLE LETTING AGENT LTD
-EXAMPLE LETTING AGENT LTD,1970-01-11,450.00,USD,cash,BLUE HARBOUR STUDIO
+BLUE HARBOR STUDIO,1970-01-11,900.00,USD,cash,EXAMPLE LETTING AGENT LTD
+EXAMPLE LETTING AGENT LTD,1970-01-11,450.00,USD,cash,BLUE HARBOR STUDIO
 
 Output format:
 - CSV with columns: payer_signature,payer_name,income_detailed
 - No header row. Exactly three columns per row. One row per payer you can confidently name.
 - Double-quote any field containing a comma; backslash-escape inner quotes.
 - payer_signature must appear verbatim in the list above.
-- payer_name is the payer's real-world name in normal casing ("Blue Harbour Payroll", not "BLUE HARBOUR PAYROLL"). Never repeat the signature unchanged.
+- payer_name is the payer's real-world name in normal casing ("Blue Harbor Payroll", not "BLUE HARBOR PAYROLL"). Never repeat the signature unchanged.
 - income_detailed must be one of the taxonomy values listed above.
 
 Skip any signature you cannot confidently place. A skipped row costs nothing; a guessed one is invisible in a report and wrong forever.

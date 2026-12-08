@@ -35,7 +35,7 @@ from collectorkit.debugcap import SCREENSHOTS_DIR
 #   "profile"  a persistent browser profile that holds the device trust.
 SESSIONS = ("none", "key", "token", "state", "profile")
 
-# How far a download fetches: "bounded" honours --lookback, "full" always
+# How far a download fetches: "bounded" honors --lookback, "full" always
 # fetches the whole history. None: the collector has no download.
 WINDOWS = ("bounded", "full")
 
@@ -60,7 +60,7 @@ class Collector:
     merge. ``min_lookback_days`` is the shortest window a bounded
     download fetches, whatever ``--lookback`` says: a source that
     publishes days late would lose those days to a short daily window.
-    ``debug_subdirs`` and ``debug_globs`` name the debug artefacts
+    ``debug_subdirs`` and ``debug_globs`` name the debug artifacts
     ``prune`` reclaims from a complete run (see
     :class:`collectorkit.prune.PruneConfig`).
     """

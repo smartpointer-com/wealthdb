@@ -139,7 +139,7 @@ Forbidden — do not navigate to, click, or scrape:
   products, product offers / upgrades, overdraft (Überziehungsrahmen)
   changes, linked-account setup.
 - **Profile / settings / TAN-method mutations** — contact details,
-  password / PIN, Verfüger management, pushTAN / TAN-method enrolment or
+  password / PIN, Verfüger management, pushTAN / TAN-method enrollment or
   device management, signature limits (Zeichnungslimits), alerts,
   statement-delivery settings, privacy or data-sharing grants (any
   third-party-access / open-banking consent surface — granting it would
@@ -215,7 +215,7 @@ ones in DESIGN.md is expected.
 The explore debug dir (`~/.cache/wealthdb/debug/raiffeisen_at/`)
 carries full response bodies and downloaded documents. The harness masks
 credentials and session tokens
-([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze)),
+([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)),
 but everything else there is real account data. Treat the dir as
 sensitive. Never commit anything derived from it without stripping
 identifiers first.

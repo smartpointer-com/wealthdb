@@ -114,7 +114,7 @@ func webKindHint(descKind, counterparty sql.NullString) string {
 // The type is matched as bookingOf matches it.
 func webKind(descKind string, hasDebit, hasCredit bool) canonical.TxKind {
 	// Strip a `;Reversal` suffix and classify the base, so a reversal
-	// flavour the bank invents later needs no entry of its own.
+	// flavor the bank invents later needs no entry of its own.
 	if base, ok := stripReversalSuffix(descKind); ok {
 		return webKind(base, hasDebit, hasCredit)
 	}

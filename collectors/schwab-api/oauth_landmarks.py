@@ -16,7 +16,7 @@ The login + 2FA portion mirrors the schwab.com web login that the
 seeded from `schwab-web/landmarks.py`. The consent-step page flow and
 headings are live-verified (see the account-link / consent section);
 the advance buttons remain a candidate list, and the step can always
-be finished by hand over VNC. Centralising the selectors here means
+be finished by hand over VNC. Centralizing the selectors here means
 drift is a one-file fix.
 """
 

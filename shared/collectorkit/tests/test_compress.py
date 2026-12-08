@@ -164,12 +164,12 @@ def test_resolve_missing_is_none(tmp_path):
 # readers
 # ============================================================
 
-@pytest.mark.parametrize("materialise", ["plain", "zst", "gz"])
-def test_open_bytes_and_text_all_variants(tmp_path, materialise):
+@pytest.mark.parametrize("materialize", ["plain", "zst", "gz"])
+def test_open_bytes_and_text_all_variants(tmp_path, materialize):
     f = _seed(tmp_path)
-    if materialise == "zst":
+    if materialize == "zst":
         f = compress.compress_file(f)
-    elif materialise == "gz":
+    elif materialize == "gz":
         with gzip.open(tmp_path / "trades.csv.gz", "wb") as fh:
             fh.write(BODY)
         f.unlink()
@@ -194,14 +194,14 @@ def test_decompressed_sha256_matches_plain(tmp_path):
 # read_text_and_sha (one-pass read + hash)
 # ============================================================
 
-@pytest.mark.parametrize("materialise", ["plain", "zst", "gz"])
-def test_read_text_and_sha_matches_two_pass(tmp_path, materialise):
+@pytest.mark.parametrize("materialize", ["plain", "zst", "gz"])
+def test_read_text_and_sha_matches_two_pass(tmp_path, materialize):
     from collectorkit import bronze
     f = _seed(tmp_path)
     plain_digest, plain_size = bronze.sha256_file(f)
-    if materialise == "zst":
+    if materialize == "zst":
         f = compress.compress_file(f)             # original consumed
-    elif materialise == "gz":
+    elif materialize == "gz":
         with gzip.open(tmp_path / "trades.csv.gz", "wb") as fh:
             fh.write(BODY)
         (tmp_path / "trades.csv").unlink()

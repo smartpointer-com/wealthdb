@@ -18,7 +18,7 @@ func seedIncomeReportFixture(t *testing.T, db *sql.DB, ctx context.Context) {
         -- (base CHF, quote USD, 0.5) is the USD->CHF direction.
         --
         -- Each pair is quoted BOTH ways and the two are exact inverses.
-        -- fx_norm synthesises the reverse of every quote, so a pair
+        -- fx_norm synthesizes the reverse of every quote, so a pair
         -- quoted twice inconsistently leaves two candidate rates on the
         -- same day and the same source, and which one fx_daily keeps is
         -- then a tie-break rather than a fact.

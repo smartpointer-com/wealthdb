@@ -8,7 +8,7 @@ import (
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 )
 
-// SourceStatus summarises the gold-side state for one silver
+// SourceStatus summarizes the gold-side state for one silver
 // source. Used by `wealthdb status` for a quick
 // "what does gold currently know about this silver" view.
 type SourceStatus struct {
@@ -35,13 +35,13 @@ type SourceStatus struct {
 	OldestTransactionAt int64
 	LatestTransactionAt int64
 	// Drift markers: how many rows landed as the canonical
-	// "other" bucket because the adapter couldn't categorise
+	// "other" bucket because the adapter couldn't categorize
 	// them. Populated only when the caller asks for verbose
 	// status (`wealthdb status -v`); zero otherwise.
 	OtherAssetClassCount int
 	OtherTxKindCount     int
 	// GuessedTxKindCount is the same signal for the adapters that do
-	// NOT fall to `other` on an unrecognised source kind. It counts the
+	// NOT fall to `other` on an unrecognized source kind. It counts the
 	// transactions whose payload carries a `source_kind`. That is where
 	// such an adapter parks the raw value it could not map. It then kinds
 	// the row another way: amex by its sign, plaid by the source's
@@ -58,7 +58,7 @@ type SourceStatus struct {
 	// UncategorizedSpendCount is spending lines this source
 	// contributes that no tier could place — the model tier's
 	// backlog, and the number that says how much of a spending report
-	// is still "uncategorised" rather than wrong.
+	// is still "uncategorized" rather than wrong.
 	UncategorizedSpendCount int
 	// UncategorizedIncomeCount is income lines this source contributes
 	// that no tier and no kind floor could place — the income model
@@ -328,11 +328,11 @@ func driftCounts(ctx context.Context, db *sql.DB, byID map[string]*SourceStatus)
 		args  []any
 		field func(*SourceStatus) *int
 	}{
-		{"uncategorised spend", `
+		{"uncategorized spend", `
         SELECT silver_source_id, COUNT(*) FROM spending_lines_base(?, ?)
          WHERE ` + inBoundList("silver_source_id") + ` AND spend_detailed IS NULL GROUP BY 1`,
 			[]any{int64(0), MaxEpoch, ids}, func(s *SourceStatus) *int { return &s.UncategorizedSpendCount }},
-		{"uncategorised income", `
+		{"uncategorized income", `
         SELECT silver_source_id, COUNT(*) FROM income_lines_base(?, ?)
          WHERE ` + inBoundList("silver_source_id") + ` AND income_detailed IS NULL GROUP BY 1`,
 			[]any{int64(0), MaxEpoch, ids}, func(s *SourceStatus) *int { return &s.UncategorizedIncomeCount }},

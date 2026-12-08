@@ -1067,7 +1067,7 @@ func TestAListingWithoutACurrencyCarriesTheStatedOne(t *testing.T) {
 }
 
 // A listing whose currency changed while its balance is empty carries the
-// last figure in the currency that figure was stated in, never relabelled.
+// last figure in the currency that figure was stated in, never relabeled.
 func TestACarryKeepsTheStatedCurrency(t *testing.T) {
 	path, db := newFixture(t)
 	run(t, db, runAt(10), day(1), noInvestments)
@@ -1390,10 +1390,10 @@ func TestTheBankLedgerKindsSignsAndText(t *testing.T) {
 	if pay := got["tx-pay"]; pay.Kind != canonical.TxKindDeposit || *pay.Description != "Payroll" {
 		t.Errorf("tx-pay = %+v", pay)
 	}
-	// A cheque number names an outflow only.
+	// A check number names an outflow only.
 	for id, tx := range got {
 		if id != "tx-grocer" && tx.CheckNumber != nil {
-			t.Errorf("%s carries cheque number %q", id, *tx.CheckNumber)
+			t.Errorf("%s carries check number %q", id, *tx.CheckNumber)
 		}
 	}
 	if nocur := got["tx-nocur"]; nocur.Currency != "USD" {

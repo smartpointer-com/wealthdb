@@ -6,7 +6,7 @@ Tests for the loader-side guards that make a dead phase visible:
     read off ``is_dir()`` would record a 1 for every failed run — the
     very column an audit would trust.
   * a dump whose manifest says it never finished, or that has no
-    manifest yet, must not be ingested: its artefacts are partial.
+    manifest yet, must not be ingested: its artifacts are partial.
   * dumps that keep landing while the transactions table stops
     growing must say so. This is the one case the download's exit
     code cannot see: an export that SUCCEEDS but parses to nothing.

@@ -302,6 +302,16 @@ func MarketSegments() []string {
 	return append(out, MarketBill)
 }
 
+// MarketSpelling is the market a config's key names: the key, with a
+// segment's former spelling replaced (SectorSpelling).
+func MarketSpelling(market string) string {
+	ccy, segment, ok := strings.Cut(market, ":")
+	if !ok {
+		return market
+	}
+	return ccy + ":" + SectorSpelling(segment)
+}
+
 // builtinConventions are the conventions of the markets wealthdb knows
 // without config, by market. A US corporate or municipal bond reads the
 // currency's own; a Treasury note or bond and a bill read theirs.

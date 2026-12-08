@@ -74,7 +74,7 @@ type Leg struct {
 // By is what makes the listing readable. A reader checking a pair has always
 // asked whether its two legs agree in amount and currency; an ASSERTED pair is
 // supposed to disagree, an assertion being what reaches a currency conversion
-// the amount pass partitions away. Unlabelled, the correct answer and the
+// the amount pass partitions away. Unlabeled, the correct answer and the
 // over-eager one look the same on the page.
 type Pair struct {
 	Debit  Leg

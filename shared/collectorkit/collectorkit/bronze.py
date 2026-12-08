@@ -89,7 +89,7 @@ def run_status(run_json_path: Path) -> str | None:
     ``download`` stamps ``status="in-progress"`` at run-dir creation and
     atomically overwrites it with ``"complete"`` / ``"dry-run"`` at the
     end, so a present status other than ``"complete"`` marks a crashed /
-    still-running / dry-run dump whose partial artefacts must not be
+    still-running / dry-run dump whose partial artifacts must not be
     ingested (:func:`is_loadable_status`).
     """
     return (read_manifest(run_json_path) or {}).get("status")
@@ -122,7 +122,7 @@ def is_loadable_status(status: str | None) -> bool:
 
 # The three answers to "is this run a finished dump?", from
 # :func:`classify_run` and from every completeness predicate.
-COMPLETE = "complete"          # keep load inputs; prune only debug artefacts
+COMPLETE = "complete"          # keep load inputs; prune only debug artifacts
 NON_COMPLETE = "non-complete"  # whole-dir deletion candidate (once quiescent)
 UNKNOWN = "unknown"            # manifest unreadable/corrupt — never a candidate
 
@@ -147,15 +147,15 @@ def status_classification(
 
     A dump can carry no ``status`` field at all. For such a statusless
     dump, ``legacy_complete(run_dir, meta)`` decides: it inspects the
-    collector's original terminal signal (a specific artefact present, an
+    collector's original terminal signal (a specific artifact present, an
     empty ``errors`` list, ``dry_run: false``, …) and returns True when
     the dump looks finished. Absent a legacy predicate, a statusless dump
     is treated as NON_COMPLETE.
 
     A missing manifest (``meta is None``) is NON_COMPLETE unless
     ``legacy_complete`` says otherwise — a collector whose terminal signal
-    is an artefact rather than the manifest (e.g. one that never wrote a
-    ``run.json``) supplies a ``legacy_complete`` that checks that artefact.
+    is an artifact rather than the manifest (e.g. one that never wrote a
+    ``run.json``) supplies a ``legacy_complete`` that checks that artifact.
 
     ``legacy_complete(run_dir, meta)`` is consulted in BOTH the
     missing-manifest branch (``meta is None``) and the statusless-manifest
@@ -165,13 +165,13 @@ def status_classification(
 
     * terminal signal *is* the manifest (the walk writes ``run.json`` only
       at the end): ``legacy_complete=lambda rd, m: m is not None``.
-    * terminal signal is an artefact (collector may have written no
+    * terminal signal is an artifact (collector may have written no
       manifest historically): ``legacy_complete=lambda rd, m:
-      (rd / "<terminal-artefact>").exists()``.
+      (rd / "<terminal-artifact>").exists()``.
     """
     if meta is None:
         if legacy_complete is not None and legacy_complete(run_dir, meta):
-            return COMPLETE, "complete (no manifest; legacy artefact signal)"
+            return COMPLETE, "complete (no manifest; legacy artifact signal)"
         return NON_COMPLETE, "no manifest (crashed/interrupted download)"
     status = meta.get("status")
     if status is not None:
@@ -483,7 +483,7 @@ def log_id(value) -> str:
 def atomic_write_bytes(path: Path, data: bytes) -> None:
     """Write `data` to `path` via a sibling .tmp file + rename, owner-only.
 
-    The mode is stamped on the TMP file, before the rename, so the artefact
+    The mode is stamped on the TMP file, before the rename, so the artifact
     is never briefly readable under its final name — the same ordering
     `session.save_state` uses. The package umask already covers a file
     created here; this also narrows one written before that landed.
@@ -504,7 +504,7 @@ def atomic_write_json(path: Path, obj) -> None:
 
 # Process-lifetime memo for sha256_file, keyed by file identity + version
 # (device, inode, size, mtime_ns) → (hexdigest, size). Bronze trees hardlink
-# identical artefacts across run dirs and a single load re-references the same
+# identical artifacts across run dirs and a single load re-references the same
 # file many times, so without this the same content is hashed repeatedly per
 # run. Including st_mtime_ns means an in-place rewrite (new mtime) busts the
 # entry and forces a re-hash rather than serving a stale digest; the digest of
@@ -517,7 +517,7 @@ def sha256_file(path: Path, chunk_size: int = 1 << 20) -> tuple[str, int]:
     large bronze blobs don't load into memory. Callers that only
     want the digest take ``[0]``.
 
-    Results are memoised for the process lifetime keyed by file identity
+    Results are memoized for the process lifetime keyed by file identity
     and version (device, inode, size, mtime_ns): hardlinked duplicates and
     repeat references within one load return the cached tuple without
     re-reading the file. The mtime in the key means rewriting a file in

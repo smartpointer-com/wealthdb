@@ -891,7 +891,7 @@ asked for when it lacks a country, or a sector under a US ISIN, which
 may be a receipt's.
 
 **Terms.** "The data available through the Access Service are provided
-under the CC0 licence" (GLEIF's terms of use for LEI data, §II.3).
+under the CC0 license" (GLEIF's terms of use for LEI data, §II.3).
 
 ### openfigi
 
@@ -1130,7 +1130,7 @@ Each `download` writes one UTC-timestamped run dir under
 A folder is named after the fund's reference or the security's key,
 `isin_XX…` as in the inbox. One failed request does not fail the run.
 The manifest follows the
-[shared status lifecycle](../README.md#debug-artefacts-run-status-and-pruning-bronze),
+[shared status lifecycle](../README.md#debug-artifacts-run-status-and-pruning-bronze),
 so `load` never reads a crashed run. A provider's text files (JSON,
 HTML, CSV and XML) are stored zstd-compressed, as `<name>.zst`. A
 workbook, a PDF, `meta.json` and the inbox's copies stay as they came.

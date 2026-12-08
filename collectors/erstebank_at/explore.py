@@ -5,7 +5,7 @@ Launches Camoufox in the container's Xvfb display on George (the retail
 e-banking portal of Erste Bank und Sparkassen in Austria) and records the
 session driven over VNC — the HAR, the network and click logs, response
 bodies, downloads, and a DOM snapshot of every distinct screen (the
-artefacts are described in collectorkit.explore) — so login.py and
+artifacts are described in collectorkit.explore) — so login.py and
 download.py can be written from real traces.
 
 The sign-in is typed by hand (DESIGN.md §2). The George login form asks
@@ -29,7 +29,7 @@ account and credit card surfaces only.
 
 Recording stops when the last browser window is closed (Camoufox's
 persistent context fires `close`) or after `--max-duration` (default 1h) as
-a safety net. Artefacts land under `/debug/<UTC-ts>/` so the bronze + silver
+a safety net. Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver
 tree under `/data` stays clean.
 """
 from __future__ import annotations
@@ -58,7 +58,7 @@ HOST_RE = re.compile(r"(^|\.)sparkasse\.at$", re.I)
 # Locators tried in order. Deliberately broad, so the detector reports a
 # login form whose shape is not pinned: they anchor on standard HTML
 # conventions plus German attribute hooks (`verfueger` / `benutzer`
-# id/name substrings), with the generic conventions trailing as defence.
+# id/name substrings), with the generic conventions trailing as defense.
 # Display-text selectors are avoided throughout (German UI; ids/roles
 # only).
 USER_SELECTOR = (

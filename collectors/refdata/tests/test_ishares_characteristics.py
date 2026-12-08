@@ -262,7 +262,7 @@ def test_a_data_point_in_a_script_and_in_an_attribute():
             ("convexity", ""): ("0.61", BREAKDOWN_DAY)}
 
 
-def test_a_point_named_for_a_figure_wins_over_one_only_labelled_so():
+def test_a_point_named_for_a_figure_wins_over_one_only_labeled_so():
     benchmark = point("benchmarkOad", "Effective Duration", "6.50", "6.50 yrs", 20261012)
     fund = point("modelOad", "Effective Duration", "5.84", "5.84 yrs", 20261012)
     assert figures(point_figures([benchmark, fund])) == {"effective_duration": ("5.84", DAY)}

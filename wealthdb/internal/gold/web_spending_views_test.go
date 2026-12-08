@@ -9,9 +9,9 @@ import (
 
 // TestWebSpendingLabelsUncategorized pins what the view adds over the
 // materialized report macro it reads: the epoch is rendered as a
-// TIMESTAMP, and a category nothing could resolve is labelled rather
+// TIMESTAMP, and a category nothing could resolve is labeled rather
 // than left NULL — a NULL would show up in a Metabase breakdown as an
-// unlabelled slice, which reads as a rendering fault instead of as the
+// unlabeled slice, which reads as a rendering fault instead of as the
 // backlog it is.
 func TestWebSpendingLabelsUncategorized(t *testing.T) {
 	t.Parallel()
@@ -325,7 +325,7 @@ func seedWebViewEpochFixture(t *testing.T, db *sql.DB, ctx context.Context) {
 
 // webViews pairs each serving view with the epoch column it renders and
 // the macro rows that column comes from. A src that reads from more
-// than one macro is parenthesised: set operators associate left at
+// than one macro is parenthesized: set operators associate left at
 // equal precedence, so an unbracketed `<view> EXCEPT <a> UNION <b>`
 // would parse as `(<view> EXCEPT <a>) UNION <b>` and count a union
 // where the assertion below reads a difference.
@@ -447,7 +447,7 @@ func TestWebSpendingLabelsAnUnnamedAccount(t *testing.T) {
 		labels[id] = label.String
 	}
 	if got, ok := labels["CASH1"]; ok && got != "CASH1" {
-		t.Errorf("unnamed account labelled %q, want its own id", got)
+		t.Errorf("unnamed account labeled %q, want its own id", got)
 	}
 	if len(labels) < 2 {
 		t.Fatalf("fixture produced %d account(s); the collapse this guards against needs at least 2", len(labels))
@@ -460,13 +460,13 @@ func TestWebSpendingLabelsAnUnnamedAccount(t *testing.T) {
 // to nor whether the money left a deposit account or a card, and the
 // names collide across sources. The label carries all three, name
 // first — a row chart truncates from the end, so what a narrow tile
-// clips is the annotation rather than the thing being labelled — and
+// clips is the annotation rather than the thing being labeled — and
 // the bare name and the id stay projected beside it.
 func TestWebSpendingLabelsAnAccountWithSourceAndKind(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
 	seedSpendingFixture(t, db, ctx)
-	// An account with no name of its own is labelled by its id
+	// An account with no name of its own is labeled by its id
 	// (account_display_name), in both views.
 	if _, err := db.ExecContext(ctx, `
         UPDATE accounts SET display_name = NULL WHERE account_external_id = 'CASH1';
@@ -489,7 +489,7 @@ func TestWebSpendingLabelsAnAccountWithSourceAndKind(t *testing.T) {
 			t.Fatalf("scan: %v", err)
 		}
 		if want := name + " (" + src + " " + kind + ")"; label != want {
-			t.Errorf("account %s labelled %q, want %q", id, label, want)
+			t.Errorf("account %s labeled %q, want %q", id, label, want)
 		}
 		labels[id] = label
 	}
@@ -497,10 +497,10 @@ func TestWebSpendingLabelsAnAccountWithSourceAndKind(t *testing.T) {
 		t.Fatalf("iterate web_spending: %v", err)
 	}
 	if got := labels["CASH1"]; got != "CASH1 (test-src cash)" {
-		t.Errorf("unnamed account labelled %q, want its id annotated", got)
+		t.Errorf("unnamed account labeled %q, want its id annotated", got)
 	}
 	if got := labels["CARD1"]; got != "Card (test-src card)" {
-		t.Errorf("named account labelled %q, want its name annotated", got)
+		t.Errorf("named account labeled %q, want its name annotated", got)
 	}
 	// An account whose kind gold never learned still says so, rather
 	// than trailing an empty bracket or collapsing the whole label to
@@ -511,7 +511,7 @@ func TestWebSpendingLabelsAnAccountWithSourceAndKind(t *testing.T) {
 		t.Fatalf("account_label with no kind: %v", err)
 	}
 	if want := "ID1 (test-src unknown)"; unknown != want {
-		t.Errorf("kindless account labelled %q, want %q", unknown, want)
+		t.Errorf("kindless account labeled %q, want %q", unknown, want)
 	}
 }
 
@@ -548,6 +548,6 @@ func TestCardBalancesLabelsAnAccountWithSourceAndKind(t *testing.T) {
 		t.Fatalf("iterate card balances: %v", err)
 	}
 	if n != 1 {
-		t.Errorf("%d labelled card(s), want 1", n)
+		t.Errorf("%d labeled card(s), want 1", n)
 	}
 }

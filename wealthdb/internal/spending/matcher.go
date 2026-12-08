@@ -180,7 +180,7 @@ var cardPaymentRe = regexp.MustCompile(`(?i)\b(` +
 	`)`)
 
 // reversalRe matches the wording a bank uses for undoing an entry of its own
-// — a refunded fee, a cancelled wire or booking, a reversal, a returned item —
+// — a refunded fee, a canceled wire or booking, a reversal, a returned item —
 // in the languages the collected banks write in. It lets a leg pair with an
 // entry of its own account whose narrative is unlike its own (see
 // gold.TransferLeg.Reversal).

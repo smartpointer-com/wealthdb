@@ -8,7 +8,7 @@ the public endpoint — orders of magnitude more than the collector needs.
 
 USDT-denominated, NOT USD. The tracking error of USDT/USD around
 parity is a few basis points; the schema's `coin_prices` table
-is labelled `price_usd` and holds the Binance close in that
+is labeled `price_usd` and holds the Binance close in that
 column — the small USDT/USD basis is silently absorbed.
 
 Two endpoints used:
@@ -64,7 +64,7 @@ PROVIDER = "binance"
 ENV_API_KEY = "BINANCE_API_KEY"
 
 # Sentinel `coin_id` returned by build_mapping for stablecoins.
-# ohlcv_historical recognises it and emits synthetic 1.0 prices
+# ohlcv_historical recognizes it and emits synthetic 1.0 prices
 # instead of hitting the API.
 STABLECOIN_SENTINEL = "__stablecoin__"
 

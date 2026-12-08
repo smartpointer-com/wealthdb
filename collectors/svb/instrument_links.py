@@ -32,7 +32,7 @@ be another security bought and sold inside the period, and two keys
 with the same change cannot be told apart, so neither is linked. A row
 that states its key cannot go unassigned, but its key must still close.
 
-A **reversal** (a cancelled trade) moved the instrument of the row it
+A **reversal** (a canceled trade) moved the instrument of the row it
 reverses. Beside that row in one window the two add nothing to any
 key, so both leave the proof. In a later window it states the key an
 earlier window linked its row to, even one the window never held, and

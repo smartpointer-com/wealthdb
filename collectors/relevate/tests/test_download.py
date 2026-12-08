@@ -21,7 +21,7 @@ the mode mapping:
   * parsed / tax-adjacent kinds (quarterly reports, credit notes, leaving
     statements) → ALWAYS fetched and content-compared (unchanged one
     hardlinked, a re-issue KEPT — the case link-mode would miss);
-  * an unrecognised kind → always fetched (fail-safe);
+  * an unrecognized kind → always fetched (fail-safe);
   * a fetch that yields no PDF → an error; --documents-force bypasses the index;
   * a link-kind doc issued inside the freshness window is re-fetched, not
     linked.
@@ -112,7 +112,7 @@ def test_dry_run_persists_nothing_to_bronze(tmp_path, monkeypatch):
 
 
 def test_dry_run_does_not_create_bronze_dir(tmp_path, monkeypatch):
-    # Even the bronze root itself must not be materialised by a dry-run:
+    # Even the bronze root itself must not be materialized by a dry-run:
     # a real run's run_dir.mkdir(parents=True) would create it, a dry-run
     # must not touch --bronze-dir at all.
     _patch_session(monkeypatch)
@@ -219,7 +219,7 @@ DOC_ID_OTHER = 4004      # unknown kind   → fetch-verify (fail-safe)
 FEE_NAME = "Gebührenabrechnung"        # → quarterly_fee
 REPORT_NAME = "Quartalsbericht"        # → quarterly_report
 CREDIT_NAME = "Gutschriftsanzeige"     # → credit_note
-OTHER_NAME = "Some Unlabelled Notice"  # → other
+OTHER_NAME = "Some Unlabeled Notice"  # → other
 
 BODY = b"%PDF-1.4 synthetic body " + b"x" * 200
 BODY2 = b"%PDF-1.4 corrected synthetic body " + b"y" * 200
@@ -322,7 +322,7 @@ def test_document_class_mapping():
         assert docdedup.mode_for_class(
             download._document_class({"fileName": name})) == docdedup.MODE_LINK
     # Unknown / absent fileName → unclassified → fetch-verify (the safe default).
-    assert download._document_class({"fileName": "Random unlabelled file"}) is None
+    assert download._document_class({"fileName": "Random unlabeled file"}) is None
     assert download._document_class({"fileName": None}) is None
     assert download._document_class({}) is None
     assert docdedup.mode_for_class(None) == docdedup.MODE_FETCH_VERIFY

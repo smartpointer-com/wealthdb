@@ -22,9 +22,9 @@ re-uploads full bytes per path; the reclaim is local disk.
 
 **Re-running.** The "already shared" test is inode identity, so the
 default hardlink strategy is idempotent and is the stable state: once two
-files share an inode, any later sweep (either strategy) recognises it and
+files share an inode, any later sweep (either strategy) recognizes it and
 does nothing. A copy-on-write clone keeps a *distinct* inode, so clone
-sharing is not recognised — re-running ``--strategy clone`` (or following a
+sharing is not recognized — re-running ``--strategy clone`` (or following a
 clone sweep with the default) re-processes the files and reports storage it
 already freed as fresh reclaim. This is harmless (content is never
 touched), but treat ``--strategy clone`` as a deliberate one-shot; a
@@ -36,7 +36,7 @@ separate sweep and not part of ``prune`` (whose contract is *never touch a
 load input*). In an orchestrated run it belongs **after** ``load``, never
 between ``download`` and ``load``: the sweep is content-preserving but runs
 host-side, and where containers reach bronze through a Docker-VM file share
-(e.g. Colima/Lima virtiofs), a containerised load started seconds later can
+(e.g. Colima/Lima virtiofs), a containerized load started seconds later can
 still hold guest dentry-cache entries for the paths the download container
 just wrote — the swept files then ``open()`` as ENOENT until the guest
 cache expires (a few seconds). Swept-after-load reclaims the same bytes
@@ -56,7 +56,7 @@ plus a verify-before-replace step:
 * **Same filesystem only** (a hard link can't span devices); files already
   sharing the canonical inode are skipped (idempotent; coexists with
   viac's download-time hardlinks).
-* **Atomic, verified replace.** The shared file is materialised under a
+* **Atomic, verified replace.** The shared file is materialized under a
   sibling ``.tmp`` name and ``os.replace``d over the duplicate; a clone is
   byte-compared against the canonical first. A crash leaves either the
   intact duplicate or the verified shared copy — never a partial file.
@@ -151,7 +151,7 @@ def _walk_files(run_dir: Path, min_size: int):
                 elif e.is_file():
                     # Skip this sweep's own transient (a hard kill can
                     # strand one): never group/replace/count an engine
-                    # artefact.
+                    # artifact.
                     if e.name.endswith(".dedup-tmp"):
                         continue
                     st = e.stat()
@@ -327,7 +327,7 @@ def run(bronze_dir: Path, *, dry_run: bool, strategy: str,
                     freed_inodes.add(before)
                     reclaimed += g.size
 
-    # Summarise skips by reason rather than one line per dump — a whole-tree
+    # Summarize skips by reason rather than one line per dump — a whole-tree
     # sweep skips many legacy/no-manifest dumps and the detail is noise.
     if skipped:
         by_reason: dict[str, int] = {}
@@ -526,7 +526,7 @@ def _collector_subtrees(data_dir: Path, source: str | None):
 
     if source is not None:
         # The collector's own ${PREFIX}_DATA_DIR override wins (the wrappers
-        # honour it first, so download may have written outside --data-dir);
+        # honor it first, so download may have written outside --data-dir);
         # else <data_dir>/<source>.
         prefix = source.upper().replace("-", "_")
         override = os.environ.get(f"{prefix}_DATA_DIR")
@@ -543,7 +543,7 @@ def main(argv=None) -> int:
                     "copy-on-write reflinks where the filesystem supports "
                     "them). Complete, quiescent dumps only; idempotent "
                     "(hardlink). In orchestration run it AFTER load, never "
-                    "between download and load — a containerised load can "
+                    "between download and load — a containerized load can "
                     "hit stale Docker-VM file-share caches on the swept "
                     "files (see the module docstring).",
         formatter_class=argparse.RawDescriptionHelpFormatter,

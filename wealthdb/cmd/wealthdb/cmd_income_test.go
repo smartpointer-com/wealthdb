@@ -61,7 +61,7 @@ func setupIncomeGold(t *testing.T) string {
 	}{
 		{"T-DIV", "BRK0009999", "dividend", "INST1", time.May, 5, "300", ""},
 		{"T-DIV-REV", "BRK0009999", "dividend", "INST1", time.May, 20, "-20", ""},
-		{"T-SALARY", "CASH0005678", "deposit", "", time.May, 25, "5000", "Blue Harbour Payroll"},
+		{"T-SALARY", "CASH0005678", "deposit", "", time.May, 25, "5000", "Blue Harbor Payroll"},
 		{"T-UNPLACED", "CASH0005678", "deposit", "", time.June, 3, "90", "Unknown Sender"},
 		{"T-OWN", "CASH0005678", "deposit", "", time.June, 10, "700", "Own Transfer"},
 		{"T-TAX", "BRK0009999", "tax", "", time.May, 5, "-45", ""},
@@ -83,13 +83,13 @@ func setupIncomeGold(t *testing.T) string {
 			payer_signature, signature_version, income_detailed, provenance, assigned_at)
 		VALUES ('bank', 'T-DIV',      NULL,             1, NULL,                'signature-only', 1),
 		       ('bank', 'T-DIV-REV',  NULL,             1, NULL,                'signature-only', 1),
-		       ('bank', 'T-SALARY',   'BLUE HARBOUR PAYROLL', 1, NULL,          'signature-only', 1),
+		       ('bank', 'T-SALARY',   'BLUE HARBOR PAYROLL', 1, NULL,          'signature-only', 1),
 		       ('bank', 'T-UNPLACED', 'UNKNOWN SENDER', 1, NULL,                'signature-only', 1),
 		       ('bank', 'T-OWN',      'OWN TRANSFER',   1, 'internal_transfer', 'matcher',        1);
 
 		INSERT INTO income_payer_categories(payer_signature, payer_name, income_detailed,
 			signature_version, assigned_at, model_name)
-		VALUES ('BLUE HARBOUR PAYROLL', 'Blue Harbour Payroll', 'INCOME_SALARY', 1, 1, 'test-model');
+		VALUES ('BLUE HARBOR PAYROLL', 'Blue Harbor Payroll', 'INCOME_SALARY', 1, 1, 'test-model');
 	`); err != nil {
 		t.Fatalf("seed the overlay: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestIncomeCLIEndToEnd(t *testing.T) {
 		}
 		// The instrument on a dividend, the store's name on a deposit,
 		// the signature where nothing named it.
-		for _, want := range []string{"Example Dividend Corp", "Blue Harbour Payroll", "UNKNOWN SENDER"} {
+		for _, want := range []string{"Example Dividend Corp", "Blue Harbor Payroll", "UNKNOWN SENDER"} {
 			if !strings.Contains(so, want) {
 				t.Errorf("transactions missing payer %q:\n%s", want, so)
 			}
@@ -196,7 +196,7 @@ func TestIncomeCLIEndToEnd(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit=%d stderr=%s", code, se)
 		}
-		for _, gone := range []string{"Blue Harbour Payroll", "UNKNOWN SENDER", "CASH0005678", "5000.00"} {
+		for _, gone := range []string{"Blue Harbor Payroll", "UNKNOWN SENDER", "CASH0005678", "5000.00"} {
 			if strings.Contains(so, gone) {
 				t.Errorf("-p leaked %q:\n%s", gone, so)
 			}

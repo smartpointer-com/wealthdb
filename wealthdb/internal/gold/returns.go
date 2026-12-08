@@ -947,7 +947,7 @@ func applyPolicyOverride(rp returns.ReturnsPolicy, ov map[string]ReturnsPolicyOv
 
 // SourceKinds maps each configured silver_source_id to its
 // silver_kind (the adapter it loads through). Config-side ids are
-// free-form, so anything keying behaviour to an adapter must go
+// free-form, so anything keying behavior to an adapter must go
 // through this map rather than match the id string.
 func SourceKinds(ctx context.Context, db *sql.DB) (map[string]string, error) {
 	rows, err := db.QueryContext(ctx, `SELECT silver_source_id, silver_kind FROM silver_sources`)

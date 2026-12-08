@@ -24,7 +24,7 @@ from urllib.parse import urlparse
 
 from collectorkit import debugcap, envfile
 
-# The fields a sign-in form is recognised by when a source names none of its
+# The fields a sign-in form is recognized by when a source names none of its
 # own. A source with a known control passes its own selector first.
 DEFAULT_PASSWORD_SELECTOR = "input[type='password']"
 DEFAULT_OTP_SELECTOR = (

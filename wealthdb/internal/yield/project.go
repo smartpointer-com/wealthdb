@@ -1270,7 +1270,7 @@ func median(vs []float64) float64 {
 // month and one 11 or 12 months after it, the most the twelve months
 // hold, fold into the newer; calendar are their months of the calendar (0
 // to 11), sorted. Such a pair is one payment, the same one a year on: a
-// pay day drifts by days each year, into its own month or a neighbouring
+// pay day drifts by days each year, into its own month or a neighboring
 // one.
 func payMonths(months map[int]bool) (kept, calendar []int) {
 	for _, m := range slices.Sorted(maps.Keys(months)) {

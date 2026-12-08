@@ -316,7 +316,7 @@ def test_click_challenge_target_out_of_range_is_a_clean_false():
 # Bot-defense challenge, and the self-diagnosing failure
 # ============================================================
 
-def test_a_captcha_is_recognised():
+def test_a_captcha_is_recognized():
     # It cannot be answered from a terminal, so the only useful response is
     # to stop and name the verb that can.
     page = _SelectorPage({amexclient.SEL_CAPTCHA: [_Element()]})
@@ -697,7 +697,7 @@ def test_the_check_reads_the_trust_cookie_off_the_profile(tmp_path):
     assert _check(profile) == 0
 
 
-def test_a_millisecond_expiry_is_normalised_to_seconds(tmp_path):
+def test_a_millisecond_expiry_is_normalized_to_seconds(tmp_path):
     # Read as seconds a millisecond column lands tens of thousands of years
     # out, and the reported "until" date with it.
     profile = tmp_path / "amex-profile"

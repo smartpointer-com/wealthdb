@@ -240,11 +240,11 @@ out-row is not a twin: it stays, and pairs or relieves as any other.
 ### 3.5 Corporate actions
 
 A corporate action's rule is its action. A row that states none is a
-reorganisation:
+reorganization:
 
 | action | the engine does |
 |---|---|
-| `reorganisation` | pairs the account's outgoing and incoming legs of the day (below) |
+| `reorganization` | pairs the account's outgoing and incoming legs of the day (below) |
 | `return_of_capital` | lowers the cost of the open lots, pro rata by quantity |
 | `cash_in_lieu` | sells the shares for the amount |
 | `expiry` | disposes at zero proceeds: the premium is the loss |

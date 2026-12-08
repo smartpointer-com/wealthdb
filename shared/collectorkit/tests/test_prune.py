@@ -17,11 +17,11 @@ adds coverage for the variation the helper exists to absorb:
   * non-run entries at the bronze root are never touched
   * validate_target refuses paths outside the configured shapes
   * empty debug_subdirs: only non-complete whole dirs are pruned
-  * manifest_name=None collectors classify from a terminal artefact
+  * manifest_name=None collectors classify from a terminal artifact
   * legacy statusless-complete dumps keep their inputs
-  * a file-shaped debug artefact (trace.zip) is pruned
+  * a file-shaped debug artifact (trace.zip) is pruned
   * multiple debug subdirs
-  * status_classification unit behaviour
+  * status_classification unit behavior
   * the host-side debug cache (--debug-dir, outside bronze): aged-out
     files AND dirs reclaimed, fresh ones protected, --dry-run inert,
     missing/absent dir a no-op, bronze untouched when the flag is absent,
@@ -52,7 +52,7 @@ FRESH_FMT = "%Y%m%dT%H%M%SZ"
 # ============================================================
 
 def _legacy_complete(run_dir, meta):
-    # Statusless dumps are complete iff the terminal artefact is present.
+    # Statusless dumps are complete iff the terminal artifact is present.
     return run_dir is not None and (run_dir / "positions" / "positions.csv").exists()
 
 
@@ -67,14 +67,14 @@ CFG = prune.PruneConfig(
     is_complete=_is_complete,
 )
 
-# A collector that writes no bronze-resident debug artefact.
+# A collector that writes no bronze-resident debug artifact.
 CFG_NO_DEBUG = prune.PruneConfig(
     debug_subdirs=(),
     is_complete=_is_complete,
 )
 
 # A collector with no manifest file at all — completeness keys purely on
-# the terminal artefact (mirrors schwab-api / ubs-psn, which write no
+# the terminal artifact (mirrors schwab-api / ubs-psn, which write no
 # run.json historically).
 CFG_NO_MANIFEST = prune.PruneConfig(
     debug_subdirs=(),
@@ -84,7 +84,7 @@ CFG_NO_MANIFEST = prune.PruneConfig(
         legacy_complete=lambda rd, m: (rd / "accounts_positions.json").exists()),
 )
 
-# A collector with a debug subdir *and* a file-shaped debug artefact.
+# A collector with a debug subdir *and* a file-shaped debug artifact.
 CFG_MULTI = prune.PruneConfig(
     debug_subdirs=("screenshots", "trace.zip"),
     is_complete=_is_complete,
@@ -114,7 +114,7 @@ def make_dump(root: Path, slug: str, status: str | None = "complete",
               age_s: float = 0.0, terminal: bool = True) -> Path:
     """Build a bronze run dir. ``age_s`` backdates every mtime so the
     write-activity guard sees an abandoned dump; the default (0) leaves it
-    fresh. ``terminal`` writes the legacy terminal artefact (positions
+    fresh. ``terminal`` writes the legacy terminal artifact (positions
     CSV) that the statusless-complete fallback keys on."""
     d = root / slug
     (d / "positions").mkdir(parents=True)
@@ -236,7 +236,7 @@ def test_in_progress_status_dump_deleted_when_stale(tmp_path):
 
 
 def test_status_missing_key_no_legacy_signal_deleted(tmp_path):
-    # Statusless AND no terminal artefact → NON_COMPLETE → deleted.
+    # Statusless AND no terminal artifact → NON_COMPLETE → deleted.
     d = make_dump(tmp_path, OLD_TS, status=None, screenshots=False,
                   terminal=False, age_s=STALE_S)
     run_main(CFG, tmp_path)
@@ -244,7 +244,7 @@ def test_status_missing_key_no_legacy_signal_deleted(tmp_path):
 
 
 def test_statusless_legacy_complete_dump_inputs_kept(tmp_path):
-    # Statusless but the terminal artefact is present → COMPLETE via the
+    # Statusless but the terminal artifact is present → COMPLETE via the
     # legacy fallback: prune its debug, keep its inputs.
     d = make_dump(tmp_path, OLD_TS, status=None, age_s=STALE_S)
     run_main(CFG, tmp_path)
@@ -257,7 +257,7 @@ def test_statusless_legacy_complete_dump_inputs_kept(tmp_path):
 # No-manifest collector (schwab-api / ubs-psn shape)
 # ============================================================
 
-def test_no_manifest_terminal_artefact_present_kept(tmp_path):
+def test_no_manifest_terminal_artifact_present_kept(tmp_path):
     d = tmp_path / OLD_TS
     d.mkdir()
     (d / "accounts_positions.json").write_text("{}")
@@ -267,7 +267,7 @@ def test_no_manifest_terminal_artefact_present_kept(tmp_path):
     assert (d / "accounts_positions.json").exists()
 
 
-def test_no_manifest_terminal_artefact_absent_deleted(tmp_path):
+def test_no_manifest_terminal_artifact_absent_deleted(tmp_path):
     d = tmp_path / OLD_TS
     d.mkdir()
     (d / "transactions_000.json").write_text("[]")   # partial: no terminal
@@ -379,10 +379,10 @@ def test_symlinked_run_dir_skipped(tmp_path):
 
 
 # ============================================================
-# File-shaped debug artefacts + multiple subdirs
+# File-shaped debug artifacts + multiple subdirs
 # ============================================================
 
-def test_file_shaped_debug_artefact_pruned(tmp_path):
+def test_file_shaped_debug_artifact_pruned(tmp_path):
     d = make_dump(tmp_path, OLD_TS, screenshots=True)
     (d / "trace.zip").write_bytes(b"PK\x03\x04 fake-trace")
     run_main(CFG_MULTI, tmp_path)
@@ -459,7 +459,7 @@ def test_validate_target_refuses_symlink(tmp_path):
 
 
 # ============================================================
-# status_classification unit behaviour
+# status_classification unit behavior
 # ============================================================
 
 def test_status_classification_states():
@@ -942,7 +942,7 @@ def test_the_trace_is_debug_level_so_it_is_off_by_default(tmp_path, caplog):
 
 
 def test_verbose_does_not_change_what_is_deleted(tmp_path):
-    # The trace is diagnostics, never a behaviour switch: the same tree
+    # The trace is diagnostics, never a behavior switch: the same tree
     # prunes identically with and without -v.
     loud = tmp_path / "loud"
     quiet = tmp_path / "quiet"
@@ -957,7 +957,7 @@ def test_verbose_does_not_change_what_is_deleted(tmp_path):
 
 def test_a_dump_the_recheck_spares_is_not_counted_as_freed(tmp_path, capsys,
                                                            monkeypatch):
-    # A non-complete dump that finalised between planning and the rmtree is
+    # A non-complete dump that finalized between planning and the rmtree is
     # skipped; the summary must not report its bytes, its path or a removed
     # dump.
     make_dump(tmp_path, OLD_TS, status="in-progress", age_s=STALE_S)

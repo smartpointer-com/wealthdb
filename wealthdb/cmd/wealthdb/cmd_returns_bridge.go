@@ -90,7 +90,7 @@ holds, to the cent:
 
 A card purchase raises the debt, so it reads as money spent; the bill's
 payment leaves as a flow and comes back as debt repaid. A mortgage
-instalment's principal comes back the same way, and its interest stays
+installment's principal comes back the same way, and its interest stays
 spent. A new loan's cash and its debt cancel.
 
 A move into an account tracking first sees is one movement, and so is

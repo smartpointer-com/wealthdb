@@ -65,7 +65,7 @@ def render(spec):
 
 
 def match_names(spec):
-    """One matcher `names` entry per labelled account: a narrative that
+    """One matcher `names` entry per labeled account: a narrative that
     prints an account's label (its institution's short name and its tag,
     the way household.py writes the other leg of every move) names that
     account as the far side."""

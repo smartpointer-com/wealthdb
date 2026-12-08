@@ -3,7 +3,7 @@ Unit tests for the loader's cash-flow ledger (migration 0003).
 
 Covers the inception-to-date statement parsing, the per-period differencing,
 the cap-table cash-flow synthesis (exercises + exit), and the fund ledger:
-notices, the pre-coverage residue, a supplied file that itemises it, and a
+notices, the pre-coverage residue, a supplied file that itemizes it, and a
 login with two funds, each reading only its own documents.
 In-memory SQLite + a tmp_path bronze edir. Synthetic data only — no real
 holdings or figures.
@@ -326,7 +326,7 @@ def test_fund_notices_win_and_the_remainder_is_one_residue_row(migrated, tmp_pat
     desc = migrated.execute(
         "SELECT description FROM cash_flows WHERE cash_flow_external_id = "
         "'call:42:pre:n1'").fetchone()[0]
-    assert "not itemised" in desc
+    assert "not itemized" in desc
 
 
 def test_fund_falls_back_to_statement_differencing_without_notices(migrated,
@@ -386,7 +386,7 @@ def test_fund_warns_when_the_two_sources_leave_capital_unaccounted(
 
 
 # ============================================================
-# a supplied file itemises the lump before Carta's coverage
+# a supplied file itemizes the lump before Carta's coverage
 # ============================================================
 
 def _supplied(tmp_path: Path, *rows: str) -> None:
@@ -395,7 +395,7 @@ def _supplied(tmp_path: Path, *rows: str) -> None:
         "# calls made before the platform's coverage\n" + "\n".join(rows) + "\n")
 
 
-def test_supplied_calls_itemise_the_residue_before_the_earliest_notice(
+def test_supplied_calls_itemize_the_residue_before_the_earliest_notice(
         migrated, tmp_path, monkeypatch):
     # The earliest notice says 156250 was called before it and dates none of
     # it. The holder's own records do: each supplied call lands at its own
@@ -463,7 +463,7 @@ def test_supplied_calls_beyond_the_lump_are_kept_and_the_excess_logged(
     assert "call:42:pre:n1" not in ledger
 
 
-def test_supplied_calls_itemise_the_first_statement_without_notices(
+def test_supplied_calls_itemize_the_first_statement_without_notices(
         migrated, tmp_path, monkeypatch):
     # Without notices the first statement's inception-to-date figure is the
     # lump; later statements' deltas are per period and stay as they are.

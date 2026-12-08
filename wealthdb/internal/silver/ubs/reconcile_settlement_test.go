@@ -169,7 +169,7 @@ func TestOnlyASecuritiesSettlementFolds(t *testing.T) {
             account_external_id, kind, currency_iso, payload)
         VALUES ('mt940:P1', ?, 'R1', ?, 'cash_movement', 'CHF',
                 json_object('amount', '1000.00', 'credit_debit', 'D',
-                            'narrative', 'Z44?Blue Harbour Cafe',
+                            'narrative', 'Z44?Blue Harbor Cafe',
                             'account', ?, 'funds', 'CHF', 'txn_type', 'NTRF'))`,
 		foldSettleDay, foldCashIBAN, foldCashIBAN); err != nil {
 		t.Fatalf("seed payment: %v", err)
@@ -238,7 +238,7 @@ func TestTheSeamKeysOnTheReferenceAndTheAccount(t *testing.T) {
             account_external_id, kind, currency_iso, payload)
         VALUES ('mt940:S1', ?, 'R1', ?, 'cash_movement', 'CHF',
                 json_object('amount', '250.00', 'credit_debit', 'D',
-                            'narrative', 'Z44?Blue Harbour Cafe',
+                            'narrative', 'Z44?Blue Harbor Cafe',
                             'account', ?, 'funds', 'CHF',
                             'txn_type', 'NTRF', 'bank_ref', ?))`,
 		day, acct, acct, sharedRef); err != nil {

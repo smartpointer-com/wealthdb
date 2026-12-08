@@ -191,7 +191,7 @@ type FxRateChange struct {
 // period equals that account's net cash flow over the period.
 // Sources differ in their raw conventions (Schwab API returns
 // signed amounts; UBS MT940 returns absolute amounts plus a
-// debit/credit flag); the per-source adapter normalises to this
+// debit/credit flag); the per-source adapter normalizes to this
 // convention before assigning to NetAmount / GrossAmount.
 type TransactionChange struct {
 	SilverSourceID        string
@@ -213,7 +213,7 @@ type TransactionChange struct {
 	// every row that is not a securities trade and most that are — the
 	// instrument's own pair answers for those.
 	//
-	// Best-effort and denormalised by decision: a transaction points at
+	// Best-effort and denormalized by decision: a transaction points at
 	// no position and no lot, because most feeds cannot state which.
 	AssetClass AssetClass
 	Vehicle    Vehicle
@@ -268,11 +268,11 @@ type TransactionChange struct {
 	// ProviderCategory is the provider's own filing of the row,
 	// verbatim: a card issuer's spend category ("Groceries",
 	// "Travel", …) or a bank's booking type ("ATM WITHDRAWAL",
-	// "NTRF", …). Supplementary metadata; never normalised on the
+	// "NTRF", …). Supplementary metadata; never normalized on the
 	// way in. The spending provider tier translates it per silver
 	// kind (internal/spending/providermap.go).
 	ProviderCategory *string
-	// CheckNumber is the number written on a paper cheque drawn on the
+	// CheckNumber is the number written on a paper check drawn on the
 	// holder's own account, verbatim, kept so a row can be matched
 	// against the holder's own paper records. Nil nearly everywhere.
 	//
@@ -328,11 +328,11 @@ const (
 	// the engine values the fee and adds it to the cost of a buy or
 	// takes it off the proceeds of a sale.
 	TxActionThirdCurrencyFee TxAction = "third_currency_fee"
-	// The rules of a corporate action: a reorganisation pairs the day's
+	// The rules of a corporate action: a reorganization pairs the day's
 	// legs, a return of capital lowers the cost, cash in lieu sells the
 	// fraction, an expiry disposes at zero, and a cash-only action
 	// moves no lot.
-	TxActionReorganisation  TxAction = "reorganisation"
+	TxActionReorganization  TxAction = "reorganization"
 	TxActionReturnOfCapital TxAction = "return_of_capital"
 	TxActionCashInLieu      TxAction = "cash_in_lieu"
 	TxActionExpiry          TxAction = "expiry"
@@ -343,7 +343,7 @@ const (
 var TxActions = []TxAction{
 	TxActionIgnore, TxActionIn, TxActionOut, TxActionIncome, TxActionAcquired,
 	TxActionConverted, TxActionSpend, TxActionFee, TxActionLost, TxActionGift,
-	TxActionThirdCurrencyFee, TxActionReorganisation, TxActionReturnOfCapital,
+	TxActionThirdCurrencyFee, TxActionReorganization, TxActionReturnOfCapital,
 	TxActionCashInLieu, TxActionExpiry, TxActionCashOnly,
 }
 

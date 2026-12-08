@@ -77,7 +77,7 @@ func TestCardSpendIsItsOwnPrimary(t *testing.T) {
 	seedSpendingFixture(t, db, ctx)
 	got := macroTxnIDs(t, db, ctx, "spending_lines_base", 0, 5000)
 	if _, ok := got["T-CARD-BILL"]; !ok {
-		t.Error("T-CARD-BILL is not in spending_lines_base; an unpaired card bill is spend on a card not itemised")
+		t.Error("T-CARD-BILL is not in spending_lines_base; an unpaired card bill is spend on a card not itemized")
 	}
 	for _, id := range []string{"T-XFER-TXN", "T-INVEST-TXN"} {
 		if _, ok := got[id]; ok {
@@ -203,7 +203,7 @@ func TestAStorePlacedLineReadsModel(t *testing.T) {
 }
 
 // TestACardBillShowsItsIssuer: a card bill shows the issuer the rule
-// labelled it with, while every other delta line still shows nothing and
+// labeled it with, while every other delta line still shows nothing and
 // a vendored line still shows the store's name.
 func TestACardBillShowsItsIssuer(t *testing.T) {
 	t.Parallel()
@@ -517,8 +517,8 @@ func TestSpendingLinesBasePopulation(t *testing.T) {
 		"T-OPTIN":       "an account no spend_account_scope row excludes",
 		"T-BY-MERCHANT": "resolved from the merchant store",
 		"T-BY-TXN":      "resolved from the transaction overlay",
-		"T-BACKLOG":     "uncategorised rows are the model tier's backlog",
-		"T-CARD-BILL":   "card_spend is generic spend on a card not itemised, in the base like any primary",
+		"T-BACKLOG":     "uncategorized rows are the model tier's backlog",
+		"T-CARD-BILL":   "card_spend is generic spend on a card not itemized, in the base like any primary",
 		"T-GIFT":        "gift is a cash gift with no merchant behind it, in the base like any primary",
 		"T-BRK":         "a brokerage account spends too — one product can be a brokerage and a chequing account at once (migration 0064)",
 	}
@@ -610,7 +610,7 @@ func TestSpendingLinesBaseCategoryPrecedence(t *testing.T) {
 //     circular;
 //   - the matcher pool is not a subset of either. It admits the
 //     income-side rows the spending base excludes, because a movement
-//     is only recognisable through its counter-leg, and it spans every
+//     is only recognizable through its counter-leg, and it spans every
 //     account rather than the scoped ones, because the counter-leg
 //     lands wherever the money went;
 //   - the account scope is shared by the two POPULATIONS, so an

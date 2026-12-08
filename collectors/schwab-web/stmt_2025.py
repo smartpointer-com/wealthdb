@@ -68,7 +68,7 @@ _CATEGORY_KEYWORDS = (
     "Merger", "Spin-Off",
 )
 _CAT_RE = re.compile(r"^(?P<cat>" + "|".join(_CATEGORY_KEYWORDS) + r")\b")
-# The realised gain/loss column: a number tagged ",(ST)" or "(LT)".
+# The realized gain/loss column: a number tagged ",(ST)" or "(LT)".
 _REALIZED_RE = re.compile(
     r"(?P<num>\(?-?[\d,]+\.\d+\)?)\s*,?\s*\((?P<term>ST|LT)\)"
 )
@@ -86,13 +86,13 @@ def _line_starts_new_row(line: str) -> bool:
 
 
 def _extract_realized(text: str) -> tuple[str, float | None, str | None]:
-    """Pull off the ",(ST)" / ",(LT)"-tagged realised-gain
+    """Pull off the ",(ST)" / ",(LT)"-tagged realized-gain
     column, if any. Returns
         (text_with_marker_removed, realized_amount, term)
     where the returned text keeps everything that was BEFORE
     AND AFTER the match (the latter matters for block-joined
     input where a description continuation like "NOTE DUE12/31/99"
-    follows the realised-gain marker)."""
+    follows the realized-gain marker)."""
     m = _REALIZED_RE.search(text)
     if not m:
         return text, None, None
@@ -112,7 +112,7 @@ def _parse_transactions_new(text: str, statement_year: int,
     row-start (a date or category-keyword line) to the next.
     A row can sit on one line or span 3-5 (header line,
     description continuation, numeric columns, "(ST)" / "(LT)"
-    realised-gain tag, "Industry Fee $X.XX" charge note). The
+    realized-gain tag, "Industry Fee $X.XX" charge note). The
     block parser handles both shapes by joining the block lines
     before extracting fields.
     """
@@ -272,7 +272,7 @@ def _parse_new_tx_block(block_lines: list[str],
         row.category = m_cat.group("cat")
         rest = rest[m_cat.end():].lstrip()
 
-    # Trailing realised-gain ",(ST)" / ",(LT)" tag (the realized
+    # Trailing realized-gain ",(ST)" / ",(LT)" tag (the realized
     # column on Sale rows). _extract_realized handles optional
     # whitespace around the comma — necessary because pypdfium2
     # often splits "227.00," and "(ST)" onto separate lines.
@@ -376,7 +376,7 @@ _POSITIONS_HEADER_RE = re.compile(
 # Footer terminator: "TotalEquities", "Total Equities",
 # "TotalExchangeTradedFunds", "Total Exchange Traded Funds", etc.
 # Both the squashed form (no spaces between Total and the
-# section) and the spaced form are accepted. The first total is parenthesised when it is negative
+# section) and the spaced form are accepted. The first total is parenthesized when it is negative
 # ("Total Options ($1,000.00)", a short option), and Fixed Income
 # prints a quantity total before it ("Total Fixed Income
 # 10,000.0000 $9,900.00"). A footer that fails to match leaves the
@@ -416,7 +416,7 @@ _WRAPPED_COLUMN_SECTIONS = frozenset({"Options", "Fixed Income"})
 
 # Per-row leading token must look like a ticker or CUSIP, by
 # _TICKER_RE / _CUSIP_RE from the transactions parser.
-# Note: section headings sometimes carry a parenthesised marker
+# Note: section headings sometimes carry a parenthesized marker
 # like "(M)" right after the ticker in row body — that's handled
 # at parse-time, not via the regex.
 
@@ -674,7 +674,7 @@ def _parse_wrapped_position_block(
 # ============================================================
 #
 # Schwab puts a single-line cash-flow block at the top of the
-# Activity page, labelled "Transactions - Summary". The line
+# Activity page, labeled "Transactions - Summary". The line
 # below the header carries eight $-prefixed numbers:
 #
 #   BeginningCash + Deposits + Withdrawals + Purchases
@@ -735,7 +735,7 @@ def _parse_cash_summary_new(text: str) -> dict | None:
     nums_text = _CASH_DATA_RE.findall(data_line)
 
     # Map by position; missing columns leave NULL. Cash cells carry a
-    # leading "$" and parenthesised negatives (e.g. "($1,234.56)").
+    # leading "$" and parenthesized negatives (e.g. "($1,234.56)").
     def _at(i):
         return (
             parse_amount(nums_text[i], dollar=True)

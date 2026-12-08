@@ -219,7 +219,7 @@ DASHBOARDS = (
         # currency.
         ("currency", "investing", "time_range", "source", "section", "horizon", "rates", "maturing",
          "shift"), (), (
-            # Five headline figures, then the diagram at the centre, then
+            # Five headline figures, then the diagram at the center, then
             # the shape of the window, why net worth moved, and the
             # projection of the months ahead, then the two sides of
             # operating, then the swing sections, then the lines.
@@ -239,7 +239,7 @@ DASHBOARDS = (
             Row(8, (("Largest flows", 24),)),
         )),
     # No privacy twin. Its tiles are gains on named positions; a twin
-    # would normalise the money, and what would remain is the percent
+    # would normalize the money, and what would remain is the percent
     # columns the tables carry already.
     Dashboard(
         "Gains",

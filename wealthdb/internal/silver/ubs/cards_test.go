@@ -80,7 +80,7 @@ INSERT INTO card_accounts VALUES
 }
 
 func TestReservedIsNotAddedToTheBalance(t *testing.T) {
-	// The roster balance ALREADY includes authorised-but-unposted spend:
+	// The roster balance ALREADY includes authorized-but-unposted spend:
 	// an account's balance equals the sum of its cards'
 	// balanceIncludingReserved. Adding reserved_amount back would count
 	// that spend twice.
@@ -392,7 +392,7 @@ INSERT INTO card_invoices VALUES
 	}
 }
 
-func TestCurrencyIsNormalisedToUpperCase(t *testing.T) {
+func TestCurrencyIsNormalizedToUpperCase(t *testing.T) {
 	r := newCardFixture(t)
 	if _, err := r.db.Exec(`
 INSERT INTO card_accounts VALUES

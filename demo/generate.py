@@ -6,7 +6,7 @@
 
 Writes DIR/silver/<source>.db (the synthetic silver kind),
 DIR/wealthdb.cfg and DIR/overrides/ (the ledger CSVs and the
-declarations ledger). Reads only demo/household.json, demo/catalogue/
+declarations ledger). Reads only demo/household.json, demo/catalog/
 and the kind's schema file in the engine's source tree; never the
 environment, a real config or a real data root. Writes only into a DIR
 that is new, empty, or marked as a demo root by an earlier build.

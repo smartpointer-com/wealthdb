@@ -44,7 +44,7 @@ Usage:
 
 Subcommands:
   explore     Discovery harness: Camoufox over VNC + HAR/trace/click log
-              under /debug. See DESIGN.md "Source behaviour".
+              under /debug. See DESIGN.md "Source behavior".
   download    One-shot login + scrape (deposit accounts + credit cards), 2FA
               driven from the TERMINAL — no VNC. Pre-fills + submits the form,
               prompts for the code on stdin (push / SMS / voice), then

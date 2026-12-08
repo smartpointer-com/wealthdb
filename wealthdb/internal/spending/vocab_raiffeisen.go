@@ -81,7 +81,7 @@ var raiffeisenCategories = map[string]string{
 }
 
 // raiffeisenUncategorized are the values Mein ELBA publishes when it
-// has placed nothing: its own "not categorised" token, its bucket for
+// has placed nothing: its own "not categorized" token, its bucket for
 // a payment it could not read, and its income token — which names a
 // direction rather than a category and belongs to no spend value at
 // all. `real_estate_other` joins them because it can cover both a

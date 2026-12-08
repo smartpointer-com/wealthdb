@@ -25,7 +25,7 @@ Usage:
 
 Subcommands:
   login     Mint or refresh the Playwright session state.
-  download  Export bronze artefacts from the e-banking UI.
+  download  Export bronze artifacts from the e-banking UI.
   load      Parse bronze into the silver SQLite database.
   prune     Delete non-complete dumps from the bronze tree.
             --dry-run prints the plan first.

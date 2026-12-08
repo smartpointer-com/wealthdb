@@ -5,7 +5,7 @@
                             [--email ADDR] [--password-file PATH]
 
 Runs in the repo's Camoufox image (`make site-shots` starts it there)
-against the demo's Metabase. Writes one PNG per dashboard and colour
+against the demo's Metabase. Writes one PNG per dashboard and color
 scheme into DIR: overview.png, overview-dark.png and so on.
 
 Each dashboard opens with every picker set to its default in the URL,
@@ -13,7 +13,7 @@ but for the pickers PICKS sets. Metabase otherwise shows the last values
 the admin ran it with. A default relative to today, such as "previous 12
 months", is pinned to the same window ending at --as-of, the demo's last
 day, so a reshoot on a later day shows the same history. The admin's
-colour scheme is switched to dark for the second pass and set back to
+color scheme is switched to dark for the second pass and set back to
 what it was afterwards, also when a shot fails.
 """
 
@@ -118,7 +118,7 @@ def defaults_query(parameters, as_of, picks=None):
 
 
 def shot_name(dashboard, scheme):
-    """The file name of a dashboard's shot in a colour scheme."""
+    """The file name of a dashboard's shot in a color scheme."""
     return f"{DASHBOARDS[dashboard]}{SCHEMES[scheme]}.png"
 
 
@@ -147,7 +147,7 @@ def find_dashboards(client):
 
 
 def capture(client, dashboards, out, as_of):
-    """Shoot every dashboard in both colour schemes into out."""
+    """Shoot every dashboard in both color schemes into out."""
     from camoufox.sync_api import Camoufox
 
     base, session = client.base, client.session

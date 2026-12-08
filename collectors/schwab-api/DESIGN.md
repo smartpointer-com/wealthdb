@@ -15,7 +15,7 @@ pattern to another backend can substitute the equivalent.
 See [the architecture overview](../../DESIGN.md) for the
 bronze → silver → gold model and the layer-ownership boundaries this
 toolkit inherits. The rest of this document covers only how
-`schwab-api` realises its bronze and silver.
+`schwab-api` realizes its bronze and silver.
 
 ## 3. The toolkit
 
@@ -34,7 +34,7 @@ exchanges the code, and writes the token file.
 Schwab) and has its own failure modes. Inside the fetch loop it would
 raise an interactive prompt in an unattended run.
 
-**Choices that generalise:**
+**Choices that generalize:**
 - `--check` reports the token's age, then proves the token with the
   cheapest authenticated call (`/accounts/accountNumbers`). It makes a
   failing `download` predictable.
@@ -91,19 +91,19 @@ Notice-page details:
 Owns "talk to the bank, write what came back to disk verbatim".
 
 Schwab specifics:
-- One HTTPS round-trip per artefact kind: accounts, user prefs,
+- One HTTPS round-trip per artifact kind: accounts, user prefs,
   positions, transactions (chunked into ≤1-year windows because the
   endpoint caps that), open orders.
 - By default the run extends with a `/instruments` lookup for every
   symbol seen in positions and transactions; `--no-instruments` opts
   out. Because instrument metadata changes rarely, a high-cadence
   schedule can skip the extra round-trip via the opt-out. See §4.9.
-- Writes one JSON file per (artefact kind, account, window) into a
+- Writes one JSON file per (artifact kind, account, window) into a
   `<bronze-dir>/<UTC-timestamp>/` directory. Timestamp is the run-start
   time; subsequent runs get a new directory, never overwrite.
 - Drops a `run.json` status manifest into the run dir: `in-progress`
   at run-dir creation, atomically overwritten with `complete` (plus a
-  few counts, no identifiers) once every artefact is written. It is the
+  few counts, no identifiers) once every artifact is written. It is the
   completeness signal `prune` and `load` key on: `load` skips a dump
   `prune` counts as not complete (§3.4). The manifest lands before the
   first request, so a run that dies at the token refresh leaves an
@@ -114,7 +114,7 @@ Schwab specifics:
   Setting the app's order rate limit to 0 in the Schwab developer
   portal adds a safeguard.
 
-**Bronze compression.** Each of the six data artefacts
+**Bronze compression.** Each of the six data artifacts
 (`account_numbers.json`, `user_preference.json`,
 `accounts_positions.json`, every `transactions_NNN.json`,
 `open_orders.json`, and the optional `instruments.json`) is
@@ -152,7 +152,7 @@ a `load --force` rebuild must produce identical silver.
 - **Filename should not leak identifiers.** Schwab returns account
   hashes which would be safe-ish, but they still stay out of
   filenames; account dimension lives inside payloads. Doing `ls` on
-  a bronze dir reveals only artefact kinds, not which accounts are
+  a bronze dir reveals only artifact kinds, not which accounts are
   involved.
 - **Filter to what matters at the dump layer, not silver.** For
   Schwab open orders, the dump keeps only non-terminal statuses
@@ -188,7 +188,7 @@ kit's load frame carries out the three points below.
    ensures re-running on the same bronze dir is a no-op. A dump that
    `prune` counts as not complete (§3.4) is skipped too and stays
    pending: the loader classifies it with prune's own predicate. Its
-   artefacts are partial: loading them would record the dump as done
+   artifacts are partial: loading them would record the dump as done
    with, say, accounts but no positions.
 
 The loader is also where minor "cleanup-on-the-way-in" lives —
@@ -208,7 +208,7 @@ silver as its uncompressed form (§3.2).
 
 A thin wrapper over the shared `collectorkit.prune` engine, run
 host-side like `load`. The safety envelope is the engine's
-([collectors/README.md](../README.md#debug-artefacts-run-status-and-pruning-bronze)).
+([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)).
 
 A run dir holds the JSON load inputs, the `run.json` manifest, and,
 only under `download --debug`, a `screenshots/` subdir with the HTTP
@@ -221,16 +221,16 @@ of the debug dir.
 
 Completeness comes from the `run.json` status. A dump carrying no
 status falls back to the presence of `open_orders.json`, the last
-unconditional artefact a complete run writes. The in-flight guard
+unconditional artifact a complete run writes. The in-flight guard
 (`--min-age-hours`) protects a long transaction backfill that is still
 writing `transactions_NNN.json`. `load` applies the same predicate, so
 a non-complete dump was never loaded and deleting it never changes
 silver.
 
 Bronze compression is inert to `prune` for a manifest-bearing dump —
-classification is status-based, and the data artefacts are load inputs
+classification is status-based, and the data artifacts are load inputs
 whether `.json` or `.json.zst`. The one interaction: a dump carrying no
-status is judged complete by the presence of its terminal data artefact
+status is judged complete by the presence of its terminal data artifact
 `open_orders.json`, which a `recompress` sweep may leave as
 `open_orders.json.zst`. So `_is_complete` resolves the on-disk variant
 (plain **or** `.zst`), not a fixed `.json` name — a fixed name would flip
@@ -361,7 +361,7 @@ Every silver table is exactly one of these.
   )
   SELECT p.* FROM positions p JOIN latest ON p.snapshot_at = latest.ts;
   ```
-  The CTE form is canonical because some optimisers mis-plan the
+  The CTE form is canonical because some optimizers mis-plan the
   inner MAX as correlated; writing it as a CTE forces a one-shot
   scalar evaluation.
 - Snapshots are append-only. Each run produces a new row per entity
@@ -370,7 +370,7 @@ Every silver table is exactly one of these.
   mappings) use content-based dedup at load time — insert a new row
   only when the canonical-JSON payload differs from the most recent
   row for that entity. Direct text comparison, no hash column. This
-  is a per-table optimisation, not a universal rule.
+  is a per-table optimization, not a universal rule.
 
 **Event tables** represent things that happened. One row per
 source-stable event ID. For Schwab: `transactions` only.
@@ -389,7 +389,7 @@ source-stable event ID. For Schwab: `transactions` only.
   COMMIT;
   ```
 - *Not* row-level upsert. Why: upserting on `activityId` misses
-  *upstream removals*. If the bank retracts a transaction (cancelled
+  *upstream removals*. If the bank retracts a transaction (canceled
   trade backdated out, settlement reversal), upsert leaves a phantom
   row. Window-replace catches it.
 - One wrinkle: Schwab sometimes returns a transaction whose `time`
@@ -512,7 +512,7 @@ The loader:
 handles "if column X exists, use it, else fall back". If the migration
 has not run, fix the migration. If it has, the column always exists.
 
-### 4.9 Optional enrichment artefacts
+### 4.9 Optional enrichment artifacts
 
 A subtler design wrinkle: Schwab's positions and transactions endpoints
 emit `description` for `COLLECTIVE_INVESTMENT`, `FIXED_INCOME`,
@@ -534,11 +534,11 @@ separate bronze file (`instruments.json`), consistent with the
 an `instruments` table when that bronze file is present; absence is
 not an error.
 
-**Generalisable pattern: optional enrichment bronze artefacts.**
+**Generalizable pattern: optional enrichment bronze artifacts.**
 
 - Gated by a dedicated flag on the dump tool (here default-on, with a `--no-instruments` opt-out).
 - Live in their own bronze file; do not get merged into the
-  state/event artefacts.
+  state/event artifacts.
 - Map to their own silver table; do not back-fill columns into
   existing tables.
 - The opt-out lets it run on a slower cadence than the state/event
@@ -557,14 +557,14 @@ differently on different Schwab endpoints. `/accounts` and
 only indexes the **slash form** (`BRK/B`). `fetch_instruments` sends
 *both* forms when a sent symbol contains `.`, and rewrites returned
 `/` back to `.` on the symbol field so silver joins cleanly across
-artefacts. The same kind of cross-endpoint inconsistency may bite in
-other places; treat fetch-side normalisation as a first-class concern
-when bridging artefact types.
+artifacts. The same kind of cross-endpoint inconsistency may bite in
+other places; treat fetch-side normalization as a first-class concern
+when bridging artifact types.
 
 **Local synthesis when no API supplies the field.** A related pattern:
 when the source's endpoints omit a field that downstream tools need,
 but the field can be deterministically constructed from other data the
-source *does* provide, silver may synthesise it. Schwab returns bond
+source *does* provide, silver may synthesize it. Schwab returns bond
 transferItems with `maturityDate` and `variableRate` but no description,
 and option transferItems with the four contract coordinates
 (`underlyingSymbol`, `expirationDate`, `strikePrice`, `putCall`) but
@@ -614,7 +614,7 @@ source said nothing structured here.
   loses prior versions of an event. Accepted for personal scale.
 - **Secondary indexes for cross-cuts.** See §4.5.
 - **Foreign keys between silver tables.** A loader that processes
-  artefacts in a different order should still succeed. The logical
+  artifacts in a different order should still succeed. The logical
   relationships (positions.account_external_id → accounts.account_external_id)
   are inviolate semantically but unenforced structurally.
 - **Multi-tenancy.** One silver DB per Schwab developer-app. A
@@ -657,7 +657,7 @@ Will need adaptation:
 - **Auth ceremony.** Schwab is OAuth-with-7-day-refresh; UBS is RSA
   keypair. `login.py` will look very different. Some banks may not
   even need a separate auth tool.
-- **Bronze artefact layout.** Schwab emits homogeneous JSON; UBS
+- **Bronze artifact layout.** Schwab emits homogeneous JSON; UBS
   emits a zip of heterogeneous SWIFT-MT and XML files per order
   type. The "one timestamped directory per run" frame applies, but
   file naming and parsing differ entirely.

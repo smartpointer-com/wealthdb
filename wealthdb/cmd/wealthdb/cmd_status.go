@@ -287,11 +287,11 @@ func printOneLineStatus(ctx context.Context, r gold.SourceStatusResult, src *con
 		driftHint += fmt.Sprintf("  %d pos/no-vehicle", st.MissingVehicleCount)
 	}
 	if verbose && (st.UncategorizedSpendCount > 0 || st.ExcludedUnmappedCount > 0) {
-		driftHint += fmt.Sprintf("  spend: %d uncategorised, %d excluded_unmapped",
+		driftHint += fmt.Sprintf("  spend: %d uncategorized, %d excluded_unmapped",
 			st.UncategorizedSpendCount, st.ExcludedUnmappedCount)
 	}
 	if verbose && st.UncategorizedIncomeCount > 0 {
-		driftHint += fmt.Sprintf("  income: %d uncategorised", st.UncategorizedIncomeCount)
+		driftHint += fmt.Sprintf("  income: %d uncategorized", st.UncategorizedIncomeCount)
 	}
 	// The cash flow statement has no backlog to hint at — it reads the
 	// two families' verdicts — so the hint carries the two row-level
@@ -384,7 +384,7 @@ func printStatusVerbose(stdout io.Writer, st *gold.SourceStatus) {
 		st.GuessedTxKindCount)
 	fmt.Fprintf(stdout, "    vehicle missing (NULL):  %d positions\n", st.MissingVehicleCount)
 	fmt.Fprintln(stdout, "  spending:")
-	fmt.Fprintf(stdout, "    uncategorised:           %d spending lines\n", st.UncategorizedSpendCount)
+	fmt.Fprintf(stdout, "    uncategorized:           %d spending lines\n", st.UncategorizedSpendCount)
 	// The catch-all-kind counter is NOT duplicated per family, and not
 	// because the two count the same rows: it joins spend_scoped_accounts(),
 	// and where the two scopes agree — the default — one number answers
@@ -392,7 +392,7 @@ func printStatusVerbose(stdout io.Writer, st *gold.SourceStatus) {
 	fmt.Fprintf(stdout, "    excluded_unmapped:       %d transactions (catch-all kind on in-scope accounts)\n",
 		st.ExcludedUnmappedCount)
 	fmt.Fprintln(stdout, "  income:")
-	fmt.Fprintf(stdout, "    uncategorised:           %d income lines\n", st.UncategorizedIncomeCount)
+	fmt.Fprintf(stdout, "    uncategorized:           %d income lines\n", st.UncategorizedIncomeCount)
 	// The cash flow statement has no backlog of its own — it reads the
 	// two families' verdicts — so its block counts the three ways the
 	// statement can be quietly wrong instead.

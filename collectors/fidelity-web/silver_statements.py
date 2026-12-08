@@ -23,7 +23,7 @@ log = logging.getLogger("fidelity-web.load")
 
 def _drop_document_holdings(conn, sha):
     """Drop the `historical_position_snapshots` rows one source PDF
-    materialised, so re-parsing that PDF REPLACES them instead of leaving
+    materialized, so re-parsing that PDF REPLACES them instead of leaving
     the old ones beside them.
 
     A holding's DESCRIPTION — read off the page — is part of that table's
@@ -339,7 +339,7 @@ def _insert_supplied_activity_rows(conn, pdf_path, parsed, sha, *, claims=None,
 
     The id is derived from the row's own content plus an occurrence
     index within the PDF, on the same reasoning as
-    `_synthesise_activity_id`: one real payment printed on both the
+    `_synthesize_activity_id`: one real payment printed on both the
     monthly and the year-end statement hashes the same and converges,
     while two genuinely distinct payments that share a day and an
     amount differ in their reference and payee, and so keep separate
@@ -472,12 +472,12 @@ def _insert_supplied_historical_rows(conn, pdf_path, parsed, sha):
 
 
 # Default portfolio + management classification for an account
-# synthesised from supplied historical statements. Supplied
+# synthesized from supplied historical statements. Supplied
 # statements stand in for the web document center, which may serve
 # no statement PDFs for the `Authorized` group (DESIGN.md §4.5), so
 # the defaults are that group's: `_load_master` maps the selector
 # label to portfolios.kind = 'trust_managed', and the gold adapter
-# maps the kind to its wrapper and management style. The synthesised
+# maps the kind to its wrapper and management style. The synthesized
 # row pre-fills the same shape, so the account rolls up under that
 # portfolio. Groups the web document center serves statements for
 # need no synthesis.
@@ -537,13 +537,13 @@ SELECT h.account_external_id, MAX(h.as_of_date)
             )
             inserted += 1
             log.info(
-                "supplied-statements: synthesised accounts master for "
+                "supplied-statements: synthesized accounts master for "
                 "%s @ %s (absent from every live download)",
                 bronze.log_id(aid), latest_as_of,
             )
         except sqlite3.IntegrityError as e:
             log.debug(
-                "supplied-statements: synthesise skipped for %s: %s",
+                "supplied-statements: synthesize skipped for %s: %s",
                 bronze.log_id(aid), e,
             )
     return inserted

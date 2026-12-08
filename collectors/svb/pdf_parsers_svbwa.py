@@ -11,7 +11,7 @@ A third statement layout, distinct from the 529 statements
   National Financial Services LLC (every page footer reads
   ``Account carried with National Financial Services LLC``).
   There is **no** ``svb> Private | Wealth | Trust | Banking``
-  banner. Because the masthead moves, the family is recognised by
+  banner. Because the masthead moves, the family is recognized by
   the period header plus the ``Account Number: SV[MRT]-NNNNNN``
   header instead — see :func:`classify_statement_text`.
 * **One account per PDF** (unlike the multi-account supplied
@@ -42,7 +42,7 @@ those keys are always ``None`` in the output):
 * **Equity / ETP / fund / money-market**: a single data line
   ``DESCRIPTION  SYMBOL  qty  $price  $mv  [$eai]``. The symbol is
   a *mid-line* column (the token immediately before the numeric
-  tail), **not** parenthesised at the description tail as in the
+  tail), **not** parenthesized at the description tail as in the
   supplied layout. ``instrument_key`` is that symbol. Continuation
   sub-lines carrying ``Estimated Yield …`` / ``Dividend Option …``
   / ``Capital Gain Option …`` / ``7 DAY YIELD …`` (and a bare
@@ -68,7 +68,7 @@ those keys are always ``None`` in the output):
       $100 (100 SHS)                MARGIN
       <OCC symbol e.g. AAAA300118C100>
 
-  ``instrument_key`` is the OCC symbol (line 3). **Parenthesised
+  ``instrument_key`` is the OCC symbol (line 3). **Parenthesized
   numbers are NEGATIVE**: quantity ``(4)`` → ``-4``, market
   value ``($8,000.00)`` → ``-8000.00``. Long legs print plain.
   Mapping parens → negative for *both* quantity and market value is
@@ -263,7 +263,7 @@ def parse_account_blocks(text):
 # brokerage family is text-extractable and only it is this parser's
 # business; the deposit and mortgage families are image-only
 # print-stream renderings whose page-1 text is empty, so they are
-# recognised as such rather than misread as an unparseable
+# recognized as such rather than misread as an unparseable
 # brokerage statement.
 FAMILY_BROKERAGE = "brokerage"
 FAMILY_IMAGE_ONLY = "image_only"
@@ -321,7 +321,7 @@ _NO_POSITIONS_RE = re.compile(
 )
 
 # The cash row label. pdfplumber sometimes letter-spaces this label
-# ("N E T C A S H P O S I T I O N") as a kerning artefact, so the
+# ("N E T C A S H P O S I T I O N") as a kerning artifact, so the
 # detector tolerates optional whitespace between every character.
 _NET_CASH_RE = re.compile(
     r"^N\s*E\s*T\s+C\s*A\s*S\s*H\s+P\s*O\s*S\s*I\s*T\s*I\s*O\s*N\b"
@@ -404,7 +404,7 @@ _NONDATA_LINE_PREFIXES = (
 # carries a symbol column before a numeric tail: a credit rating ("S&P A") and
 # a bond's coupon-date line ("ON JAN 01, JUL 01"). So for these two, and only
 # these two, a line that parses as a holdings row wins. The rest of the list is
-# structural labels, which DO tokenise like a data row now and then ("Total
+# structural labels, which DO tokenize like a data row now and then ("Total
 # Pending Accrued Dividends $… TOTAL 100.0% $…"), so they keep precedence.
 _AMBIGUOUS_LINE_PREFIXES = ("S&P ", "ON ")
 
@@ -654,7 +654,7 @@ def _parse_option_block(lines, idx):
     ``(None, 0)`` if the shape doesn't match.
 
     Line 1: ``CALL/PUT (ROOT) DESCRIPTION  (qty)  $price  ($mv)``
-            — parenthesised qty / MV mean a short leg → NEGATIVE.
+            — parenthesized qty / MV mean a short leg → NEGATIVE.
     Line 2: ``$strike (100 SHS)`` next to ``CASH``/``MARGIN``.
     Line 3: the OCC symbol (the instrument key).
     """
@@ -694,7 +694,7 @@ def _parse_option_block(lines, idx):
             break
         look += 1
     if occ is None:
-        # Not a recognisable option block after all; the caller reads
+        # Not a recognizable option block after all; the caller reads
         # the opener as an ordinary line instead.
         return None, 0
     return SvbwaHoldingRow(
@@ -864,7 +864,7 @@ _SECTION_PREFIXES = (
 # 2022+ statements, and the spelling of its banner is the marker. The earlier
 # one strikes no section total and prints TRAN VALUE in the CASH-EQUIVALENT
 # convention — receiving shares reads like paying for them, so it is
-# parenthesised (negative) and a delivery is positive. The later one prints
+# parenthesized (negative) and a delivery is positive. The later one prints
 # the value FLOW, which is the direction its own section totals are struck on
 # and the one that makes the two legs of an inter-account move cancel. The
 # earlier convention is negated into the later one so both read alike; without
@@ -971,7 +971,7 @@ _ACTIVITY_VERB_TOKENS = tuple(
 # What really ends the search is the next activity row, which the
 # lookahead stops on — the count below is only a backstop against a
 # malformed section running away. It is set well clear of the
-# continuation a row can carry: a reorganisation names the security
+# continuation a row can carry: a reorganization names the security
 # twice, the ratio, and the reference, which puts its figure five
 # lines down. Too small a bound loses the value silently, and the
 # section then fails its own total, so err high.
@@ -1003,7 +1003,7 @@ _MONTH_BY_ABBREV = {name[:3].upper(): num
 # The label may not END on "@", which is what separates an amount from a
 # PRICE: a money-market dividend prints "REINVEST @ $1.00" beneath it, and
 # reading that dollar-a-share as an amount adds it to a section the
-# statement already totalled without it.
+# statement already totaled without it.
 _UNDATED_AMOUNT_RE = re.compile(
     rf"^(?P<label>[^\d$(].*?[^@\s])\s+(?P<amt>{_MONEY})\s*$")
 
@@ -1118,7 +1118,7 @@ def parse_activity_block(account_text):
 
 
 def _banner_key(text):
-    """Normalise a section name for matching: upper-cased, with the
+    """Normalize a section name for matching: upper-cased, with the
     ``ACTIVITY >`` prefix, whitespace and commas removed. The
     extraction kerns those inconsistently, so they cannot be part of
     the comparison."""
@@ -1159,7 +1159,7 @@ def _parse_activity_row(m, section, ordinal, tran_value):
     line. Returns ``None`` when the line carries no money column,
     which no real data row does, or when its date column names no
     real day. ``tran_value`` is the transferred value printed under
-    the row, already normalised, and stands in for the Amount
+    the row, already normalized, and stands in for the Amount
     column on the in-kind rows that print $0.00.
 
     Refusing a date that names no real day is what keeps the
@@ -1201,7 +1201,7 @@ def _parse_activity_row(m, section, ordinal, tran_value):
 
 
 def _parse_undated_row(line, section, ordinal):
-    """Build a dateless :class:`SvbwaActivityRow` for a labelled
+    """Build a dateless :class:`SvbwaActivityRow` for a labeled
     amount line inside a section, or ``None`` when the line is not
     one.
 
@@ -1246,7 +1246,7 @@ def _split_activity_verb(tokens):
 
 def _lookahead_tran_value(lines, idx, legacy_misc):
     """Return the ``TRAN VALUE:`` figure printed under the row at
-    ``lines[idx]``, normalised to the value-flow convention, or
+    ``lines[idx]``, normalized to the value-flow convention, or
     ``None``. Bounded so it can only ever reach the row's own
     continuation lines.
 

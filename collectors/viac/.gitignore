@@ -1,4 +1,4 @@
-# Python, test, editor and OS artefacts are ignored by the root
+# Python, test, editor and OS artifacts are ignored by the root
 # .gitignore. This file adds what this collector must never commit.
 
 # Linux coredumps; the root .gitignore covers a plain `core`. The
@@ -6,7 +6,7 @@
 # pattern catches the unexpected.
 core.*
 
-# Network-capture artefacts. The toolkit is REST-only and doesn't
+# Network-capture artifacts. The toolkit is REST-only and doesn't
 # emit these, but a one-off curl --trace or browser save-as could.
 *.har
 *.mhtml
@@ -44,7 +44,7 @@ samples/
 fixtures/raw/
 
 # Local-only PDF / HTML / JSON fixtures for the smoke-test suite.
-# Real VIAC artefacts contain PII; only synthetic data goes into
+# Real VIAC artifacts contain PII; only synthetic data goes into
 # version control.
 tests/fixtures/*.pdf
 tests/fixtures/*.html

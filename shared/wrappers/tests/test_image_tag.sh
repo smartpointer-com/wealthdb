@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test: WEALTHDB_IMAGE_TAG names the image every wrapper builds
+# Behavior test: WEALTHDB_IMAGE_TAG names the image every wrapper builds
 # and runs — the engine wrapper, the Go toolchain wrapper and a docker
 # collector — and the collector build hands the tag to its Dockerfile, so
 # a second checkout builds on its own shared bases. Unset, the

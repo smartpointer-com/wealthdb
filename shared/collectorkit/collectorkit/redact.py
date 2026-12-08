@@ -212,7 +212,7 @@ def safe_error(exc: BaseException) -> str:
     request errors append a ``Call log:`` block reproducing every request
     header — which for an authenticated session means the API key and the
     whole cookie jar. Anything that writes ``str(exc)`` into a manifest, a
-    log file, or a captured artefact therefore writes a live credential
+    log file, or a captured artifact therefore writes a live credential
     to disk.
 
     This keeps what diagnoses (the exception class and its first line,
@@ -445,7 +445,7 @@ def _mask_urlencoded(text: str, found) -> str | None:
 
     Two passes reach a form body and neither reaches it alone. The
     ``postData.params`` pass masks by name, but only where the recorder
-    parsed the body into ``params`` — a body it did not recognise arrives
+    parsed the body into ``params`` — a body it did not recognize arrives
     as ``text`` with no parsed twin. The echo pass masks by value, but a
     value below the floor is not chased, and a sign-in field is exactly
     where a short credential sits. Masking the field by NAME here covers
@@ -760,7 +760,7 @@ _VALUE_ATTR_RE = re.compile(
 def scrub_dom(html: str, redact=None, *, also_blank=()) -> str:
     """Strip credentials from a serialized DOM before it is written out.
 
-    Two independent defences, because each catches what the other cannot:
+    Two independent defenses, because each catches what the other cannot:
 
     * Every ``type="password"`` input loses its ``value`` attribute. This
       holds even when the capturing code has no idea what the password is
@@ -773,7 +773,7 @@ def scrub_dom(html: str, redact=None, *, also_blank=()) -> str:
 
     `also_blank` names markers (matched case-insensitively anywhere in
     the tag) of further inputs whose value goes too. A one-time-code box
-    is a plain text input holding one digit, so neither defence above
+    is a plain text input holding one digit, so neither defense above
     reaches it; the id or name it carries does.
 
     A DOM snapshot is the record selectors are pinned from, so it is kept
@@ -802,7 +802,7 @@ def secret_variants(secret: str) -> tuple[str, ...]:
     A credential does not reach the wire verbatim. A login form body is
     ``application/x-www-form-urlencoded``, so every reserved character is
     percent-encoded; a JSON body escapes quotes, backslashes and (with
-    ``ensure_ascii``) non-ASCII; and a serialized DOM — the one artefact
+    ``ensure_ascii``) non-ASCII; and a serialized DOM — the one artifact
     that always spells it that way — entity-escapes ``&``, ``"`` and the
     angle brackets. A redactor that only knows the raw string therefore
     masks the username — which is usually alphanumeric and survives
@@ -814,7 +814,7 @@ def secret_variants(secret: str) -> tuple[str, ...]:
     case for an alphanumeric secret whose spellings all coincide.
 
     Base64 and other opaque re-encodings are deliberately NOT covered — a
-    value the page transformed before sending is unrecognisable here, and
+    value the page transformed before sending is unrecognizable here, and
     pretending otherwise would sell false assurance. What the wire formats
     above carry, this catches.
     """

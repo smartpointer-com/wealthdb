@@ -328,7 +328,7 @@ func TestTransactionsBetweenCarriesAccountKind(t *testing.T) {
 		}
 		seen[r.AccountExternalID] = *r.AccountKind
 		// The scan is positional: a shifted column would land an account
-		// id or a kind in the wrong field, so check a neighbour too.
+		// id or a kind in the wrong field, so check a neighbor too.
 		if r.Currency != "USD" {
 			t.Errorf("%s currency = %q, want USD (scan alignment)", r.TransactionExternalID, r.Currency)
 		}

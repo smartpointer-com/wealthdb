@@ -2,7 +2,7 @@
 
 Root AGENTS.md §2: `download --dry-run` walks the export surfaces with
 the existing session but must **export nothing** — it may not create a
-bronze run dir or write any artefact under `--bronze-dir`. A dry-run that
+bronze run dir or write any artifact under `--bronze-dir`. A dry-run that
 leaves even a `run.json`-only shell is a violation: `load`/`prune` would
 then have to reason about it, and for a real download the shell already
 carries endpoint JSON.
@@ -183,7 +183,7 @@ def test_real_run_writes_complete_bronze_dump(tmp_path, patched_client):
     manifest = json.loads((d / "run.json").read_text())
     assert manifest["status"] == "complete"
     assert manifest["dry_run"] is False
-    # No --debug ⇒ no capture dir: debug artefacts are opt-in.
+    # No --debug ⇒ no capture dir: debug artifacts are opt-in.
     assert not (d / "screenshots").exists()
 
 

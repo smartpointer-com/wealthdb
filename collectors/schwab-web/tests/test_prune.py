@@ -106,7 +106,7 @@ def test_complete_dump_screenshots_pruned_inputs_kept(tmp_path):
 
 def test_legacy_page_html_orphan_reclaimed_inputs_kept(tmp_path):
     # Landing HTML INSIDE the tx-history load-input dir
-    # (page-001.html) is a debug artefact `load` never reads,
+    # (page-001.html) is a debug artifact `load` never reads,
     # reclaimed via debug_globs — while every load-input sibling in
     # that SAME dir (the .json/.csv exports) stays byte-identical.
     d = make_dump(tmp_path, OLD_TS)

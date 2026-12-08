@@ -1045,8 +1045,8 @@ func (p *pool) heldOver(from, to int) bool {
 
 // quietQuarter says h's instrument was held over a quarter before first,
 // or a quarter after second (months, monthOf), and nothing was paid there
-// (quietMonth): over the month three months off and its neighbour beyond
-// it, as a pay day drifts into a neighbouring month.
+// (quietMonth): over the month three months off and its neighbor beyond
+// it, as a pay day drifts into a neighboring month.
 func (in *Inputs) quietQuarter(h Holding, first, second int, paid map[int]bool, lead int) bool {
 	quiet := func(m int) bool { return in.quietMonth(h, m, paid, lead) }
 	return quiet(first-3) && quiet(first-4) || quiet(second+3) && quiet(second+4)

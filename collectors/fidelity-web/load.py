@@ -17,7 +17,7 @@ Load semantics
   master data is preserved).
 * Transactions UPSERT by synthetic activity_id (SHA-256 prefix of
   the row's structural identity + a per-file occurrence index; see
-  _synthesise_activity_id). The key is file-independent and immune
+  _synthesize_activity_id). The key is file-independent and immune
   to Fidelity's description re-labels, so the same transaction
   re-downloaded across overlapping windows / runs collapses onto
   one row.
@@ -95,7 +95,7 @@ log = logging.getLogger("fidelity-web.load")
 # A parse-cache entry must be invalidated whenever anything that
 # produced it changes, and a parsed document depends on two things:
 #
-#   * the parser's code. srcfp.parser_fingerprint is the normalised source
+#   * the parser's code. srcfp.parser_fingerprint is the normalized source
 #     (comment-, format- and docstring-invariant) of the parser's whole
 #     first-party import closure — the parser module and the pdf_common and
 #     collectorkit helpers it imports, an edit to any of which shifts the
@@ -447,12 +447,12 @@ def scan_bronze(bronze_dir):
     not say it is unfinished (`bronze.run_skip_reason`).
 
     A status other than `complete` marks a crashed or still-running
-    dump whose partial artefacts must not be ingested. A manifest with
+    dump whose partial artifacts must not be ingested. A manifest with
     no `status` key predates the field and is admitted; a dir with no
     manifest is still being written and is skipped.
 
     A phase that came back SHORT is not this gate's business: such a
-    dump is finished, its status is `complete`, and its artefacts are
+    dump is finished, its status is `complete`, and its artifacts are
     good — what is missing is recorded in the manifest's `coverage`
     block and shouted by the download's exit code."""
     if not bronze_dir.is_dir():
@@ -560,7 +560,7 @@ def _phase_present(dump_dir, subdir):
 
     Whether the phase covered its whole window is a different question
     and lives in run.json's `coverage` block; this flag answers only
-    "are there artefacts here"."""
+    "are there artifacts here"."""
     d = dump_dir / subdir
     if not d.is_dir():
         return 0
@@ -974,7 +974,7 @@ def _load_supplied_statements_oneshot(conn, supplied_dir, *,
 
     Wrapped in its own transaction so a parser failure on one PDF
     doesn't half-commit and leave silver in an inconsistent state.
-    After the inserts land, synthesises a placeholder row in
+    After the inserts land, synthesizes a placeholder row in
     ``accounts`` for any account that historical statements
     mention but the live scraper hasn't seen; without that row, gold's
     historical-account projection JOIN would drop those positions
@@ -1081,7 +1081,7 @@ def _load_supplied_statements_oneshot(conn, supplied_dir, *,
             "supplied-statements: %d holdings rows inserted, %d activity "
             "row(s) inserted (%d already in the scraped feed), %d sale(s) "
             "inserted, %d PDF(s) skipped, %d account master row(s) "
-            "synthesised",
+            "synthesized",
             inserted, activity, activity_dup, sales, skipped, synth,
         )
     except Exception:
@@ -1277,7 +1277,7 @@ def validate(conn):
     # Transaction staleness, the same shape and for the same reason:
     # dumps whose mode covers the activity phase keep landing while
     # the transactions table stops growing. This is the second line of
-    # defence, and it catches the one case the download's exit code
+    # defense, and it catches the one case the download's exit code
     # cannot — an export that SUCCEEDS but parses to nothing, because
     # a column drifted, which the download side has no way to see.
     #

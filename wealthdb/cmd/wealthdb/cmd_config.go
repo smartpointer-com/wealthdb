@@ -230,7 +230,7 @@ func sectionList() string {
 	return "  " + strings.Join(append(lines, line), "\n  ")
 }
 
-// colors is the palette for what a command prints to w: colours when w
+// colors is the palette for what a command prints to w: colors when w
 // is a terminal that takes them. NO_COLOR set to anything but the empty
 // string, or a TERM of dumb, turns them off (https://no-color.org).
 func colors(w io.Writer) wizard.Palette {

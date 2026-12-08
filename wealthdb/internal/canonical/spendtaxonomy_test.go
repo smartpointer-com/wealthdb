@@ -105,8 +105,8 @@ func TestSpendTaxonomyVendoredShape(t *testing.T) {
 // family — invisible to the gauntlet, refused by every rule and pin —
 // which is exactly the failure a taxonomy refresh pasting rows in would
 // produce. FamilyBoth is the deltas' alone: a vendored value or an
-// extension names a merchant judgement or a payer judgement, never the
-// same judgement from both sides.
+// extension names a merchant judgment or a payer judgment, never the
+// same judgment from both sides.
 func TestEveryCategoryCarriesAFamily(t *testing.T) {
 	for _, c := range SpendCategories {
 		switch c.Family {
@@ -326,10 +326,10 @@ func TestValidIncomeDetailed(t *testing.T) {
 // TestModelSpendDetailed pins the split ValidSpendDetailed and
 // ModelSpendDetailed express. The distinction is what stops a
 // merchant-keyed model verdict from carrying a delta value, so it has
-// to hold in both directions: every delta recognised by one and
+// to hold in both directions: every delta recognized by one and
 // refused by the other, every vendored value accepted by both. An
 // extension sits with the vendored rows on both counts — it is ours,
-// but it is an ordinary merchant judgement and a model may emit it.
+// but it is an ordinary merchant judgment and a model may emit it.
 func TestModelSpendDetailed(t *testing.T) {
 	for _, d := range DeltaSpendCategories() {
 		if !ValidSpendDetailed(d.Detailed) {
@@ -660,7 +660,7 @@ func TestSpendLabelOverrides(t *testing.T) {
 		if got := SpendLabel(tc.value); got != tc.want {
 			t.Errorf("SpendLabel(%s) = %q, want %q", tc.value, got, tc.want)
 		}
-		if got := humanise(tc.value[len(primaryOf[tc.value])+1:]); got != tc.rule {
+		if got := humanize(tc.value[len(primaryOf[tc.value])+1:]); got != tc.rule {
 			t.Errorf("the rule reads %s as %q, want %q: the override corrects that reading", tc.value, got, tc.rule)
 		}
 	}
@@ -707,7 +707,7 @@ func TestLabelsAreUniqueWithinAFamily(t *testing.T) {
 	}
 }
 
-// TestIncomeLabels reads every income value through the labeller, which
+// TestIncomeLabels reads every income value through the labeler, which
 // is the rule the dimension's labels are stamped from. The mechanical
 // rule takes the INCOME_ prefix off and opens the underscores out; the
 // corrections are spendLabelOverrides', and every one that reaches an
@@ -841,10 +841,10 @@ func TestModelNotes(t *testing.T) {
 	}
 }
 
-// TestHumaniseEmptyWord pins that a doubled or trailing underscore
+// TestHumanizeEmptyWord pins that a doubled or trailing underscore
 // labels as an empty word rather than panicking on it.
-func TestHumaniseEmptyWord(t *testing.T) {
-	if got, want := humanise("FOO__BAR_"), "Foo  bar "; got != want {
-		t.Errorf("humanise = %q, want %q", got, want)
+func TestHumanizeEmptyWord(t *testing.T) {
+	if got, want := humanize("FOO__BAR_"), "Foo  bar "; got != want {
+		t.Errorf("humanize = %q, want %q", got, want)
 	}
 }

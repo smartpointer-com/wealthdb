@@ -88,7 +88,7 @@ DEFAULT_SILVER_DB = Path("/data/relevate.db")
 
 
 # Relevate's API serves fileNames in German; the older English
-# needles are kept as defence in case the API ever serves an
+# needles are kept as defense in case the API ever serves an
 # en-locale flag the collector doesn't pass.
 DOC_KIND_PATTERNS: tuple[tuple[str, str], ...] = (
     ("Fee statement",        "quarterly_fee"),
@@ -211,7 +211,7 @@ def load_accounts_phase(
     return overview
 
 
-def load_portfolio_artefacts(
+def load_portfolio_artifacts(
     conn: sqlite3.Connection,
     snapshot_at: int,
     run_dir: Path,
@@ -389,7 +389,7 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> None:
     overview = load_accounts_phase(conn, run.snapshot_at, run.dir)
     if overview is not None:
         for p in (overview.get("portfolios") or []):
-            load_portfolio_artefacts(conn, run.snapshot_at, run.dir, p)
+            load_portfolio_artifacts(conn, run.snapshot_at, run.dir, p)
     load_documents_phase(conn, run.snapshot_at, run.dir)
 
 

@@ -13,7 +13,7 @@ import (
 // The UBS card bill, end to end.
 //
 // Gold files a card bill paid from a cash account as `card_spend` while
-// the card is not itemised, and the matcher replaces that verdict once
+// the card is not itemized, and the matcher replaces that verdict once
 // the card's own settlement leg arrives. Collecting UBS cards is what
 // makes the second half true for this source, and these tests pin it
 // against the descriptors UBS actually prints — the generic mechanism is
@@ -102,7 +102,7 @@ func TestUBSCardBillNetsOutOnceTheCardIsCollected(t *testing.T) {
 	// free by the provider tier from the MCC description.
 	base := spendingBaseIDs(t, db, ctx)
 	if _, ok := base["T-BILL"]; ok {
-		t.Error("the bill is still in the spending base; its card is itemised now")
+		t.Error("the bill is still in the spending base; its card is itemized now")
 	}
 	for id, want := range map[string]string{
 		"T-CARD-BUY-1": "FOOD_AND_DRINK_GROCERIES",
@@ -160,7 +160,7 @@ func TestUBSDirectDebitBillAlsoNetsOut(t *testing.T) {
 // `card_spend` on the bill.
 //
 // That is the honest verdict for the row: the purchases on that card
-// ARE itemised, so the bill double-counts them — but a matcher that
+// ARE itemized, so the bill double-counts them — but a matcher that
 // paired across currencies would be wrong in a worse way. The
 // correction surface for it is a pin or a config rule
 // (docs/SPENDING.md §3), and `wealthdb categorize` surfaces such rows

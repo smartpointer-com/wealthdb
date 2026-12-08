@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour test of the wheel locks of the host collectors
+# Behavior test of the wheel locks of the host collectors
 # (collectors/<name>/requirements.lock, shared/update/lock-wheels.py):
 #   - a host collector whose requirements name a package beyond pytest
 #     has a lock, made from its requirements.txt as it is now; one that

@@ -32,13 +32,13 @@ func TestDefaultWrapperSideCoversEveryWrapper(t *testing.T) {
 }
 
 // TestDefaultWrapperSideShape holds every row to the invariant the
-// stamped table's CHECK constraints express: a side is a recognised
+// stamped table's CHECK constraints express: a side is a recognized
 // one, and a class is present exactly on the vehicle side.
 func TestDefaultWrapperSideShape(t *testing.T) {
 	for w := range taxWrapperValues {
 		side, class := DefaultWrapperSide(w)
 		if !side.Valid() {
-			t.Errorf("%s: side %q is not a recognised side", w, side)
+			t.Errorf("%s: side %q is not a recognized side", w, side)
 		}
 		switch side {
 		case SideVehicle:
@@ -66,7 +66,7 @@ func TestDefaultWrapperSideDecisions(t *testing.T) {
 	}{
 		{TaxWrapperTaxablePersonal, SideHousehold, "", "a taxable account is the household"},
 		{TaxWrapperTrustGrantor, SideHousehold, "", "a grantor trust is tax-transparent and as a rule revocable"},
-		{TaxWrapperOther, SideHousehold, "", "an unrecognised wrapper reads as household; the remedy is a new enum value"},
+		{TaxWrapperOther, SideHousehold, "", "an unrecognized wrapper reads as household; the remedy is a new enum value"},
 		{TaxWrapperRothIRA, SideVehicle, ClassRetirement, "reachable with a penalty is not this month's money"},
 		{TaxWrapperPillar3a, SideVehicle, ClassRetirement, "the Swiss private pension is a retirement pool like the US ones"},
 		{TaxWrapper529, SideVehicle, ClassEducation, "an education plan is earmarked, and its owner can take the money back"},
@@ -202,7 +202,7 @@ func TestCashflowDeltasAreOutOfReachOfTheModel(t *testing.T) {
 		t.Error("debt_repayment is not a spending value")
 	}
 	if ValidIncomeDetailed(SpendDetailedDebtRepayment) {
-		t.Error("debt_repayment is an income value; a loan instalment is an outflow")
+		t.Error("debt_repayment is an income value; a loan installment is an outflow")
 	}
 }
 

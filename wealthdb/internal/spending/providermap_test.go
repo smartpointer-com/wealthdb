@@ -25,7 +25,7 @@ func TestProviderMapsAreInTheTaxonomy(t *testing.T) {
 		folded := map[string]string{}
 		for value, detailed := range v.translations {
 			if !canonical.ValidSpendDetailed(detailed) {
-				t.Errorf("%s provider map: %q → %q, which is not a recognised spend_detailed value",
+				t.Errorf("%s provider map: %q → %q, which is not a recognized spend_detailed value",
 					kind, value, detailed)
 			}
 			key := providerCategoryKey(value)
@@ -68,7 +68,7 @@ func TestProviderCategoryTranslates(t *testing.T) {
 // TestProviderCategoryUnmappedFallsThrough is the load-bearing case
 // for a categorical vocabulary. The issuer publishes more values than
 // this build has seen, and a value nobody reviewed must reach the model
-// tier and be COUNTED — never be guessed into a plausible neighbour,
+// tier and be COUNTED — never be guessed into a plausible neighbor,
 // which would be invisible in every report that consumed it.
 func TestProviderCategoryUnmappedFallsThrough(t *testing.T) {
 	detailed, ok, drift := ProviderCategory("chase", "", "Automotive & Transit")
@@ -232,7 +232,7 @@ func TestUnknownAccountKindFallsBackToTheSourceVocabulary(t *testing.T) {
 
 // TestUBSCardValuesAreVendored: the provider tier may place a delta, but
 // every value in this map names a line of business, so all of them must
-// be real taxonomy values a merchant judgement can carry.
+// be real taxonomy values a merchant judgment can carry.
 func TestUBSCardValuesAreVendored(t *testing.T) {
 	for category, detailed := range ubsCardCategories {
 		if !canonical.ModelSpendDetailed(detailed) {

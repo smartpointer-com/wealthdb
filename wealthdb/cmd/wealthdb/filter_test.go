@@ -135,7 +135,7 @@ func TestConditionsKeepRows(t *testing.T) {
 	}
 }
 
-// TestConditionMessages is the catalogue: every message quotes the
+// TestConditionMessages is the catalog: every message quotes the
 // condition, says what is wrong, and gives the fix; the two front-ends
 // share the text but for the prefix and the parameters a hint names.
 func TestConditionMessages(t *testing.T) {
@@ -146,7 +146,7 @@ func TestConditionMessages(t *testing.T) {
 	}{
 		// 1. Unknown column: elsewhere, nearest, the fitting kind.
 		{"rating = AA", `the positions view has no column "rating"; rating is printed by view=securities. Its text columns: name, asset_class, country`, ""},
-		{"colour = red", `the positions view has no column "colour". Nearest: country ("country = red"). Its text columns: name, asset_class, country`, ""},
+		{"contour = red", `the positions view has no column "contour". Nearest: country ("country = red"). Its text columns: name, asset_class, country`, ""},
 		{"nosuch > 5", `the positions view has no column "nosuch". Its number and money columns: value_USD, cost_basis_USD, unrealized_gain_USD, coupon_pct, share_pct, quantity`, ""},
 		{"maturiti > 2027", `the positions view has no column "maturiti". Nearest: maturity_date ("maturity_date > 2027"). Its date, number and money columns: period, value_USD, cost_basis_USD, unrealized_gain_USD, coupon_pct, share_pct, quantity, maturity_date`, ""},
 		{"nosuch > 1000", `the positions view has no column "nosuch". Its number and money columns: value_USD, cost_basis_USD, unrealized_gain_USD, coupon_pct, share_pct, quantity`, ""},

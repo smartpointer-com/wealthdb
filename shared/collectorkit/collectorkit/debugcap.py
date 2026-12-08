@@ -39,7 +39,7 @@ The contract for the bronze-resident pair, :func:`capture_page` and
     take down a download that was otherwise working. Diagnostics that break
     the run they are diagnosing are worse than no diagnostics.
   * **No secrets.** Bronze holds real financial data and is private, so a
-    capture may contain account data — that is no worse than the artefacts
+    capture may contain account data — that is no worse than the artifacts
     beside it. A credential is different: repo AGENTS.md §3 forbids
     persisting one to disk at all. URLs are redacted (fred's API key travels
     in the query string) and response headers are whitelisted, never
@@ -92,7 +92,7 @@ from collectorkit.redact import (  # noqa: F401
     url_shape,
 )
 
-# The subdir every collector's `prune` already nominates as debug artefacts.
+# The subdir every collector's `prune` already nominates as debug artifacts.
 # Keeping the name identical fleet-wide is what lets prune reclaim captures
 # without a per-collector category.
 SCREENSHOTS_DIR = "screenshots"

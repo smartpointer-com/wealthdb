@@ -4,7 +4,7 @@
 Launches Camoufox in the container's Xvfb display on the Chase retail UI
 and records the session driven over VNC — the HAR, the network and click
 logs, downloads, and a DOM snapshot of every distinct screen (the
-artefacts are described in collectorkit.explore) — so login.py and
+artifacts are described in collectorkit.explore) — so login.py and
 download.py can be written from real traces. Chase's login form and MDS
 2FA challenge live in a cross-origin iframe whose clicks never reach the
 top-document listener, so selectors are pinned from the DOM snapshots, not
@@ -27,7 +27,7 @@ retail deposit and credit-card *read* surfaces — never any investment
 console the login may also expose.
 
 Recording stops when the last browser window is closed or after
-`--max-duration` (default 1h) as a safety net. Artefacts land under
+`--max-duration` (default 1h) as a safety net. Artifacts land under
 `/debug/<UTC-ts>/` so the bronze + silver tree under `/data` stays clean.
 """
 from __future__ import annotations
@@ -63,7 +63,7 @@ HOST_RE = re.compile(r"(^|\.)chase\.com$", re.I)
 # form it may never have seen, so they anchor on standard HTML conventions
 # rather than the ids DESIGN.md §A pins — and login.py reuses this fill for
 # the same reason. The Chase sign-in is username-keyed (not an email), hence
-# the name/id substring hooks lead and the email conventions trail as defence.
+# the name/id substring hooks lead and the email conventions trail as defense.
 USER_SELECTOR = (
     "input[autocomplete='username'], "
     "input[name*='user' i], "

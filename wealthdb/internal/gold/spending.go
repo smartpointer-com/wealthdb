@@ -94,7 +94,7 @@ type SpendTransactionRow struct {
 // [fromEpoch, toEpoch], valued in outCcy. `period` is a date_trunc
 // part (day | week | month | quarter | year) or the `total` sentinel
 // that collapses the window into one bucket; it is handed to the macro
-// verbatim, so validating it belongs to the caller — an unrecognised
+// verbatim, so validating it belongs to the caller — an unrecognized
 // part raises rather than bucketing wrongly.
 func SpendingSummary(ctx context.Context, db *sql.DB, fromEpoch, toEpoch int64, outCcy, period string) ([]SpendSummaryRow, error) {
 	return scanRows(ctx, db, "SpendingSummary", `SELECT * FROM report_spending_summary(?, ?, ?, ?)`,

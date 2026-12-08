@@ -227,7 +227,7 @@ var movements = map[string]bool{
 }
 
 // investmentTxKind maps an investment transaction to the canonical kind,
-// and reports whether Plaid's type and subtype were recognised. `inKind` is
+// and reports whether Plaid's type and subtype were recognized. `inKind` is
 // true when the row moves a security, not cash; `inward` is the direction
 // of what moved.
 //

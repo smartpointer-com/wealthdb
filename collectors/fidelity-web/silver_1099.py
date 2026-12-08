@@ -65,7 +65,7 @@ def _latest_1099_copies(copies):
             log.warning(
                 "1099: %s/%s states no account, tax year or prepared "
                 "date; skipping (%s)", dump.name, path.name,
-                ident.get("_error", "unrecognised layout"))
+                ident.get("_error", "unrecognized layout"))
             unreadable.append(sha)
             continue
         best = chosen.get(key)

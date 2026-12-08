@@ -447,7 +447,7 @@ def _ingest_activity_csv(conn, csv_path):
                     csv_path.name)
         return 0
     # Per-file occurrence counter, keyed by the row's structural
-    # identity. See _synthesise_activity_id for why this — rather
+    # identity. See _synthesize_activity_id for why this — rather
     # than the file sha256 + global CSV row index — is the dedup key.
     occ_counter: dict[str, int] = {}
     for row in reader:
@@ -481,7 +481,7 @@ def _ingest_activity_csv(conn, csv_path):
             account_ext, ts, kind, quantity, price, amount, settlement)
         occ = occ_counter.get(identity, 0)
         occ_counter[identity] = occ + 1
-        activity_id = _synthesise_activity_id(identity, occ)
+        activity_id = _synthesize_activity_id(identity, occ)
         if symbol is None and _stored_symbol(conn, activity_id):
             # Another export printed this transaction's Symbol; that
             # copy names the security the way the positions do, so it
@@ -633,7 +633,7 @@ def _activity_identity(account_ext, ts, kind, quantity, price, amount,
 
     Two distinct transactions with the same economics on the same day
     in one account still get two rows: the occurrence index of
-    _synthesise_activity_id tells them apart, and every export that
+    _synthesize_activity_id tells them apart, and every export that
     covers the day carries both.
     """
     return json.dumps(
@@ -641,7 +641,7 @@ def _activity_identity(account_ext, ts, kind, quantity, price, amount,
         separators=(",", ":"))
 
 
-def _synthesise_activity_id(identity, occurrence):
+def _synthesize_activity_id(identity, occurrence):
     """Stable, file-independent dedup key for one activity row.
 
     Fidelity's Activity export is consolidated across all accounts
@@ -767,12 +767,12 @@ def _classify_documents_pdf(filename):
 
 def _ingest_document(conn, snapshot_at, path, classification, *,
                      compressible=False):
-    """Index one bronze artefact into the documents table.
+    """Index one bronze artifact into the documents table.
 
     PDFs (``compressible=False``, the default — PDFs are never
     compressed) are hashed and sized by their raw on-disk bytes.
 
-    Compressible artefacts (HTML / CSV, which download + recompress may
+    Compressible artifacts (HTML / CSV, which download + recompress may
     have written as ``<name>.zst``) are keyed on their DECOMPRESSED
     content: content_sha256 + size_bytes are of the logical uncompressed
     bytes, and file_path / file_name drop the compression suffix. That
@@ -780,7 +780,7 @@ def _ingest_document(conn, snapshot_at, path, classification, *,
     ``balances.html`` or ``balances.html.zst`` — the convergence
     invariant a ``load --force`` on a compressed vs plain bronze tree
     relies on, and the reason the content_sha256 dedup still collapses
-    the same artefact across runs regardless of compression state."""
+    the same artifact across runs regardless of compression state."""
     if compressible:
         sha, size = compress.decompressed_sha256(path)
         logical = compress.logical_bronze_path(path)
