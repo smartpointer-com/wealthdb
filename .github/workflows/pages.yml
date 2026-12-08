@@ -9,7 +9,8 @@
 # The upload and the deploy are jobs of their own. A run keeps every
 # artifact of every attempt, and the deploy refuses a run that holds two
 # of the name. So a deploy that failed is run again alone ("Re-run failed
-# jobs"), and it uploads nothing.
+# jobs"), and it uploads nothing. Only the deploy job may write to Pages
+# and ask for the token that proves the run to it.
 name: pages
 
 on:
@@ -20,8 +21,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -44,6 +43,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
