@@ -22,13 +22,15 @@ needs:
 The ones that need a person run first, one at a time, each announced and
 skippable: their start verb, then their download. The person answers
 every challenge and can then leave. The rest gets no terminal, so nothing
-can ask for a code. Then each downloaded collector is loaded and `wealthdb
+can ask for a code. Then each collector that is set up is loaded, one
+whose download was skipped or failed too: a load signs in nowhere, and a
+run that a download by hand left in bronze waits for no sign-in. `wealthdb
 load -a` merges what changed. The collectors whose download reads gold
 (refdata's wanted list) run after that merge, with a second `load -a`.
 Then `wealthdb collect dedup` shares the identical files of each
-collector that loaded. The dashboards refresh next, when they are on and
-something loaded. Last, outside a dry run, `wealthdb mcp restart
---if-outdated` restarts an MCP server that still runs an older
+collector that downloaded and loaded. The dashboards refresh next, when
+they are on and something loaded. Last, outside a dry run, `wealthdb mcp
+restart --if-outdated` restarts an MCP server that still runs an older
 engine. One collector's failure never stops the others. The summary
 names every collector, what happened, and the command for each one
 skipped; a last list names each one that needs a person to sign in
@@ -223,6 +225,17 @@ class Outcome:
     # Its sign-in needs a person again, and no one was there: named in
     # the last list, and the run is 4.
     needs_you: bool = False
+    # Not set up: nothing of it is loaded.
+    not_set_up: bool = False
+
+
+def not_set_up() -> Outcome:
+    return Outcome(
+        "skipped",
+        f"not set up. Run: {program()} config banks",
+        short=True,
+        not_set_up=True,
+    )
 
 
 def collectors() -> list[Collector]:
@@ -343,9 +356,8 @@ class Refresh:
         self.args = args
         self.every = every
         self.result: dict[str, Outcome] = {}
-        self.to_load: list[Collector] = []
         self.gold: list[int] = []
-        # The collectors with a download that loaded, and dedup's status
+        # The collectors that downloaded and loaded, and dedup's status
         # for each.
         self.loaded: list[str] = []
         self.dedup: list[tuple[str, int]] = []
@@ -370,7 +382,12 @@ class Refresh:
             # Of several logins, c.said names each one already.
             said = c.said if c.items else f"{_LABEL.get(c.state, '')}: {c.said}"
             if c.state in ("no-verdict", "not-set-up"):
-                self.result[c.name] = Outcome("skipped", said, short=True)
+                self.result[c.name] = Outcome(
+                    "skipped",
+                    said,
+                    short=True,
+                    not_set_up=c.state == "not-set-up",
+                )
             elif c.state == "failed":
                 self.result[c.name] = Outcome("failed", c.said, failed=True)
 
@@ -396,20 +413,18 @@ class Refresh:
             runs = c.state == "ready" or (c.kind == "trusted" and c.name not in asked)
             if runs and not c.reads_gold:
                 self.download(c)
-            elif c.kind == "load":
-                if self.args.dry_run:
-                    self.result[c.name] = Outcome("dry run", "it has no download")
-                else:
-                    self.to_load.append(c)
-        self.load_all()
-
+            elif c.kind == "load" and self.args.dry_run:
+                self.result[c.name] = Outcome("dry run", "it has no download")
         later = [c for c in self.every if c.state == "ready" and c.reads_gold]
+        self.load([c for c in self.every if c not in later])
+
         for c in later:
             self.download(c)
-        self.load_all()
+        self.load(later)
 
-        # Every run that loaded is complete and quiet now: its files that
-        # match an earlier run's are shared (collectorkit.dedup).
+        # Every run downloaded here is complete and quiet now: its files
+        # that match an earlier run's are shared (collectorkit.dedup). Any
+        # other collector may be in the middle of a download by hand.
         if self.loaded:
             self.step("dedup")
         for name in self.loaded:
@@ -494,9 +509,7 @@ class Refresh:
         env = {**os.environ, "WEALTHDB_SETUP_NEXT": "0"}
         rc = run(["collect", name, *shlex.split(c.start)], terminal=True, env=env)
         if rc == EXIT_NOT_SET_UP:
-            self.result[name] = Outcome(
-                "skipped", f"not set up. Run: {program()} config banks", short=True
-            )
+            self.result[name] = not_set_up()
             return False
         if rc != 0:
             self.result[name] = Outcome("failed", f"{c.start} exit {rc}", failed=True)
@@ -528,8 +541,6 @@ class Refresh:
                 failed=c.others_state == "failed",
                 needs_you=c.others_state == "person",
             )
-            if not self.args.dry_run:
-                self.to_load.append(c)
         elif rc == EXIT_NEEDS_PERSON:
             self.result[name] = Outcome(
                 "skipped",
@@ -538,33 +549,36 @@ class Refresh:
                 needs_you=True,
             )
         elif rc == EXIT_NOT_SET_UP:
-            self.result[name] = Outcome(
-                "skipped", f"not set up. Run: {program()} config banks", short=True
-            )
+            self.result[name] = not_set_up()
         else:
             self.result[name] = Outcome(
                 "failed", f"download exit {rc}{others}", failed=True
             )
 
-    def load_all(self) -> None:
-        if not self.to_load:
+    def load(self, which: list[Collector]) -> None:
+        """Load each collector of `which` that is set up, downloaded or
+        not, then gold when one loaded. A dry run loads nothing."""
+        if self.args.dry_run:
             return
         loaded = False
-        for c in self.to_load:
+        for c in which:
+            before = self.result.get(c.name, Outcome("not run"))
+            if before.not_set_up:
+                continue
             self.step(f"{c.name} load")
             rc = run(["collect", c.name, "load"])
-            if rc == 0:
-                loaded = True
-                before = self.result.get(c.name, Outcome(""))
-                self.result[c.name] = dataclasses.replace(before, state="loaded")
-                if c.kind != "load":
-                    self.loaded.append(c.name)
-            else:
-                others = f"; {c.others}" if c.others else ""
-                self.result[c.name] = Outcome(
-                    "failed", f"load exit {rc}{others}", failed=True
+            if rc != 0:
+                why = f"load exit {rc}" + (f"; {before.why}" if before.why else "")
+                self.result[c.name] = dataclasses.replace(
+                    before, state="failed", why=why, failed=True
                 )
-        self.to_load = []
+                continue
+            loaded = True
+            # The summary still says why a collector was not downloaded.
+            if before.state not in ("skipped", "failed"):
+                self.result[c.name] = dataclasses.replace(before, state="loaded")
+            if before.state == "downloaded":
+                self.loaded.append(c.name)
         if loaded:
             self.step("load -a")
             self.gold.append(run(["load", "-a"]))

@@ -77,16 +77,19 @@ collector whose check gives no verdict, or that is not set up, is
 skipped and named too.
 
 After the sign-ins, the rest needs no one. Their downloads get no
-terminal, so nothing can ask for a code. Then come each downloaded
-collector's load and `wealthdb load -a`. Next, the collectors whose
-download reads gold (refdata, for the wanted list) download and load,
-and `wealthdb load -a` runs again. Then `wealthdb collect dedup` shares
-the identical files of each collector that loaded. Then the dashboards
-refresh when they are on and something loaded. Last, outside a dry run,
-an MCP server that still runs an older engine, after an upgrade or a
-build, is restarted (`wealthdb mcp restart --if-outdated`). One
-collector's failure stops none of the others, and the summary says what
-happened to each.
+terminal, so nothing can ask for a code. Then come every collector's
+load and `wealthdb load -a`. A collector whose download was skipped or
+failed is loaded too: a load signs in nowhere, and a run downloaded by
+hand does not wait for the next sign-in. Only a collector that is not
+set up is not loaded. Next, the collectors whose download reads gold
+(refdata, for the wanted list) download and load, and `wealthdb load -a`
+runs again. Then `wealthdb collect dedup` shares the identical files of
+each collector that downloaded and loaded. Then the dashboards refresh
+when they are on and something loaded. Last, outside a dry run, an MCP
+server that still runs an older engine, after an upgrade or a build, is
+restarted (`wealthdb mcp restart --if-outdated`). One collector's
+failure stops none of the others, and the summary says what happened to
+each.
 
 A last list names each collector whose sign-in needs a person again,
 with the command to run at a terminal:
