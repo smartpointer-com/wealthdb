@@ -5,8 +5,10 @@ Parses each bronze run dir (download.py has the layout) into the silver
 schema (migrations/): the 530A accounts, their positions, the account's
 value as the run read it and the value series, the orders and their
 executions, the dividends, the transfers with their contribution detail,
-the instruments, the trade-confirmation listing and PDFs, and the gift
-feeds as served. The frame is the shared one (`collectorkit.loader`): an
+the instruments, the trade-confirmation and statement listings and PDFs,
+and the gift feeds as served. After the runs, the statement pass reads
+each statement PDF the current parser has not read into the statement
+tables (statement_parser.py, migration 0002). The frame is the shared one (`collectorkit.loader`): an
 already-loaded run is skipped, every write converges on its key, and
 `--force` builds a fresh silver beside the old one, so a failed rebuild
 loses nothing. An event row read again replaces silver's only from a run
@@ -25,27 +27,43 @@ loader changes a figure: a transfer's amounts take the sign of its
 direction, seen from the account's side. JSON numbers are read as
 decimals, so no figure passes through a float.
 
-Browserless: imports only collectorkit, the stdlib and robinhood.py (the
-wire contract, itself stdlib only), so the `load` runtime never pulls in
-login.py's Playwright dependency.
+Browserless: imports only collectorkit, the stdlib, robinhood.py (the
+wire contract, itself stdlib only) and statement_parser.py, so the `load`
+runtime never pulls in login.py's Playwright dependency. The statement
+pass needs `pdftotext` (poppler-utils), which the image installs.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sqlite3
+import subprocess
 import sys
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from collectorkit import bronze, documents, loader, parse, rebuild, series, silver
+from collectorkit import (bronze, derivations, documents, loader, parse,
+                          pdftotext, rebuild, series, silver, srcfp)
 
 import robinhood as rh
+import statement_parser
+
+log = logging.getLogger("trumpaccount.load")
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
-DOC_KIND = "trade_confirm"
+TRADE_CONFIRM_KIND = "trade_confirm"
+STATEMENT_KIND = "statement"
+
+# `document_derivations` (migration 0002) records which generation of the
+# statement parser read each statement. A moved one reads every statement
+# again. The extraction side is the `pdftotext` binary, pinned by the
+# version it reports.
+STATEMENT_SCOPE = "statements"
+STATEMENT_GENERATION = srcfp.parser_fingerprint(
+    [statement_parser], extra_tools=(("pdftotext", "-v"),))
 
 
 # ============================================================
@@ -364,6 +382,24 @@ def instrument_row(inst: dict) -> dict | None:
     }
 
 
+def statement_listing_row(account: str, doc: dict) -> dict | None:
+    """The `document_listing` row of a statement as the statements screen
+    lists it (DESIGN.md §E), in the trade confirmations' columns."""
+    doc_id = text(doc.get("id"))
+    if doc_id is None:
+        return None
+    return {
+        "edoc_id": doc_id,
+        "account_external_id": account,
+        "edoc_type": text(doc.get("docType")),
+        "edoc_category": STATEMENT_KIND,
+        "file_type": text(doc.get("fileType")),
+        "doc_date": text(doc.get("date")),
+        "updated_at": instant(doc.get("updatedAt")),
+        "payload": doc,
+    }
+
+
 def listing_row(account: str, doc: dict) -> dict | None:
     edoc_id = text(doc.get("edoc_id"))
     if edoc_id is None:
@@ -507,19 +543,20 @@ def _write_instruments(conn: sqlite3.Connection, snapshot_at: int,
 
 
 def _record_documents(conn: sqlite3.Connection, run_dir: Path,
-                      snapshot_at: int, account: str, folder: Path) -> int:
-    """Index the PDFs of `folder`, named `<date>_<edoc_id>.pdf`. Returns
-    how many are new. A PDF that cannot be read stops the load, naming it
+                      snapshot_at: int, account: str, folder: Path,
+                      kind: str) -> int:
+    """Index the PDFs of `folder`, named `<date>_<id>.pdf`, as documents
+    of `kind`. Returns how many are new. A PDF that cannot be read stops the load, naming it
     under the account number masked."""
     new = 0
     for pdf in sorted(folder.glob("*.pdf")):
         try:
             new += documents.record_pdf_document(
-                conn, snapshot_at, account, pdf, kind=DOC_KIND,
+                conn, snapshot_at, account, pdf, kind=kind,
                 doc_date=parse.iso_date_to_epoch(pdf.stem.partition("_")[0]))
         except OSError as exc:
             raise _broken_run(
-                run_dir, f"{bronze.log_id(account)}/documents/{pdf.name} is "
+                run_dir, f"{bronze.log_id(account)}/{folder.name}/{pdf.name} is "
                          f"unreadable ({type(exc).__name__})") from exc
     return new
 
@@ -611,9 +648,16 @@ def load_account(conn: sqlite3.Connection, run_dir: Path, snapshot_at: int,
     listing = listing_rows(read("documents/listing.json", (list, dict)))
     _write(conn, "document_listing", snapshot_at,
            [listing_row(account, d) for d in listing])
-    folder = run_dir / stem / "documents"
-    n_docs = (_record_documents(conn, run_dir, snapshot_at, account, folder)
-              if folder.is_dir() else 0)
+    statements = _list(read("statements/listing.json", list))
+    _write(conn, "document_listing", snapshot_at,
+           [statement_listing_row(account, d) for d in statements])
+    n_docs = 0
+    for name, kind in (("documents", TRADE_CONFIRM_KIND),
+                       ("statements", STATEMENT_KIND)):
+        folder = run_dir / stem / name
+        if folder.is_dir():
+            n_docs += _record_documents(conn, run_dir, snapshot_at, account,
+                                        folder, kind)
     return n_positions, n_orders, n_docs, positions is not None
 
 
@@ -646,6 +690,143 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> tuple[int, ...]:
     return n_accounts, n_positions, n_orders, n_transfers, n_docs
 
 
+# ============================================================
+# The statement pass
+# ============================================================
+
+# The statement documents, in the order the pass reads them: the first
+# document of an account and period is the one kept.
+_STATEMENTS_SQL = (
+    "SELECT d.sha256, d.account_external_id, d.filename, r.run_dir"
+    "  FROM documents d JOIN dump_runs r ON r.snapshot_at = d.snapshot_at"
+    f" WHERE d.doc_kind = '{STATEMENT_KIND}'"
+    " ORDER BY d.doc_date, d.snapshot_at, d.sha256")
+_STATEMENT_TABLES = ("statements", "statement_summary", "statement_holdings",
+                     "statement_activity")
+
+
+def _fig(value: Decimal | None) -> str | None:
+    return None if value is None else format(value, "f")
+
+
+def _day(value) -> str | None:
+    return None if value is None else value.isoformat()
+
+
+def statement_problems(account: str, parsed: dict) -> list[str]:
+    """The parser's checks, and whether the printed account number ends
+    as the account's does: a statement of another account is not this
+    one's."""
+    out = statement_parser.problems(parsed)
+    if parsed["account_last4"] != account[-4:]:
+        out.append("the printed account number is not the account's")
+    return out
+
+
+def store_statement(conn: sqlite3.Connection, account: str, sha: str,
+                    parsed: dict) -> int:
+    """Write a statement that passed its checks, and return how many rows.
+    The first document of an account and period writes them. Another with
+    the same totals is a copy and writes none; one with other totals is
+    kept out with a warning."""
+    period_end = _day(parsed["period_end"])
+    row = (account, period_end, _day(parsed["period_start"]),
+           _fig(parsed["total_securities"]), _fig(parsed["cash_balance"]),
+           _fig(parsed["total_priced_portfolio"]), sha)
+    held = conn.execute(
+        "SELECT total_securities, cash_balance, total_priced_portfolio,"
+        " source_sha256 FROM statements"
+        " WHERE account_external_id = ? AND period_end = ?",
+        row[:2]).fetchone()
+    if held is not None:
+        if tuple(held[:3]) != row[3:6]:
+            log.warning("statement %s ending %s: another copy states other "
+                        "totals; keeping those of %s", bronze.log_id(account),
+                        period_end, held[3][:12])
+        return 0
+    conn.execute("INSERT INTO statements VALUES (?,?,?,?,?,?,?)", row)
+    summary = [(sha, section, label, _fig(first), _fig(second))
+               for section in (statement_parser.ACCOUNT_SUMMARY,
+                               statement_parser.INCOME,
+                               statement_parser.CONTRIBUTIONS)
+               for label, (first, second) in parsed[section].items()]
+    conn.executemany("INSERT INTO statement_summary VALUES (?,?,?,?,?)",
+                     summary)
+    holdings = [(sha, n, h["description"], h["symbol"], h["acct_type"],
+                 _fig(h["quantity"]), _fig(h["price"]),
+                 _fig(h["market_value"]), _fig(h["portfolio_pct"]))
+                for n, h in enumerate(parsed["holdings"], 1)]
+    conn.executemany("INSERT INTO statement_holdings VALUES "
+                     "(?,?,?,?,?,?,?,?,?)", holdings)
+    moves = [(sha, section, n, m["description"], m["symbol"], m["acct_type"],
+              m["transaction"], _day(m["date"]), _day(m["settle_date"]),
+              _fig(m["quantity"]), _fig(m["price"]), _fig(m["debit"]),
+              _fig(m["credit"]))
+             for section, rows in parsed["movements"].items()
+             for n, m in enumerate(rows, 1)]
+    conn.executemany("INSERT INTO statement_activity VALUES "
+                     "(?,?,?,?,?,?,?,?,?,?,?,?,?)", moves)
+    return 1 + len(summary) + len(holdings) + len(moves)
+
+
+def load_statements(conn: sqlite3.Connection, bronze_dir: Path) -> int:
+    """Read every statement the current parser generation has not read
+    into the statement tables, and record it read. Returns how many were
+    read.
+
+    The rows of every pending document go first, so a moved generation
+    reads every statement into empty tables, in the pass's order. A
+    document whose file is gone is left unrecorded, so a later load reads
+    it if the file comes back, and so is one whose pdftotext timed out.
+    One that pdftotext cannot read, that prints no period or that fails
+    its checks is recorded with no row and a warning: its bytes will not
+    read better under the same parser. A missing pdftotext stops the
+    load."""
+    pending = derivations.pending_derivations(
+        conn, STATEMENT_SCOPE, STATEMENT_GENERATION, _STATEMENTS_SQL)
+    for table in _STATEMENT_TABLES:
+        conn.executemany(f"DELETE FROM {table} WHERE source_sha256 = ?",
+                         [(row[0],) for row in pending])
+    read = 0
+    for sha, account, filename, run_dir in pending:
+        label = f"statement {bronze.log_id(account)} {filename}"
+        path = (bronze_dir / Path(run_dir).name / bronze.safe_stem(account)
+                / "statements" / filename)
+        if not path.is_file():
+            log.warning("%s: not in bronze; not read", label)
+            continue
+        try:
+            parsed = statement_parser.parse_statement_pdf(path)
+        except pdftotext.ToolMissing as exc:
+            raise rebuild.LoadStop(
+                f"{exc}. No statement can be read; install poppler-utils, "
+                f"then load again.") from exc
+        except pdftotext.ExtractionError as exc:
+            log.warning("%s: %s", label, exc)
+            if isinstance(exc.__cause__, subprocess.TimeoutExpired):
+                continue
+            parsed = None
+        stored = 0
+        if parsed is None:
+            log.warning("%s: no statement read; nothing kept", label)
+        elif problems := statement_problems(account, parsed):
+            log.warning("%s: %s; nothing kept", label, "; ".join(problems))
+        else:
+            stored = store_statement(conn, account, sha, parsed)
+        derivations.record_derivation(conn, sha, STATEMENT_SCOPE,
+                                      STATEMENT_GENERATION, stored)
+        read += 1
+    return read
+
+
+def _statement_pass(conn: sqlite3.Connection, load: loader.Load) -> None:
+    """The statement pass of a load, in one transaction."""
+    with silver.transaction(conn):
+        read = load_statements(conn, load.bronze_dir)
+    if read:
+        log.info("read %d statement(s)", read)
+
+
 RUN_COUNTS = ("account(s)", "position(s)", "order(s)", "transfer(s)",
               "new document(s)")
 
@@ -673,7 +854,7 @@ def _paths(args: argparse.Namespace) -> tuple[Path, Path]:
 SPEC = loader.LoaderSpec(
     name="trumpaccount", schema=MIGRATIONS_DIR, load_run=load_run,
     parser=_parser, counts=RUN_COUNTS, defaults=_paths,
-    run_columns=run_columns)
+    after_runs=_statement_pass, run_columns=run_columns)
 
 
 def main(argv: list[str] | None = None) -> int:

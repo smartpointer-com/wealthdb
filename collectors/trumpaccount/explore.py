@@ -15,8 +15,7 @@ login form is pre-filled when both fields render in one trumpaccount.com
 frame. Signing in and any challenge are still done by hand.
 
 The session walks the surfaces DESIGN.md §E still lists as open: the
-statement listing and its reach, the activity report (its request, format
-and columns), and the tax center.
+activity report (its request, format and columns) and the tax forms.
 
 This is read-only observation. Per AGENTS.md, never click a contribute /
 deposit / transfer / withdraw / invest / fund-choice / election / confirm
@@ -83,10 +82,9 @@ CLICK_RECORDER_JS = explore.click_recorder_js(
 # The walk an explore session asks for over VNC: DESIGN.md §E's open list.
 WALK = ("walk the surfaces DESIGN.md §E lists as open: 1) sign in via VNC, "
         "answering the challenge with the app push or a code (never the "
-        "selfie or ID check); 2) open the statements: the listing, one "
-        "PDF, how far back it reaches; 3) open the activity reports: "
-        "request one and download it; 4) open the tax center: the listing "
-        "and one PDF.")
+        "selfie or ID check); 2) open the activity reports: request one "
+        "and download it; 3) open the tax forms, where the app shows "
+        "them: the listing and one PDF.")
 
 
 SITE = explore.Site(

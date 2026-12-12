@@ -3,7 +3,8 @@ and its manifest, the 530A filter, paging by `next` and a `next` refused,
 the transfers kept and their contribution detail, the positions the
 orders name (a 404 left out), the rows of another account left out and
 the run's files loaded as written, the trade confirmations (listed per
-trade date, the presigned download), the gift feeds read to their first
+trade date, the presigned download), the monthly statements (one listing
+kept per account), the gift feeds read to their first
 page only, --dry-run, the listings, positions and PDFs that make a run
 short and the page cap, the account lists that fail a run, and a bearer
 refused mid-run. Synthetic values only."""
@@ -22,6 +23,8 @@ import robinhood as rh
 from synth import ACCOUNT, INSTRUMENT, OTHER
 POSITION = f"https://api.robinhood.com/positions/{ACCOUNT}/{INSTRUMENT}/"
 POSITION_PATH = urlsplit(POSITION).path
+# The statements screen with none listed: a test of the confirmations.
+NO_STATEMENTS = {"/rad/statements": (200, {"statements": []})}
 LINK = "https://bucket.s3.amazonaws.com/doc.pdf?X-Amz-Signature=synthetic"
 PDF = b"%PDF-1.4 synthetic"
 
@@ -36,6 +39,15 @@ def _order(n: int, day: str) -> dict:
             "instrument_id": INSTRUMENT, "side": "buy", "state": "filled",
             "executions": [{"id": f"exec-{n}", "quantity": "0.10000000",
                             "price": "100.00", "trade_execution_date": day}]}
+
+
+def _statement(number: str, day: str) -> dict:
+    return {"id": f"stmt-{number}-{day}", "accountId": number, "date": day,
+            "fileType": "pdf", "docType": rh.STATEMENT,
+            "downloadRequestUrl":
+                "https://api.robinhood.com/documents/edocs_v2/custodial/"
+                f"download/?edoc_type={rh.STATEMENT}&account_id={number}"
+                f"&date={day}&file_type=pdf"}
 
 
 class FakeApi:
@@ -92,6 +104,10 @@ class FakeApi:
                 "download_request_url":
                     "https://api.robinhood.com/documents/edocs_v2/custodial/"
                     f"download/?date={day}"}]}
+        if path == "/rad/statements":
+            return 200, {"statements": [_statement(ACCOUNT, "2026-01-31"),
+                                        _statement(OTHER, "2026-01-31")],
+                         "config": {"accountName": "Example"}}
         if path == "/documents/edocs_v2/custodial/download/":
             assert q.get("redirect") == "false", url
             return 200, {"download_url": LINK}
@@ -276,8 +292,44 @@ def test_trade_confirmations_are_listed_per_trade_date(tmp_path):
     for day in ("2026-01-02", "2026-01-05"):
         assert (run / ACCOUNT / "documents" / f"{day}_doc-{day}.pdf"
                 ).read_bytes() == PDF
-    assert summary["documents"] == 2 and not summary["short"]
-    assert api.documents == [LINK, LINK]
+    # Two confirmations and one statement.
+    assert summary["documents"] == 3 and not summary["short"]
+    assert api.documents == [LINK] * 3
+
+
+def test_statements_are_kept_per_account_and_downloaded(tmp_path):
+    api = FakeApi()
+    summary, run = _walk(tmp_path, api)
+    folder = run / ACCOUNT / "statements"
+    listing = _json(folder / "listing.json")
+    assert [r["accountId"] for r in listing] == [ACCOUNT]
+    assert (folder / f"2026-01-31_stmt-{ACCOUNT}-2026-01-31.pdf"
+            ).read_bytes() == PDF
+    assert not (run / OTHER).exists()
+    assert summary["statements"] == 1
+    # The screen's configuration names the child, and is kept nowhere.
+    assert b"Example" not in b"".join(
+        p.read_bytes() for p in run.rglob("*.json"))
+
+
+def test_an_account_without_statements_gets_an_empty_listing(tmp_path):
+    api = FakeApi(answers={"/rad/statements": (200, {"statements": []})})
+    summary, run = _walk(tmp_path, api)
+    assert _json(run / ACCOUNT / "statements" / "listing.json") == []
+    assert not summary["short"] and summary["statements"] == 0
+
+
+@pytest.mark.parametrize("answer", [
+    (500, None),
+    (200, {"config": {}}),
+    (200, {"statements": [], "next": "https://bonfire.robinhood.com/x"}),
+])
+def test_a_statement_listing_not_read_whole_is_written_nowhere(tmp_path,
+                                                                answer):
+    api = FakeApi(answers={"/rad/statements": answer})
+    summary, run = _walk(tmp_path, api)
+    assert not (run / ACCOUNT / "statements").exists()
+    assert summary["short"] and summary["listings_failed"] == 1
 
 
 def test_a_document_is_never_fetched_off_the_custodial_download(tmp_path):
@@ -285,7 +337,7 @@ def test_a_document_is_never_fetched_off_the_custodial_download(tmp_path):
            "edoc_type": rh.TRADE_CONFIRM,
            "download_request_url": "https://api.robinhood.com/user/"}
     api = FakeApi(answers={"/documents/edocs_v2/custodial/": (
-        200, {"next": None, "results": [row]})})
+        200, {"next": None, "results": [row]}), **NO_STATEMENTS})
     summary, _ = _walk(tmp_path, api)
     assert not any(urlsplit(u).path == "/user/" for u in api.gets)
     assert api.documents == []
@@ -296,6 +348,7 @@ def test_no_documents_lists_but_downloads_nothing(tmp_path):
     api = FakeApi()
     summary, run = _walk(tmp_path, api, documents=False)
     assert (run / ACCOUNT / "documents" / "listing.json").is_file()
+    assert (run / ACCOUNT / "statements" / "listing.json").is_file()
     assert api.documents == [] and summary["documents"] == 0
 
 
@@ -335,7 +388,8 @@ def test_without_the_orders_no_positions_or_confirmations_are_written(tmp_path):
 
 
 def test_a_failed_confirmation_listing_writes_no_documents(tmp_path):
-    api = FakeApi(answers={"/documents/edocs_v2/custodial/": (500, None)})
+    api = FakeApi(answers={"/documents/edocs_v2/custodial/": (500, None),
+                           **NO_STATEMENTS})
     summary, run = _walk(tmp_path, api)
     assert not (run / ACCOUNT / "documents").exists()
     assert summary["short"] and summary["listings_failed"] == 1
@@ -354,7 +408,7 @@ def test_a_listing_past_the_page_cap_makes_the_run_short(tmp_path,
 def test_a_failed_download_makes_the_run_short(tmp_path):
     summary, _ = _walk(tmp_path, FakeApi(
         fail=("/documents/edocs_v2/custodial/download/",)))
-    assert summary["short"] and summary["documents_failed"] == 2
+    assert summary["short"] and summary["documents_failed"] == 3
 
 
 def test_dry_run_reads_the_account_list_only(tmp_path):

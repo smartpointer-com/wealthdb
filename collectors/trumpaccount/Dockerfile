@@ -11,6 +11,12 @@ FROM wealthdb/base-camoufox:${WEALTHDB_IMAGE_TAG}
 
 WORKDIR /app
 
+# poppler-utils provides `pdftotext`, which reads the monthly statements
+# (statement_parser.py).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+
 # Install per-collector deps only — camoufox/playwright/collectorkit are
 # already in the base.
 COPY requirements.txt /app/

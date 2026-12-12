@@ -49,7 +49,7 @@ recording is `collectorkit.explore`'s. One run records, under
 | `network.jsonl` | The crash-safe, line-flushed twin of the HAR, with text bodies inline. |
 | `clicks.jsonl` | Clicks, lifecycle, login-form and one-time-code events, logged from the page itself. |
 | `dom/<NNN>/` | The full DOM and a screenshot of every distinct trumpaccount.com screen. Selectors are pinned from it. |
-| `downloads/` | Every file the session fetches (statements, reports, tax forms). |
+| `downloads/` | Every file the session fetches (statements, reports, tax forms), a PDF opened in the browser's own viewer included. |
 | `trace.zip` | Opt-in `--trace` only. Not scrubbed: it holds the credential. |
 
 The harness:
@@ -68,11 +68,12 @@ harness never clicks a button.
 ## 3. What discovery walks
 
 An `explore` session walks the sign-in, the account overview, the history
-with an order's detail, and a trade confirmation. §A–§F record what the
+with an order's detail and a dividend, a trade confirmation, the
+statements and the activity reports screen. §A–§F record what the
 captures show, and §G what the downloads measure.
 
-The surfaces still open are the statement listing, the activity report
-and the tax center (§E).
+The surfaces still open are the request of an activity report and the
+tax forms (§E).
 
 ## Source behavior (§A–§H)
 
@@ -197,12 +198,15 @@ Open:
   served. A feed that names another page is not written, and the run is
   short.
 - **Dividends.** `GET api.robinhood.com/dividends/?account_numbers=…`
-  lists them. The help center states that they are reinvested.
+  lists them. A dividend is listed from its record date, `pending`, with
+  no `paid_at` until its payable date. Its row names the account by its
+  `account` resource URL, with no `account_number`. It also carries the
+  ex-dividend date, a gross amount, a fee and `drip_enabled`. The help
+  center states that dividends are reinvested.
 
 Open:
 
-- the dividend row of a 530A account, and the order that reinvests it.
-  Silver promotes the fields of Robinhood's dividend answer;
+- the dividend row once it is paid, and the order that reinvests it;
 - how far back the transfers reach, and whether they page like the
   orders;
 - the gift row's shape, and whether a gift also reaches the transfers.
@@ -227,17 +231,35 @@ Open:
   `download_request_url` a row carries has no `redirect`: called as it
   is, the API redirects to S3, a cross-origin hop a page's `fetch()` is
   refused.
-- **Statements.** `GET bonfire …/rad/statements?accountTypeSelector.plan530aTrump.documentCategory.statement.selected=…`
-  answers the screen's configuration: its titles and the account's
-  display name, which holds the child's name.
+- **Statements.** `GET bonfire …/rad/statements?accountTypeSelector.plan530aTrump.documentCategory.statement.selected=true`
+  lists the monthly statements under `statements`, with no paging. A
+  statement has an `id`, its account (`accountId`, the account number),
+  its `date` (the period's last day), its `docType`
+  (`plan_530a_trump_statement`) and a `downloadRequestUrl`: the
+  custodial download call above, for that type and date. The answer's
+  `config` holds the screen's titles and the account's display name,
+  which holds the child's name. The download keeps the statements only.
+- **The statement PDF.** A statement covers one calendar month. Its first
+  page prints the period, the account number masked to its last four
+  digits, and three summary blocks: the account (net account balance,
+  total securities and portfolio value, opening and closing), income and
+  expenses, and contributions by kind (this period and the year to
+  date). The next pages hold the holdings with the cash balance, the
+  funds paid and received, and the trades and cash pending settlement.
+  Each table's cells start at its header's column. A first statement
+  prints "N/A" for the opening balances.
 - **Activity reports.** `GET bonfire …/edocs_orchestrator/<id>/` lists
   the generated reports, and says whether a new one may be requested.
+- **Tax forms.** The web app shows no tax center.
 
 Open:
 
-- the statement listing's call, and its reach;
+- how the statements screen lists the statements of a login with
+  several accounts;
+- a statement's holdings rows, which the parser reads by their header
+  columns as the other tables;
 - the activity report's request, format and columns;
-- the tax center.
+- where the tax forms appear once the first are issued.
 
 ### §F — Holdings and the account's value
 
@@ -369,9 +391,20 @@ tables:
 | `dividends` | the dividends | dividend id |
 | `transfers` | the transfers, with their contribution detail and tax year | transfer id, account number |
 | `instruments` | the instruments the orders name | instrument id |
-| `document_listing` | the trade-confirmation listing (§E) | document id |
+| `document_listing` | the trade-confirmation and statement listings (§E) | document id |
 | `documents` | the PDFs | content hash |
+| `statements` | each statement's period and totals | account number, period end |
+| `statement_summary` | each statement's summary blocks, by printed label | content hash, block, label |
+| `statement_holdings` | each statement's holdings | content hash, line |
+| `statement_activity` | each statement's funds paid and received, and what is pending settlement | content hash, table, line |
 | `gift_feeds` | the gift feeds, as served | run, feed, account number |
+
+The statement tables are derived from the PDFs by `statement_parser.py`,
+once per parser generation (`document_derivations`). A statement whose
+own arithmetic does not hold is kept out with a warning: its summary,
+its holdings with the cash, each table against its total, and the
+closing net balance against the opening one and the funds moved. The
+adapter reads none of them yet.
 
 Figures stay the decimal strings the API serves. A transfer's amounts
 are signed from the account's side: money into the account is positive.

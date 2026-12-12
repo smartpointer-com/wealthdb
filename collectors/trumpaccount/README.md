@@ -46,8 +46,8 @@ this repository is financial, legal, or tax advice.
 A read-only collector for a Trump account, the US savings account for a
 minor under IRC §530A, at [trumpaccount.com](https://trumpaccount.com/),
 the app Robinhood runs for the US Treasury. It reads the **530A
-accounts** a login can see: their balance, holdings, history and trade
-confirmations. Contributions, bank links, elections and every other
+accounts** a login can see: their balance, holdings, history, trade
+confirmations and monthly statements. Contributions, bank links, elections and every other
 surface of the app are out of scope (see [AGENTS.md](AGENTS.md)).
 
 Part of the **wealthdb** suite. See
@@ -59,8 +59,9 @@ conventions.
 
 The download signs in with an SMS code typed at the terminal and fetches
 the 530A accounts into bronze. The load builds the silver, and wealthdb
-reads it as the `trumpaccount` source. The statements, the activity
-reports and the tax forms are not read.
+reads it as the `trumpaccount` source. The load also reads each monthly
+statement PDF into silver tables of its own, which wealthdb does not read
+yet. The activity reports and the tax forms are not read.
 
 ## Setup
 
@@ -92,7 +93,8 @@ wealthdb collect trumpaccount prune --dry-run  # what prune would delete
 signed in, it fills the sign-in form from the env file. The app texts a
 six-digit code to the phone on file, and the download asks for it at the
 terminal. It then reads the accounts, orders, positions, dividends,
-transfers, the account's value over time and the trade confirmation PDFs.
+transfers, the account's value over time, and the PDFs of the trade
+confirmations and the monthly statements.
 Each run lands in its own folder of the bronze tree.
 
 A download with no terminal never signs in. It stops with exit 6 when no

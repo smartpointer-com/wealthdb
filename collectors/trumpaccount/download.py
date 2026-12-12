@@ -23,6 +23,8 @@ Captured, into a UTC-stamped bronze run dir:
         gift_history.json             the account's gift feed, as served
         documents/listing.json + <date>_<edoc_id>.pdf   the trade
                                       confirmations (§E)
+        statements/listing.json + <date>_<id>.pdf   the monthly
+                                      statements (§E)
 
 The gift feeds are kept as served: the gift row is not mapped, so no
 shape is assumed and no feed is paged (DESIGN.md §D). A feed that names
@@ -182,11 +184,10 @@ def fetch_documents(api, account_number: str, orders: list[dict],
     return list(found.values())
 
 
-def download_document(api, row: dict, out_dir: Path) -> bool:
-    """Write one document's PDF. The row's download call is made only when
-    it is the custodial download (§E). It answers a presigned S3 link,
-    which is fetched without the bearer."""
-    url = row.get("download_request_url")
+def download_document(api, url: object, stem: str, out_dir: Path) -> bool:
+    """Write one document's PDF as `<stem>.pdf`. Its download call `url`
+    is made only when it is the custodial download (§E). It answers a
+    presigned S3 link, which is fetched without the bearer."""
     if not rh.is_document_download_url(url):
         log.debug("document: no custodial download call")
         return False
@@ -204,9 +205,22 @@ def download_document(api, row: dict, out_dir: Path) -> bool:
     if not rh.is_pdf(data):
         log.debug("document: the answer is not a PDF")
         return False
-    stem = bronze.safe_stem(f"{row.get('date') or 'undated'}_{row.get('edoc_id')}")
-    bronze.atomic_write_bytes(out_dir / f"{stem}.pdf", data)
+    bronze.atomic_write_bytes(out_dir / f"{bronze.safe_stem(stem)}.pdf", data)
     return True
+
+
+def download_documents(api, rows: list[dict], out_dir: Path, counts: dict,
+                       pump, *, url_key: str, id_key: str) -> None:
+    """Download the PDF of every listed row, counting each that came and
+    each that did not. A row names its download call under `url_key`, and
+    its file is `<date>_<id>.pdf`."""
+    for row in rows:
+        pump(PACE_MS)
+        stem = f"{row.get('date') or 'undated'}_{row.get(id_key)}"
+        if download_document(api, row.get(url_key), stem, out_dir):
+            counts["documents"] += 1
+        else:
+            counts["documents_failed"] += 1
 
 
 def fetch_account(api, account_number: str, acct_dir: Path, counts: dict,
@@ -255,13 +269,37 @@ def fetch_account(api, account_number: str, acct_dir: Path, counts: dict,
     doc_dir = acct_dir / "documents"
     bronze.atomic_write_json(doc_dir / "listing.json", docs)
     if documents:
-        for row in docs:
-            pump(PACE_MS)
-            if download_document(api, row, doc_dir):
-                counts["documents"] += 1
-            else:
-                counts["documents_failed"] += 1
+        download_documents(api, docs, doc_dir, counts, pump,
+                           url_key="download_request_url", id_key="edoc_id")
     return orders
+
+
+def fetch_statements(api, account_dirs: dict[str, Path], counts: dict, *,
+                     documents: bool, pump) -> None:
+    """The monthly statements (§E): one listing for the login, kept per
+    account as `statements/listing.json`, and each statement's PDF beside
+    it. Every account of the roster gets a listing, an empty one when it
+    has no statement yet. A row of an account off the roster is left out.
+    An answer without its list, or one that names another page, raises
+    Short and writes nothing."""
+    body = fetch_json(api, rh.statements_url(), "statements")
+    rows = rh.statement_rows(body)
+    if rows is None:
+        raise Short("statements: no statement list")
+    if rh.names_next_page(body):
+        raise Short("statements: names another page, which is not read")
+    left_out = [r for r in rows if r.get("accountId") not in account_dirs]
+    if left_out:
+        log.info("statements: left out %d row(s) of another account",
+                 len(left_out))
+    for number, acct_dir in account_dirs.items():
+        own = [r for r in rows if r.get("accountId") == number]
+        counts["statements"] += len(own)
+        out_dir = acct_dir / "statements"
+        bronze.atomic_write_json(out_dir / "listing.json", own)
+        if documents:
+            download_documents(api, own, out_dir, counts, pump,
+                               url_key="downloadRequestUrl", id_key="id")
 
 
 def fetch_transfers(api, account_numbers: list[str], counts: dict,
@@ -307,16 +345,24 @@ def walk(api, bronze_dir: Path, *, documents: bool = True,
     log.info("roster: %d 530A account(s)", len(numbers))
 
     counts = {"orders": 0, "positions": 0, "dividends": 0, "transfers": 0,
-              "documents": 0, "documents_failed": 0, "listings_failed": 0}
+              "statements": 0, "documents": 0, "documents_failed": 0,
+              "listings_failed": 0}
     if dry_run:
         log.info("[dry-run] would fetch each account's history%s",
                  " + documents" if documents else "")
     else:
         orders: list[dict] = []
-        for number in numbers:
-            orders += fetch_account(
-                api, number, run_dir / bronze.safe_stem(number), counts,
-                documents=documents, pump=pump)
+        account_dirs = {n: run_dir / bronze.safe_stem(n) for n in numbers}
+        for number, acct_dir in account_dirs.items():
+            orders += fetch_account(api, number, acct_dir, counts,
+                                    documents=documents, pump=pump)
+        pump(PACE_MS)
+        try:
+            fetch_statements(api, account_dirs, counts, documents=documents,
+                             pump=pump)
+        except Short as exc:
+            log.warning("%s", exc)
+            counts["listings_failed"] += 1
         ids = rh.instrument_ids(orders)
         for name, fetch in (
                 ("transfers", lambda: fetch_transfers(api, numbers, counts,

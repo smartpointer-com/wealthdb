@@ -257,6 +257,7 @@ def performance_url(account_number: str) -> str:
 DOCUMENTS_PATH = "/documents/edocs_v2/custodial/"
 EDOC_FILE_TYPE = "pdf"
 TRADE_CONFIRM = "plan_530a_trump_trade_confirm"
+STATEMENT = "plan_530a_trump_statement"
 
 
 def documents_url(account_number: str, *, edoc_type: str, day: str) -> str:
@@ -265,6 +266,15 @@ def documents_url(account_number: str, *, edoc_type: str, day: str) -> str:
     return f"{API}{DOCUMENTS_PATH}?" + urlencode({
         "account_id": account_number, "date": day, "edoc_type": edoc_type,
         "file_type": EDOC_FILE_TYPE})
+
+
+def statements_url() -> str:
+    """The statements screen's listing: every monthly statement of the
+    login's 530A accounts, each with its account and its download call
+    (§E). The screen's configuration comes with it, and is not kept."""
+    return f"{BONFIRE}/rad/statements?" + urlencode({
+        "accountTypeSelector.plan530aTrump.documentCategory.statement"
+        ".selected": "true"})
 
 
 def gift_history_url(account_number: str) -> str:
@@ -378,6 +388,14 @@ def trade_days(orders: list[dict]) -> list[str]:
             if isinstance(e, dict)
             and isinstance(e.get("trade_execution_date"), str)}
     return sorted(days)
+
+
+def statement_rows(body: object) -> list[dict] | None:
+    """The statements of a statements answer (§E), or None when it holds
+    no list."""
+    rows = body.get("statements") if isinstance(body, dict) else None
+    return [r for r in rows if isinstance(r, dict)] \
+        if isinstance(rows, list) else None
 
 
 def json_download_url(url: str) -> str:

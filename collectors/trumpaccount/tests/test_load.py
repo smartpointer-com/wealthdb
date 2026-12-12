@@ -2,9 +2,12 @@
 Covers the projections and the transfer's sign from either side, the
 value series, its headline and last bar, the per-run load end to end
 through `main`, idempotency and --force, runs loaded out of order, the
-incremental check, a run without its orders, and the runs that stop the
+incremental check, a run without its orders, the runs that stop the
 load (an account list missing, unreadable or of the wrong shape, another
-file or a PDF unreadable, a corrupt run.json, another account's rows)."""
+file or a PDF unreadable, a corrupt run.json, another account's rows),
+and the statement pass (a statement read into its tables once per parser
+generation, kept out when it fails its checks or is another account's,
+a second copy of a period, a missing pdftotext)."""
 from __future__ import annotations
 
 import json
@@ -14,8 +17,10 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from collectorkit import pdftotext
 
 import load
+from statement_text import CONTRIBUTION, statement
 from synth import ACCOUNT, INSTRUMENT, OTHER
 BANK = "00000000-0000-4000-8000-0000000000b1"
 T0 = 1_767_268_800            # 2026-01-01T12:00:00Z
@@ -86,8 +91,10 @@ def _write(path: Path, obj) -> None:
 
 def make_run(root: Path, slug: str, *, orders=None, quantity="1.00000000",
              cash="0.0000", points=None, transfers=None, with_orders=True,
-             pdf=True, status="complete") -> Path:
-    """A synthetic bronze run in download.py's layout."""
+             pdf=True, status="complete", statements=()) -> Path:
+    """A synthetic bronze run in download.py's layout. `statements` are
+    the (id, PDF bytes) of its monthly statements, each dated
+    2026-11-30."""
     run = root / slug
     acct = run / ACCOUNT
     orders = [_order(1, "2026-01-02")] if orders is None else orders
@@ -119,6 +126,13 @@ def make_run(root: Path, slug: str, *, orders=None, quantity="1.00000000",
         if pdf:
             (acct / "documents" / "2026-01-02_doc-1.pdf").write_bytes(
                 b"%PDF-1.4 synthetic")
+    if statements:
+        _write(acct / "statements" / "listing.json", [
+            {"id": sid, "accountId": ACCOUNT, "date": "2026-11-30",
+             "fileType": "pdf", "docType": "plan_530a_trump_statement",
+             "updatedAt": "2026-12-01T09:00:00Z"} for sid, _ in statements])
+        for sid, data in statements:
+            (acct / "statements" / f"2026-11-30_{sid}.pdf").write_bytes(data)
     _write(acct / "dividends.json", [])
     _write(acct / "performance.json", {
         "display_span": "all",
@@ -479,3 +493,134 @@ def test_a_dry_run_is_not_loaded(tmp_path):
     make_run(tmp_path, "20260102T200000Z", status="dry-run")
     assert _load(tmp_path) == 0
     assert _db(tmp_path).execute("SELECT COUNT(*) FROM dump_runs").fetchone()[0] == 0
+
+
+# --- the statement pass ------------------------------------------------------
+
+STATEMENT_PDF = b"%PDF-1.4 synthetic statement"
+
+
+@pytest.fixture
+def texts(monkeypatch):
+    """The text each statement PDF extracts to, by its bytes, in place of
+    pdftotext; the call count per file name is kept under 'calls'."""
+    by_bytes = {STATEMENT_PDF: statement()}
+    calls: dict[str, int] = {}
+
+    def layout_text(path, *, timeout=None):
+        calls[Path(path).name] = calls.get(Path(path).name, 0) + 1
+        return by_bytes[Path(path).read_bytes()]
+    monkeypatch.setattr(pdftotext, "layout_text", layout_text)
+    by_bytes["calls"] = calls
+    return by_bytes
+
+
+def _count(db, table: str) -> int:
+    return db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
+def test_a_statement_is_read_into_its_tables(tmp_path, texts):
+    make_run(tmp_path, "20261201T200000Z",
+             statements=[("stmt-1", STATEMENT_PDF)])
+    assert _load(tmp_path) == 0
+    db = _db(tmp_path)
+    row = db.execute("SELECT * FROM statements").fetchone()
+    assert (row["account_external_id"], row["period_start"],
+            row["period_end"], row["total_securities"], row["cash_balance"],
+            row["total_priced_portfolio"]) == (
+        ACCOUNT, "2026-11-01", "2026-11-30", "800.00", "200.00", "1000.00")
+    assert sorted(tuple(r) for r in db.execute(
+        "SELECT section, label, first, second FROM statement_summary")) == [
+        ("account", "Net Account Balance", None, "200.00"),
+        ("account", "Portfolio Value", None, "1000.00"),
+        ("account", "Total Securities", None, "800.00"),
+        ("contributions", "Other", "1000.00", "1000.00"),
+        ("income", "Dividends", "0.00", "0.00")]
+    assert tuple(db.execute(
+        "SELECT symbol, quantity, market_value FROM statement_holdings"
+    ).fetchone()) == ("SPYM", "10", "800.00")
+    assert [tuple(r) for r in db.execute(
+        "SELECT section, line_no, transaction_code, date, debit, credit "
+        "FROM statement_activity ORDER BY section, line_no")] == [
+        ("activity", 1, "OCON", "2026-11-03", None, "1000.00"),
+        ("activity", 2, "BUY", "2026-11-04", "800.00", None),
+        ("pending_cash", 1, "CDIV", "2026-11-28", None, "1.00")]
+    doc = db.execute("SELECT * FROM documents WHERE doc_kind = 'statement'"
+                     ).fetchone()
+    assert doc["filename"] == "2026-11-30_stmt-1.pdf"
+    assert row["source_sha256"] == doc["sha256"]
+    listed = db.execute("SELECT * FROM document_listing "
+                        "WHERE edoc_category = 'statement'").fetchone()
+    assert (listed["edoc_id"], listed["doc_date"]) == ("stmt-1", "2026-11-30")
+    assert db.execute("SELECT row_count FROM document_derivations"
+                      ).fetchone()[0] == 10
+
+
+def test_a_statement_is_read_once_per_parser_generation(tmp_path, texts,
+                                                         monkeypatch):
+    make_run(tmp_path, "20261201T200000Z",
+             statements=[("stmt-1", STATEMENT_PDF)])
+    make_run(tmp_path, "20261202T200000Z",
+             statements=[("stmt-1", STATEMENT_PDF)])
+    assert _load(tmp_path) == 0
+    assert _load(tmp_path) == 0
+    assert texts["calls"] == {"2026-11-30_stmt-1.pdf": 1}
+    monkeypatch.setattr(load, "STATEMENT_GENERATION", "moved")
+    assert _load(tmp_path) == 0
+    assert texts["calls"] == {"2026-11-30_stmt-1.pdf": 2}
+    db = _db(tmp_path)
+    assert (_count(db, "statements"), _count(db, "statement_activity")) == (
+        1, 3)
+
+
+@pytest.mark.parametrize("text, problem", [
+    (statement(cash="$300.00"), "do not add up to the total priced portfolio"),
+    (statement(last4="0009"), "the printed account number is not the "
+                              "account's"),
+    ("no statement here\n", "no statement read"),
+])
+def test_a_statement_that_fails_its_checks_keeps_nothing(tmp_path, texts,
+                                                         caplog, text,
+                                                         problem):
+    texts[STATEMENT_PDF] = text
+    make_run(tmp_path, "20261201T200000Z",
+             statements=[("stmt-1", STATEMENT_PDF)])
+    with caplog.at_level(logging.WARNING):
+        assert _load(tmp_path) == 0
+    assert problem in caplog.text and ACCOUNT not in caplog.text
+    db = _db(tmp_path)
+    for table in load._STATEMENT_TABLES:
+        assert _count(db, table) == 0, table
+    assert db.execute("SELECT row_count FROM document_derivations"
+                      ).fetchone()[0] == 0
+
+
+def test_a_second_copy_of_a_period_keeps_the_first(tmp_path, texts, caplog):
+    other = b"%PDF-1.4 synthetic statement, rendered again"
+    # A month that read whole, with nothing bought.
+    texts[other] = statement(closing=("$1,000.00", "$0.00", "$1,000.00"),
+                             holdings=(), total_securities="$0.00",
+                             cash="$1,000.00", activity=(CONTRIBUTION,),
+                             activity_totals=("$0.00", "$1,000.00"))
+    make_run(tmp_path, "20261201T200000Z",
+             statements=[("stmt-1", STATEMENT_PDF)])
+    make_run(tmp_path, "20261202T200000Z", statements=[("stmt-1", other)])
+    with caplog.at_level(logging.WARNING):
+        assert _load(tmp_path) == 0
+    assert "another copy states other totals" in caplog.text
+    db = _db(tmp_path)
+    assert db.execute("SELECT cash_balance FROM statements").fetchone()[0] \
+        == "200.00"
+    assert _count(db, "statement_activity") == 3
+
+
+def test_a_missing_pdftotext_stops_the_load(tmp_path, monkeypatch, caplog):
+    def missing(path, *, timeout=None):
+        raise pdftotext.ToolMissing("pdftotext (poppler-utils) cannot be run")
+    monkeypatch.setattr(pdftotext, "layout_text", missing)
+    make_run(tmp_path, "20261201T200000Z",
+             statements=[("stmt-1", STATEMENT_PDF)])
+    with caplog.at_level(logging.ERROR):
+        assert _load(tmp_path) != 0
+    assert "install poppler-utils" in caplog.text
+    assert _count(_db(tmp_path), "document_derivations") == 0
