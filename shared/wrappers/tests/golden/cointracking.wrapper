@@ -35,7 +35,7 @@ Subcommands:
                       Binance, fiat from the ECB via Frankfurter)
                       runs by default at the end; --no-fetch-prices
                       skips it.
-  fetch-prices [args] Price backfill into `coin_prices`: crypto
+  fetch-prices [args] USD prices into `coin_prices`: crypto
                       (USDT-denominated) from Binance public spot,
                       fiat from the ECB via Frankfurter. --missing
                       fills (held, unpriced) gaps (same as the
@@ -141,7 +141,7 @@ Subcommands:
                       Binance, fiat from the ECB via Frankfurter)
                       runs by default at the end; --no-fetch-prices
                       skips it.
-  fetch-prices [args] Price backfill into `coin_prices`: crypto
+  fetch-prices [args] USD prices into `coin_prices`: crypto
                       (USDT-denominated) from Binance public spot,
                       fiat from the ECB via Frankfurter. --missing
                       fills (held, unpriced) gaps (same as the

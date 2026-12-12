@@ -429,8 +429,8 @@ every exchange, needs only a client module with the same
 | `fetch-prices --missing` | missing | Same as above; for use after `load --no-fetch-prices` |
 | `fetch-prices` (no flag) | full | Delete every `binance` and `frankfurter` row in `coin_prices`, then re-fetch the full held range. Corruption recovery. |
 
-Each mode fetches the crypto prices, then the fiat rates, then runs
-the first-day backfill below.
+Each mode fetches the crypto prices, then the fiat rates, then derives
+the prices of the held days still unpriced (below).
 
 The latest priced day is always re-fetched because it was an intraday
 price when first written. Binance's klines include a partial kline for
@@ -438,7 +438,7 @@ the current UTC day; the next run replaces it with the close.
 
 Rate limits: `RATE_LIMIT_DELAY_S = 0.1` s (about 600 calls a minute)
 sits well below Binance's ~1,200/min IP weight ceiling. One call returns
-up to 1,000 daily klines. A new portfolio's first backfill takes one
+up to 1,000 daily klines. A new portfolio's first fetch takes one
 chunked series of calls per held coin, back to its first trade, and
 finishes in well under a minute. An optional `BINANCE_API_KEY` enables
 authenticated tiers with higher rate limits; the public endpoint does
@@ -460,24 +460,37 @@ publishes on weekdays only. The client forward-fills across weekends and
 ECB holidays, the standard FX convention: Friday's rate holds until
 Monday's.
 
-### Backfill: first-day-held edge cases
+### Derived prices: held days with no kline
 
-A portfolio can first buy a coin before Binance lists its USDT pair.
-No kline exists for those days. `backfill_first_day_gaps()` runs after
-every price fetch. It fills each held, unpriced (instrument, day) that
-has a same-instrument `coin_prices` row within the next 365 days, with
-the earliest such price. The new row keeps the `source` of the row it
-copies, so gold cannot tell it from a fetched price.
+A portfolio can hold a coin on a day with no kline. That is a day before
+Binance listed the coin's USDT pair, or one under a symbol Binance has
+since retired. After the fetches, `derive_prices()` prices each such
+held day with the first of:
+
+1. CoinTracking's own price for that day (`portfolio_prices`), in USD,
+   with `source='cointracking'`. A USD-quoted portfolio's price is taken
+   as stated. Another quote currency is converted at the Frankfurter
+   rate of that day. A USD-quoted portfolio comes first.
+2. The next fetched or CoinTracking price of the same coin within 365
+   days, with `source='backfill'`. A backfilled price is never copied
+   again.
+
+Every fill drops both kinds and derives them from scratch. So the
+derived prices depend only on the fetched prices, CoinTracking's prices
+and the holdings. A rebuilt silver holds the same prices as one loaded
+run by run. A day a later fetch prices loses its derived row. USD itself
+never takes a price. The fetch window counts only fetched rows, so a
+held day with a derived price is fetched again on every run.
 
 ### Coverage gap
 
-After the fetch, the FX rates and the backfill, a coin stays unpriced
-only when Binance has no kline history for it at all. That is a coin
-before its listing, or one whose history Binance purged after a
-delisting. The `exchangeInfo` pair metadata can outlive that history,
-so a mapping can resolve to a symbol with no prices. A second price
-source would close that tail. Until then, gold's forward-fill or its
-"unpriced" sentinel handles it.
+After the fetches and the derived prices, a held day stays unpriced only
+when Binance has no kline for it, CoinTracking states no price for it,
+and no known price follows within 365 days. The fill logs those days.
+Binance has no klines for a coin before its listing, or after it purged
+a delisted coin's history. The `exchangeInfo` pair metadata can outlive
+that history, so a mapping can resolve to a symbol with no prices. Gold's
+forward-fill or its "unpriced" sentinel handles what is left.
 
 ## Data model
 

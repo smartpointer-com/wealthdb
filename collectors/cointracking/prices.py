@@ -1,9 +1,11 @@
 """cointracking USD price fill: crypto from Binance, fiat from Frankfurter.
 
 Fills `coin_prices` for every coin and fiat held in `positions_daily`,
-on each day it is held (:func:`fill`). `load` runs the fill after ingest
-in 'missing' mode (--no-fetch-prices skips it), and `fetch-prices` runs
-it in either mode (fetch_prices.py).
+on each day it is held (:func:`fill`). A held day no fetch prices takes
+CoinTracking's own price, or else the next known price within a year
+(:func:`derive_prices`). `load` runs the fill after ingest in 'missing'
+mode (--no-fetch-prices skips it), and `fetch-prices` runs it in either
+mode (fetch_prices.py).
 
 The fill logs under the loader's name, `cointracking.load`, from both
 commands.
@@ -25,6 +27,17 @@ from frankfurter import (
 )
 
 log = logging.getLogger("cointracking.load")
+
+# The sources of the rows derive_prices writes: CoinTracking's own price,
+# and a copy of the next known price. Every fill drops and derives them
+# again (derive_prices).
+CT_SOURCE = "cointracking"
+BACKFILL_SOURCE = "backfill"
+DERIVED_SOURCES = (CT_SOURCE, BACKFILL_SOURCE)
+
+# How many days ahead of a held, unpriced day the backfill looks for a
+# known price.
+BACKFILL_MAX_DAYS = 365
 
 
 def ensure_coin_mapping(
@@ -233,74 +246,123 @@ def fetch_coin_prices(
     return coins_fetched, prices_written
 
 
-def backfill_first_day_gaps(
+# The held (instrument, day) pairs with no price of any source. USD is
+# the reference currency and never takes a price.
+_UNPRICED_HELD = """
+    SELECT DISTINCT pd.instrument_external_id, pd.as_of_date
+    FROM positions_daily pd
+    WHERE pd.amount > 0
+      AND pd.instrument_external_id <> 'USD'
+      AND NOT EXISTS (
+          SELECT 1 FROM coin_prices cp
+          WHERE cp.instrument_external_id = pd.instrument_external_id
+            AND cp.as_of_date = pd.as_of_date)"""
+
+
+def drop_derived_prices(conn: duckdb.DuckDBPyConnection) -> None:
+    """Delete every row derive_prices wrote (DERIVED_SOURCES)."""
+    conn.execute("DELETE FROM coin_prices WHERE source IN (?, ?)",
+                 list(DERIVED_SOURCES))
+
+
+def derive_prices(
     conn: duckdb.DuckDBPyConnection,
-    max_gap_days: int = 365,
-) -> int:
-    """For (instrument, day) pairs where positions_daily has amount
-    > 0 but coin_prices has no row, AND coin_prices has a later
-    row for the same instrument within `max_gap_days`, insert a
-    backfilled row using the earliest-later price.
+    max_gap_days: int = BACKFILL_MAX_DAYS,
+) -> tuple[int, int]:
+    """Price the held days that no fetch priced, from scratch. The derived
+    rows of the last fill are dropped first, then each unpriced held day
+    takes the first of:
 
-    Use case: first-day-held edge cases where Binance's USDT pair
-    was listed AFTER a portfolio's first purchase of that coin.
-    The price won't be exact for the gap day but is a sound
-    approximation when the listing gap is short relative to the
-    coin's price stability.
+      1. CoinTracking's own price for that day (portfolio_prices), in
+         USD: as stated by a USD-quoted portfolio, else times the
+         Frankfurter rate of the portfolio's quote currency on that day.
+         A USD-quoted portfolio comes first, then the lowest portfolio
+         id. Source CT_SOURCE.
+      2. The next price within `max_gap_days` that was fetched or taken
+         from CoinTracking, never one this step wrote. A coin bought
+         before its Binance pair was listed is the common case. Source
+         BACKFILL_SOURCE.
 
-    Source tag stays the same as the data it extends
-    ('binance'); from the gold layer's POV the row is
-    indistinguishable from a real Binance kline.
-
-    Returns number of rows backfilled."""
+    The result depends only on the fetched prices, CoinTracking's prices
+    and the holdings, never on an earlier fill: a rebuilt silver and one
+    loaded run by run hold the same prices. Returns (rows from
+    CoinTracking, rows backfilled)."""
+    drop_derived_prices(conn)
     fetched_at = int(time.time())
-    n_before = conn.execute("SELECT COUNT(*) FROM coin_prices").fetchone()[0]
     conn.execute(f"""
-        WITH gaps AS (
-            SELECT DISTINCT
-                pd.instrument_external_id AS instr,
-                pd.as_of_date AS gap_date
-            FROM positions_daily pd
-            LEFT JOIN coin_prices cp
-              ON cp.instrument_external_id = pd.instrument_external_id
-             AND cp.as_of_date = pd.as_of_date
-            WHERE pd.amount > 0
-              AND cp.as_of_date IS NULL
-        ),
-        first_later AS (
-            SELECT g.instr, g.gap_date,
-                   MIN(cp.as_of_date) AS next_priced
-            FROM gaps g
-            JOIN coin_prices cp
-              ON cp.instrument_external_id = g.instr
-             AND cp.as_of_date > g.gap_date
-            GROUP BY 1, 2
-        )
         INSERT INTO coin_prices (
-            as_of_date, instrument_external_id, price_usd,
-            source, fetched_at
+            as_of_date, instrument_external_id, price_usd, source, fetched_at)
+        SELECT as_of_date, instrument_external_id, price_usd, ?, ?
+        FROM (
+            SELECT u.as_of_date, u.instrument_external_id,
+                   CASE WHEN pp.quote_currency = 'USD' THEN pp.price
+                        -- DOUBLE: a DECIMAL product would carry 36 digits
+                        -- of scale and overflow.
+                        ELSE CAST(CAST(pp.price AS DOUBLE)
+                                  * CAST(fx.price_usd AS DOUBLE)
+                                  AS DECIMAL(38, 18))
+                   END AS price_usd,
+                   row_number() OVER (
+                       PARTITION BY u.instrument_external_id, u.as_of_date
+                       ORDER BY pp.quote_currency <> 'USD',
+                                pp.portfolio_external_id,
+                                pp.quote_currency) AS pick
+            FROM ({_UNPRICED_HELD}) u
+            JOIN portfolio_prices pp
+              ON pp.instrument_external_id = u.instrument_external_id
+             AND pp.as_of_date = u.as_of_date
+            LEFT JOIN coin_prices fx
+              ON fx.instrument_external_id = pp.quote_currency
+             AND fx.as_of_date = pp.as_of_date
+             AND fx.source = ?
+            WHERE pp.quote_currency = 'USD' OR fx.price_usd IS NOT NULL
         )
-        SELECT
-            fl.gap_date AS as_of_date,
-            fl.instr    AS instrument_external_id,
-            cp.price_usd,
-            cp.source,
-            {fetched_at} AS fetched_at
-        FROM first_later fl
-        JOIN coin_prices cp
-          ON cp.instrument_external_id = fl.instr
-         AND cp.as_of_date = fl.next_priced
-        WHERE DATEDIFF('day', fl.gap_date, fl.next_priced) <= {max_gap_days}
-        ON CONFLICT DO NOTHING
-    """)
-    # Count by the table's growth: a fetch earlier in the same second
-    # stamps its rows with the same fetched_at.
-    n = conn.execute(
-        "SELECT COUNT(*) FROM coin_prices").fetchone()[0] - n_before
-    if n:
-        log.info("backfill: %d first-day gap(s) filled within %d-day "
-                 "window", n, max_gap_days)
-    return n
+        WHERE pick = 1
+    """, [CT_SOURCE, fetched_at, FX_PROVIDER])
+    conn.execute(f"""
+        INSERT INTO coin_prices (
+            as_of_date, instrument_external_id, price_usd, source, fetched_at)
+        WITH known AS (
+            SELECT instrument_external_id, as_of_date, price_usd
+            FROM coin_prices
+            WHERE source <> ?
+            QUALIFY row_number() OVER (
+                PARTITION BY instrument_external_id, as_of_date
+                ORDER BY source) = 1
+        ),
+        next_known AS (
+            SELECT g.instrument_external_id, g.as_of_date,
+                   MIN(k.as_of_date) AS next_day
+            FROM ({_UNPRICED_HELD}) g
+            JOIN known k
+              ON k.instrument_external_id = g.instrument_external_id
+             AND k.as_of_date > g.as_of_date
+             AND k.as_of_date - g.as_of_date <= ?
+            GROUP BY ALL
+        )
+        SELECT n.as_of_date, n.instrument_external_id, k.price_usd, ?, ?
+        FROM next_known n
+        JOIN known k
+          ON k.instrument_external_id = n.instrument_external_id
+         AND k.as_of_date = n.next_day
+    """, [BACKFILL_SOURCE, max_gap_days, BACKFILL_SOURCE, fetched_at])
+
+    counts = dict(conn.execute(
+        "SELECT source, COUNT(*) FROM coin_prices WHERE source IN (?, ?) "
+        "GROUP BY 1", list(DERIVED_SOURCES)).fetchall())
+    from_ct, backfilled = (counts.get(CT_SOURCE, 0),
+                           counts.get(BACKFILL_SOURCE, 0))
+    log.info("price-fill: %d held day(s) priced from CoinTracking's own "
+             "prices, %d from the next price within %d days",
+             from_ct, backfilled, max_gap_days)
+    left = conn.execute(f"""
+        SELECT instrument_external_id, COUNT(*)
+        FROM ({_UNPRICED_HELD}) GROUP BY 1 ORDER BY 1""").fetchall()
+    if left:
+        log.info("price-fill: %d held day(s) have no USD price: %s",
+                 sum(n for _, n in left),
+                 ", ".join(f"{sym} ({n})" for sym, n in left))
+    return from_ct, backfilled
 
 
 def fetch_fx_rates(
@@ -372,12 +434,16 @@ def fetch_fx_rates(
 def fill(conn: duckdb.DuckDBPyConnection, mode: str) -> None:
     """The price fill in `mode` ('missing' or 'full', see
     fetch_coin_prices): USD prices from the crypto provider, then fiat
-    rates, then the first-day gaps. `load` runs it in 'missing' mode
-    after ingest, `fetch-prices` in either."""
+    rates, then the derived prices for the held days still unpriced
+    (derive_prices). `load` runs it in 'missing' mode after ingest,
+    `fetch-prices` in either."""
     if mode not in ("missing", "full"):
         raise ValueError(f"unknown fetch mode: {mode!r}")
     log.info("price-fill: %s mode, USD prices from %s + FX rates from %s",
              mode, PRICE_PROVIDER, FX_PROVIDER)
+    # The derived rows go before the fetch, so a fetched price never
+    # shares a day with a derived one, even when the fill stops halfway.
+    drop_derived_prices(conn)
     coins, prices = fetch_coin_prices(
         conn, BinanceClient(api_key=get_api_key()), mode=mode)
     log.info("price-fill: %d coin(s) fetched, %d price "
@@ -385,4 +451,4 @@ def fill(conn: duckdb.DuckDBPyConnection, mode: str) -> None:
     fiats, fx_rows = fetch_fx_rates(conn, FrankfurterClient(), mode=mode)
     log.info("price-fill: %d fiat(s) fetched, %d FX "
              "rate row(s) written", fiats, fx_rows)
-    backfill_first_day_gaps(conn)
+    derive_prices(conn)

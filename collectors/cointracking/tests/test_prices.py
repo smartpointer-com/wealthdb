@@ -3,6 +3,7 @@ stub provider clients. No network; synthetic holdings and prices only.
 """
 from __future__ import annotations
 
+import logging
 import sys
 from datetime import date
 from decimal import Decimal
@@ -146,21 +147,25 @@ def test_the_coin_mapping_is_looked_up_once(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["missing", "full"])
-def test_fill_runs_coins_then_fx_then_the_gaps(tmp_path, monkeypatch, mode):
+def test_fill_drops_the_derived_prices_then_fetches_then_derives(
+        tmp_path, monkeypatch, mode):
     conn = _fresh_db(tmp_path)
     steps = []
     monkeypatch.setattr(prices, "BinanceClient", lambda api_key: "coins")
     monkeypatch.setattr(prices, "FrankfurterClient", lambda: "fx")
+    monkeypatch.setattr(prices, "drop_derived_prices",
+                        lambda c: steps.append(("drop",)))
     monkeypatch.setattr(prices, "fetch_coin_prices",
                         lambda c, client, mode: steps.append(
                             ("coins", client, mode)) or (0, 0))
     monkeypatch.setattr(prices, "fetch_fx_rates",
                         lambda c, client, mode: steps.append(
                             ("fx", client, mode)) or (0, 0))
-    monkeypatch.setattr(prices, "backfill_first_day_gaps",
-                        lambda c: steps.append(("gaps",)))
+    monkeypatch.setattr(prices, "derive_prices",
+                        lambda c: steps.append(("derive",)))
     prices.fill(conn, mode)
-    assert steps == [("coins", "coins", mode), ("fx", "fx", mode), ("gaps",)]
+    assert steps == [("drop",), ("coins", "coins", mode), ("fx", "fx", mode),
+                     ("derive",)]
 
 
 def _one_export(tmp_path: Path) -> list[str]:
@@ -188,14 +193,90 @@ def test_load_fills_missing_prices_unless_told_not_to(tmp_path, monkeypatch):
     assert modes == ["missing"]
 
 
-def test_backfill_counts_only_the_rows_it_writes(tmp_path, monkeypatch):
-    # A row a fetch wrote in the same second carries the same fetched_at;
-    # it is not a backfilled gap.
-    monkeypatch.setattr(prices.time, "time", lambda: 1000.0)
+def _ct_price(conn, day, portfolio, sym, quote, price) -> None:
+    conn.execute("INSERT INTO portfolio_prices VALUES (?, ?, ?, ?, ?, 1)",
+                 [day, portfolio, sym, quote, price])
+
+
+def _price(conn, day, sym, price, source) -> None:
+    conn.execute("INSERT INTO coin_prices VALUES (?, ?, ?, ?, 0)",
+                 [day, sym, price, source])
+
+
+def _all_prices(conn) -> list[tuple]:
+    return conn.execute(
+        "SELECT as_of_date, instrument_external_id, price_usd, source "
+        "FROM coin_prices ORDER BY ALL").fetchall()
+
+
+def test_a_held_day_no_fetch_priced_takes_cointrackings_own_price(tmp_path):
+    # A USD-quoted price is taken as stated, a EUR-quoted one at the day's
+    # EUR rate. A USD-quoted portfolio wins over a EUR-quoted one.
     conn = _fresh_db(tmp_path)
-    _held(conn, "BTC", (D1, D2))
-    conn.execute(
-        "INSERT INTO coin_prices VALUES (?, 'BTC', 5, 'binance', 1000)", [D2])
-    assert prices.backfill_first_day_gaps(conn) == 1
-    assert prices.backfill_first_day_gaps(conn) == 0
-    assert _price_rows(conn, "binance") == {D1: Decimal(5), D2: Decimal(5)}
+    _held(conn, "XYZ", (D1, D2, D3))
+    _price(conn, D3, "XYZ", 30, "binance")
+    _ct_price(conn, D1, "cu_2", "XYZ", "USD", 10)
+    _ct_price(conn, D1, "cu_1", "XYZ", "EUR", 99)
+    _ct_price(conn, D2, "cu_1", "XYZ", "EUR", 16)
+    _price(conn, D1, "EUR", "1.25", "frankfurter")
+    _price(conn, D2, "EUR", "1.25", "frankfurter")
+    _ct_price(conn, D3, "cu_2", "XYZ", "USD", 31)
+    assert prices.derive_prices(conn) == (2, 0)
+    assert _price_rows(conn, "cointracking") == {
+        D1: Decimal(10), D2: Decimal(20)}
+
+
+def test_usd_and_a_quote_without_a_rate_take_no_cointracking_price(tmp_path):
+    conn = _fresh_db(tmp_path)
+    _held(conn, "XYZ", (D1,))
+    _held(conn, "USD", (D1,))
+    _ct_price(conn, D1, "cu_1", "XYZ", "EUR", 16)
+    _ct_price(conn, D1, "cu_1", "USD", "EUR", "0.8")
+    _price(conn, D2, "XYZ", 30, "binance")
+    assert prices.derive_prices(conn) == (0, 1)
+    assert _price_rows(conn, "backfill") == {D1: Decimal(30)}
+    assert conn.execute("SELECT COUNT(*) FROM coin_prices "
+                        "WHERE instrument_external_id = 'USD'").fetchone() == (0,)
+
+
+def test_the_backfill_never_copies_a_backfilled_price(tmp_path, caplog):
+    # A day within the window of a known price takes it. A day beyond it
+    # stays unpriced, however many fills run, though a backfilled day lies
+    # within its own window.
+    caplog.set_level(logging.INFO, logger="cointracking.load")
+    first = date(2024, 12, 31)
+    near, far = date(2024, 3, 1), date(2023, 6, 1)
+    conn = _fresh_db(tmp_path)
+    _held(conn, "XYZ", (far, near, first))
+    _price(conn, first, "XYZ", 50, "binance")
+    for _ in range(3):
+        assert prices.derive_prices(conn) == (0, 1)
+    assert _price_rows(conn, "backfill") == {near: Decimal(50)}
+    assert "1 held day(s) have no USD price: XYZ (1)" in caplog.text
+
+
+def test_the_backfill_copies_a_price_taken_from_cointracking(tmp_path):
+    conn = _fresh_db(tmp_path)
+    _held(conn, "XYZ", (D1, D3))
+    _ct_price(conn, D3, "cu_1", "XYZ", "EUR", 16)
+    _price(conn, D3, "EUR", "1.25", "frankfurter")
+    assert prices.derive_prices(conn) == (1, 1)
+    assert _price_rows(conn, "backfill") == {D1: Decimal(20)}
+
+
+def test_a_derived_price_gives_way_to_a_fetched_one(tmp_path):
+    # Each fill derives from scratch: a day a later fetch priced loses its
+    # derived row, and an unchanged silver derives the same rows again.
+    conn = _fresh_db(tmp_path)
+    _held(conn, "XYZ", (D1, D2))
+    _ct_price(conn, D1, "cu_1", "XYZ", "USD", 10)
+    _price(conn, D2, "XYZ", 20, "binance")
+    prices.derive_prices(conn)
+    before = _all_prices(conn)
+    prices.derive_prices(conn)
+    assert _all_prices(conn) == before
+    _price(conn, D1, "XYZ", 11, "binance")
+    assert prices.derive_prices(conn) == (0, 0)
+    assert _all_prices(conn) == [
+        (D1, "XYZ", Decimal(11), "binance"),
+        (D2, "XYZ", Decimal(20), "binance")]

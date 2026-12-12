@@ -137,6 +137,8 @@ neither is read as UTC. A changed zone applies at the next `load`.
 - Crypto comes from Binance's public daily klines, in USDT.
 - Fiat cash (EUR, CHF, …) comes from the ECB rates through Frankfurter.
 - Stablecoins (USDT, USDC, DAI, …) get a fixed 1.0.
+- A held day with none of these takes CoinTracking's own price for that
+  day. Failing that, it takes the next known price within 365 days.
 - The latest priced day is always fetched again. That row was an
   intraday price when it was written.
 
@@ -145,7 +147,8 @@ whole held range. Use it to recover from bad provider data. An optional
 `BINANCE_API_KEY` raises Binance's rate limit.
 
 Binance keeps pair metadata after it purges a delisted coin's history. A
-coin can therefore map to a symbol with no prices and stay unpriced.
+coin can therefore map to a symbol with no prices. It is priced only where
+CoinTracking states a price.
 [DESIGN.md](DESIGN.md#coverage-gap) has the details.
 
 ## Output
@@ -175,7 +178,7 @@ Silver is a DuckDB file, not SQLite. This is a recorded fleet exception;
 | `transactions` | One row per trade-CSV row. `type` as printed; buy, sell and fee amounts as `DECIMAL(38, 18)` with their currencies; `comment`, `lpn`. `trade_group`, `tx_id` and `occurred_local` hold the `Group`, `Tx-ID` and `Date` text as printed. `occurred_at` is `occurred_local` in UTC. |
 | `positions_daily` | Computed by `load`: the amount per (day, portfolio, wallet, instrument). A row exists only on days the amount changed; a reader forward-fills. |
 | `portfolio_prices` | CoinTracking's own daily price per (day, portfolio, coin), from the overview CSV, in the portfolio's main fiat (`quote_currency`). |
-| `coin_prices` | Daily USD price per coin or fiat, with its `source` (`binance` or `frankfurter`). |
+| `coin_prices` | Daily USD price per coin or fiat, with its `source`: `binance`, `frankfurter`, or `cointracking` and `backfill` for a derived price. |
 | `coin_mapping` | CoinTracking ticker → price-provider symbol, per provider. |
 | `dump_runs` | One row per loaded dump, with the schema version it was loaded under. |
 
