@@ -12,7 +12,8 @@ artifacts land in one debug dir, outside bronze:
   - ``clicks.jsonl``    the in-page detector script's events (clicks, a
                         login form or one-time-code field mounting),
                         navigations, downloads and the session's lifecycle.
-  - ``downloads/``      every file fetched in-session.
+  - ``downloads/``      every file fetched in-session, a PDF opened in the
+                        browser's own viewer included.
   - ``dom/NNN/``        every distinct screen's DOM, per frame the site
                         serves, plus a screenshot (``--dom-interval``).
   - ``trace-chunks/``   an opt-in Playwright trace (``--trace``). A trace is
@@ -467,9 +468,11 @@ class Session:
                 "headers": debugcap.redact_headers(
                     {k: self.redact(v) for k, v in response.headers.items()}),
             }
-            # Text-shaped bodies only; a downloaded file lands under
-            # downloads/ through the page's download hook anyway.
-            if any(t in ctype for t in TEXT_CONTENT_HINTS):
+            # Text-shaped bodies only. A file lands under downloads/: a PDF
+            # from its response, any other through the page's download hook.
+            if "pdf" in ctype:
+                self._save_pdf(response)
+            elif any(t in ctype for t in TEXT_CONTENT_HINTS):
                 try:
                     body = response.body()
                 except Exception as exc:
@@ -601,6 +604,28 @@ class Session:
             event["save_error"] = debugcap.safe_error(exc)
         self.event(event)
         self.log.info("download saved: %s", out.name)
+
+    def _save_pdf(self, response) -> None:
+        # A PDF served inline opens in the browser's viewer, which starts
+        # no download, so its bytes are read off the response. One served
+        # as an attachment has no body to read, and the download hook saves
+        # it.
+        try:
+            body = response.body()
+        except Exception as exc:
+            self.log.debug("pdf body: %s", debugcap.safe_error(exc))
+            return
+        if not body.startswith(b"%PDF"):
+            return
+        self.downloads += 1
+        stem = Path(urlparse(response.url).path).stem
+        out = self.downloads_dir / safe_download_name(
+            f"{stem}.pdf" if stem else None, self.downloads)
+        out.write_bytes(body)
+        self.event({"kind": "pdf", "ts": iso_now(),
+                    "url": debugcap.redact_url(response.url),
+                    "saved_to": str(out)})
+        self.log.info("pdf saved: %s (%d bytes)", out.name, len(body))
 
     def try_prefill(self, page) -> bool:
         """Offer the login-form fill to `page`; log it when it filled."""

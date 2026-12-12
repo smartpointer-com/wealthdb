@@ -407,6 +407,36 @@ class SessionTest(_Tmp):
         self.assertEqual([e["kind"] for e in self._events()],
                          ["download", "download"])
 
+    def test_a_pdf_opened_in_the_viewer_is_saved(self):
+        pdf = b"%PDF-1.4 synthetic"
+        with contextlib.ExitStack() as stack:
+            s = self._session(stack, redact=debugcap.secret_redactor())
+            for url in ("https://files.example.com/a/statement.pdf",
+                        "https://files.example.com/doc-id?token=one-time-tok"):
+                s._on_response(_Response(pdf, ctype="application/pdf",
+                                         url=url))
+        saved = sorted((self.root / "debug" / "downloads").iterdir())
+        self.assertEqual([p.name for p in saved],
+                         ["01-statement.pdf", "02-doc-id.pdf"])
+        self.assertEqual([p.read_bytes() for p in saved], [pdf, pdf])
+        self.assertEqual([e["kind"] for e in self._events()], ["pdf", "pdf"])
+        self.assertNotIn("one-time-tok",
+                         (self.root / "debug" / "clicks.jsonl").read_text())
+        self.assertNotIn("%PDF", self._network())
+
+    def test_a_pdf_without_its_bytes_is_not_saved(self):
+        # An attachment's body cannot be read (the download hook saves the
+        # file), and an error page can carry a PDF's content type.
+        attachment = _Response(b"", ctype="application/pdf")
+        attachment.body = mock.Mock(side_effect=RuntimeError("no body"))
+        with contextlib.ExitStack() as stack:
+            s = self._session(stack)
+            s._on_response(attachment)
+            s._on_response(_Response(b"<html>", ctype="application/pdf"))
+        self.assertEqual(
+            list((self.root / "debug" / "downloads").iterdir()), [])
+        self.assertEqual(len(self._network().splitlines()), 2)
+
     def test_event_urls_mask_credential_query_parameters(self):
         # A download link or a sign-in hop can carry a one-time token in its
         # query string; the click log masks it by name, as the network log
