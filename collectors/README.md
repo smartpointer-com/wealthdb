@@ -503,7 +503,10 @@ runs before each verb of `checks`, in both wrapper families:
   `then` lines, numbered, between two rules. So the first command a
   setup names always says what comes next. It is printed for a person
   only, when stderr is a terminal, and a scheduled run's output stays
-  as it is. `WEALTHDB_SETUP_NEXT=1` prints it without a terminal, `0`
+  as it is. The `setup` of such a collector runs every step up to its
+  load, so it closes with the ones after that. The step that adds the
+  login to the config is left out when the config names it already.
+  `WEALTHDB_SETUP_NEXT=1` prints the block without a terminal, `0`
   never. A help flag and a session probe (`--check`) do not get it.
 - On a terminal, the block and the setup's instructions are colored
   as `wealthdb config` colors: titles bold, commands to run cyan,

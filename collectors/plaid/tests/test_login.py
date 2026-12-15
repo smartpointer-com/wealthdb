@@ -73,7 +73,7 @@ def test_login_leaves_a_page_that_is_still_open(plaid, secrets, capsys):
     assert run(secrets, "--sandbox") == 0
     out = capsys.readouterr().out
     assert "bank: the sign-in page is open until " in out
-    assert "claimed by the next `login --sandbox`" in out
+    assert "claimed by the next `wealthdb collect plaid login --sandbox`" in out
     assert "half an hour" in out
     assert [p.name for p in secrets.iterdir()] == ["plaid-link-bank.json"]
 
@@ -132,7 +132,7 @@ def test_login_of_one_name_settles_that_one_only(plaid, secrets, capsys):
     assert run(secrets, "--sandbox", "--item", "broker") == 0
     assert [p.name for p in secrets.iterdir()] == ["plaid-link-bank.json"]
     assert run(secrets, "--sandbox", "--item", "absent") == 0
-    assert "`link --item absent --sandbox` links or renews it" in (
+    assert "`wealthdb collect plaid link --item absent --sandbox` links or renews it" in (
         capsys.readouterr().out)
 
 
@@ -393,7 +393,7 @@ def test_check_lists_the_sign_ins_left_open(plaid, secrets, capsys):
     out = capsys.readouterr().out
     assert "bank: ok" in out
     assert ("broker: a sign-in started 2026-01-02T03:04:05+00:00 is left "
-            "open; `login --sandbox` settles it") in out
+            "open; `wealthdb collect plaid login --sandbox` settles it") in out
     assert fake.called("link_get") == []
 
 

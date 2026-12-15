@@ -167,6 +167,8 @@ func hostCollect(kind, path string, stdin io.Reader, stdout, stderr io.Writer) f
 		}
 		c := exec.Command(bin, append(argv, args...)...)
 		c.Stdin, c.Stdout, c.Stderr = stdin, stdout, stderr
+		// The setup goes on by itself, so the command names no next step.
+		c.Env = append(os.Environ(), "WEALTHDB_SETUP_NEXT=0")
 		collecting.Store(true)
 		defer collecting.Store(false)
 		return c.Run()

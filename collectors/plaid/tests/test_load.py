@@ -897,7 +897,7 @@ def test_a_run_download_writes_is_what_load_reads(tmp_path, monkeypatch):
     monkeypatch.setattr(download, "_sleep", lambda seconds: None)
     root = tmp_path / "plaid"
     assert download.download_item(fake, item, root, date(2026, 1, 1),
-                                  date(2026, 1, 31), debug=False)
+                                  date(2026, 1, 31), debug=False) == 0
     assert load.main(["--bronze-dir", str(root)]) == 0
     tree = root / "bank"
     assert rows(tree, "SELECT count(*) FROM accounts") == [(3,)]

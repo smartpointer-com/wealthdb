@@ -26,13 +26,15 @@
 #                       link as the first step.
 #   setup --item NAME   Collect one bank for the first time: link it unless
 #                       its Item exists, then download its whole history
-#                       and load it. A re-run goes on where a stop left
-#                       off: an Item that exists is not linked again, and
-#                       the download and the load add to what is there.
-#                       `wealthdb config` runs it. --sandbox,
+#                       and load it. It ends with the commands that bring
+#                       the bank into the reports. A re-run goes on where a
+#                       stop left off: an Item that exists is not linked
+#                       again, and the download and the load add to what is
+#                       there. `wealthdb config` runs it. --sandbox,
 #                       --sandbox-institution, --require and --new-link go
 #                       to link, --sandbox and --lookback (default all) to
-#                       download.
+#                       download. An Item linked in the Sandbox stays there,
+#                       with or without --sandbox.
 #   banks               List the linked banks: each Item's name, its bank,
 #                       when it was linked, its newest download and whether
 #                       that is loaded. Reads only files on this computer
@@ -44,7 +46,10 @@
 #   download            Read every linked Item into bronze: accounts and
 #                       balances, holdings, both ledgers, liabilities. One
 #                       run per Item, under <data-dir>/<item>/<UTC-ts>/.
-#                       --lookback bounds the ledgers (default ~90 days);
+#                       --lookback bounds the ledgers (default ~90 days).
+#                       Right after a link Plaid may hold only the newest
+#                       rows: the run ends with exit 4, and the next run
+#                       reads the rest, whatever its window.
 #                       --item NAME reads one Item; --dry-run reads each
 #                       Item and its accounts and writes no run;
 #                       --refresh first asks Plaid to fetch investments
@@ -80,6 +85,24 @@ NAME=plaid
 # shellcheck disable=SC1091
 source "$HERE/../../shared/wrappers/host-lib.sh"
 
+# plaid_in_sandbox ARGS... — true when the --item among ARGS is linked,
+# and in Plaid's Sandbox. In a subshell: the folders are resolved for
+# good by host_begin.
+plaid_in_sandbox() (
+    collector_default_paths
+    collector_parse_dir_flags "$@"
+    setup_item_of "$@"
+    [[ -n "$_SETUP_ITEM" ]] &&
+        grep -Eq '"environment": *"sandbox"' "$SECRETS_DIR/plaid-token-$_SETUP_ITEM.json"
+) 2>/dev/null
+
+# The command a source with no data yet names is `setup --item NAME`, so
+# it has to go on with an Item of the Sandbox too. Known before the setup
+# check, which asks for the Production secret without --sandbox.
+if [[ "${1:-}" == setup ]] && plaid_in_sandbox "$@"; then
+    set -- "$@" --sandbox
+fi
+
 host_begin link setup banks login download load prune -- "$@"
 host_source_env_file
 
@@ -91,8 +114,8 @@ usage: $collect plaid setup --item NAME [--sandbox] [--lookback WINDOW]
            [--sandbox-institution ID] [--require PRODUCT] [--new-link]
 
 Collect one bank for the first time: link it unless its Item exists, then
-download its whole history and load it. A re-run goes on where a stop
-left off.
+download its whole history and load it. It ends with the commands that
+bring the bank into the reports. A re-run goes on where a stop left off.
 
 options:
   --item NAME             the bank's name here, such as chase
@@ -105,13 +128,29 @@ options:
 USAGE
 }
 
+# plaid_setup_stopped STATUS ARGS... — end a setup whose step ended with
+# STATUS, with the command that goes on from there. A step the setup
+# check stopped names its own, and `wealthdb config`, which sets
+# WEALTHDB_SETUP_NEXT=0, names it itself.
+plaid_setup_stopped() {
+    local rc="$1"
+    shift
+    if [[ "$rc" != "$SETUP_EXIT" && "$_PLAID_NEXT" != 0 ]]; then
+        echo >&2
+        echo "plaid: the setup stopped. To go on from where it stopped, run:" >&2
+        echo "  ${WEALTHDB_COLLECT:-wealthdb collect} plaid setup $*" >&2
+    fi
+    exit "$rc"
+}
+
 # plaid_setup ARGS... — the verb setup (see above). Each step is this
 # wrapper's own verb, run as a child, so it gets the same check, env
 # file and folders. The steps name no next command: setup is the run
-# of them all (WEALTHDB_SETUP_NEXT=0).
+# of them all (WEALTHDB_SETUP_NEXT=0), and names what follows it
+# (setup_arm_next).
 plaid_setup() {
-    local item="" lookback=all
-    local -a sandbox=() link=()
+    local item="" lookback=all rc=0
+    local -a sandbox=() link=() args=("$@")
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --item) item="${2:-}"; shift ;;
@@ -132,14 +171,19 @@ plaid_setup() {
         exit 2
     fi
     local -a dirs=(--secrets-dir "$SECRETS_DIR" --data-dir "$DATA_DIR")
+    _PLAID_NEXT="${WEALTHDB_SETUP_NEXT:-}"
     export WEALTHDB_SETUP_NEXT=0
     if [[ -f "$SECRETS_DIR/plaid-token-$item.json" ]]; then
         echo "plaid: $item is linked already." >&2
     else
-        "$HERE/plaid" link --item "$item" ${sandbox[@]+"${sandbox[@]}"} ${link[@]+"${link[@]}"} "${dirs[@]}" || exit
+        "$HERE/plaid" link --item "$item" ${sandbox[@]+"${sandbox[@]}"} ${link[@]+"${link[@]}"} "${dirs[@]}" ||
+            plaid_setup_stopped $? "${args[@]}"
     fi
-    "$HERE/plaid" download --item "$item" --lookback "$lookback" ${sandbox[@]+"${sandbox[@]}"} "${dirs[@]}" || exit
-    "$HERE/plaid" load --item "$item" "${dirs[@]}" || exit
+    # Right after a link Plaid may hold only the newest rows, and the
+    # download ends short (exit 4). What it read is loaded all the same.
+    "$HERE/plaid" download --item "$item" --lookback "$lookback" ${sandbox[@]+"${sandbox[@]}"} "${dirs[@]}" || rc=$?
+    [[ $rc == 0 || $rc == 4 ]] || plaid_setup_stopped $rc "${args[@]}"
+    "$HERE/plaid" load --item "$item" "${dirs[@]}" || plaid_setup_stopped $? "${args[@]}"
 }
 
 case "$VERB" in

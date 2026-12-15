@@ -253,9 +253,15 @@ steps (§2). Before the first page of the bank and card ledger, a run asks
 `/transactions/sync` for one row and records its
 `transactions_update_status`. Until that is `HISTORICAL_UPDATE_COMPLETE`
 the ledger is `partial`: the rows are what Plaid holds, and older ones
-may still be missing. The log names the command that reads the window
-again. The status is asked first, so a history that Plaid completes
-mid-read is never claimed for rows read before it.
+may still be missing. The status is asked first, so a history that Plaid
+completes mid-read is never claimed for rows read before it.
+
+The next run reads the rest by itself. For each ledger, a run looks
+through the tree's complete runs for a window that was asked for and not
+read in full (`trees.owed_since`). It then reads from that window's first
+day, when that is earlier than its own. A run that read the ledger in
+full from that day settles it. The same holds for a ledger that was
+`not_ready` or `failed`.
 
 **A refresh.** `--refresh` asks `/investments/refresh` for each Item
 linked with investments, once per run. Plaid holds the request open
@@ -323,9 +329,11 @@ the window again and makes up for it.
 
 **Exit status.** 0 when every Item was read and each of its products is
 `fetched`, `absent` or `not_linked`, and each refresh asked for is
-`refreshed`, `absent` or `not_linked`. 1 when an Item failed, a product is
-`failed`, `not_ready` or `partial`, or a refresh is anything else. 130
-when the run was stopped.
+`refreshed`, `absent` or `not_linked`. 4 when all that is missing is what
+Plaid has not fetched yet: a product is `partial` or `not_ready`. 1 when
+an Item or a product failed, or a refresh is anything else. 130 when the
+run was stopped. `setup` and `wealthdb refresh` load a run that ended
+with 4.
 
 **`--dry-run`** reads the Item and its accounts, both free, says what a
 run would read, and writes nothing. It checks the Item's tree as a run
@@ -523,4 +531,5 @@ Read from the `user_good` test Item at First Platypus Bank.
 2. Whether `/item/get` shows a renewed Item as healthy at once after
    update mode is unverified.
 3. How long after a link `/transactions/sync` reports
-   `HISTORICAL_UPDATE_COMPLETE` is unmeasured.
+   `HISTORICAL_UPDATE_COMPLETE` is unmeasured. A download in the seconds
+   after a link can find the newest rows only, in the Sandbox too.

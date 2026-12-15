@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 import sys
 
 from collectorkit import cli, envfile
@@ -157,8 +156,7 @@ def check(args: argparse.Namespace, client: plaidapi.Client) -> int:
     for e in unreadable:
         say(str(e))
     if not linked and not unreadable:
-        say(f"no {environment} Item is linked; "
-            f"{items.command('link --item NAME', environment)} links one")
+        say(items.none_linked(args.secrets_dir, environment))
     # Every Item is reported, including the ones after a failing one.
     verdicts = [link.report_item(client, i) for i in linked]
     # A sign-in left open is no fault of an Item, so it is listed and
@@ -170,8 +168,7 @@ def check(args: argparse.Namespace, client: plaidapi.Client) -> int:
         say(f"{pending.name}: a sign-in started {pending.created_at} is left "
             f"open; {items.command('login', environment)} settles it")
     if linked:
-        collect = os.environ.get("WEALTHDB_COLLECT", "wealthdb collect")
-        say(f"{items.command(f'{collect} plaid banks', environment)} "
+        say(f"{items.command('banks', environment)} "
             f"lists the linked banks and where their data stands")
     if not linked or unreadable or any(v is False for v in verdicts):
         return cli.EXIT_FAILED

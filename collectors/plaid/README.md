@@ -106,15 +106,21 @@ wealthdb collect plaid prune --dry-run                              # what prune
 
 `setup` collects a bank for the first time, in one command: it asks for
 the app keys when `plaid.env` lacks them, links the bank, downloads its
-whole history and loads it. A run that stops goes on from there when it
-runs again: a bank that is linked already is not linked again.
-`wealthdb config` offers to run it when a bank is added, where the
-engine runs on this computer (Homebrew, the Debian package).
+whole history and loads it. At its end it names the command that brings
+the bank into the reports, `wealthdb load -a`. A run that stops goes on
+from there when it runs again: a bank that is linked already is not
+linked again. `wealthdb config` offers to run it when a bank is added,
+where the engine runs on this computer (Homebrew, the Debian package).
 
 `download` reads the bank and card ledger and the investment transactions
 from the `--lookback` date to today. Plaid holds about two years of each
 from the day of the link, and keeps every row it sees after that.
 Balances, holdings and loan terms are read whole on every run.
+
+Right after a link, Plaid holds only the newest transactions, about 30
+days. It fetches the older ones from the bank in the background. The
+first download says so and ends with exit 4, and what it read loads as
+usual. The next download reads the rest. No `--lookback` is needed.
 
 A login that holds only brokerage accounts needs `--require investments`.
 

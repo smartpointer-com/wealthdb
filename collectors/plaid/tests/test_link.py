@@ -481,7 +481,7 @@ def test_an_exit_ends_the_wait_with_plaids_own_words(plaid, secrets, capsys):
     # the record can claim.
     assert (secrets / "plaid-link-bank.json").exists()
     assert "Nothing was linked. The page stays open until " in out
-    assert "`login --sandbox` claims such an Item" in out
+    assert "`wealthdb collect plaid login --sandbox` claims such an Item" in out
     assert "half an hour" in out
 
 
@@ -577,7 +577,7 @@ def test_a_stop_plaid_cannot_explain_keeps_the_record(
     assert run(secrets, "--item", "bank", "--sandbox") == 130
     out = capsys.readouterr().out
     assert "Plaid could not say how the sign-in ended" in out
-    assert "`login --sandbox` settles it" in out
+    assert "`wealthdb collect plaid login --sandbox` settles it" in out
     assert (secrets / "plaid-link-bank.json").exists()
 
 
@@ -585,7 +585,7 @@ def test_a_second_ctrl_c_keeps_the_record(plaid, secrets, capsys):
     fake = plaid()
     fake.link_docs = [KeyboardInterrupt()]      # the last read too
     assert run(secrets, "--item", "bank", "--sandbox") == 130
-    assert "`login --sandbox` settles it" in capsys.readouterr().out
+    assert "`wealthdb collect plaid login --sandbox` settles it" in capsys.readouterr().out
     assert (secrets / "plaid-link-bank.json").exists()
 
 
@@ -1003,7 +1003,7 @@ def test_ctrl_c_during_a_renewal_names_no_record(plaid, secrets, capsys):
 
 
 @pytest.mark.parametrize("code,hint", [
-    ("ITEM_NOT_FOUND", "`link --item NEW-NAME --sandbox`"),
+    ("ITEM_NOT_FOUND", "`wealthdb collect plaid link --item NEW-NAME --sandbox`"),
     ("INVALID_ACCESS_TOKEN", "A new link does not repair this."),
 ])
 def test_a_renewal_plaid_refuses_says_what_to_do(plaid, secrets, capsys,
@@ -1038,7 +1038,7 @@ def test_a_renewed_item_plaid_still_faults_reports_failure(
     out = capsys.readouterr().out
     assert "bank: needs a new sign-in" in out
     assert "ITEM_LOGIN_REQUIRED: the login details of this item" in out
-    assert "`link --item bank --sandbox` renews the sign-in." in out
+    assert "`wealthdb collect plaid link --item bank --sandbox` renews the sign-in." in out
 
 
 @pytest.mark.parametrize("argv", [

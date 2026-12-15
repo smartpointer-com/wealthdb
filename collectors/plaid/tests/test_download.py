@@ -284,7 +284,7 @@ def test_a_ledger_with_part_of_its_history_is_partial(dl, caplog, history):
     script(fake)
     fake.data["history"] = history
 
-    assert run(dl, "--sandbox", "--lookback", "all") == 1
+    assert run(dl, "--sandbox", "--lookback", "all") == cli.EXIT_SHORT
 
     run_dir, manifest = the_run(dl)
     assert manifest["status"] == "complete"
@@ -292,8 +292,117 @@ def test_a_ledger_with_part_of_its_history_is_partial(dl, caplog, history):
     assert entry["status"] == "partial"
     assert entry["history"] == history and entry["rows"] == 5
     assert len(list(run_dir.glob("transactions-*.json"))) == 3
-    assert ("Once it holds the rest, `download --item bank --lookback all "
-            "--sandbox` reads it.") in caplog.text
+    assert "The next download reads the rest." in caplog.text
+
+
+def windows(fake, name="transactions") -> list[date]:
+    """The first day each read of a ledger asked for, one per run."""
+    return [call[1] for call in fake.called(name) if call[3] == 0]
+
+
+@pytest.fixture
+def slugs(monkeypatch):
+    """Each run starts a minute after the one before."""
+    names = (f"20260131T07{n:02d}00Z" for n in range(60))
+    monkeypatch.setattr(download.bronze, "ts_slug", lambda: next(names))
+
+
+DEFAULT_SINCE = date(2025, 11, 2)      # 90 days before TODAY
+WIDE = date(2024, 2, 1)
+
+
+def test_the_next_run_reads_the_history_plaid_completes(dl, caplog, slugs):
+    fake = dl()
+    store(dl.secrets)
+    script(fake)
+    fake.data["history"] = ["INITIAL_UPDATE_COMPLETE",
+                            "INITIAL_UPDATE_COMPLETE",
+                            "HISTORICAL_UPDATE_COMPLETE"]
+
+    assert run(dl, "--sandbox", "--lookback", str(WIDE)) == cli.EXIT_SHORT
+    assert "earlier run" not in caplog.text
+    # Still not there: asked for again, and still short.
+    assert run(dl, "--sandbox") == cli.EXIT_SHORT
+    assert ("bank: transactions: reading from 2024-02-01, since an earlier "
+            "run got only part of it") in caplog.text
+    assert run(dl, "--sandbox") == 0
+    # Read in full once, the default window is enough again.
+    assert run(dl, "--sandbox") == 0
+    assert windows(fake) == [WIDE, WIDE, WIDE, DEFAULT_SINCE]
+    # The other ledger came in full at once, so it never widens.
+    assert windows(fake, "investment_transactions") == [
+        WIDE, DEFAULT_SINCE, DEFAULT_SINCE, DEFAULT_SINCE]
+    # run.json names the window a ledger was read over.
+    runs = sorted((dl.bronze / "bank").iterdir())
+    manifest = json.loads((runs[2] / "run.json").read_text())
+    assert manifest["since"] == str(DEFAULT_SINCE)
+    assert manifest["products"]["transactions"]["since"] == str(WIDE)
+
+
+def test_a_shorter_window_read_in_full_does_not_settle_a_wider_one(dl, slugs):
+    tree = dl.bronze / "bank"
+    for n, (since, status) in enumerate([
+            ("2024-02-01", "partial"), ("2025-12-01", "fetched")]):
+        path = tree / f"20260130T07{n:02d}00Z"
+        path.mkdir(parents=True)
+        (path / "run.json").write_text(json.dumps({
+            "item": "bank", "status": "complete", "since": since,
+            "products": {"transactions": {"status": status,
+                                          "since": since}}}))
+    assert trees.owed_since(tree, "transactions") == WIDE
+    assert trees.owed_since(tree, "investment_transactions") is None
+
+
+@pytest.mark.parametrize("error,status", [
+    ("PRODUCT_NOT_READY", cli.EXIT_SHORT), ("INTERNAL_SERVER_ERROR",
+                                            cli.EXIT_FAILED)])
+def test_a_ledger_not_read_at_all_is_read_by_the_next_run(dl, slugs, error,
+                                                          status):
+    fake = dl()
+    store(dl.secrets)
+    script(fake)
+    rows = fake.data["investment_transactions"]
+    fake.data["investment_transactions"] = plaid_error(error)
+    assert run(dl, "--sandbox", "--lookback", str(WIDE)) == status
+    fake.data["investment_transactions"] = rows
+    assert run(dl, "--sandbox") == 0
+    assert windows(fake, "investment_transactions")[-1] == WIDE
+    assert windows(fake)[-1] == DEFAULT_SINCE
+
+
+def test_a_run_that_is_not_complete_owes_nothing(dl):
+    path = dl.bronze / "bank" / "20260130T070000Z"
+    path.mkdir(parents=True)
+    (path / "run.json").write_text(json.dumps({
+        "item": "bank", "status": "in-progress", "since": "2024-02-01",
+        "products": {"transactions": {"status": "partial",
+                                      "since": "2024-02-01"}}}))
+    assert trees.owed_since(dl.bronze / "bank", "transactions") is None
+    assert trees.owed_since(dl.bronze / "none", "transactions") is None
+
+
+def test_a_failed_read_outweighs_a_short_one(dl):
+    fake = dl()
+    store(dl.secrets, "bank", n=1)
+    store(dl.secrets, "broker", n=2)
+    script(fake, n=1)
+    script(fake, n=2)
+    fake.data_of[access_token(n=1)] = {
+        "liabilities": plaid_error("INTERNAL_SERVER_ERROR"),
+        "history": "INITIAL_UPDATE_COMPLETE"}
+    fake.data_of[access_token(n=2)] = {"history": "INITIAL_UPDATE_COMPLETE"}
+    assert run(dl, "--sandbox", "--item", "broker") == cli.EXIT_SHORT
+    assert run(dl, "--sandbox") == cli.EXIT_FAILED
+
+
+def test_a_dry_run_names_the_window_a_run_would_read(dl, caplog, slugs):
+    fake = dl()
+    store(dl.secrets)
+    script(fake)
+    fake.data["history"] = "INITIAL_UPDATE_COMPLETE"
+    assert run(dl, "--sandbox", "--lookback", str(WIDE)) == cli.EXIT_SHORT
+    assert run(dl, "--sandbox", "--dry-run") == 0
+    assert "ledgers from 2024-02-01 to 2026-01-31" in caplog.text
 
 
 def test_a_history_status_plaid_refuses_fails_the_ledger(dl):
@@ -333,14 +442,14 @@ def test_a_product_not_ready_is_waited_for(dl):
     assert dl.clock.now - start == 3 * download.NOT_READY_POLL
 
 
-def test_a_product_never_ready_is_recorded_and_fails_the_run(dl, caplog):
+def test_a_product_never_ready_is_recorded_and_leaves_the_run_short(dl, caplog):
     fake = dl()
     store(dl.secrets)
     script(fake)
     fake.data["transactions"] = plaid_error("PRODUCT_NOT_READY")
     start = dl.clock.now
 
-    assert run(dl, "--sandbox") == 1
+    assert run(dl, "--sandbox") == cli.EXIT_SHORT
 
     waited = dl.clock.now - start
     assert download.NOT_READY_WAIT <= waited
@@ -350,8 +459,7 @@ def test_a_product_never_ready_is_recorded_and_fails_the_run(dl, caplog):
     assert manifest["products"]["transactions"]["status"] == "not_ready"
     assert manifest["products"]["liabilities"]["status"] == "fetched"
     assert not list(run_dir.glob("transactions-*"))
-    assert ("Once it is ready, `download --item bank --sandbox` reads it."
-            in caplog.text)
+    assert "The next download reads it." in caplog.text
 
 
 def test_a_passing_fault_is_asked_again(dl):
@@ -550,11 +658,11 @@ def test_an_item_that_needs_a_new_sign_in_fails_its_run(dl, caplog):
     run_dir, manifest = the_run(dl)
     assert manifest["status"] == "failed"
     assert "ITEM_LOGIN_REQUIRED" in manifest["reason"]
-    assert ("`link --item bank --sandbox` renews the sign-in"
+    assert ("`wealthdb collect plaid link --item bank --sandbox` renews the sign-in"
             in manifest["reason"])
     assert files_of(run_dir) == ["run.json"]
     assert fake.called("accounts") == []
-    assert "`link --item bank --sandbox` renews the sign-in" in caplog.text
+    assert "`wealthdb collect plaid link --item bank --sandbox` renews the sign-in" in caplog.text
 
 
 def test_another_error_on_the_item_fails_its_run_with_plaids_text(dl):
@@ -583,7 +691,7 @@ def test_an_item_plaid_no_longer_has_says_so(dl, caplog):
     _, manifest = the_run(dl)
     reason = manifest["reason"]
     assert "Plaid no longer has this Item" in reason
-    assert "`link --item NEW-NAME --sandbox`" in reason
+    assert "`wealthdb collect plaid link --item NEW-NAME --sandbox`" in reason
     assert "while plaid-token-bank.json is in the secrets dir" in reason
     assert "renews" not in reason
     assert "Plaid no longer has this Item" in caplog.text
@@ -826,7 +934,7 @@ def test_an_unknown_item_is_refused_with_a_sandbox_link(dl):
     dl()
     store(dl.secrets)
     with pytest.raises(SystemExit, match="no Item is named 'absent'; "
-                       "`link --item absent --sandbox` links one"):
+                       "`wealthdb collect plaid link --item absent --sandbox` links one"):
         run(dl, "--sandbox", "--item", "absent")
 
 
@@ -841,14 +949,30 @@ def test_an_item_of_the_other_environment_is_refused(dl, stored, argv, word):
 
 
 @pytest.mark.parametrize("environment,argv,hint", [
-    ("sandbox", ["--sandbox"], "`link --item NAME --sandbox` links one"),
-    ("production", [], "`link --item NAME` links one"),
+    ("sandbox", ["--sandbox"], "`wealthdb collect plaid link --item NAME --sandbox` links one"),
+    ("production", [], "`wealthdb collect plaid link --item NAME` links one"),
 ])
 def test_nothing_linked_fails_and_names_the_environments_command(
         dl, caplog, environment, argv, hint):
     dl(environment)
     assert run(dl, *argv) == 1
-    assert f"no {environment} Item is linked; {hint}" in caplog.text
+    assert f"no {environment} Item is linked; {hint}." in caplog.text
+    assert "Linked in" not in caplog.text
+
+
+@pytest.mark.parametrize("stored,argv,names,said", [
+    ("sandbox", [], ["bank"],
+     "Linked in the Sandbox: bank. To work with it, add --sandbox."),
+    ("sandbox", [], ["bank", "broker"],
+     "Linked in the Sandbox: bank, broker. To work with them, add --sandbox."),
+    ("production", ["--sandbox"], ["bank"],
+     "Linked in production: bank. To work with it, drop --sandbox.")])
+def test_nothing_linked_names_the_items_of_the_other_environment(
+        dl, caplog, stored, argv, names, said):
+    for n, name in enumerate(names, 1):
+        store(dl.secrets, name, environment=stored, n=n)
+    assert run(dl, *argv) == 1
+    assert said in caplog.text
 
 
 def test_a_token_file_that_cannot_be_read_fails(dl, caplog):
@@ -993,7 +1117,7 @@ def test_a_run_without_refresh_never_reads_plaid_cfg(dl):
     (plaid_error("RATE_LIMIT", status=429, error_type="RATE_LIMIT_EXCEEDED"),
      "one refresh a minute"),
     (plaid_error("ITEM_LOGIN_REQUIRED", error_type="ITEM_ERROR"),
-     "`link --item bank --sandbox` renews the sign-in"),
+     "`wealthdb collect plaid link --item bank --sandbox` renews the sign-in"),
 ])
 def test_a_refused_refresh_is_not_asked_again_and_the_run_reads_on(
         dl, caplog, error, hint):
@@ -1111,7 +1235,7 @@ def test_an_item_already_in_error_is_not_sent_a_refresh(dl, caplog):
     assert "refresh" not in asked(fake)
     _, manifest = the_run(dl)
     assert manifest["status"] == "failed" and "refresh" not in manifest
-    assert "`link --item bank --sandbox` renews the sign-in" in caplog.text
+    assert "`wealthdb collect plaid link --item bank --sandbox` renews the sign-in" in caplog.text
 
 
 def test_an_item_without_investments_is_not_refreshed(dl):
@@ -1133,7 +1257,7 @@ def test_an_item_that_breaks_during_the_wait_fails_its_run(dl, caplog):
     _, manifest = the_run(dl)
     assert manifest["status"] == "failed"
     assert manifest["refresh"]["status"] == "failed"
-    assert "`link --item bank --sandbox` renews the sign-in" in caplog.text
+    assert "`wealthdb collect plaid link --item bank --sandbox` renews the sign-in" in caplog.text
     assert asked(fake).count("item_get") == 2
 
 

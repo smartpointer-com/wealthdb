@@ -19,7 +19,8 @@ import (
 // The setup's Collect action runs a collect command on the computer: the
 // native engine only, `wealthdb collect` for the default config and
 // `wealthdb -c <config> collect` for a setup of its own, with the
-// terminal's streams; a command that fails, or is not on the PATH, is an
+// terminal's streams. It is told that the setup goes on by itself, so it
+// names no next step. A command that fails, or is not on the PATH, is an
 // error.
 func TestHostCollect(t *testing.T) {
 	if hostCollect(engineContainer, "", nil, nil, nil) != nil || hostCollect("", "", nil, nil, nil) != nil {
@@ -27,7 +28,7 @@ func TestHostCollect(t *testing.T) {
 	}
 
 	bin := t.TempDir()
-	stub := "#!/bin/sh\necho \"${0##*/} $*\"\nread line && echo \"read $line\"\nexit ${STUB_RC:-0}\n"
+	stub := "#!/bin/sh\necho \"${0##*/} $*\"\n[ \"$WEALTHDB_SETUP_NEXT\" = 0 ] || echo \"it names the next steps\"\nread line && echo \"read $line\"\nexit ${STUB_RC:-0}\n"
 	if err := os.WriteFile(filepath.Join(bin, "wealthdb"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}

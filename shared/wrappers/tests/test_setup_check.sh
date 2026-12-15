@@ -394,10 +394,6 @@ echo "a login that ends well names the commands that follow:"
 fresh_secrets
 mkdir -p "$SECRETS"
 echo "$COMPLETE" > "$SECRETS/testcol.env"
-# has_text DESC WANT GOT: GOT holds the lines of WANT, as one piece.
-has_text() {
-    if [[ "$3" == *"$2"* ]]; then ok "$1"; else bad "$1 (no such text in: $3)"; fi
-}
 NEXT_BLOCK="What to do now
 
 Run these commands in the terminal, in this order:

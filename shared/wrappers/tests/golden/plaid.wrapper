@@ -29,13 +29,15 @@ institution login is one Plaid Item with a local name. Subcommands:
                       link as the first step.
   setup --item NAME   Collect one bank for the first time: link it unless
                       its Item exists, then download its whole history
-                      and load it. A re-run goes on where a stop left
-                      off: an Item that exists is not linked again, and
-                      the download and the load add to what is there.
-                      `wealthdb config` runs it. --sandbox,
+                      and load it. It ends with the commands that bring
+                      the bank into the reports. A re-run goes on where a
+                      stop left off: an Item that exists is not linked
+                      again, and the download and the load add to what is
+                      there. `wealthdb config` runs it. --sandbox,
                       --sandbox-institution, --require and --new-link go
                       to link, --sandbox and --lookback (default all) to
-                      download.
+                      download. An Item linked in the Sandbox stays there,
+                      with or without --sandbox.
   banks               List the linked banks: each Item's name, its bank,
                       when it was linked, its newest download and whether
                       that is loaded. Reads only files on this computer
@@ -47,7 +49,10 @@ institution login is one Plaid Item with a local name. Subcommands:
   download            Read every linked Item into bronze: accounts and
                       balances, holdings, both ledgers, liabilities. One
                       run per Item, under <data-dir>/<item>/<UTC-ts>/.
-                      --lookback bounds the ledgers (default ~90 days);
+                      --lookback bounds the ledgers (default ~90 days).
+                      Right after a link Plaid may hold only the newest
+                      rows: the run ends with exit 4, and the next run
+                      reads the rest, whatever its window.
                       --item NAME reads one Item; --dry-run reads each
                       Item and its accounts and writes no run;
                       --refresh first asks Plaid to fetch investments
@@ -108,13 +113,15 @@ institution login is one Plaid Item with a local name. Subcommands:
                       link as the first step.
   setup --item NAME   Collect one bank for the first time: link it unless
                       its Item exists, then download its whole history
-                      and load it. A re-run goes on where a stop left
-                      off: an Item that exists is not linked again, and
-                      the download and the load add to what is there.
-                      `wealthdb config` runs it. --sandbox,
+                      and load it. It ends with the commands that bring
+                      the bank into the reports. A re-run goes on where a
+                      stop left off: an Item that exists is not linked
+                      again, and the download and the load add to what is
+                      there. `wealthdb config` runs it. --sandbox,
                       --sandbox-institution, --require and --new-link go
                       to link, --sandbox and --lookback (default all) to
-                      download.
+                      download. An Item linked in the Sandbox stays there,
+                      with or without --sandbox.
   banks               List the linked banks: each Item's name, its bank,
                       when it was linked, its newest download and whether
                       that is loaded. Reads only files on this computer
@@ -126,7 +133,10 @@ institution login is one Plaid Item with a local name. Subcommands:
   download            Read every linked Item into bronze: accounts and
                       balances, holdings, both ledgers, liabilities. One
                       run per Item, under <data-dir>/<item>/<UTC-ts>/.
-                      --lookback bounds the ledgers (default ~90 days);
+                      --lookback bounds the ledgers (default ~90 days).
+                      Right after a link Plaid may hold only the newest
+                      rows: the run ends with exit 4, and the next run
+                      reads the rest, whatever its window.
                       --item NAME reads one Item; --dry-run reads each
                       Item and its accounts and writes no run;
                       --refresh first asks Plaid to fetch investments

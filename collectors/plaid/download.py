@@ -23,7 +23,13 @@ first read of an Item's investment transactions adds Plaid's
 subscription for them to the Item.
 
 `--lookback` bounds the two ledgers. Balances, holdings and liabilities
-are read whole on every run.
+are read whole on every run. Plaid fetches a new Item's history in steps,
+so a first run may read only the newest part of a ledger. The next run
+then reads that ledger from the first day the earlier one asked for,
+whatever its own window.
+
+Exit status: 0 when every Item was read in full, 4 when all that is
+missing is what Plaid has not fetched yet, 1 when a read failed.
 
 Usage:
     download.py --bronze-dir DIR [--item NAME ...] [--sandbox]
@@ -39,6 +45,7 @@ import logging
 import sys
 import time
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from collectorkit import bronze, cli, debugcap, envfile
@@ -50,7 +57,8 @@ import plaidapi
 import trees
 from appkeys import make_client
 from trees import (ABSENT, FAILED, FETCHED, NOT_LINKED, NOT_READY, PARTIAL,
-                   REFRESH_SETTLED, REFRESHED, REFUSED, SETTLED, UNCONFIRMED)
+                   REFRESH_SETTLED, REFRESHED, REFUSED, SETTLED, UNCONFIRMED,
+                   WAITING)
 
 log = logging.getLogger("plaid.download")
 
@@ -431,11 +439,12 @@ def _linked(state: dict) -> list[Product]:
     return [p for p in PRODUCTS if p.linked_by in linked]
 
 
-def _again(item: items.Item, lookback: str | None) -> str:
-    """The command that reads the Item over the same window again."""
-    return items.command(
-        f"download --item {item.name}"
-        + (f" --lookback {lookback}" if lookback else ""), item.environment)
+def _ledger_since(tree: Path, product: Product, since) -> date:
+    """The day a run reads the ledger from: `since`, or an earlier day
+    that an earlier run asked for and did not get in full
+    (trees.owed_since). So the history Plaid completes after a link comes
+    with the next run, whatever window that run asks for."""
+    return min(since, trees.owed_since(tree, product.name) or since)
 
 
 def _tree_ok(tree: Path, item: items.Item) -> bool:
@@ -451,34 +460,38 @@ def _tree_ok(tree: Path, item: items.Item) -> bool:
 
 
 def dry_run(client: plaidapi.Client, item: items.Item, root: Path, since,
-            until) -> bool:
+            until) -> int:
     if not _tree_ok(root / item.name, item):
-        return False
+        return cli.EXIT_FAILED
     try:
         state, accounts = _read_item(client, item)
     except ItemFailed as e:
         log.error("%s", e)
-        return False
+        return cli.EXIT_FAILED
+    linked = _linked(state)
+    since = min([since, *(_ledger_since(root / item.name, p, since)
+                          for p in linked if p.ledger)])
     log.info("%s: %d accounts; a run would read accounts, %s; ledgers from "
              "%s to %s", item.name, len(accounts.get("accounts") or []),
-             ", ".join(p.label for p in _linked(state))
-             or "nothing else", since, until)
-    return True
+             ", ".join(p.label for p in linked) or "nothing else", since,
+             until)
+    return cli.EXIT_OK
 
 
 def download_item(client: plaidapi.Client, item: items.Item, root: Path,
-                  since, until, *, debug: bool, refresh: bool = False,
-                  lookback: str | None = None) -> bool:
-    """Read one Item into a new run. Returns False unless the Item and
-    every product it was linked with were read in full, and, with
-    `refresh`, unless Plaid reported the fetch it was asked for.
+                  since, until, *, debug: bool, refresh: bool = False) -> int:
+    """Read one Item into a new run, and return the exit status it stands
+    for. EXIT_OK: the Item and every product it was linked with were read
+    in full, and, with `refresh`, Plaid reported the fetch it was asked
+    for. EXIT_SHORT: all that is missing is what Plaid has not fetched
+    yet, which the next run reads. EXIT_FAILED otherwise.
 
     A run whose Item cannot be read ends as `failed`, with the reason. A
     run stopped by a write error or by Ctrl-C stays `in-progress`. Neither
     is a load input, and `prune` removes both."""
     tree = root / item.name
     if not _tree_ok(tree, item):
-        return False
+        return cli.EXIT_FAILED
     slug = bronze.ts_slug()
     path = bronze.run_dir(tree, slug)
     manifest = {
@@ -504,22 +517,34 @@ def download_item(client: plaidapi.Client, item: items.Item, root: Path,
             log.error("%s", e)
             manifest["reason"] = str(e)
             run.finish(manifest, status=bronze.FAILED)
-            return False
+            return cli.EXIT_FAILED
         run.write_json(trees.ITEM_FILE, state)
         run.write_json("accounts.json", accounts)
         manifest["products"]["accounts"] = {
             "status": FETCHED, "files": ["accounts.json"],
             "rows": len(accounts.get("accounts") or [])}
-        healthy = ("refresh" not in manifest
-                   or manifest["refresh"]["status"] in REFRESH_SETTLED)
+        outcome = cli.EXIT_OK
+        if refresh and manifest["refresh"]["status"] not in REFRESH_SETTLED:
+            outcome = cli.EXIT_FAILED
         linked = _linked(state)
         for product in PRODUCTS:
-            entry = (_download_product(client, item, product, path, since,
-                                       until)
-                     if product in linked else {"status": NOT_LINKED})
+            if product in linked:
+                start = (_ledger_since(tree, product, since)
+                         if product.ledger else since)
+                if start < since:
+                    log.info("%s: %s: reading from %s, since an earlier run "
+                             "got only part of it", item.name, product.label,
+                             start)
+                entry = _download_product(client, item, product, path, start,
+                                          until)
+            else:
+                entry = {"status": NOT_LINKED}
             manifest["products"][product.name] = entry
-            _log_product(item, product, entry, _again(item, lookback))
-            healthy = healthy and entry["status"] in SETTLED
+            _log_product(item, product, entry)
+            if entry["status"] in WAITING:
+                outcome = _worse(outcome, cli.EXIT_SHORT)
+            elif entry["status"] not in SETTLED:
+                outcome = cli.EXIT_FAILED
         # A write recreates a run dir that was removed under the run, so a
         # run pruned mid-way would otherwise end complete with files gone.
         # Such a run gets its run.json back, still in-progress. Without
@@ -530,16 +555,23 @@ def download_item(client: plaidapi.Client, item: items.Item, root: Path,
             run.update(**manifest)
             log.error("%s: %s lost %s while it was written; it stays "
                       "in-progress", item.name, path, ", ".join(missing))
-            return False
+            return cli.EXIT_FAILED
         run.finish(manifest)
     except OSError as e:
         log.error("%s: cannot write the run: %s. %s stays in-progress.",
                   item.name, e, path)
-        return False
+        return cli.EXIT_FAILED
     finally:
         client.on_exchange = None
     log.info("%s: wrote %s", item.name, path)
-    return healthy
+    return outcome
+
+
+def _worse(a: int, b: int) -> int:
+    """The exit status that says more is wrong: a failure over a short
+    read, and that over a full one."""
+    return max(a, b, key=(cli.EXIT_OK, cli.EXIT_SHORT,
+                          cli.EXIT_FAILED).index)
 
 
 def _download_product(client: plaidapi.Client, item: items.Item,
@@ -564,25 +596,24 @@ def _download_product(client: plaidapi.Client, item: items.Item,
     return entry
 
 
-def _log_product(item: items.Item, product: Product, entry: dict,
-                 again: str) -> None:
+def _log_product(item: items.Item, product: Product, entry: dict) -> None:
     what = product.label
     status = entry["status"]
     if status == FETCHED:
         log.info("%s: %s: %d rows", item.name, what, entry["rows"])
     elif status == PARTIAL:
-        log.warning("%s: %s: %d rows, and Plaid holds only part of the "
-                    "history so far (%s). Once it holds the rest, %s reads "
-                    "it.", item.name, what, entry["rows"], entry["history"],
-                    again)
+        log.warning("%s: %s: %d rows. Plaid is still fetching the older "
+                    "history from the institution (%s). The next download "
+                    "reads the rest.", item.name, what, entry["rows"],
+                    entry["history"])
     elif status == NOT_LINKED:
         log.info("%s: %s: the Item was not linked with it", item.name, what)
     elif status == ABSENT:
         log.info("%s: %s: none (%s)", item.name, what, entry["error_code"])
     elif status == NOT_READY:
         log.warning("%s: %s: Plaid was still assembling it after %.0f "
-                    "minutes. Once it is ready, %s reads it.", item.name,
-                    what, NOT_READY_WAIT / 60, again)
+                    "minutes. The next download reads it.", item.name, what,
+                    NOT_READY_WAIT / 60)
     else:
         log.error("%s: %s: not read: %s", item.name, what,
                   entry.get("error_message") or entry.get("error"))
@@ -605,8 +636,7 @@ def main(argv: list[str] | None = None) -> int:
         log.error("%s", e)
     if not chosen:
         if not unreadable:
-            log.error("no %s Item is linked; %s links one", environment,
-                      items.command("link --item NAME", environment))
+            log.error("%s", items.none_linked(args.secrets_dir, environment))
         return 1
     since, until = cli.resolve_lookback(args)
     billed = frozenset()
@@ -626,22 +656,21 @@ def main(argv: list[str] | None = None) -> int:
             return 1
     client = make_client(environment, args.client_id)
     client.billed_reads = billed
-    healthy = not unreadable
+    outcome = cli.EXIT_FAILED if unreadable else cli.EXIT_OK
     try:
         for item in chosen:
             if args.dry_run:
-                ok = dry_run(client, item, args.bronze_dir, since, until)
+                got = dry_run(client, item, args.bronze_dir, since, until)
             else:
-                ok = download_item(client, item, args.bronze_dir, since,
-                                   until, debug=args.debug,
-                                   refresh=args.refresh,
-                                   lookback=args.lookback)
-            healthy = healthy and ok
+                got = download_item(client, item, args.bronze_dir, since,
+                                    until, debug=args.debug,
+                                    refresh=args.refresh)
+            outcome = _worse(outcome, got)
     except KeyboardInterrupt:
         log.warning("stopped. A run under way stays in-progress; `prune` "
                     "removes it.")
         return 130
-    return 0 if healthy else 1
+    return outcome
 
 
 if __name__ == "__main__":

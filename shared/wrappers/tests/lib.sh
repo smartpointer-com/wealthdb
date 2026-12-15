@@ -28,6 +28,11 @@ bad() { FAIL=$((FAIL+1)); echo "  FAIL $1"; }
 has()   { if grep -qF -- "$2" <<<"$3"; then ok "$1"; else bad "$1 (no '$2' in: $3)"; fi; }
 lacks() { if grep -qF -- "$2" <<<"$3"; then bad "$1 ('$2' in: $3)"; else ok "$1"; fi; }
 
+# has_text DESC WANT TEXT: TEXT holds the lines of WANT, as one piece.
+has_text() {
+    if [[ "$3" == *"$2"* ]]; then ok "$1"; else bad "$1 (no such text in: $3)"; fi
+}
+
 # has_item DESC ITEM ARGV: ARGV, one item per line, holds ITEM as a whole
 # item. The failure message prints ARGV on one line.
 has_item() {

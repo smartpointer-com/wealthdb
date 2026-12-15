@@ -194,9 +194,28 @@ def of_environment(secrets_dir: Path, environment: str) -> list[Item]:
 
 
 def command(text: str, environment: str) -> str:
-    """A command to suggest, quoted, as it runs in `environment`: a
-    Sandbox one carries --sandbox, so it never reaches Production."""
-    return f"`{text}{' --sandbox' if environment == 'sandbox' else ''}`"
+    """A command of this collector to suggest, quoted and in full, as it
+    runs in `environment`: a Sandbox one carries --sandbox, so it never
+    reaches Production."""
+    collect = os.environ.get("WEALTHDB_COLLECT", "wealthdb collect")
+    return (f"`{collect} plaid {text}"
+            f"{' --sandbox' if environment == 'sandbox' else ''}`")
+
+
+def none_linked(secrets_dir: Path, environment: str) -> str:
+    """What to say when no Item of `environment` is stored: how to link
+    one, and the Items of the other environment, which such a run does not
+    read."""
+    text = (f"no {environment} Item is linked; "
+            f"{command('link --item NAME', environment)} links one.")
+    other = "production" if environment == "sandbox" else "sandbox"
+    names = ", ".join(i.name for i in of_environment(secrets_dir, other))
+    if names:
+        where = "the Sandbox" if other == "sandbox" else other
+        text += (f" Linked in {where}: {names}. To work with "
+                 f"{'it' if ',' not in names else 'them'}, "
+                 f"{'add' if other == 'sandbox' else 'drop'} --sandbox.")
+    return text
 
 
 def remedy(item: Item, error_code: str | None,

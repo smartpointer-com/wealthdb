@@ -243,7 +243,7 @@ setup_check() {
     local decl="$HERE/setup.txt" verb="${1:-}"
     [[ -f "$decl" ]] || return 0
     setup_read "$decl"
-    _setup_item_of "$@"
+    setup_item_of "$@"
     # shellcheck disable=SC2086
     _setup_has "$verb" $_S_CHECKS || return 0
     _setup_skipped "$@" && return 0
@@ -582,7 +582,9 @@ _setup_print_lines() {
 }
 
 # _setup_then_after VERB — set _S_REST to the `then` commands, in order.
-# When VERB's own command is among them, only the ones after it.
+# When VERB's own command is among them, only the ones after it. The
+# step that adds a login to the config goes when the config names it
+# already (_SETUP_LISTED).
 _setup_then_after() {
     _S_REST=()
     local l
@@ -591,14 +593,17 @@ _setup_then_after() {
             _S_REST=()
             continue
         fi
+        [[ "${_SETUP_LISTED:-0}" == 1 && "$l" == "wealthdb config banks"* ]] && continue
         _S_REST+=("$l")
     done
 }
 
-# _setup_item_of ARGS... — set _SETUP_ITEM to the value of an --item
-# flag among ARGS: the login a `then` line's <name> stands for.
-_setup_item_of() {
-    _SETUP_ITEM=""
+# setup_item_of ARGS... — set _SETUP_ITEM to the value of an --item flag
+# among ARGS: the login a `then` line's <name> stands for. _SETUP_LISTED
+# is 1 when the config names that login's database,
+# <collector>/<name>/<name>.db, as `wealthdb config` writes it.
+setup_item_of() {
+    _SETUP_ITEM="" _SETUP_LISTED=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --item)   _SETUP_ITEM="${2:-}"; shift ;;
@@ -606,6 +611,12 @@ _setup_item_of() {
         esac
         shift
     done
+    if [[ -n "$_SETUP_ITEM" ]] && (
+        wealthdb_engine_paths
+        grep -qF "/$NAME/$_SETUP_ITEM/$_SETUP_ITEM.db\"" "$CFG" 2>/dev/null
+    ); then
+        _SETUP_LISTED=1
+    fi
     return 0
 }
 
@@ -779,13 +790,20 @@ _setup_print_then() {
 # setup_arm_next VERB ARGS... — after a `login` that ends well, or the
 # `link` of a collector that links one login at a time, print the
 # commands that follow it (setup_print_next), so the first command a
-# setup names always says what comes next. Only for a person: when
+# setup names always says what comes next. A `setup` runs every step up
+# to the collector's load, so the ones after that follow it. Only for a
+# person: when
 # stderr is a terminal, so a scheduled run's output stays as it is.
 # WEALTHDB_SETUP_NEXT=1 prints it without a terminal, 0 never. Not for
 # a help flag or a session probe (--check).
 setup_arm_next() {
-    [[ ( "${1:-}" == login || "${1:-}" == link ) && -f "$HERE/setup.txt" ]] || return 0
-    local a
+    local a after
+    case "${1:-}" in
+        login|link) after="$1" ;;
+        setup)      after=load ;;
+        *)          return 0 ;;
+    esac
+    [[ -f "$HERE/setup.txt" ]] || return 0
     for a; do
         case "$a" in --help|-h|--check) return 0 ;; esac
     done
@@ -794,8 +812,8 @@ setup_arm_next() {
         1) ;;
         *) [[ -t 2 ]] || return 0 ;;
     esac
-    _SETUP_NEXT=1 _SETUP_NEXT_VERB="$1"
-    _setup_item_of "$@"
+    _SETUP_NEXT=1 _SETUP_NEXT_VERB="$after"
+    setup_item_of "$@"
     # Decided now: the block prints from the exit trap, where the run's
     # own environment may be gone.
     _setup_colors
@@ -813,8 +831,8 @@ setup_exec() {
     exec "$@"
 }
 
-# setup_print_next STATUS — the block a `login` that ended with STATUS 0
-# closes with: the commands that follow it, numbered, between two rules.
+# setup_print_next STATUS — the block a verb that ended with STATUS 0
+# closes with (setup_arm_next): the commands that follow it, numbered, between two rules.
 setup_print_next() {
     [[ "$1" == 0 ]] || return 0
     setup_read "$HERE/setup.txt"

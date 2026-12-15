@@ -20,6 +20,7 @@ run.json and `load` reads it, so both use these names.
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 from collectorkit import bronze
@@ -43,6 +44,10 @@ FAILED = "failed"            # asked, and the read did not succeed
 
 # The statuses that leave nothing to do.
 SETTLED = frozenset({FETCHED, NOT_LINKED, ABSENT})
+
+# The statuses that only wait for Plaid: it has not fetched everything
+# from the institution yet. A later run reads the rest (owed_since).
+WAITING = frozenset({PARTIAL, NOT_READY})
 
 # What run.json's `refresh` record says of a refresh `--refresh` asked
 # for. From above: NOT_LINKED, an Item without investments, which is not
@@ -115,6 +120,31 @@ def item_trees(data_dir: Path) -> list[Path]:
     return sorted(d for d in Path(data_dir).iterdir()
                   if d.is_dir() and not d.is_symlink()
                   and items.ITEM_NAME_RE.match(d.name))
+
+
+def owed_since(tree: Path, product: str) -> date | None:
+    """The first day of the ledger `product` that the tree's complete runs
+    asked for and did not get in full, or None when they got it all. A run
+    got less when Plaid held only part of the history, was still
+    assembling it, or failed the read. A later run that read the ledger in
+    full from that day, or from one before it, settles it."""
+    owed = settled = None
+    for run in reversed(list(bronze.iter_run_dirs(tree))):
+        meta = bronze.read_manifest(run / RUN_FILE)
+        if not is_own(run, meta) \
+                or meta.get("status") != bronze.COMPLETE_STATUS:
+            continue
+        entry = (meta.get("products") or {}).get(product) or {}
+        since = entry.get("since") or meta.get("since")
+        if not entry or not since:
+            continue
+        since = date.fromisoformat(since)
+        if entry["status"] == FETCHED:
+            settled = min(settled or since, since)
+        elif entry["status"] not in SETTLED and (
+                settled is None or since < settled):
+            owed = min(owed or since, since)
+    return owed
 
 
 def is_own(run: Path, meta: dict | None) -> bool:
