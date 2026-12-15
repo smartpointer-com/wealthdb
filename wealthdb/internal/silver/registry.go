@@ -42,6 +42,11 @@ type Source struct {
 	// Subsources are the subsource kinds a source of the kind may list;
 	// none for a kind of one path.
 	Subsources []string
+	// Curves are the public yield curves the kind's rate series give:
+	// for each currency, the series id of each tenor. The config takes
+	// them from a source of the kind for a currency its yield.curves
+	// does not name.
+	Curves map[string]map[string]string
 	// Collectors are the collectors whose silver the kind reads, as the
 	// setup offers them (Catalog).
 	Collectors []Collector

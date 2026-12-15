@@ -1056,6 +1056,12 @@ The `yield` block of `wealthdb.cfg` holds what no source states
   and `curves` the euro's and the franc's. The curve gives the
   benchmark (§4) and the forward rates of the income projection.
 
+  A configured `curves` source gives the euro's and the franc's curves
+  by itself, with no entry here. An entry for a currency replaces that
+  currency's whole curve. Of two `curves` sources, the first gives them.
+  The setup adds the source where a bank or the reports are in either
+  currency (DESIGN.md §4.9). The dollar's curve always needs its entry.
+
   Each series' payload states its basis. Spot rates read as zero rates
   at their stated compounding. Par yields bootstrap with their stated
   coupons. A series that states no basis, or a Treasury one (`fred`'s

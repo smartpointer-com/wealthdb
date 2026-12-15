@@ -358,10 +358,12 @@ To try this without a real bank, pick the practice bank at the end of
 the setup's list ([INSTALL.md](INSTALL.md#the-first-run)).
 
 The yield report and the income projection run with no setup of their
-own. A `yield` block in the config adds the benchmark curves and the
-withholding rates ([wealthdb/docs/YIELD.md](wealthdb/docs/YIELD.md)
-§8). The `quality` column says what each figure rests on, and the
-coverage view lists what is missing and what would fill it:
+own. The benchmark curves of the euro and the franc come with the
+`curves` collector, which the setup adds when you need it. A `yield`
+block in the config adds the dollar's curve and the withholding rates
+([wealthdb/docs/YIELD.md](wealthdb/docs/YIELD.md) §8). The `quality`
+column says what each figure rests on, and the coverage view lists what
+is missing and what would fill it:
 
 ```sh
 wealthdb yield global             # what the holdings yield, by currency, and what each yield rests on

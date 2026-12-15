@@ -12,17 +12,21 @@ import (
 	"unicode"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
+	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
 )
 
 // YieldConfig is the `yield` block of wealthdb.cfg: what the yield
-// report needs that no source states. Absent block ⇒ no curves, no
-// withholding rates, no rating funds, the built-in conventions, cycles
-// and settlement cycles, and the default horizon. The load writes all of
+// report needs that no source states. Absent block ⇒ the curves the
+// configured sources give by themselves, no withholding rates, no rating
+// funds, the built-in conventions, cycles and settlement cycles, and the
+// default horizon. The load writes all of
 // it but the horizon into gold's yield tables (gold.SyncYield); the
 // reports read the horizon from the config (YieldHorizon).
 type YieldConfig struct {
 	// Curves maps a currency to its public curve: each tenor (3M, 1Y) to
 	// the rate series that gives it, as <silver_source_id>:<series_id>.
+	// A currency it does not name takes the curve a configured source
+	// gives by itself (silver.Source.Curves).
 	Curves map[string]map[string]string `json:"curves,omitempty"`
 	// Withholding maps a situs country to the tax it withholds at source
 	// on income, in percent, per tax wrapper, and per account where an
@@ -173,14 +177,52 @@ type YieldConvention struct {
 }
 
 // validateYield checks the yield block and compiles it
-// (YieldConfig.compile).
+// (YieldConfig.compile), with the curves the sources give (sourceCurves).
 func (c *Config) validateYield(seenIDs map[string]bool) error {
 	rows, err := c.Yield.compile(seenIDs)
 	if err != nil {
 		return err
 	}
+	rows.Curves = append(rows.Curves, c.sourceCurves()...)
+	slices.SortFunc(rows.Curves, func(a, b canonical.YieldCurvePoint) int {
+		return cmp.Or(strings.Compare(a.Currency, b.Currency), cmp.Compare(a.TenorMonths, b.TenorMonths))
+	})
 	c.yieldRows = &rows
 	return nil
+}
+
+// sourceCurves are the curves the configured sources give by themselves
+// (silver.Source.Curves), for each currency yield.curves does not name:
+// each from the first source, in config order, that gives it.
+func (c *Config) sourceCurves() []canonical.YieldCurvePoint {
+	given := map[string]bool{}
+	if c.Yield != nil {
+		for ccy := range c.Yield.Curves {
+			given[ccy] = true
+		}
+	}
+	var out []canonical.YieldCurvePoint
+	for _, s := range c.SilverSources {
+		src, err := silver.Get(s.Kind)
+		if err != nil {
+			continue
+		}
+		for ccy, curve := range src.Curves {
+			if given[ccy] {
+				continue
+			}
+			given[ccy] = true
+			for tenor, id := range curve {
+				months, err := canonical.TenorMonths(tenor)
+				if err != nil {
+					continue // TestSourceCurves holds every kind's tenors to the vocabulary
+				}
+				out = append(out, canonical.YieldCurvePoint{Currency: ccy, Tenor: tenor, TenorMonths: months,
+					SilverSourceID: s.ID, SeriesID: id})
+			}
+		}
+	}
+	return out
 }
 
 // yieldBuiltins is the yield rows of an absent block: the built-in
@@ -362,9 +404,6 @@ func (y *YieldConfig) compile(seenIDs map[string]bool) (canonical.YieldRows, err
 		}
 	}
 
-	slices.SortFunc(out.Curves, func(a, b canonical.YieldCurvePoint) int {
-		return cmp.Or(strings.Compare(a.Currency, b.Currency), cmp.Compare(a.TenorMonths, b.TenorMonths))
-	})
 	for _, country := range slices.Sorted(maps.Keys(y.Withholding)) {
 		rates := y.Withholding[country]
 		for _, wrapper := range slices.Sorted(maps.Keys(rates.Wrappers)) {

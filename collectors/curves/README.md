@@ -12,12 +12,11 @@ A collector for the public government yield curves of two currencies:
 - **CHF**: the spot rates of Swiss Confederation bonds from the
   [SNB data portal](https://data.snb.ch/en/topics/ziredev).
 
-The `curves` map of `wealthdb.cfg`'s `yield` block
-([config fields](../../wealthdb/docs/DESIGN.md#51-fields)) picks one
-series per tenor for a currency's curve. The yield report takes its
-benchmark from that curve. The income projection derives its forward
-rates from it. The `fred` collector serves the US dollar's curve the
-same way.
+Each currency's curve takes one series per tenor. The yield report takes
+its benchmark from that curve. The income projection derives its forward
+rates from it. Both curves work as soon as the source is in the config.
+The `fred` collector serves the US dollar's curve, which the config
+spells out.
 
 There is no login and no key. Both portals are public. A run reads two
 APIs:
@@ -153,21 +152,27 @@ reclaims it.
 
 ### In wealthdb.cfg
 
-`wealthdb config banks` adds the `silver_sources` entry; by hand it is
-the one below. The `yield` block is written by hand.
+`wealthdb config` adds the source by itself when one of the banks, or
+the reports, are in euros or francs. By hand, the entry is this one:
 
 ```jsonc
 "silver_sources": [
   { "id": "curves", "kind": "curves", "path": "${WEALTHDB_DATA_ROOT}/curves/curves.db" }
-],
+]
+```
+
+The source gives both curves with no more setup: the euro's from 3
+months to 30 years, the franc's from 1 to 30 years. To pick other
+series, name them in the `curves` map of the `yield` block
+([config fields](../../wealthdb/docs/DESIGN.md#51-fields)). An entry
+replaces its currency's whole curve:
+
+```jsonc
 "yield": {
   "curves": {
     "EUR": { "3M": "curves:YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_3M",
              "2Y": "curves:YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y",
-             "10Y": "curves:YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y" },
-    "CHF": { "1Y": "curves:SNB1A.SNB.NSS.KZS.EID.J01M0",
-             "2Y": "curves:SNB1A.SNB.NSS.KZS.EID.J02M0",
-             "10Y": "curves:SNB1A.SNB.NSS.KZS.EID.J10M0" }
+             "10Y": "curves:YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y" }
   }
 }
 ```

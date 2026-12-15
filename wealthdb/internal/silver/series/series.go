@@ -71,14 +71,45 @@ var kinds = map[string]silver.Collector{
 	},
 }
 
+// curves are the yield curves the curves kind gives (silver.Source), by
+// the series ids of collectors/curves.
+var curves = map[string]map[string]string{
+	"EUR": {
+		"3M":  "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_3M",
+		"6M":  "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_6M",
+		"1Y":  "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_1Y",
+		"2Y":  "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y",
+		"3Y":  "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_3Y",
+		"5Y":  "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_5Y",
+		"7Y":  "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_7Y",
+		"10Y": "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y",
+		"20Y": "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_20Y",
+		"30Y": "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_30Y",
+	},
+	"CHF": {
+		"1Y":  "SNB1A.SNB.NSS.KZS.EID.J01M0",
+		"2Y":  "SNB1A.SNB.NSS.KZS.EID.J02M0",
+		"3Y":  "SNB1A.SNB.NSS.KZS.EID.J03M0",
+		"5Y":  "SNB1A.SNB.NSS.KZS.EID.J05M0",
+		"7Y":  "SNB1A.SNB.NSS.KZS.EID.J07M0",
+		"10Y": "SNB1A.SNB.NSS.KZS.EID.J10M0",
+		"20Y": "SNB1A.SNB.NSS.KZS.EID.J20M0",
+		"30Y": "SNB1A.SNB.NSS.KZS.EID.J30M0",
+	},
+}
+
 // init registers each kind (silver.Source).
 func init() {
 	for kind, c := range kinds {
-		silver.Register(silver.Source{
+		src := silver.Source{
 			Kind:       kind,
 			Open:       (&Adapter{kind: kind}).Open,
 			Collectors: []silver.Collector{c},
-		})
+		}
+		if kind == "curves" {
+			src.Curves = curves
+		}
+		silver.Register(src)
 	}
 }
 

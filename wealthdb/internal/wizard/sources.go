@@ -722,6 +722,50 @@ func FXSource() (silver.Collector, bool) {
 	return silver.CollectorNamed("ecb")
 }
 
+// CurvesSource is the collector the setup adds for the yield report's
+// benchmark curves, as the catalog states it, with the currencies it has
+// a curve for; false when no adapter registers it. It needs no key, so
+// the setup adds it with no question (addCurves).
+func CurvesSource() (silver.Collector, map[string]map[string]string, bool) {
+	c, ok := silver.CollectorNamed("curves")
+	if !ok {
+		return c, nil, false
+	}
+	src, err := silver.Get(c.Kind)
+	return c, src.Curves, err == nil
+}
+
+// curvesNeed says why the source of yield curves is of use, while es
+// does not list it: a bank's accounts are usually in a currency it has a
+// curve for, by the bank's group, or the reports are in one and a source
+// holds accounts (silver.Group.Accounts). Empty when neither holds.
+func (w *setup) curvesNeed(es []entry) string {
+	source, curves, ok := CurvesSource()
+	if !ok {
+		return ""
+	}
+	accounts, why := false, ""
+	for _, e := range es {
+		for _, f := range e.feeds {
+			c, ok := silver.CollectorNamed(f.Collector)
+			switch {
+			case !ok:
+			case c.Name == source.Name:
+				return ""
+			case c.Group.Accounts():
+				accounts = true
+				if cur := c.Group.Currency(); why == "" && curves[cur] != nil {
+					why = fmt.Sprintf("%s reports in %s.", c.Display, cur)
+				}
+			}
+		}
+	}
+	if cur := w.currency(); why == "" && accounts && curves[cur] != nil {
+		why = fmt.Sprintf("The reports are in %s.", cur)
+	}
+	return why
+}
+
 // statesFX says a source of es states exchange rates.
 func statesFX(es []entry) bool {
 	for _, e := range es {

@@ -209,6 +209,15 @@ func (h *harness) cfgOf() *config.Config {
 	return cfg
 }
 
+// sourceIDs are the ids of cfg's sources, in order.
+func sourceIDs(cfg *config.Config) []string {
+	var ids []string
+	for _, s := range cfg.SilverSources {
+		ids = append(ids, s.ID)
+	}
+	return ids
+}
+
 // num is the number the Banks and brokers list gives collector name:
 // its place in the catalog, the same for the whole run.
 func num(t *testing.T, name string) string {
@@ -342,7 +351,7 @@ func TestWizardFromNothing(t *testing.T) {
 	if cfg.GoldDB != filepath.Join(h.root, "wealthdb.db") {
 		t.Errorf("gold_db = %s", cfg.GoldDB)
 	}
-	if len(cfg.SilverSources) != 1 || cfg.SilverSources[0].ID != "viac" ||
+	if !slices.Equal(sourceIDs(cfg), []string{"viac", "curves"}) ||
 		cfg.SilverSources[0].Path != filepath.Join(h.root, "viac", "viac.db") {
 		t.Errorf("sources = %+v", cfg.SilverSources)
 	}
@@ -376,7 +385,11 @@ func TestWizardFromNothing(t *testing.T) {
 		"      Starts collecting the data of VIAC.\n" +
 		"      It says what it needs first, if anything, and the commands\n" +
 		"      that follow it.\n" +
-		"\n  2.  wealthdb load -a\n\n" +
+		"\n  2.  wealthdb collect curves login\n\n" +
+		"      Starts collecting the data of Government yield curves.\n" +
+		"      It says what it needs first, if anything, and the commands\n" +
+		"      that follow it.\n" +
+		"\n  3.  wealthdb load -a\n\n" +
 		"      Brings the database of every source into the one database that\n" +
 		"      the reports read. Run it when the steps above are done.\n" + rule + "\n"
 	if !strings.HasSuffix(out, block) {
@@ -389,7 +402,7 @@ func TestWizardFromNothing(t *testing.T) {
 	}
 	after := out[strings.Index(out, "Added VIAC."):]
 	if !strings.Contains(after[:strings.Index(after, "Step 3 of 4")],
-		"Type a number to add another source, ? to see the list again,\na for the one listed, or press Enter when done: ") {
+		"Type a number to add another source, ? to see the list again,\na letter (a to b) for one listed, or press Enter when done: ") {
 		t.Errorf("the prompt after a pick:\n%s", after)
 	}
 	if fi, err := os.Stat(h.cfg); err != nil || fi.Mode().Perm() != 0o600 {
@@ -432,7 +445,7 @@ func TestWizardStopsAndGoesOn(t *testing.T) {
 				if cfg.DefaultCurrency != "EUR" {
 					t.Errorf("currency = %s", cfg.DefaultCurrency)
 				}
-				if stop >= 2 && (len(cfg.SilverSources) != 1 || cfg.SilverSources[0].Kind != "swissquote") {
+				if stop >= 2 && !slices.Equal(sourceIDs(cfg), []string{"swissquote", "curves"}) {
 					t.Errorf("sources = %+v", cfg.SilverSources)
 				}
 				if stop >= 4 && (cfg.Web == nil || !cfg.Web.Enabled) {
@@ -510,7 +523,7 @@ func TestBanksPairsUBS(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := h.cfgOf()
-	if len(cfg.SilverSources) != 1 {
+	if !slices.Equal(sourceIDs(cfg), []string{"ubs", "curves"}) {
 		t.Fatalf("sources = %+v", cfg.SilverSources)
 	}
 	s := cfg.SilverSources[0]
@@ -540,7 +553,7 @@ func TestBanksIDsAndItems(t *testing.T) {
 		num(t, "plaid"), "my bank", "broker", // a name with a space is refused
 		num(t, "plaid"), "broker", // the same login twice
 		num(t, "svb"),                  // the brokerage file, and the mortgage file that is there
-		num(t, "viac"), num(t, "viac"), // twice: the second is not offered
+		num(t, "viac"), num(t, "viac"), // twice: the second is not offered; the yield curves follow the first
 		num(t, "svb"),
 		"99", "?", "",
 	)
@@ -553,7 +566,8 @@ func TestBanksIDsAndItems(t *testing.T) {
 		got = append(got, s.ID+"="+strings.TrimPrefix(s.Path, h.root))
 	}
 	want := []string{"plaid=/x/chase.db", "plaid-2=/plaid/plaid/plaid.db", "ecb=/ecb/ecb.db",
-		"broker=/plaid/broker/broker.db", "svb=/svb/svb.db", "svb-mortgage=/svb/svb-mortgage.db", "viac=/viac/viac.db"}
+		"broker=/plaid/broker/broker.db", "svb=/svb/svb.db", "svb-mortgage=/svb/svb-mortgage.db", "viac=/viac/viac.db",
+		"curves=/curves/curves.db"}
 	if !slices.Equal(got, want) {
 		t.Errorf("sources = %v\nwant      %v", got, want)
 	}
@@ -861,11 +875,7 @@ func TestFXAddedAfterAdd(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
 	}
-	var ids []string
-	for _, s := range h.cfgOf().SilverSources {
-		ids = append(ids, s.ID)
-	}
-	if !slices.Equal(ids, []string{"viac", "first", "ecb", "chase"}) {
+	if ids := sourceIDs(h.cfgOf()); !slices.Equal(ids, []string{"viac", "first", "ecb", "chase"}) {
 		t.Errorf("sources = %v, want ecb added once, after the first bank", ids)
 	}
 	if strings.Contains(got, "wealthdb config banks Adds") {
@@ -878,7 +888,7 @@ func TestFXAddedAfterAdd(t *testing.T) {
 	if out, err = h.run("chf", num(t, "chase"), "", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(flat(out), fxNeedGroup+fxAdds) || len(h.cfgOf().SilverSources) != 2 {
+	if !strings.Contains(flat(out), fxNeedGroup+fxAdds) || !slices.Contains(sourceIDs(h.cfgOf()), "ecb") {
 		t.Errorf("the walk does not add the exchange-rate source:\n%s", out)
 	}
 	h = newHarness(t)
@@ -894,6 +904,73 @@ func TestFXAddedAfterAdd(t *testing.T) {
 	}
 	if got := flat(out); loads != 1 || strings.Count(got, fxNeedData+fxAdds) != 1 {
 		t.Errorf("a load that brings another currency is not followed by the addition (%d loads):\n%s", loads, out)
+	}
+}
+
+// The yield curves follow the first step that makes them of use, with the
+// reason and no question: a bank whose accounts are usually in a
+// currency they cover, or any bank where the reports are in one. Once
+// removed, they stay removed while they are of use.
+func TestCurvesAddedAfterAdd(t *testing.T) {
+	const name = "Government yield curves"
+	const adds = " The setup adds " + name + " as the yield report's benchmark, with no key to set up."
+	for _, tc := range []struct {
+		name, currency string
+		kinds          []string // configured before the run
+		pick           []string
+		why            string // "" where nothing is added
+	}{
+		{name: "a bank in CHF", currency: "USD", pick: []string{"viac"}, why: "VIAC reports in CHF."},
+		{name: "a bank in EUR", currency: "USD", pick: []string{"raiffeisen_at"}, why: "Raiffeisen (Mein ELBA) reports in EUR."},
+		{name: "added once for two banks", currency: "USD", pick: []string{"viac", "swissquote"}, why: "VIAC reports in CHF."},
+		{name: "reports in EUR, a bank in USD", currency: "EUR", pick: []string{"chase"}, why: "The reports are in EUR."},
+		{name: "reports in CHF, a source of no one country", currency: "CHF", pick: []string{"manual"}, why: "The reports are in CHF."},
+		{name: "nothing in either currency", currency: "USD", pick: []string{"chase", "manual"}},
+		{name: "market data holds no account", currency: "CHF", pick: []string{"fred"}},
+		{name: "the practice bank is no reason", currency: "CHF", pick: []string{"practice"}},
+		{name: "picked by hand before", currency: "CHF", pick: []string{"curves", "viac"}},
+		{name: "removed before", currency: "CHF", kinds: []string{"viac"}, pick: []string{"swissquote"}},
+	} {
+		h := newHarness(t)
+		h.write(strings.Replace(fxConfig(h, tc.kinds...), `"CHF"`, `"`+tc.currency+`"`, 1), 0o600)
+		h.section = "banks"
+		var lines []string
+		for _, p := range tc.pick {
+			lines = append(lines, num(t, p))
+		}
+		out, err := h.run(append(lines, "")...)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		got := flat(out)
+		if n := strings.Count(got, adds); (tc.why == "") != (n == 0) || n > 1 {
+			t.Errorf("%s: the addition is said %d times:\n%s", tc.name, n, out)
+		}
+		if tc.why != "" && !strings.Contains(got, tc.why+adds+" Added "+name+".") {
+			t.Errorf("%s: the reason %q does not lead to the addition:\n%s", tc.name, tc.why, out)
+		}
+		n := 0
+		for _, id := range sourceIDs(h.cfgOf()) {
+			if id == "curves" {
+				n++
+			}
+		}
+		if want := tc.why != "" || slices.Contains(tc.pick, "curves"); (n == 1) != want || n > 1 {
+			t.Errorf("%s: the config names the curves %d times:\n%s", tc.name, n, h.read())
+		}
+	}
+
+	// Collected data added on the way in brings them too.
+	h := newHarness(t)
+	h.write(strings.Replace(fxConfig(h), `"CHF"`, `"USD"`, 1), 0o600)
+	h.collect("viac", "viac.db")
+	h.section = "banks"
+	out, err := h.run("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sourceIDs(h.cfgOf()), []string{"viac", "ecb", "curves"}) {
+		t.Errorf("sources = %v:\n%s", sourceIDs(h.cfgOf()), out)
 	}
 }
 
@@ -1599,14 +1676,14 @@ func TestWizardBacksUpOnce(t *testing.T) {
 	prior := `{"default_currency": "USD"}`
 	h.write(prior, 0o600)
 	// VIAC reports in another currency than EUR: the exchange-rate
-	// source follows it.
+	// source follows it, and the yield curves.
 	if _, err := h.run("eur", num(t, "viac"), num(t, "swissquote"), "", "on", "off", "q"); err != nil {
 		t.Fatal(err)
 	}
 	if bak, err := os.ReadFile(h.cfg + ".bak"); err != nil || string(bak) != prior {
 		t.Errorf("backup = %q (%v), want %q", bak, err, prior)
 	}
-	if cfg := h.cfgOf(); len(cfg.SilverSources) != 3 || !cfg.Web.Enabled {
+	if cfg := h.cfgOf(); len(cfg.SilverSources) != 4 || !cfg.Web.Enabled {
 		t.Errorf("config = %+v", cfg)
 	}
 }
@@ -1742,7 +1819,8 @@ func TestEveryPromptTakesAnyInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(out, "Pick at least one source, or type q to stop.") != 2 || len(h.cfgOf().SilverSources) != 1 {
+	if strings.Count(out, "Pick at least one source, or type q to stop.") != 2 ||
+		!slices.Equal(sourceIDs(h.cfgOf()), []string{"viac", "curves"}) {
 		t.Errorf("output:\n%s", out)
 	}
 }
@@ -1861,8 +1939,9 @@ func TestCommandsNameTheConfig(t *testing.T) {
 			prog+" config lists it again at the end.",
 		"To start the dashboards, run this command when "+prog+" config is done: "+prog+" web start ",
 		"To start the MCP server, run this command when "+prog+" config is done: "+prog+" mcp start ",
-		" 1. "+prog+" init Creates", " 2. "+prog+" collect viac login Starts", " 3. "+prog+" load -a Brings",
-		" 4. "+prog+" web start Starts", " 5. "+prog+" mcp start Starts")
+		" 1. "+prog+" init Creates", " 2. "+prog+" collect viac login Starts",
+		" 3. "+prog+" collect curves login Starts", " 4. "+prog+" load -a Brings",
+		" 5. "+prog+" web start Starts", " 6. "+prog+" mcp start Starts")
 
 	// A stop part-way names the setup command, and so does a section.
 	h = newHarness(t)
@@ -2036,7 +2115,7 @@ func TestSetupOfItsOwn(t *testing.T) {
 	if cfg.GoldDB != filepath.Join(h.root, "wealthdb.db") {
 		t.Errorf("gold_db = %s, want it in the config's folder %s", cfg.GoldDB, h.root)
 	}
-	if len(cfg.SilverSources) != 1 || cfg.SilverSources[0].Path != filepath.Join(h.root, "viac", "viac.db") {
+	if !slices.Equal(sourceIDs(cfg), []string{"viac", "curves"}) || cfg.SilverSources[0].Path != filepath.Join(h.root, "viac", "viac.db") {
 		t.Errorf("sources = %+v, want them in the config's folder %s", cfg.SilverSources, h.root)
 	}
 	for _, w := range []string{
@@ -2045,7 +2124,8 @@ func TestSetupOfItsOwn(t *testing.T) {
 		// block.
 		"\n\n      " + collect + " viac login\n\n",
 		"\n  1.  " + collect + " viac login\n\n",
-		"\n  2.  " + prog + " load -a\n\n",
+		"\n  2.  " + collect + " curves login\n\n",
+		"\n  3.  " + prog + " load -a\n\n",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)

@@ -188,10 +188,12 @@ Each answer is saved the moment you give it, and at every step it
 names the command to run next. You can stop it with Ctrl+C whenever
 you like; the next run continues from your saved answers. If one of
 your banks works in another currency than your reports, the setup
-adds the ECB's exchange rates for you, which need no key. Once every
-step has an answer, `wealthdb config` becomes a menu that changes one
-part of the setup at a time, the AI model included. If you edit the
-config file by hand, `wealthdb config validate` checks it for you.
+adds the ECB's exchange rates for you, which need no key. If a bank or
+your reports are in euros or Swiss francs, it adds the government yield
+curves in the same way. Once every step has an answer, `wealthdb config`
+becomes a menu that changes one part of the setup at a time, the AI
+model included. If you edit the config file by hand, `wealthdb config
+validate` checks it for you.
 
 You can try all of this before you connect a real bank. The setup's
 list ends with a group named Testing, which holds the

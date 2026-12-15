@@ -211,8 +211,9 @@ func TestConfigThenInitThenStatus(t *testing.T) {
 			for _, want := range []string{"Data folder:  " + root + "\n",
 				"created the database at " + filepath.Join(root, "wealthdb.db"),
 				"What to do now", "\n  1.  " + collect + " viac login\n\n",
-				// The exchange-rate source the setup added has its step.
-				"\n  2.  " + collect + " ecb login\n\n", "\n  3.  " + prog + " load -a\n\n"} {
+				// The sources the setup added have their steps.
+				"\n  2.  " + collect + " ecb login\n\n", "\n  3.  " + collect + " curves login\n\n",
+				"\n  4.  " + prog + " load -a\n\n"} {
 				if !strings.Contains(so.String(), want) {
 					t.Errorf("output lacks %q:\n%s", want, so.String())
 				}

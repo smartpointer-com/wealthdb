@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
+	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
 )
 
 func yieldConfig(t *testing.T, block string) (*Config, error) {
@@ -138,6 +139,77 @@ func TestYieldRowsDefaults(t *testing.T) {
 			!slices.Equal(rows.Cycles, canonical.BuiltinCycles()) {
 			t.Errorf("rows = %+v", rows)
 		}
+	}
+}
+
+// A configured source of yield curves gives its curves by itself
+// (silver.Source.Curves), for each currency the block does not name: the
+// block's entry replaces a currency's whole curve, and of two such
+// sources the first gives them.
+func TestSourceCurves(t *testing.T) {
+	t.Parallel()
+	for _, s := range silver.Kinds() {
+		src, err := silver.Get(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for ccy, curve := range src.Curves {
+			if !IsLikelyISO4217(ccy) || len(curve) == 0 {
+				t.Errorf("%s: curve %q has %d tenors", s, ccy, len(curve))
+			}
+			for tenor, id := range curve {
+				if _, err := canonical.TenorMonths(tenor); err != nil || id == "" {
+					t.Errorf("%s: %s %q = %q: %v", s, ccy, tenor, id, err)
+				}
+			}
+		}
+	}
+	load := func(block string) []canonical.YieldCurvePoint {
+		t.Helper()
+		c, err := Load(writeConfig(t, `{
+        "gold_db": "/tmp/x", "default_currency": "CHF",
+        "silver_sources": [{"id": "rates", "kind": "fred", "path": "/tmp/r.db"},
+                           {"id": "gov", "kind": "curves", "path": "/tmp/c.db"},
+                           {"id": "gov-2", "kind": "curves", "path": "/tmp/c2.db"}]`+block+`}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.YieldRows().Curves
+	}
+	byCurrency := func(points []canonical.YieldCurvePoint) map[string]int {
+		n := map[string]int{}
+		for _, p := range points {
+			n[p.Currency]++
+		}
+		return n
+	}
+	src, err := silver.Get("curves")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eur, chf := len(src.Curves["EUR"]), len(src.Curves["CHF"])
+	for _, block := range []string{"", `, "yield": {}`} {
+		points := load(block)
+		if got := byCurrency(points); eur == 0 || chf == 0 || got["EUR"] != eur || got["CHF"] != chf || len(got) != 2 {
+			t.Errorf("%q: points by currency = %v, want %d of EUR and %d of CHF", block, got, eur, chf)
+		}
+		if want := (canonical.YieldCurvePoint{Currency: "CHF", Tenor: "1Y", TenorMonths: 12, SilverSourceID: "gov",
+			SeriesID: "SNB1A.SNB.NSS.KZS.EID.J01M0"}); points[0] != want {
+			t.Errorf("%q: first point = %+v, want %+v", block, points[0], want)
+		}
+		for _, p := range points {
+			if p.SilverSourceID != "gov" {
+				t.Errorf("%q: %+v is not of the first source", block, p)
+			}
+		}
+	}
+	points := load(`, "yield": {"curves": {"USD": {"3M": "rates:DGS3MO"}, "EUR": {"10Y": "gov-2:MINE"}}}`)
+	if got := byCurrency(points); got["USD"] != 1 || got["EUR"] != 1 || got["CHF"] != chf {
+		t.Errorf("points by currency = %v, want the block's USD and EUR alone and the source's CHF", got)
+	}
+	if !slices.Contains(points, canonical.YieldCurvePoint{Currency: "EUR", Tenor: "10Y", TenorMonths: 120,
+		SilverSourceID: "gov-2", SeriesID: "MINE"}) {
+		t.Errorf("the block's EUR curve is not its own: %+v", points)
 	}
 }
 

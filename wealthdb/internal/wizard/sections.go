@@ -144,13 +144,14 @@ func (w *setup) sourcesSummary() string {
 // which takes an entry per login). Enter leaves; in the wizard, not
 // before a source is listed. The line that says an exchange-rate source
 // is needed (fxHint) stands under the configured sources; a step that
-// makes it apply is followed by the source's addition (addFX). On the
+// makes it apply is followed by the source's addition (addFX). So is a
+// step that makes the yield curves of use (addCurves). On the
 // way in, the section offers to add collected data no entry names
 // (offerFound), and to remove the practice bank once a real bank has
 // loaded (offerDropPractice).
 func (w *setup) editSources() error {
 	cat := silver.Catalog()
-	hinted := w.fxNeeded()
+	hinted, curved := w.fxNeeded(), w.curvesNeeded()
 	added, err := w.offerFound()
 	if err != nil {
 		return err
@@ -160,6 +161,11 @@ func (w *setup) editSources() error {
 	}
 	if added && !hinted {
 		if err := w.addFX(); err != nil {
+			return err
+		}
+	}
+	if added && !curved {
+		if err := w.addCurves(); err != nil {
 			return err
 		}
 	}
@@ -187,7 +193,7 @@ func (w *setup) editSources() error {
 				fmt.Fprintf(w.out, "  %s  %-34s %s\n", w.out.Key(fmt.Sprintf("%3s", letter(i))), e.display, stateOf(e, loaded))
 			}
 		}
-		hint := w.fxHint(es)
+		hint, curved := w.fxHint(es), w.curvesNeed(es) != ""
 		if hint != "" && len(es) > 0 {
 			w.out.help("%s", hint)
 		}
@@ -273,6 +279,11 @@ func (w *setup) editSources() error {
 				return err
 			}
 		}
+		if !curved {
+			if err := w.addCurves(); err != nil {
+				return err
+			}
+		}
 	}
 }
 
@@ -280,6 +291,32 @@ func (w *setup) editSources() error {
 func (w *setup) fxNeeded() bool {
 	es, err := w.entries()
 	return err == nil && w.fxHint(es) != ""
+}
+
+// curvesNeeded says the yield curves are of use to the config as it
+// stands (curvesNeed).
+func (w *setup) curvesNeeded() bool {
+	es, err := w.entries()
+	return err == nil && w.curvesNeed(es) != ""
+}
+
+// addCurves follows a step that made the yield curves of use
+// (curvesNeed): it says why and adds their source at once, as addFX does
+// with the exchange rates. A source removed later stays removed, until
+// the yield curves are of no use and a step makes them so again.
+func (w *setup) addCurves() error {
+	source, _, _ := CurvesSource()
+	es, err := w.entries()
+	if err != nil {
+		return nil
+	}
+	need := w.curvesNeed(es)
+	if need == "" {
+		return nil
+	}
+	w.out.gap()
+	w.out.help("%s The setup adds %s as the yield report's benchmark, with no key to set up.", need, source.Display)
+	return w.pick(source)
 }
 
 // addFX follows a step that made the line of fxHint apply: it says why
