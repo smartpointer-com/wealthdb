@@ -50,8 +50,12 @@ func TestCatalog(t *testing.T) {
 	if got := slices.Sorted(slices.Values(names)); !slices.Equal(got, want) {
 		t.Errorf("catalog = %v\nwant       %v", got, want)
 	}
-	// Grouped: the banks first, then the market data, and the practice
-	// bank last, in a group of its own.
+	// Grouped: Plaid heads the list, at the top of the collectors that
+	// serve any country. The banks by country follow, then the market
+	// data, and the practice bank last, in a group of its own.
+	if cat[0].Name != "plaid" || cat[0].Group != silver.GroupWorldwide {
+		t.Errorf("the catalog starts with %s under %q, not plaid under Worldwide", cat[0].Name, cat[0].Group)
+	}
 	for i := 1; i < len(cat); i++ {
 		if cat[i].Group < cat[i-1].Group {
 			t.Errorf("%s is listed after %s, out of its group", cat[i].Name, cat[i-1].Name)

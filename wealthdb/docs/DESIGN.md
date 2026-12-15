@@ -743,11 +743,11 @@ takes one Enter. Then it lists:
   because another block names the source, removes nothing;
 - the collected silvers under the data folder that no entry names, by
   letter, offered for registration;
-- the catalog of collectors, by number, grouped by country, then the
-  collectors of any country, then market and reference data, then
-  Testing. A collector keeps its number for the whole run. One the
-  config names already is left out, except plaid, which takes an entry
-  per Item.
+- the catalog of collectors, by number: the collectors of any country
+  with plaid at their head, then each country's, then market and
+  reference data, then Testing. A collector keeps its number for the
+  whole run. One the config names already is left out, except plaid,
+  which takes an entry per Item.
 
 Testing holds the practice bank, a stand-in bank with invented data
 ([collectors/practice](../../collectors/practice/)). Its amounts are in

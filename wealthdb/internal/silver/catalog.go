@@ -7,17 +7,17 @@ import (
 	"strings"
 )
 
-// Group is where the setup lists a collector: a country, the
-// collectors that serve any country, market and reference data, which
-// comes after the banks, or the practice bank, which comes last.
+// Group is where the setup lists a collector: the collectors that serve
+// any country, which come first, a country, market and reference data,
+// which comes after the banks, or the practice bank, which comes last.
 type Group int
 
 // The groups, in the order the setup lists them.
 const (
-	GroupAustria Group = iota
+	GroupWorldwide Group = iota
+	GroupAustria
 	GroupSwitzerland
 	GroupUnitedStates
-	GroupWorldwide
 	GroupMarketData
 	GroupTesting
 )
@@ -25,14 +25,14 @@ const (
 // String is the group's heading.
 func (g Group) String() string {
 	switch g {
+	case GroupWorldwide:
+		return "Worldwide"
 	case GroupAustria:
 		return "Austria"
 	case GroupSwitzerland:
 		return "Switzerland"
 	case GroupUnitedStates:
 		return "United States"
-	case GroupWorldwide:
-		return "Worldwide"
 	case GroupMarketData:
 		return "Market and reference data"
 	case GroupTesting:
@@ -74,6 +74,8 @@ type Collector struct {
 	Display string
 	// Group is where the setup lists it.
 	Group Group
+	// First: it heads its group, ahead of the order by display name.
+	First bool
 	// Covers says in a few words what it reads, where Display alone
 	// does not.
 	Covers string
@@ -120,7 +122,7 @@ type Collector struct {
 func (c Collector) StartArgs() string { return cmp.Or(c.Start, "login") }
 
 // Catalog is every registered kind's collectors, by group and then by
-// display name.
+// display name, after the one that heads the group (Collector.First).
 func Catalog() []Collector {
 	registryMu.RLock()
 	defer registryMu.RUnlock()
@@ -129,6 +131,12 @@ func Catalog() []Collector {
 		out = append(out, s.Collectors...)
 	}
 	slices.SortFunc(out, func(a, b Collector) int {
+		if a.Group == b.Group && a.First != b.First {
+			if a.First {
+				return -1
+			}
+			return 1
+		}
 		return cmp.Or(cmp.Compare(a.Group, b.Group), strings.Compare(strings.ToLower(a.Display), strings.ToLower(b.Display)))
 	})
 	return out
