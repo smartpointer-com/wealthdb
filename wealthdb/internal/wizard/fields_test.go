@@ -122,10 +122,7 @@ func TestLedgerFiles(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
 	}
-	// The hint says where the file must be and shows an example. A
-	// sentence wraps where the window ends, so it is read with every
-	// run of white space as one space.
-	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	// The hint says where the file must be and shows an example.
 	for _, w := range []string{
 		"The file must be in the data folder, " + tilde(h.root) + ". Type its path, such as " +
 			tilde(filepath.Join(h.root, "ledgers", "spending-pins.csv")) + ". Path (Enter to go back):",

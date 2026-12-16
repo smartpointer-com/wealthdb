@@ -275,12 +275,10 @@ func printFirstSteps(path string, w io.Writer) bool {
 
 %s The first steps:
   1. %-24s choose the currency and the banks and brokers to read
-  2. %-24s create the database
-  3. %-24s load what the collectors downloaded
-Step 1 names the command that collects each bank's data.
-Run those commands between steps 2 and 3.
+  2. %-24s collect the data of each source and load it
+If you stop a step, run it again: it goes on from there.
 
 Run 'wealthdb help' for everything else.
-`, head, setupCommand(path), commandFor(path, "init"), commandFor(path, "load -a"))
+`, head, setupCommand(path), commandFor(path, "refresh"))
 	return true
 }

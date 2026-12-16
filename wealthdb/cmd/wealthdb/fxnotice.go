@@ -60,7 +60,7 @@ func fxNotice(cfg *config.Config, configPath string, missing []string, target st
 	if len(missing) == 0 {
 		return ""
 	}
-	from := joinAnd(missing)
+	from := andList(missing)
 	report := "in " + missing[0]
 	if len(missing) > 1 {
 		report = "in one of them, such as " + missing[0]
@@ -111,7 +111,7 @@ func unconvertibleNote(missing []string, target string) string {
 	if len(missing) == 0 {
 		return ""
 	}
-	from := joinAnd(missing)
+	from := andList(missing)
 	shows := "currency=" + missing[0] + " shows them"
 	if len(missing) > 1 {
 		shows = "a call in one of them, such as currency=" + missing[0] + ", shows its amounts"

@@ -28,7 +28,7 @@ var resultFormats = []string{formatTable, formatCSV, formatJSON}
 // resolved: the view, the window or as-of date as ISO dates (never the
 // strings the model sent), the currency, the options in force, the row
 // count, the sort, and every choice the server made for the model —
-// the view a filter picked, the column a misspelt name resolved to.
+// the view a filter picked, the column a misspelled name resolved to.
 // A small model checks its answer against this line.
 type resultHeader struct {
 	parts []string

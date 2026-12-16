@@ -343,11 +343,7 @@ func TestRemoveKeepsAnEditByHand(t *testing.T) {
 	if err := w.remove(es[1], nil); err != nil {
 		t.Fatal(err)
 	}
-	var ids []string
-	for _, s := range h.cfgOf().SilverSources {
-		ids = append(ids, s.ID)
-	}
-	if !slices.Equal(ids, []string{"rel", "viac"}) || h.cfgOf().Lots.Method != "hifo" {
+	if ids := sourceIDs(h.cfgOf()); !slices.Equal(ids, []string{"rel", "viac"}) || h.cfgOf().Lots.Method != "hifo" {
 		t.Errorf("sources %v after the removal of sq; the file:\n%s", ids, h.read())
 	}
 	// An entry the edit by hand took out is not removed twice, and no
@@ -490,8 +486,8 @@ func TestMenuValidates(t *testing.T) {
 func TestThenRunOnce(t *testing.T) {
 	w := &setup{}
 	for range 2 {
-		w.thenRun(Step{"wealthdb categorize", "a"})
-		w.thenRun(Step{"wealthdb web start", "b"})
+		w.thenRun(step{"wealthdb categorize", "a"})
+		w.thenRun(step{"wealthdb web start", "b"})
 	}
 	if len(w.then) != 2 {
 		t.Errorf("then = %+v", w.then)

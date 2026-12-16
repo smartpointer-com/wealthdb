@@ -208,7 +208,7 @@ func refreshEnv(cfg *config.Config, stdout io.Writer) {
 			" WEALTHDB_FOLDER=%s WEALTHDB_ACCOUNTS=%d WEALTHDB_FX=%d\n",
 			shellSingleQuote(f.Collector), shellSingleQuote(f.Item), shellSingleQuote(f.Name()),
 			shellSingleQuote(c.FirstAsks()), shellSingleQuote(c.Setup), shellSingleQuote(filepath.Dir(f.Path)),
-			flag[c.Group != silver.GroupMarketData], flag[c.FX])
+			flag[c.Group.HoldsAccounts()], flag[c.FX])
 	}
 }
 

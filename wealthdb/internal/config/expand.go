@@ -16,7 +16,7 @@ const dataRootVar = "WEALTHDB_DATA_ROOT"
 // ($XDG_CONFIG_HOME, falling back to ~/.config), absolute and clean.
 func DefaultPath() string {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return cleanAbs(filepath.Join(xdg, "wealthdb.cfg"))
+		return CleanAbs(filepath.Join(xdg, "wealthdb.cfg"))
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -33,7 +33,7 @@ func DefaultPath() string {
 // config's folder: that folder is its data folder (DataRoot), and a
 // command a message names for it names the config.
 func IsDefault(path string) bool {
-	return cleanAbs(path) == DefaultPath()
+	return CleanAbs(path) == DefaultPath()
 }
 
 // DataRoot is the data folder of the setup whose config is at path,
@@ -46,21 +46,21 @@ func IsDefault(path string) bool {
 // says.
 func DataRoot(path string) (root string, fromEnv bool) {
 	if !IsDefault(path) {
-		return filepath.Dir(cleanAbs(path)), false
+		return filepath.Dir(CleanAbs(path)), false
 	}
 	if v := os.Getenv(dataRootVar); v != "" {
-		return cleanAbs(v), true
+		return CleanAbs(v), true
 	}
 	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
-		return cleanAbs(filepath.Join(xdg, "wealthdb")), false
+		return CleanAbs(filepath.Join(xdg, "wealthdb")), false
 	}
 	home, _ := os.UserHomeDir()
-	return cleanAbs(filepath.Join(home, ".local", "share", "wealthdb")), false
+	return CleanAbs(filepath.Join(home, ".local", "share", "wealthdb")), false
 }
 
-// cleanAbs is p made absolute against the working directory and clean,
+// CleanAbs is p made absolute against the working directory and clean,
 // or p as it is when the working directory cannot be read.
-func cleanAbs(p string) string {
+func CleanAbs(p string) string {
 	if a, err := filepath.Abs(p); err == nil {
 		return a
 	}

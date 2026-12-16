@@ -38,7 +38,8 @@ func cmdConfig(ctx context.Context, g globalFlags, subargs []string, stdin io.Re
 Set up wealthdb: the currency of the reports, the banks and brokers to
 read, the dashboards and the MCP server. Every answer is saved in
 wealthdb.cfg at once. q or Ctrl+C stops, and the next run starts from
-what is saved.
+what is saved. A run ends with the sources that have no data yet, and
+the one command that collects them: wealthdb refresh.
 
 A first run walks the setup step by step, and a run again goes on with
 it until every step holds an answer: a currency, a source, and the

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,6 +65,20 @@ func (w *setup) entries() ([]entry, error) {
 		out[i] = e
 	}
 	return out, nil
+}
+
+// collectorsOf are the entries es, each with the collector of every feed
+// of it that a collector of the catalog writes, in config order.
+func collectorsOf(es []entry) iter.Seq2[entry, silver.Collector] {
+	return func(yield func(entry, silver.Collector) bool) {
+		for _, e := range es {
+			for _, f := range e.feeds {
+				if c, ok := silver.CollectorNamed(f.Collector); ok && !yield(e, c) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // expand is a config path made absolute; a path that cannot be expanded
@@ -507,10 +522,11 @@ func (w *setup) afterAdd(abs string) error {
 }
 
 // offerLoad offers to load e's collected data, when the database exists
-// and the setup has a Load action.
+// and the setup has a Load action. Without a database, the load comes
+// after the setup (todo).
 func (w *setup) offerLoad(e entry) error {
 	if !w.goldExists() {
-		w.out.help("It loads once the database exists (%s, then %s).", w.cmd("init"), w.cmd("load -a"))
+		w.out.help("It loads after this setup.")
 		return nil
 	}
 	if w.opts.Actions.Load == nil {
@@ -641,11 +657,11 @@ func FXSource() (silver.Collector, bool) {
 	return silver.CollectorNamed("ecb")
 }
 
-// CurvesSource is the collector the setup adds for the yield report's
+// curvesSource is the collector the setup adds for the yield report's
 // benchmark curves, as the catalog states it, with the currencies it has
 // a curve for; false when no adapter registers it. It needs no key, so
 // the setup adds it with no question (addCurves).
-func CurvesSource() (silver.Collector, map[string]map[string]string, bool) {
+func curvesSource() (silver.Collector, map[string]map[string]string, bool) {
 	c, ok := silver.CollectorNamed("curves")
 	if !ok {
 		return c, nil, false
@@ -659,23 +675,19 @@ func CurvesSource() (silver.Collector, map[string]map[string]string, bool) {
 // curve for, by the bank's group, or the reports are in one and a source
 // holds accounts (silver.Group.Accounts). Empty when neither holds.
 func (w *setup) curvesNeed(es []entry) string {
-	source, curves, ok := CurvesSource()
+	source, curves, ok := curvesSource()
 	if !ok {
 		return ""
 	}
 	accounts, why := false, ""
-	for _, e := range es {
-		for _, f := range e.feeds {
-			c, ok := silver.CollectorNamed(f.Collector)
-			switch {
-			case !ok:
-			case c.Name == source.Name:
-				return ""
-			case c.Group.Accounts():
-				accounts = true
-				if cur := c.Group.Currency(); why == "" && curves[cur] != nil {
-					why = fmt.Sprintf("%s reports in %s.", c.Display, cur)
-				}
+	for _, c := range collectorsOf(es) {
+		switch {
+		case c.Name == source.Name:
+			return ""
+		case c.Group.Accounts():
+			accounts = true
+			if cur := c.Group.Currency(); why == "" && curves[cur] != nil {
+				why = fmt.Sprintf("%s reports in %s.", c.Display, cur)
 			}
 		}
 	}
@@ -687,11 +699,9 @@ func (w *setup) curvesNeed(es []entry) string {
 
 // statesFX says a source of es states exchange rates.
 func statesFX(es []entry) bool {
-	for _, e := range es {
-		for _, f := range e.feeds {
-			if c, ok := silver.CollectorNamed(f.Collector); ok && c.FX {
-				return true
-			}
+	for _, c := range collectorsOf(es) {
+		if c.FX {
+			return true
 		}
 	}
 	return false
@@ -751,18 +761,15 @@ func (w *setup) fxNeed(es []entry) (need string, them bool) {
 			currency, joinAnd(missing), currency), true
 	}
 	var other, anywhere *silver.Collector
-	for _, e := range es {
-		for _, f := range e.feeds {
-			c, ok := silver.CollectorNamed(f.Collector)
-			if !ok || !c.Group.Accounts() {
-				continue
-			}
-			switch cur := c.Group.Currency(); {
-			case cur == "" && anywhere == nil:
-				anywhere = &c
-			case cur != "" && cur != currency && other == nil:
-				other = &c
-			}
+	for _, c := range collectorsOf(es) {
+		if !c.Group.Accounts() {
+			continue
+		}
+		switch cur := c.Group.Currency(); {
+		case cur == "" && anywhere == nil:
+			anywhere = &c
+		case cur != "" && cur != currency && other == nil:
+			other = &c
 		}
 	}
 	switch {

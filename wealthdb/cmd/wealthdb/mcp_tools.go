@@ -797,7 +797,7 @@ type resultShape struct {
 }
 
 // shape resolves the columns, sort, limit and offset parameters
-// against the report, before gold is opened, so a misspelt name costs
+// against the report, before gold is opened, so a misspelled name costs
 // no query.
 func (s *mcpServer) shape(tool string, rep *report, lookup columnLookup, a *toolArgs) (resultShape, error) {
 	sh := resultShape{sortCol: -1}

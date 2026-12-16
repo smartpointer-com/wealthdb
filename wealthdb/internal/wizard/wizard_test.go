@@ -222,30 +222,30 @@ func num(t *testing.T, name string) string {
 func TestReadKey(t *testing.T) {
 	for _, tc := range []struct {
 		in    string
-		want  []Key
+		want  []keyPress
 		digit byte
 	}{
-		{"\x1b[A", []Key{KeyUp}, 0},
-		{"\x1b[B", []Key{KeyDown}, 0},
-		{"\x1bOA\x1bOB", []Key{KeyUp, KeyDown}, 0},
-		{"\x1b[1;5A", []Key{KeyUp}, 0},
-		{"\x1b[C", []Key{KeyOther}, 0},
-		{"\r", []Key{KeyEnter}, 0},
-		{"\n", []Key{KeyEnter}, 0},
-		{"7", []Key{KeyDigit}, 7},
-		{"q", []Key{KeyQuit}, 0},
-		{"Q", []Key{KeyQuit}, 0},
-		{"\x03", []Key{KeyInterrupt}, 0},
-		{"\x04", []Key{KeyEOF}, 0},
-		{"", []Key{KeyEOF}, 0},
-		{"\x1bq", []Key{KeyQuit}, 0},
-		{"x", []Key{KeyOther}, 0},
+		{"\x1b[A", []keyPress{keyUp}, 0},
+		{"\x1b[B", []keyPress{keyDown}, 0},
+		{"\x1bOA\x1bOB", []keyPress{keyUp, keyDown}, 0},
+		{"\x1b[1;5A", []keyPress{keyUp}, 0},
+		{"\x1b[C", []keyPress{keyOther}, 0},
+		{"\r", []keyPress{keyEnter}, 0},
+		{"\n", []keyPress{keyEnter}, 0},
+		{"7", []keyPress{keyDigit}, 7},
+		{"q", []keyPress{keyQuit}, 0},
+		{"Q", []keyPress{keyQuit}, 0},
+		{"\x03", []keyPress{keyInterrupt}, 0},
+		{"\x04", []keyPress{keyEOF}, 0},
+		{"", []keyPress{keyEOF}, 0},
+		{"\x1bq", []keyPress{keyQuit}, 0},
+		{"x", []keyPress{keyOther}, 0},
 	} {
 		r := bufio.NewReader(strings.NewReader(tc.in))
 		for _, want := range tc.want {
-			k, d, err := ReadKey(r)
-			if err != nil || k != want || want == KeyDigit && d != tc.digit {
-				t.Errorf("ReadKey(%q) = %v, %d, %v; want %v", tc.in, k, d, err, want)
+			k, d, err := readKey(r)
+			if err != nil || k != want || want == keyDigit && d != tc.digit {
+				t.Errorf("readKey(%q) = %v, %d, %v; want %v", tc.in, k, d, err, want)
 			}
 		}
 	}
@@ -611,14 +611,7 @@ func TestPlaidPickAddsCollectedLogins(t *testing.T) {
 	}
 	// Unlisted names what a load would pass over: nothing now, both
 	// before the pick, and nothing for a collector the config never names.
-	feeds := func(c *config.Config) [][]config.Feed {
-		var out [][]config.Feed
-		for i := range c.SilverSources {
-			out = append(out, c.SilverSources[i].Feeds())
-		}
-		return out
-	}
-	if got := Unlisted(h.root, feeds(h.cfgOf())); len(got) != 0 {
+	if got := Unlisted(h.root, h.cfgOf().SourceFeeds()); len(got) != 0 {
 		t.Errorf("unlisted after the pick: %v", got)
 	}
 	before := [][]config.Feed{{{Path: filepath.Join(h.root, "plaid", "plaid", "plaid.db"), Collector: "plaid", Item: "plaid"}}}
@@ -676,11 +669,7 @@ func TestBanksStatesFoundLoadRemove(t *testing.T) {
 	if !slices.Equal(h.loads, []string{"sq", "chase"}) || len(h.resets) != 0 {
 		t.Errorf("loads %v, resets %v", h.loads, h.resets)
 	}
-	var ids []string
-	for _, s := range h.cfgOf().SilverSources {
-		ids = append(ids, s.ID)
-	}
-	if !slices.Equal(ids, []string{"sq", "rel", "chase"}) {
+	if ids := sourceIDs(h.cfgOf()); !slices.Equal(ids, []string{"sq", "rel", "chase"}) {
 		t.Errorf("ids = %v", ids)
 	}
 	if fi, _ := os.Stat(h.cfg); fi.Mode().Perm() != 0o640 {
@@ -998,7 +987,8 @@ func TestTheRunEndsByCollecting(t *testing.T) {
 
 // A server the run turned on starts with the rest: refresh is told its
 // name. With every source collected, the run offers to start it, and one
-// that is not started stays in the to-do block.
+// that is not started stays in the to-do block. A start that did not run
+// says why; one that ran and failed said so itself.
 func TestTheRunEndsByStartingServers(t *testing.T) {
 	h := newHarness(t)
 	h.canRun = true
@@ -1022,12 +1012,15 @@ func TestTheRunEndsByStartingServers(t *testing.T) {
 		runErr  error
 		runs    []string
 		todo    []string
+		said    int // how often the run says a start did not run
 	}{
 		{name: "both", answers: []string{"", "y"}, runs: []string{"web start", "mcp start"}},
 		{name: "one", answers: []string{"n", ""}, runs: []string{"mcp start"}, todo: []string{"web start"}},
 		{name: "a stop", answers: []string{"q"}, todo: []string{"web start", "mcp start"}},
-		{name: "a start that failed", answers: []string{"", ""}, runErr: errors.New("exit status 1"),
+		{name: "a start that failed", answers: []string{"", ""}, runErr: &CommandFailed{errors.New("exit status 1")},
 			runs: []string{"web start", "mcp start"}, todo: []string{"web start", "mcp start"}},
+		{name: "a start that did not run", answers: []string{"", ""}, runErr: errors.New("wealthdb is not on the PATH"),
+			runs: []string{"web start", "mcp start"}, todo: []string{"web start", "mcp start"}, said: 2},
 	} {
 		h := newHarness(t)
 		h.canRun, h.runErr = true, tc.runErr
@@ -1045,6 +1038,9 @@ func TestTheRunEndsByStartingServers(t *testing.T) {
 		}
 		if strings.Contains(out, "What to do now") != (len(tc.todo) > 0) {
 			t.Errorf("%s: the to-do block:\n%s", tc.name, out)
+		}
+		if n := strings.Count(out, "It did not start: wealthdb is not on the PATH\n"); n != tc.said || strings.Contains(out, "exit status") {
+			t.Errorf("%s: the run says %d times why a start did not run, want %d:\n%s", tc.name, n, tc.said, out)
 		}
 		for i, c := range tc.todo {
 			if !strings.Contains(out, fmt.Sprintf("\n  %d.  wealthdb %s\n", i+1, c)) {
@@ -1125,8 +1121,7 @@ func TestServices(t *testing.T) {
 	// The default port is not written; a port the engine refuses is not
 	// saved.
 	h.section = "dashboards"
-	out, err = h.run("on", "", "")
-	if err != nil {
+	if _, err = h.run("on", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if cfg := h.cfgOf(); cfg.Web == nil || !cfg.Web.Enabled || cfg.Web.Port != 0 {
@@ -1469,19 +1464,19 @@ func TestRefusedConfigIsLeftAlone(t *testing.T) {
 // command, no block. A single next command is a line of its own.
 func TestToDoAndNext(t *testing.T) {
 	rule := strings.Repeat("-", 72)
-	load := Step{"wealthdb load -a", loadDoes}
+	load := step{"wealthdb load -a", loadDoes}
 	one := "\n" + rule + "\nWhat to do now\n\nRun this command in the terminal:\n" +
 		"\n  1.  wealthdb load -a\n\n      Brings the database of every source into the one database that\n      the reports read.\n" + rule + "\n"
-	if got := ToDo(Palette{}, []Step{load}); got != one {
+	if got := toDoBlock(Palette{}, []step{load}); got != one {
 		t.Errorf("got\n%s\nwant\n%s", got, one)
 	}
 	two := "\n" + rule + "\nWhat to do now\n\nRun these commands in the terminal, in this order:\n" +
 		"\n  1.  wealthdb init\n\n      Creates the database.\n" +
 		"\n  2.  wealthdb load -a\n\n      Brings the database of every source into the one database that\n      the reports read.\n" + rule + "\n"
-	if got := ToDo(Palette{}, []Step{{"wealthdb init", "Creates the database."}, load}); got != two {
+	if got := toDoBlock(Palette{}, []step{{"wealthdb init", "Creates the database."}, load}); got != two {
 		t.Errorf("got\n%s\nwant\n%s", got, two)
 	}
-	if got := ToDo(Palette{}, nil); got != "" {
+	if got := toDoBlock(Palette{}, nil); got != "" {
 		t.Errorf("no step gives a block: %q", got)
 	}
 	if got := Next(Palette{}, "wealthdb refresh"); got != "\nNext: wealthdb refresh\n" {
@@ -1542,6 +1537,48 @@ func TestTheRunEndsWithWhatToDo(t *testing.T) {
 			h.loaded = []string{"viac"}
 		}
 		h.collect("wealthdb.db")
+	}
+
+	// A source whose file no collector writes calls for a load once the
+	// file is there, and for nothing before.
+	own := filepath.Join(h.root, "own", "statements.db")
+	h.write(strings.Replace(fxConfig(h, "viac"), `"silver_sources": [`,
+		fmt.Sprintf(`"silver_sources": [{"id": "own", "kind": "fidelity", "path": %q}, `, own), 1), 0o600)
+	if out, err = h.run("q"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "What to do now") {
+		t.Errorf("a file that is not there calls for a command:\n%s", out)
+	}
+	h.collect("own", "statements.db")
+	if out, err = h.run("q"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Run this command in the terminal:\n\n  1.  wealthdb load -a\n") {
+		t.Errorf("a file that is there calls for no load:\n%s", out)
+	}
+}
+
+// A source picked whose data is collected already loads after the setup
+// while there is no database: the pick names no command, and the run
+// ends with the ones left.
+func TestPickCollectedBeforeTheDatabase(t *testing.T) {
+	h := newHarness(t)
+	h.write(fxConfig(h, "curves"), 0o600)
+	h.collect("curves", "curves.db")
+	h.collect("viac", "viac.db")
+	h.section = "banks"
+	out, err := h.run("n", num(t, "viac"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	walk, _, ok := strings.Cut(out, "What to do now")
+	if !ok || !strings.Contains(walk, "Added VIAC.\nIts data is collected already.\nIt loads after this setup.\n") ||
+		strings.Contains(walk, "wealthdb init") || strings.Contains(walk, "load -a") {
+		t.Errorf("the pick does not say when its data loads, or names a command:\n%s", out)
+	}
+	if len(h.loads) != 0 {
+		t.Errorf("loads = %v without a database", h.loads)
 	}
 }
 
@@ -1846,8 +1883,8 @@ func TestNoLineIsLabeledQ(t *testing.T) {
 }
 
 // With a config that is not the default one, every engine command the
-// setup names carries the flag that names it; a collector's command
-// takes none.
+// setup names carries the flag that names it, a collector's command
+// included.
 func TestCommandsNameTheConfig(t *testing.T) {
 	const prog = "wealthdb -c /x/try.cfg"
 	bare := regexp.MustCompile(`wealthdb collect|wealthdb (init|load|refresh|web|mcp|resolve-symbols|categorize|config (is|goes|lists|validate|again))`)
@@ -1855,7 +1892,7 @@ func TestCommandsNameTheConfig(t *testing.T) {
 	// output with every run of white space as one space.
 	check := func(t *testing.T, out string, wants ...string) {
 		t.Helper()
-		out = strings.Join(strings.Fields(out), " ")
+		out = flat(out)
 		for _, w := range wants {
 			if !strings.Contains(out, w) {
 				t.Errorf("output lacks %q:\n%s", w, out)
@@ -2066,7 +2103,7 @@ func TestSetupOfItsOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The refusal wraps where the window ends.
-	if !strings.Contains(strings.Join(strings.Fields(out), " "), outside+" is not in the data folder, "+h.root+".") ||
+	if !strings.Contains(flat(out), outside+" is not in the data folder, "+h.root+".") ||
 		!strings.Contains(h.read(), `"${WEALTHDB_DATA_ROOT}/ledgers/pins.csv"`) {
 		t.Errorf("the ledger is not held to the config's folder:\n%s\n%s", out, h.read())
 	}

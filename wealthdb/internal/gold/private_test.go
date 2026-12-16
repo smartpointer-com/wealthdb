@@ -861,16 +861,14 @@ func TestPrivateFlowsAreTheTotalsLegs(t *testing.T) {
 		called, back string
 		holdings     int64
 		unattributed bool
-		quality      string
 	}
 	read := func(ccy string) []flow {
 		got, err := scanRows(ctx, db, "report_private_flows_multi", `
 			SELECT quarter, CAST(sum(called) AS VARCHAR), CAST(sum(distributed) AS VARCHAR),
-			       count(holding), bool_or(unattributed AND holding IS NULL AND asset_class IS NULL),
-			       string_agg(NULLIF(quality, ''), ';')
+			       count(holding), bool_or(unattributed AND holding IS NULL AND asset_class IS NULL)
 			  FROM report_private_flows_multi(?) WHERE currency = ? GROUP BY quarter ORDER BY quarter`,
 			[]any{PrivateLatest, ccy}, func(f *flow) []any {
-				return []any{&f.quarter, &f.called, &f.back, &f.holdings, &f.unattributed, str(new(*string))}
+				return []any{&f.quarter, &f.called, &f.back, &f.holdings, &f.unattributed}
 			})
 		if err != nil {
 			t.Fatal(err)

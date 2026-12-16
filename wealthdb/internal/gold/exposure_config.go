@@ -336,7 +336,7 @@ func replaceConfigTables(ctx context.Context, db *sql.DB, op string, tables []st
 
 // DeclarationsNamingNoHolding are the ledger lines of the declarations
 // whose holding, or whose account for a rate, no source states: a
-// misspelt instrument, say, or a source not loaded yet. Such a record
+// misspelled instrument, say, or a source not loaded yet. Such a record
 // declares nothing.
 func DeclarationsNamingNoHolding(ctx context.Context, db *sql.DB) ([]int, error) {
 	var lines []int

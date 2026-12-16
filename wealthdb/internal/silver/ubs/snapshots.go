@@ -44,8 +44,9 @@ func (r *psnReader) Snapshots(ctx context.Context, w canonical.Window) (silver.S
 	// Portfolios whose safekeeping has no AcctDesc are residuals
 	// in general-banking portfolios; the cash there is personal
 	// banking and should stay self_directed, not inherit the
-	// safekeeping's advisory tag. See propagateManagementStyle
-	// ByPortfolio for the discriminator rationale.
+	// safekeeping's advisory tag.
+	// propagateManagementStyleByPortfolio states the discriminator's
+	// rationale.
 	for snap, batch := range byTime {
 		propagateManagementStyleByPortfolio(batch.Accounts, mandatePortfolios[snap])
 	}

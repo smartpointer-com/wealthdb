@@ -152,7 +152,9 @@ func (w *setup) sourcesSummary() string {
 // loaded (offerDropPractice).
 func (w *setup) editSources() error {
 	cat := silver.Catalog()
-	hinted, curved := w.fxNeeded(), w.curvesNeeded()
+	// A list that cannot be read takes no collected data (offerFound).
+	es, _ := w.entries()
+	hinted, curved := w.fxHint(es) != "", w.curvesNeed(es) != ""
 	added, err := w.offerFound()
 	if err != nil {
 		return err
@@ -171,8 +173,8 @@ func (w *setup) editSources() error {
 		}
 	}
 	// The catalog is listed on the way in and when asked for (?). It
-	// is not listed again after a pick, so the command the pick names
-	// stays on the screen above the prompt.
+	// is not listed again after a pick, so what the pick said stays on
+	// the screen above the prompt.
 	list := true
 	for {
 		es, err := w.entries()
@@ -288,58 +290,45 @@ func (w *setup) editSources() error {
 	}
 }
 
-// fxNeeded says the line of fxHint applies to the config as it stands.
-func (w *setup) fxNeeded() bool {
-	es, err := w.entries()
-	return err == nil && w.fxHint(es) != ""
-}
-
-// curvesNeeded says the yield curves are of use to the config as it
-// stands (curvesNeed).
-func (w *setup) curvesNeeded() bool {
-	es, err := w.entries()
-	return err == nil && w.curvesNeed(es) != ""
-}
-
 // addCurves follows a step that made the yield curves of use
-// (curvesNeed): it says why and adds their source at once, as addFX does
-// with the exchange rates. A source removed later stays removed, until
-// the yield curves are of no use and a step makes them so again.
+// (curvesNeed): it says why and adds their source (addNeeded). A source
+// removed later stays removed, until the yield curves are of no use and
+// a step makes them so again.
 func (w *setup) addCurves() error {
-	source, _, _ := CurvesSource()
 	es, err := w.entries()
 	if err != nil {
 		return nil
 	}
-	need := w.curvesNeed(es)
-	if need == "" {
-		return nil
-	}
-	w.out.gap()
-	w.out.help("%s The setup adds %s as the yield report's benchmark, with no key to set up.", need, source.Display)
-	return w.pick(source)
+	source, _, _ := curvesSource()
+	return w.addNeeded(source, w.curvesNeed(es), "as the yield report's benchmark")
 }
 
 // addFX follows a step that made the line of fxHint apply: it says why
-// exchange rates are needed and adds their source at once, as a pick of
-// it from the list does. The source needs no key, so there is nothing
-// to ask. It does nothing while the line does not apply. A source
+// exchange rates are needed and adds their source (addNeeded). A source
 // removed later stays removed: the line then stands under the
 // configured sources, and no step adds it again until another makes the
 // line apply.
 func (w *setup) addFX() error {
-	fx, ok := FXSource()
 	es, err := w.entries()
-	if !ok || err != nil {
+	if err != nil {
 		return nil
 	}
+	fx, _ := FXSource()
 	need, _ := w.fxNeed(es)
+	return w.addNeeded(fx, need, "for that")
+}
+
+// addNeeded adds collector c at once, as a pick of it from the list
+// does. Before it, it says why, in the sentence need, and what c is for
+// (use). c needs no key, so there is nothing to ask. It does nothing
+// while need is empty.
+func (w *setup) addNeeded(c silver.Collector, need, use string) error {
 	if need == "" {
 		return nil
 	}
 	w.out.gap()
-	w.out.help("%s The setup adds %s for that, with no key to set up.", need, fx.Display)
-	return w.pick(fx)
+	w.out.help("%s The setup adds %s %s, with no key to set up.", need, c.Display, use)
+	return w.pick(c)
 }
 
 // joinClauses joins the parts of a question with commas, breaking the
@@ -419,16 +408,12 @@ func (w *setup) offerDropPractice() error {
 	loaded := w.loaded()
 	var practice *entry
 	realBank := ""
-	for i, e := range es {
-		for _, f := range e.feeds {
-			c, ok := silver.CollectorNamed(f.Collector)
-			switch {
-			case !ok:
-			case c.Group == silver.GroupTesting:
-				practice = &es[i]
-			case c.Group.Accounts() && loaded[e.src.ID] && realBank == "":
-				realBank = e.display
-			}
+	for e, c := range collectorsOf(es) {
+		switch {
+		case c.Group == silver.GroupTesting:
+			practice = &e
+		case c.Group.Accounts() && loaded[e.src.ID] && realBank == "":
+			realBank = e.display
 		}
 	}
 	if practice == nil || practice.hand || realBank == "" {

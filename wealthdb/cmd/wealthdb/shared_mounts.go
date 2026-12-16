@@ -60,7 +60,7 @@ func checkSharedMounts(mountinfoPath string) error {
 	return errs.Newf(errs.ExitUsage, "%s %s not shared with Docker's virtual machine, so nothing "+
 		"saved there would reach this Mac. Colima shares the home folder alone. Use a folder in "+
 		"the home folder, or add %s under `mounts:` in ~/.colima/default/colima.yaml and "+
-		"run `colima restart`.", joinAnd(bad), verb, which)
+		"run `colima restart`.", andList(bad), verb, which)
 }
 
 // unsharedMounts are the paths of want that mountinfo (the text of
@@ -98,13 +98,4 @@ func unescapeMountPath(s string) string {
 		return s
 	}
 	return strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(s)
-}
-
-// joinAnd is the names joined for a sentence: "a", "a and b",
-// "a, b and c".
-func joinAnd(paths []string) string {
-	if len(paths) == 1 {
-		return paths[0]
-	}
-	return strings.Join(paths[:len(paths)-1], ", ") + " and " + paths[len(paths)-1]
 }

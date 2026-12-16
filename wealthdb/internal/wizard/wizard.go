@@ -120,7 +120,7 @@ type setup struct {
 	// then are the commands a change of this run calls for, such as the
 	// first run of the AI model. They join the to-do block the run ends
 	// with.
-	then []Step
+	then []step
 	// turnedOn are the servers this run turned on. They start at its end
 	// (closing).
 	turnedOn []server
@@ -208,22 +208,22 @@ func Stopped(p Palette, command string) string {
 		"To go on with the setup, run this command:\n\n    %s\n\n", p.Cmd(command))
 }
 
-// Step is one command of a to-do block, with what it does. Does may
+// step is one command of a to-do block, with what it does. does may
 // hold several lines.
-type Step struct {
-	Command, Does string
+type step struct {
+	command, does string
 }
 
-// todoWidth is the most characters a line of a step's Does takes: the
+// todoWidth is the most characters a line of a step's does takes: the
 // block's rule less the indent of the line.
 const todoWidth = 72 - 6
 
-// ToDo is the block a setup command ends with: the commands to run
+// toDoBlock is the block a setup command ends with: the commands to run
 // next, numbered, each on a line of its own with space around it,
 // between two rules. It stands apart from the text before it, so it
 // reads as an instruction. No step gives no block. p colors the title,
 // the commands and what each does.
-func ToDo(p Palette, steps []Step) string {
+func toDoBlock(p Palette, steps []step) string {
 	if len(steps) == 0 {
 		return ""
 	}
@@ -236,8 +236,8 @@ func ToDo(p Palette, steps []Step) string {
 		b.WriteString("Run these commands in the terminal, in this order:\n")
 	}
 	for i, s := range steps {
-		fmt.Fprintf(&b, "\n  %d.  %s\n\n", i+1, p.Cmd(s.Command))
-		for _, line := range strings.Split(s.Does, "\n") {
+		fmt.Fprintf(&b, "\n  %d.  %s\n\n", i+1, p.Cmd(s.command))
+		for _, line := range strings.Split(s.does, "\n") {
 			fmt.Fprintf(&b, "      %s\n", p.Help(line))
 		}
 	}
@@ -268,7 +268,7 @@ func (w *setup) closing(quit bool) error {
 			}
 		}
 	}
-	fmt.Fprint(w.out, ToDo(w.opts.Colors, w.todo()))
+	fmt.Fprint(w.out, toDoBlock(w.opts.Colors, w.todo()))
 	return nil
 }
 
@@ -320,12 +320,7 @@ func (w *setup) collectWaiting(waiting []config.Feed, ask bool) error {
 			return err
 		}
 		if yes && err == nil {
-			w.out.gap()
-			err := w.opts.Actions.Run(args)
-			w.out.outside()
-			var failed *CommandFailed
-			if err != nil && !errors.As(err, &failed) {
-				w.out.fail("It did not start: %s", err.Error())
+			if started, _ := w.runNow(args); !started {
 				w.out.command(again)
 			}
 			return nil
@@ -336,6 +331,21 @@ func (w *setup) collectWaiting(waiting []config.Feed, ask bool) error {
 	w.out.say("To collect %s, run this command in the terminal. If you stop it, run it again: it goes on from there.", them)
 	w.out.command(again)
 	return nil
+}
+
+// runNow runs the command args on the computer (Actions.Run), past the
+// screen. A command that ran and failed said why itself (CommandFailed);
+// for one that did not start, runNow says why.
+func (w *setup) runNow(args []string) (started bool, err error) {
+	w.out.gap()
+	err = w.opts.Actions.Run(args)
+	w.out.outside()
+	var failed *CommandFailed
+	if err != nil && !errors.As(err, &failed) {
+		w.out.fail("It did not start: %s", err.Error())
+		return false, err
+	}
+	return true, err
 }
 
 // waitingTitle says that n sources have no data yet, and is the word
@@ -359,7 +369,7 @@ func btoi(b bool) int {
 type server struct{ name, command string }
 
 // startServers offers to start each server this run turned on. One that
-// is not started stays for the to-do block.
+// is not started, or whose start failed, stays for the to-do block.
 func (w *setup) startServers() error {
 	left := w.turnedOn
 	w.turnedOn = nil
@@ -373,9 +383,7 @@ func (w *setup) startServers() error {
 			return err
 		}
 		if yes {
-			w.out.gap()
-			err = w.opts.Actions.Run([]string{s.command, "start"})
-			w.out.outside()
+			_, err = w.runNow([]string{s.command, "start"})
 		}
 		if !yes || err != nil {
 			w.turnedOn = append(w.turnedOn, s)
@@ -387,32 +395,36 @@ func (w *setup) startServers() error {
 // todo are the commands this setup leaves to run. While a wizard step
 // has no answer, the setup itself comes first. While a source has no
 // data, `wealthdb refresh` makes the database and loads (collectWaiting);
-// else the block names the database's creation and the load, where one is
-// missing. Then come the setup's own banks section while an
-// exchange-rate source is needed (fxHint), the servers turned on and not
-// started, and what else this run's changes call for (setup.then).
-func (w *setup) todo() []Step {
-	var steps []Step
+// else the block names the database's creation where there is none, and
+// the load while a source with a data file is not loaded. A source whose
+// file no collector writes and that is not there calls for no load. Then
+// come the setup's own banks section while an exchange-rate source is
+// needed (fxHint), the servers turned on and not started, and what else
+// this run's changes call for (setup.then).
+func (w *setup) todo() []step {
+	var steps []step
 	if !w.answered() {
-		steps = append(steps, Step{w.cmd("config"), "Goes on with the setup: a step has no answer yet."})
+		steps = append(steps, step{w.cmd("config"), "Goes on with the setup: a step has no answer yet."})
 	} else if es, err := w.entries(); err == nil {
 		loaded := w.loaded()
-		unloaded := slices.ContainsFunc(es, func(e entry) bool { return !loaded[e.src.ID] })
+		unloaded := slices.ContainsFunc(es, func(e entry) bool {
+			return !loaded[e.src.ID] && slices.ContainsFunc(e.feeds, config.Feed.Collected)
+		})
 		if len(config.Waiting(feedsOf(es))) == 0 {
 			if !w.goldExists() {
-				steps = append(steps, Step{w.cmd("init"), "Creates the database."})
+				steps = append(steps, step{w.cmd("init"), "Creates the database."})
 			}
 			if unloaded {
-				steps = append(steps, Step{w.cmd("load -a"), loadDoes})
+				steps = append(steps, step{w.cmd("load -a"), loadDoes})
 			}
 		}
 		if fx, ok := FXSource(); ok && w.fxHint(es) != "" {
-			steps = append(steps, Step{w.cmd("config banks"), strings.Join(wrap(
+			steps = append(steps, step{w.cmd("config banks"), strings.Join(wrap(
 				"Adds "+fx.Display+", so that the reports can convert amounts in another currency.", todoWidth), "\n")})
 		}
 	}
 	for _, s := range w.turnedOn {
-		steps = append(steps, Step{w.cmd(s.command + " start"), "Starts " + s.name + "."})
+		steps = append(steps, step{w.cmd(s.command + " start"), "Starts " + s.name + "."})
 	}
 	return append(steps, w.then...)
 }
@@ -424,8 +436,8 @@ const loadDoes = "Brings the database of every source into the one database that
 func (w *setup) cmd(args string) string { return w.opts.command(args) }
 
 // thenRun adds a command to setup.then, once.
-func (w *setup) thenRun(s Step) {
-	if !slices.ContainsFunc(w.then, func(t Step) bool { return t.Command == s.Command }) {
+func (w *setup) thenRun(s step) {
+	if !slices.ContainsFunc(w.then, func(t step) bool { return t.command == s.command }) {
 		w.then = append(w.then, s)
 	}
 }
@@ -643,19 +655,19 @@ func (w *setup) rawMenu() error {
 			w.out.clear()
 			text := w.renderMenu(items, cursor, true, w.opts.Terminal.Rows())
 			fmt.Fprint(w.out, strings.ReplaceAll(text, "\n", "\r\n"))
-			key, digit, err := ReadKey(w.in)
+			key, digit, err := readKey(w.in)
 			if err != nil {
 				restore()
 				return err
 			}
 			switch key {
-			case KeyUp:
+			case keyUp:
 				cursor = (cursor + len(items) - 1) % len(items)
 				typed = 0
-			case KeyDown:
+			case keyDown:
 				cursor = (cursor + 1) % len(items)
 				typed = 0
-			case KeyDigit:
+			case keyDigit:
 				typed = typed*10 + int(digit)
 				if typed < 1 || typed > len(items) {
 					typed = int(digit)
@@ -663,10 +675,10 @@ func (w *setup) rawMenu() error {
 				if typed >= 1 && typed <= len(items) {
 					cursor = typed - 1
 				}
-			case KeyEnter:
+			case keyEnter:
 				open = cursor
 				typed = 0
-			case KeyQuit, KeyInterrupt, KeyEOF:
+			case keyQuit, keyInterrupt, keyEOF:
 				restore()
 				fmt.Fprintln(w.out)
 				return nil

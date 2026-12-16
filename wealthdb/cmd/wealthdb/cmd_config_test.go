@@ -295,7 +295,7 @@ func TestPointersBeforeSetup(t *testing.T) {
 		_, se, _ := run(t, "-c", cfg)
 		// Each step names the config the run read.
 		steps := strings.Contains(se, "The first steps:") && strings.Contains(se, "  1. wealthdb -c "+cfg+" config ") &&
-			strings.Contains(se, "  2. wealthdb -c "+cfg+" init ") && strings.Contains(se, "  3. wealthdb -c "+cfg+" load -a ") &&
+			strings.Contains(se, "  2. wealthdb -c "+cfg+" refresh ") && !strings.Contains(se, "  3. ") &&
 			strings.Contains(se, "Run 'wealthdb help' for everything else.")
 		if steps != (tc.name != "refused") {
 			t.Errorf("%s: wealthdb alone:\n%s", tc.name, se)
@@ -630,6 +630,27 @@ func TestReloadSkipsWhatHasNoData(t *testing.T) {
 	}
 }
 
+// TestNoDataLineNamesFilesFirst: the line of a source without data ends
+// with the command, so no file it names reads as part of the command.
+func TestNoDataLineNamesFilesFirst(t *testing.T) {
+	t.Parallel()
+	known := config.Feed{Path: "/d/viac.db", Collector: "viac"}
+	own, second := config.Feed{Path: "/d/own.db"}, config.Feed{Path: "/d/second.db"}
+	for _, tc := range []struct {
+		missing []config.Feed
+		want    string
+	}{
+		{[]config.Feed{known}, "no data yet. Run: wealthdb -c /x/try.cfg refresh"},
+		{[]config.Feed{own}, "no data yet; the file /d/own.db does not exist"},
+		{[]config.Feed{own, known, second},
+			"no data yet; the file /d/own.db does not exist; the file /d/second.db does not exist. Run: wealthdb -c /x/try.cfg refresh"},
+	} {
+		if got := noDataLine("/x/try.cfg", tc.missing); got != tc.want {
+			t.Errorf("noDataLine(%+v) = %q, want %q", tc.missing, got, tc.want)
+		}
+	}
+}
+
 // TestLoadNamesWhatTheConfigLeavesOut: load -a says which collected data
 // the config does not name, for a collector it does name, and the
 // command that adds it, for the config the load read. The data is
@@ -722,7 +743,7 @@ func TestPointersQuoteTheConfigPath(t *testing.T) {
 			t.Errorf("%s: status: exit %d, want %q: %s", name, code, want, se)
 		}
 		_, se, _ = run(t, "-c", cfg)
-		for _, rest := range []string{"config", "init", "load -a"} {
+		for _, rest := range []string{"config", "refresh"} {
 			if want := ". wealthdb -c " + quoted + " " + rest + " "; !strings.Contains(se, want) {
 				t.Errorf("%s: the first steps lack %q:\n%s", name, want, se)
 			}

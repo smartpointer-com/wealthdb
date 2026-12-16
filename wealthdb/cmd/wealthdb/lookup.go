@@ -58,7 +58,7 @@ func (l columnLookup) find(name string) (int, string, error) {
 		return i, l.note(name, i, false), nil
 	}
 	// A name with a currency suffix means a converted column, even when
-	// it is misspelt or names another currency: total_valu_usd is
+	// it is misspelled or names another currency: total_valu_usd is
 	// total_value_<CCY>, never the base-currency total_value; _pct is
 	// the percentage suffix, not a currency. The result is in one
 	// currency, and the note says which, and how to get another

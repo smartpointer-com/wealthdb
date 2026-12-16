@@ -844,7 +844,7 @@ func incomeRuleList(rules []IncomeRule) []ruleEntry {
 // the same terms beside anything but `internal_transfer`, and where it
 // names no declared account: a far side that exists nowhere would be
 // stamped and read by nothing. A scope's source names a silver source
-// in seenIDs, since a misspelt one is a rule that never fires.
+// in seenIDs, since a misspelled one is a rule that never fires.
 func compileRuleList(key, valueField, valueNoun, doc, investingValue string, rules []ruleEntry, valid, declares func(string) bool,
 	seenIDs map[string]bool) ([]CompiledSpendRule, error) {
 	if len(rules) == 0 {

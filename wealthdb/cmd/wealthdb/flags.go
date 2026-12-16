@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -133,18 +132,9 @@ func (g globalFlags) clock() time.Time {
 // absolute, so every message names one path.
 func envConfigPath() string {
 	if p := os.Getenv("WEALTHDB_CONFIG"); p != "" {
-		return absPath(p)
+		return config.CleanAbs(p)
 	}
 	return config.DefaultPath()
-}
-
-// absPath is p made absolute against the working directory and clean,
-// or p as it is when the working directory cannot be read.
-func absPath(p string) string {
-	if a, err := filepath.Abs(p); err == nil {
-		return a
-	}
-	return p
 }
 
 // parseGlobal extracts top-level flags from the leading slice of
@@ -168,7 +158,7 @@ func parseGlobal(args []string, errOut io.Writer) (globalFlags, []string, error)
 	if err := fs.Parse(args); err != nil {
 		return g, nil, err
 	}
-	g.ConfigPath = absPath(g.ConfigPath)
+	g.ConfigPath = config.CleanAbs(g.ConfigPath)
 	return g, fs.Args(), nil
 }
 

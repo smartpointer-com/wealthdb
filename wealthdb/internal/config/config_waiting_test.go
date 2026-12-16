@@ -5,9 +5,6 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-
-	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/plaid"
-	_ "github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/viac"
 )
 
 // TestWaiting: what a first run has to collect is one feed for each

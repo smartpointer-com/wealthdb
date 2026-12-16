@@ -229,8 +229,8 @@ LM Studio on this computer, or a hosted service.`)
 			w.testModel(m)
 		}
 	}
-	w.thenRun(Step{w.cmd("resolve-symbols"), "Asks the model for the tickers the banks leave out."})
-	w.thenRun(Step{w.cmd("categorize"), "Asks the model for the category of each shop and payer that\nno rule places."})
+	w.thenRun(step{w.cmd("resolve-symbols"), "Asks the model for the tickers the banks leave out."})
+	w.thenRun(step{w.cmd("categorize"), "Asks the model for the category of each shop and payer that\nno rule places."})
 	return nil
 }
 

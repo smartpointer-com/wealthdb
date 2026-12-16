@@ -48,6 +48,11 @@ func (g Group) Accounts() bool {
 	return g != GroupMarketData && g != GroupTesting
 }
 
+// HoldsAccounts says the rows of the group's collectors can hold
+// accounts: the ones a person holds (Accounts), and the practice bank's
+// invented ones.
+func (g Group) HoldsAccounts() bool { return g != GroupMarketData }
+
 // Currency is the currency the accounts of a country's banks are
 // usually in; empty for a group of no one country.
 func (g Group) Currency() string {

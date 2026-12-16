@@ -8,9 +8,9 @@ import (
 
 // spliceNonExternalToJSON makes the tx-history-JSON export authoritative for
 // non-external rows (trades, dividends, fees, …) across its per-account coverage
-// span: a statement-PDF non-external row dated within [minJSONday, maxJSONday]
-// for that account is dropped (the structured JSON copy, which carries the trade
-// date, is kept), while PDF rows OUTSIDE that span are retained as the deep
+// span: a statement-PDF non-external row dated within the export's first and
+// last day for that account is dropped (the structured JSON copy, which carries
+// the trade date, is kept), while PDF rows OUTSIDE that span are retained as the deep
 // backfill the ~2-year JSON export can't reach. Mirrors the api-over-web
 // transaction splice in merge.go, one level down.
 //

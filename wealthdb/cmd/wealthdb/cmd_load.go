@@ -202,20 +202,22 @@ func goldHasTransactions(ctx context.Context, db *sql.DB) (bool, error) {
 }
 
 // noDataLine says there is no data yet and how to collect it: the
-// refresh of the config at configPath, which works out what a source
-// needs, or the missing file where no collector is known. missing holds
-// a feed at least.
+// missing file where no collector is known, then the refresh of the
+// config at configPath, which works out what a source needs, for the
+// rest. The command comes last, so nothing after it reads as part of
+// it. missing holds a feed at least.
 func noDataLine(configPath string, missing []config.Feed) string {
-	var then []string
+	var files []string
 	for _, f := range missing {
 		if f.Collector == "" {
-			then = append(then, "the file "+f.Path+" does not exist")
+			files = append(files, "the file "+f.Path+" does not exist")
 		}
 	}
-	if len(then) == len(missing) {
-		return "no data yet; " + strings.Join(then, "; ")
+	line := strings.Join(append([]string{"no data yet"}, files...), "; ")
+	if len(files) < len(missing) {
+		line += ". Run: " + commandFor(configPath, "refresh")
 	}
-	return "no data yet. Run: " + strings.Join(append([]string{commandFor(configPath, "refresh")}, then...), "; ")
+	return line
 }
 
 // loadRun is one load, reload or rebuild: the config and its path, what
@@ -344,7 +346,7 @@ func (r loadRun) sources(ctx context.Context, ld *loader.Loader, specs []loader.
 // kind no collector writes (the demo's).
 func holdsAccounts(spec loader.SourceSpec) bool {
 	c, ok := silver.CollectorOf(spec.Kind, "", spec.Path)
-	return !ok || c.Group != silver.GroupMarketData
+	return !ok || c.Group.HoldsAccounts()
 }
 
 // loadLocked loads one source, after a reset when reset is set, with
@@ -415,8 +417,8 @@ func realizedLotsNote(r *loader.LoadResult) string {
 // convert to the config's currency (warnUnconvertible), beside the
 // pointers of the load. A load of one source (oneSource) leaves it
 // out. A run that brought a source's first holdings then names the
-// first report (firstReport): the load is the last command a setup
-// names.
+// first report (firstReport), unless it is a step of a run of several
+// (inARun).
 func (r loadRun) finish(ctx context.Context, db *sql.DB, carry func() error) error {
 	stampErr := stampConfig(ctx, db, r.cfg, r.in, r.verb, r.stdout, r.stderr)
 	if carry != nil {
@@ -482,7 +484,7 @@ func stampConfig(ctx context.Context, db *sql.DB, cfg *config.Config, in loadInp
 // warnUnmatchedDeclarations names the declarations whose holding, or
 // whose account for a rate, no source states. Such a record declares
 // nothing, and the holding it was meant for stays undeclared, so the
-// warning is what shows a misspelt instrument or account.
+// warning is what shows a misspelled instrument or account.
 func warnUnmatchedDeclarations(ctx context.Context, db *sql.DB, verb string, stderr io.Writer) {
 	lines, err := gold.DeclarationsNamingNoHolding(ctx, db)
 	if err != nil {

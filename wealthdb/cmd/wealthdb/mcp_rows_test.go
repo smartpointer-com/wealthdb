@@ -287,7 +287,7 @@ func TestColumnLookup(t *testing.T) {
 		{accounts, "total_value_outccy", "total_value", true, "total_value_USD", true},
 		{accounts, "total_value_outccy", "total_value", false, "total_value", false},
 		{accounts, "total_value_outccy", "value", true, "total_value_USD", true},
-		// A misspelt name with the currency suffix still means the converted column.
+		// A misspelled name with the currency suffix still means the converted column.
 		{accounts, "total_value_outccy", "totl_value_usd", false, "total_value_USD", true},
 		{returns, "twr", "twrr", true, "twr_pct", true},
 		{returns, "twr", "twr_pct", true, "twr_pct", false},
