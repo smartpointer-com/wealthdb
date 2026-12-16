@@ -158,12 +158,8 @@ func (r loadRun) keepCollected(specs []loader.SourceSpec, registered []string, s
 // the setup would stay out in silence. The data is looked for in the
 // data folder of that config's setup (config.DataRoot).
 func printUnlisted(cfg *config.Config, configPath string, stdout io.Writer) {
-	feeds := make([][]config.Feed, len(cfg.SilverSources))
-	for i := range cfg.SilverSources {
-		feeds[i] = cfg.SilverSources[i].Feeds()
-	}
 	root, _ := config.DataRoot(configPath)
-	names := wizard.Unlisted(root, feeds)
+	names := wizard.Unlisted(root, cfg.SourceFeeds())
 	if len(names) == 0 {
 		return
 	}
@@ -206,23 +202,20 @@ func goldHasTransactions(ctx context.Context, db *sql.DB) (bool, error) {
 }
 
 // noDataLine says there is no data yet and how to collect it: the
-// collect command of each collector, for the config at configPath
-// (collectFor), or the missing file where no collector is known.
-// missing holds a feed at least.
+// refresh of the config at configPath, which works out what a source
+// needs, or the missing file where no collector is known. missing holds
+// a feed at least.
 func noDataLine(configPath string, missing []config.Feed) string {
-	var run, files []string
+	var then []string
 	for _, f := range missing {
-		switch c := collectFor(configPath, config.CollectArgs(f)); {
-		case f.Collector == "":
-			files = append(files, "the file "+f.Path+" does not exist")
-		case !slices.Contains(run, c):
-			run = append(run, c)
+		if f.Collector == "" {
+			then = append(then, "the file "+f.Path+" does not exist")
 		}
 	}
-	if len(run) == 0 {
-		return "no data yet; " + strings.Join(files, "; ")
+	if len(then) == len(missing) {
+		return "no data yet; " + strings.Join(then, "; ")
 	}
-	return "no data yet. Run: " + strings.Join(append([]string{strings.Join(run, " and ")}, files...), "; ")
+	return "no data yet. Run: " + strings.Join(append([]string{commandFor(configPath, "refresh")}, then...), "; ")
 }
 
 // loadRun is one load, reload or rebuild: the config and its path, what
@@ -232,7 +225,7 @@ type loadRun struct {
 	verb string
 	cfg  *config.Config
 	// configPath is the config the run read: a command a line names
-	// reads it too (commandFor, collectFor).
+	// reads it too (commandFor).
 	configPath string
 	// oneSource: the run is `load <id>`, which does not end with the
 	// line on currencies that do not convert (finish).
@@ -434,7 +427,7 @@ func (r loadRun) finish(ctx context.Context, db *sql.DB, carry func() error) err
 	err := errors.Join(stampErr, runGoldPasses(ctx, db, r.cfg, r.in.enrichment, r.priorTransactions, r.verb, r.stdout, r.stderr))
 	if !r.oneSource {
 		warnUnconvertible(ctx, db, r.cfg, r.configPath, r.cfg.DefaultCurrency, r.verb, r.stdout)
-		if err == nil && *r.firstData {
+		if err == nil && *r.firstData && !inARun() {
 			firstReport(r.configPath, r.stdout)
 		}
 	}

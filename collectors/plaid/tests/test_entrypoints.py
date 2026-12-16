@@ -123,7 +123,7 @@ def test_a_setup_of_its_own_names_its_config_in_the_first_step(tmp_path):
                       WEALTHDB_COLLECT=words, WEALTHDB_PROGRAM="wealthdb -c /x/try/wealthdb.cfg")
     assert result.returncode == 78
     assert f"Then run: {words} plaid link --item bank" in result.stderr
-    assert "wealthdb -c /x/try/wealthdb.cfg load -a" in result.stderr
+    assert "wealthdb collect" not in result.stderr
 
 
 def test_a_setup_of_its_own_keeps_its_data_in_its_folder(tmp_path):

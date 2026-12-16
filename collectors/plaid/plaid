@@ -26,15 +26,15 @@
 #                       link as the first step.
 #   setup --item NAME   Collect one bank for the first time: link it unless
 #                       its Item exists, then download its whole history
-#                       and load it. It ends with the commands that bring
-#                       the bank into the reports. A re-run goes on where a
-#                       stop left off: an Item that exists is not linked
-#                       again, and the download and the load add to what is
-#                       there. `wealthdb config` runs it. --sandbox,
-#                       --sandbox-institution, --require and --new-link go
-#                       to link, --sandbox and --lookback (default all) to
-#                       download. An Item linked in the Sandbox stays there,
-#                       with or without --sandbox.
+#                       and load it. A re-run goes on where a stop left
+#                       off: an Item that exists is not linked again, and
+#                       the download and the load add to what is there.
+#                       `wealthdb refresh` runs it for each bank that has
+#                       no data yet. --sandbox, --sandbox-institution,
+#                       --require and --new-link go to link, --sandbox and
+#                       --lookback (default all) to download. An Item linked
+#                       in the Sandbox stays there, with or without
+#                       --sandbox.
 #   banks               List the linked banks: each Item's name, its bank,
 #                       when it was linked, its newest download and whether
 #                       that is loaded. Reads only files on this computer
@@ -85,23 +85,32 @@ NAME=plaid
 # shellcheck disable=SC1091
 source "$HERE/../../shared/wrappers/host-lib.sh"
 
-# plaid_in_sandbox ARGS... — true when the --item among ARGS is linked,
-# and in Plaid's Sandbox. In a subshell: the folders are resolved for
+# plaid_in_sandbox ARGS... — do ARGS lack --sandbox, and read Items that
+# are linked in Plaid's Sandbox? That is the one an --item names, or with
+# none every Item there is. In a subshell: the folders are resolved for
 # good by host_begin.
 plaid_in_sandbox() (
+    host_has_flag --sandbox "$@" && return 1
     collector_default_paths
     collector_parse_dir_flags "$@"
     setup_item_of "$@"
-    [[ -n "$_SETUP_ITEM" ]] &&
-        grep -Eq '"environment": *"sandbox"' "$SECRETS_DIR/plaid-token-$_SETUP_ITEM.json"
+    found=1
+    for token in "$SECRETS_DIR/plaid-token-"${_SETUP_ITEM:-*}.json; do
+        grep -Eq '"environment": *"sandbox"' "$token" || return 1
+        found=0
+    done
+    return $found
 ) 2>/dev/null
 
-# The command a source with no data yet names is `setup --item NAME`, so
-# it has to go on with an Item of the Sandbox too. Known before the setup
-# check, which asks for the Production secret without --sandbox.
-if [[ "${1:-}" == setup ]] && plaid_in_sandbox "$@"; then
-    set -- "$@" --sandbox
-fi
+# `wealthdb refresh` names no environment, so a bank linked in the Sandbox
+# is collected there without the flag. Known before the setup check, which
+# asks for the Production secret without --sandbox. A `login` with no
+# --item stays in Production: it is how new keys are checked.
+setup_item_of "$@"
+case "${1:-}" in
+    setup|login) [[ -z "$_SETUP_ITEM" ]] || ! plaid_in_sandbox "$@" || set -- "$@" --sandbox ;;
+    download)    ! plaid_in_sandbox "$@" || set -- "$@" --sandbox ;;
+esac
 
 host_begin link setup banks login download load prune -- "$@"
 host_source_env_file
@@ -114,8 +123,8 @@ usage: $collect plaid setup --item NAME [--sandbox] [--lookback WINDOW]
            [--sandbox-institution ID] [--require PRODUCT] [--new-link]
 
 Collect one bank for the first time: link it unless its Item exists, then
-download its whole history and load it. It ends with the commands that
-bring the bank into the reports. A re-run goes on where a stop left off.
+download its whole history and load it. A re-run goes on where a stop
+left off.
 
 options:
   --item NAME             the bank's name here, such as chase
@@ -130,8 +139,8 @@ USAGE
 
 # plaid_setup_stopped STATUS ARGS... — end a setup whose step ended with
 # STATUS, with the command that goes on from there. A step the setup
-# check stopped names its own, and `wealthdb config`, which sets
-# WEALTHDB_SETUP_NEXT=0, names it itself.
+# check stopped names its own, and `wealthdb refresh`, which sets
+# WEALTHDB_SETUP_NEXT=0, names the one command itself.
 plaid_setup_stopped() {
     local rc="$1"
     shift

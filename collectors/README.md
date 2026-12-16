@@ -39,7 +39,8 @@ form and the **input contract** to gold. One silver DB per source.
 
 `wealthdb refresh` runs the lifecycle for every collector whose data the
 config reads. Then it runs `wealthdb load -a` and the dashboards'
-refresh:
+refresh. A source with no data yet is collected for the first time, so
+this is the one command a person has to know:
 
 ```sh
 wealthdb refresh                # every collector; sign-ins first, then the rest
@@ -65,6 +66,7 @@ declaration ([`collector.py`](#the-declaration--collectorpy)):
 - A collector of several logins, such as Plaid, is checked per login.
   Its healthy logins are downloaded. A login that needs renewing is
   named with its `link --item` command.
+- A source with no data yet takes the [first run](#a-first-run) below.
 
 At a terminal, the collectors that need a person run first, one at a
 time. Each is announced (Enter to go on, `s` to skip). It runs its start
@@ -101,6 +103,33 @@ with the command to run at a terminal:
 
 So `wealthdb refresh --unattended` never waits for a person and fires
 no challenge that needs one. It signs in only on a trusted device.
+
+#### A first run
+
+A source has no data yet while its silver file does not exist. At a
+terminal, a list names each such source and what it needs of a person.
+The same list, of what is left, closes the run. It names the one
+command that goes on: `wealthdb refresh`.
+
+- A source that needs a person runs first. The setup check asks for a
+  missing key or password, then the sign-in runs. Enter at a first
+  question leaves the source for the next run.
+- It runs the commands of its
+  [`then` lines](#the-setup-declaration--setuptxt), which fetch its
+  whole history. Its data is loaded at once, so a stop loses nothing. A
+  Plaid login runs `setup --item NAME`, which does all of it.
+- A public source (ecb, curves, refdata) needs no one.
+- A source whose files a person brings (svb, manual) says which folder
+  they go in, and makes it. It is loaded once they are there.
+- The database is made before the first load into it. The accounts show
+  at the end, and after the first bank when another sign-in follows.
+- The dashboards and the MCP server start when the config turns them on
+  and they never ran. A server that was stopped stays stopped.
+
+With `--unattended`, only a public source and one that is signed in
+already get a first run. Any other is skipped and named. No database is
+made: a missing one fails the load, as it may be in a folder that is not
+mounted.
 
 The exit status:
 
@@ -279,7 +308,9 @@ Each collector declares itself once, as `SPEC` in its `collector.py`.
 
 The file imports only the standard library and collectorkit, so a tool
 reads it without the collector's own dependencies. This prints one JSON
-object per collector, as `wealthdb refresh` reads them:
+object per collector, as `wealthdb refresh` reads them. It also holds
+the commands of a first run (`first_run`) and the files a person brings
+(`files`), from [`setup.txt`](#the-setup-declaration--setuptxt):
 
 ```sh
 wealthdb collect describe fred amex
@@ -417,7 +448,7 @@ and calls these:
 Each collector states what its first sign-in needs in `setup.txt`,
 beside its wrapper. It names the env file, each variable to put in it,
 what to do at the provider first, how the sign-in runs, and the
-commands that come after `login`. Before a verb that signs in, the
+commands of a first run after `login`. Before a verb that signs in, the
 wrapper reads it and checks that the credentials are in place.
 
 The file is plain text, one fact per line. A line is a keyword, one
@@ -439,7 +470,8 @@ sourced.
 | `docs` | `SECTION` | The section of the collector's README.md with more. |
 | `signin` | text | How the sign-in runs, in plain words. |
 | `first` | text | The first step of a collector with nothing to sign in to. |
-| `then` | command | A command after `login`, in order. It is listed with what it does, taken from its verb (`download`, `load`, `link`, `wealthdb load`). A note after three spaces and `# ` adds a line. A part in `[ ]` that holds `<name>` is kept, with the name in place, when the verb run named one with `--item`; else it is left out. |
+| `then` | verb and flags | A command of a first run after the start verb, in order: the verb with its flags, such as `download --lookback all`. `wealthdb refresh` runs it, then the load. With none, it is a plain `download`. |
+| `files` | `PATH` | A file, or a folder with files in it, that a person puts in the data folder. A source with no download is loaded once every one is there. Several lines: several files. |
 
 An example, for a collector that signs in with an email and a password:
 
@@ -448,9 +480,7 @@ var ACME_BANK_USERNAME required plain <email> The email you sign in with
 var ACME_BANK_PASSWORD required secret <password> Your password
 checks login
 signin Acme Bank sends a code by SMS. Type it in the terminal.
-then wealthdb collect acme-bank download
-then wealthdb collect acme-bank load
-then wealthdb load -a
+then download --lookback all
 ```
 
 The check ([`shared/wrappers/setup-lib.sh`](../shared/wrappers/setup-lib.sh))
@@ -498,17 +528,23 @@ runs before each verb of `checks`, in both wrapper families:
 - An env file that is missing while every variable is optional prints
   a short note on what it would hold, and the verb goes on.
 - A complete setup prints nothing before the verb runs.
-- A `login` that ends well, or the `link` of a collector that links one
-  login at a time, closes with the commands that follow it: the
-  `then` lines, numbered, between two rules. So the first command a
-  setup names always says what comes next. It is printed for a person
+- A `login` that ends well, or the `link` or `setup` of a collector
+  that links one login at a time, closes with one line:
+  `Next: wealthdb refresh`, which does the rest. While the config does
+  not name the source yet, the line names `wealthdb config banks`, and
+  `wealthdb config` where there is no config. It is printed for a person
   only, when stderr is a terminal, and a scheduled run's output stays
-  as it is. The `setup` of such a collector runs every step up to its
-  load, so it closes with the ones after that. The step that adds the
-  login to the config is left out when the config names it already.
-  `WEALTHDB_SETUP_NEXT=1` prints the block without a terminal, `0`
-  never. A help flag and a session probe (`--check`) do not get it.
-- On a terminal, the block and the setup's instructions are colored
+  as it is. `WEALTHDB_SETUP_NEXT=1` prints the line without a terminal.
+  A help flag and a session probe (`--check`) do not get it.
+- `WEALTHDB_SETUP_NEXT=0` says that the verb is one step of a run of
+  several, as `wealthdb refresh` runs it. It then names no next command.
+  Enter at the first question leaves the source for another time, with
+  exit status 78.
+- `WEALTHDB_SETUP_PROBE=1` has `login --check` answer 78 at once, with
+  one line, when a credential is missing. In an installed copy it
+  answers so too while the collector's packages or its image are not
+  there yet. `wealthdb refresh` sets it for a source with no data.
+- On a terminal, that line and the setup's instructions are colored
   as `wealthdb config` colors: titles bold, commands to run cyan,
   what each does dimmed. `NO_COLOR` or `TERM=dumb` turns the colors
   off; `WEALTHDB_SETUP_COLOR=1` or `0` decides them.

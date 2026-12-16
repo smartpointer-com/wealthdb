@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/config"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/errs"
@@ -79,16 +80,22 @@ func createGold(ctx context.Context, g globalFlags, cfg *config.Config, stdout i
 }
 
 // initNextStep is what follows a database: the setup when no source is
-// configured, else the collect commands of the sources without data,
-// then the load. The commands it names read the config at configPath
-// (commandFor, collectFor).
+// configured; the refresh that collects what has no data yet; else the
+// load. The command reads the config at configPath (commandFor). Empty
+// where a run of more steps made the database (inARun).
 func initNextStep(p wizard.Palette, configPath string, cfg *config.Config) string {
-	if len(cfg.SilverSources) == 0 {
-		return wizard.ToDo(p, []wizard.Step{{Command: setupCommand(configPath), Does: "Adds a bank or a broker to read."}})
+	switch {
+	case inARun():
+		return ""
+	case len(cfg.SilverSources) == 0:
+		return wizard.Next(p, setupCommand(configPath))
+	case len(config.Waiting(cfg.SourceFeeds())) > 0:
+		return wizard.Next(p, commandFor(configPath, "refresh"))
 	}
-	feeds := make([][]config.Feed, len(cfg.SilverSources))
-	for i := range cfg.SilverSources {
-		feeds[i] = cfg.SilverSources[i].Feeds()
-	}
-	return wizard.NextSteps(p, collectFor(configPath, ""), commandFor(configPath, "load -a"), feeds)
+	return wizard.Next(p, commandFor(configPath, "load -a"))
 }
+
+// inARun says the command is one step of a run of several, as `wealthdb
+// refresh` runs it: it names no command to run next, since the run goes
+// on by itself.
+func inARun() bool { return os.Getenv("WEALTHDB_SETUP_NEXT") == "0" }

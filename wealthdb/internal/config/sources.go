@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -161,16 +162,49 @@ func (s *SilverSource) Feeds() []Feed {
 	return out
 }
 
-// CollectArgs is what follows the collect command in the command that
-// collects the data of a feed that has none yet: its collector, then
-// the collector's Setup (silver.Collector.Setup), else its Start
-// (StartArgs: `login` where it states none), with the login's name in
-// place of {item}. The collect command itself depends on the config the
-// run reads, so the caller states it.
-func CollectArgs(f Feed) string {
+// SourceFeeds are the feeds of each source, in config order.
+func (c *Config) SourceFeeds() [][]Feed {
+	out := make([][]Feed, len(c.SilverSources))
+	for i := range c.SilverSources {
+		out[i] = c.SilverSources[i].Feeds()
+	}
+	return out
+}
+
+// Collected says the feed has data: its silver file is there.
+func (f Feed) Collected() bool {
+	fi, err := os.Stat(f.Path)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// Name is what a person knows the feed by: its login's name, its
+// collector's display name, or the path of a file no collector writes.
+func (f Feed) Name() string {
 	c, _ := silver.CollectorNamed(f.Collector)
-	start := strings.ReplaceAll(cmp.Or(c.Setup, c.StartArgs()), "{item}", f.Item)
-	return f.Collector + " " + start
+	return cmp.Or(f.Item, c.Display, f.Path)
+}
+
+// Waiting are the feeds a first run has to collect, in config order: one
+// for each collector, or login of a collector with one silver per login,
+// that has no data yet. A collector of several files has data once one
+// of them is there. sources are the feeds of each source (SourceFeeds).
+func Waiting(sources [][]Feed) []Feed {
+	type key struct{ collector, item string }
+	collected := map[key]bool{}
+	var first []Feed
+	for _, feeds := range sources {
+		for _, f := range feeds {
+			if f.Collector == "" {
+				continue
+			}
+			k := key{f.Collector, f.Item}
+			if _, seen := collected[k]; !seen {
+				first = append(first, f)
+			}
+			collected[k] = collected[k] || f.Collected()
+		}
+	}
+	return slices.DeleteFunc(first, func(f Feed) bool { return collected[key{f.Collector, f.Item}] })
 }
 
 // registeredKind refuses a kind no adapter registers, naming the kinds

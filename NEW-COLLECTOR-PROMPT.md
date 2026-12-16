@@ -224,7 +224,7 @@ and move on.
    form actually asks for once explore shows it); env only, never
    argv; ask the user to create the file, stating the exact variable
    names. A setup.txt beside the wrapper declares those variables, the
-   provider steps, how the sign-in runs and the commands after login
+   provider steps, how the sign-in runs and the commands of a first run
    (format: collectors/README.md, "The setup declaration"). Then a
    bare `login` with a credential missing asks for it at a terminal,
    or prints what to set up.
@@ -351,6 +351,9 @@ and move on.
      nowhere and fires no challenge. For such a collector, `wealthdb
      refresh` reads a `login --check` of 0 as leave to download with
      no one there.
+   - The `then` line of setup.txt is the first download. It fetches the
+     whole history where the source offers it (`then download --lookback
+     all`). `wealthdb refresh` runs it for a source with no data yet.
    - It says `trusted_device=True` when a download signs in on a
      trusted device and, with no terminal, exits 6 at a challenge
      instead of waiting. `wealthdb refresh --unattended` then runs it.
@@ -433,8 +436,10 @@ and move on.
    `silver.Collector`. It gives the name, display name, group, what
    it covers and the silver files, and `Start` when the verb that
    starts collecting is not `login`. `wealthdb config` offers that
-   list. The setup and `wealthdb refresh` build the command that
-   starts a collector from `Start`. make test-wealthdb fails while a
+   list. `wealthdb refresh` builds the command that starts a collector
+   from `Start`. `Asks` is what the first run asks of a person, in a few
+   words, when that is more than a sign-in. `Public` says the download
+   needs no account and no key. make test-wealthdb fails while a
    collector with a wrapper is in no adapter's list. That check is
    red from the scaffold until this phase, and a pull request waits
    for it.

@@ -167,52 +167,67 @@ its checksum.
 
 ## The first run
 
-Whichever way you installed, the first run is the same. Each line
-below is one step, and the comments say what it does:
+Whichever way you installed, the first run is the same two commands:
 
 ```sh
-wealthdb config                   # pick the currency and the banks; each answer is saved at once
-wealthdb init                     # create the gold database
-wealthdb collect viac login       # the collect commands the setup names, here for VIAC
-wealthdb collect viac download --lookback all    # fetch the whole history (bronze)
-wealthdb collect viac load        # parse it into the source's database (silver)
-wealthdb load -a                  # consolidate every source (gold)
-wealthdb holdings accounts        # the first report
-wealthdb web start                # the dashboards (optional; see web/README.md)
-wealthdb mcp start                # the reports for AI agents (optional; see mcp/README.md)
+wealthdb config     # pick your currency and your banks
+wealthdb refresh    # collect them
 ```
 
 `wealthdb config` is a guided setup. It asks a few questions, one at a
 time: which currency to report in, which banks you use, and so on.
-Each answer is saved the moment you give it, and at every step it
-names the command to run next. You can stop it with Ctrl+C whenever
-you like; the next run continues from your saved answers. If one of
-your banks works in another currency than your reports, the setup
-adds the ECB's exchange rates for you, which need no key. If a bank or
-your reports are in euros or Swiss francs, it adds the government yield
-curves in the same way. Once every step has an answer, `wealthdb config`
-becomes a menu that changes one part of the setup at a time, the AI
-model included. If you edit the config file by hand, `wealthdb config
-validate` checks it for you.
+Each answer is saved the moment you give it, so you can stop with
+Ctrl+C whenever you like, and the next run continues from your saved
+answers. If one of your banks works in another currency than your
+reports, the setup adds the ECB's exchange rates for you, which need
+no key. If a bank or your reports are in euros or Swiss francs, it
+adds the government yield curves in the same way. The setup ends with
+the list of what it will collect. With Homebrew or the Debian package
+it offers to start right away, and Enter is all it takes. Where the
+engine runs in a container, as in a checkout, it names the command
+instead.
+
+`wealthdb refresh` is the one command to remember. It works out what
+is left to do, so you never have to keep track of it yourself:
+
+- The banks that need you come first, one at a time. You type what is
+  missing, such as a username and a password, then answer the bank's
+  sign-in. Press `s` to leave a bank for another time.
+- The rest runs on its own. Each bank's whole history is fetched and
+  loaded, and the run shows you your accounts.
+- It ends with what is still missing, if anything. Run it again at any
+  time, even after you stopped it halfway: it goes on from there.
+
+If you turned on the dashboards or the MCP server in the setup, the
+first refresh starts them too. Then have a look around:
+
+```sh
+wealthdb holdings accounts    # each account and what it is worth
+wealthdb help                 # every other report
+```
 
 You can try all of this before you connect a real bank. The setup's
 list ends with a group named Testing, which holds the
 [practice bank](collectors/practice/). It is a stand-in bank with
 invented data. It uses no network, and you need no account: any
-username and password work. Its steps are the ones above, with
-`practice` in place of `viac`, starting with
-`wealthdb collect practice login`. The reports and the dashboards then
-show the invented accounts. When your own bank has loaded, the setup
-offers to remove the practice bank.
+username and password work. The reports and the dashboards then show
+the invented accounts. When your own bank has loaded, the setup offers
+to remove the practice bank.
 
-Later on, `wealthdb refresh` fetches new data from every bank in your
-config, loads it, and refreshes the dashboards, all in one go. The
-banks that need you to sign in run first, so you can answer their
-prompts and leave the rest to run on its own.
-`wealthdb refresh --unattended` never waits for you, which makes it
-right for a nightly job; at the end, it tells you which banks need
-you to sign in again
+Later on, the same `wealthdb refresh` fetches what is new from every
+bank, loads it, and refreshes the dashboards. `wealthdb refresh
+--unattended` never waits for you, which makes it right for a nightly
+job; at the end, it tells you which banks need you to sign in again
 ([collectors/README.md](collectors/README.md#every-collector-at-once-wealthdb-refresh)).
+
+To change something, run `wealthdb config` again. Once every step has
+an answer, it is a menu that changes one part of the setup at a time,
+the AI model included. If you edit the config file by hand, `wealthdb
+config validate` checks it for you.
+
+Each step that `wealthdb refresh` runs is also a command of its own,
+such as `wealthdb collect viac login`. You need none of them for a
+normal run. [collectors/README.md](collectors/README.md) lists them.
 
 ## Where things go
 

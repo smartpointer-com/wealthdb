@@ -8,6 +8,3 @@ docs Setup
 signin The sign-in is part of every download that finds no live session.
 signin The app texts a six-digit code to the phone on file. Type it at
 signin the terminal when the download asks for it.
-then wealthdb collect trumpaccount download
-then wealthdb collect trumpaccount load
-then wealthdb load -a

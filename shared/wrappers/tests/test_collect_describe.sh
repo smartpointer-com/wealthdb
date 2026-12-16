@@ -17,10 +17,11 @@ fields="$(printf '%s\n' "$out" | python3 -c '
 import json, sys
 for line in sys.stdin:
     s = json.loads(line)
-    print(s["name"], s["unattended"], s["trusted_device"], s["window"], s["reads_gold"])')"
-want="amex False True bounded False
-refdata True False full True
-svb False False None False"
+    print(s["name"], s["unattended"], s["trusted_device"], s["window"], s["reads_gold"],
+          s["first_run"], s["files"])')"
+want="amex False True bounded False ['download --lookback all'] []
+refdata True False full True [] []
+svb False False None False [] ['bronze']"
 [ "$fields" = "$want" ] && ok "one line per collector, in the order named, with what refresh reads" ||
     bad "describe's fields: $fields"
 

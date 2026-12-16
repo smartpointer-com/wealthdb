@@ -279,14 +279,14 @@ func TestInitTwice(t *testing.T) {
 	// The silver of the one source is there: the next step is the load.
 	// It names the config the run read, as every pointer does.
 	load := "wealthdb -c " + cfg + " load -a"
-	if !strings.Contains(so, "What to do now\n\nRun this command in the terminal:\n\n  1.  "+load+"\n") {
+	if !strings.HasSuffix(so, "\nNext: "+load+"\n") {
 		t.Errorf("first init names no next step: %s", so)
 	}
 	so, se, code = run(t, "-c", cfg, "init")
 	if code != 0 {
 		t.Errorf("second init exit = %d, want 0; stderr %s", code, se)
 	}
-	if !strings.Contains(so, "the database exists already at") || !strings.Contains(so, "  1.  "+load+"\n") {
+	if !strings.Contains(so, "the database exists already at") || !strings.HasSuffix(so, "\nNext: "+load+"\n") {
 		t.Errorf("second init: %s", so)
 	}
 }
@@ -326,9 +326,25 @@ func TestInitWithNoSource(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("init: exit %d, %s", code, se)
 	}
-	if want := "What to do now\n\nRun this command in the terminal:\n\n  1.  wealthdb -c " + cfg +
-		" config\n\n      Adds a bank or a broker to read.\n"; !strings.Contains(so, want) {
+	if want := "\nNext: wealthdb -c " + cfg + " config\n"; !strings.HasSuffix(so, want) {
 		t.Errorf("init with no source lacks %q:\n%s", want, so)
+	}
+}
+
+// TestInitWithASourceToCollect: a database for a config whose source has
+// no data yet is followed by the refresh that collects it.
+func TestInitWithASourceToCollect(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "wealthdb.cfg")
+	body := fmt.Sprintf(`{"gold_db": %q, "default_currency": "USD", "silver_sources": [
+  {"id": "viac", "kind": "viac", "path": %q}]}`, filepath.Join(dir, "wealthdb.db"), filepath.Join(dir, "viac", "viac.db"))
+	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	so, se, code := run(t, "-c", cfg, "init")
+	if want := "\nNext: wealthdb -c " + cfg + " refresh\n"; code != 0 || !strings.HasSuffix(so, want) {
+		t.Errorf("init: exit %d, want %q last:\n%s%s", code, want, so, se)
 	}
 }
 

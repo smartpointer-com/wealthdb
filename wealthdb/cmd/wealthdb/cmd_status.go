@@ -144,7 +144,7 @@ func buildMarkColumnRegistry(outCcy string) []columnSpec[gold.MarkRow] {
 // runStatusOverview prints a line per configured source, then a line
 // for the currencies gold holds amounts in that do not convert to the
 // config's currency (warnUnconvertible). The commands it names read the
-// config at configPath (collectFor, setupCommand).
+// config at configPath (commandFor, setupCommand).
 func runStatusOverview(ctx context.Context, db *sql.DB, cfg *config.Config, configPath string, verbose bool, stdout io.Writer) {
 	if len(cfg.SilverSources) == 0 {
 		fmt.Fprintln(stdout, "status: no silver sources configured")
@@ -167,8 +167,8 @@ func sourceIDs(cfg *config.Config) []string {
 }
 
 // runStatusDetailed prints one source's status. The load it names where
-// gold is behind, and the collect command of a source with no data yet,
-// read the config at configPath (commandFor, collectFor).
+// gold is behind, and the refresh of a source with no data yet, read
+// the config at configPath (commandFor).
 func runStatusDetailed(ctx context.Context, db *sql.DB, cfg *config.Config, configPath, id string, verbose bool, stdout io.Writer) error {
 	src, ok := cfg.Lookup(id)
 	if !ok {

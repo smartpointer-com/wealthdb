@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -114,7 +115,6 @@ WEALTHDB_DATA_ROOT, else $XDG_DATA_HOME/wealthdb, else
 		Wizard:          *walk,
 		Section:         fs.Arg(0),
 		Program:         commandFor(g.ConfigPath, ""),
-		Collect:         collectFor(g.ConfigPath, ""),
 		InContainer:     kind == engineContainer,
 		Colors:          colors(stdout),
 		Actions: wizard.Actions{
@@ -132,58 +132,58 @@ WEALTHDB_DATA_ROOT, else $XDG_DATA_HOME/wealthdb, else
 				return unconvertibleCurrencies(ctx, path, currency)
 			},
 			TestModel: func(m config.ModelConfig) (string, error) { return testModel(ctx, m) },
-			Collect:   hostCollect(kind, g.ConfigPath, stdin, stdout, stderr),
-			Report:    func() error { return setupReport(ctx, g, stdin, stdout) },
+			Run:       hostRun(kind, g.ConfigPath, stdin, stdout, stderr),
 		},
 	})
 }
 
-// setupReport is the setup's first report (wizard.Actions.Report): each
-// account and what it is worth, the report a first `load -a` names
-// (firstReport).
-func setupReport(ctx context.Context, g globalFlags, stdin io.Reader, stdout io.Writer) error {
-	return routeReport(holdingsFamily)(ctx, g, []string{"accounts"}, stdin, stdout, stdout)
-}
-
-// hostCollect is the setup's Collect action (wizard.Actions.Collect): a
-// collect command run on the computer with the terminal, as collectFor
-// writes it for the config at path. Only the native engine runs on the
-// computer. The container engine holds no collector, so it has none,
-// and the setup names the command to run instead. While the command
-// runs, an interrupt is its own (collecting): the command stops as it
-// does, and the setup names the command that goes on from there.
-func hostCollect(kind, path string, stdin io.Reader, stdout, stderr io.Writer) func([]string) error {
+// hostRun is the setup's Run action (wizard.Actions.Run): a wealthdb
+// command run on the computer with the terminal, for the config at path,
+// as commandFor writes it. It is the program this run was started by
+// (WEALTHDB_ENTRY, the launcher's), else the one on the PATH. Only the
+// native engine runs on the computer. The container engine is inside its
+// container, so it has no such action, and the setup names the command
+// instead. While the command runs, an interrupt is its own (running):
+// the command stops as it does, and says how to go on.
+func hostRun(kind, path string, stdin io.Reader, stdout, stderr io.Writer) func([]string) error {
 	if kind != engineNative {
 		return nil
 	}
 	return func(args []string) error {
-		argv := []string{"collect"}
 		if ownConfig(path) {
-			argv = []string{"-c", path, "collect"}
+			args = append([]string{"-c", path}, args...)
 		}
-		bin, err := exec.LookPath("wealthdb")
-		if err != nil {
-			return fmt.Errorf("wealthdb is not on the PATH")
+		bin := os.Getenv("WEALTHDB_ENTRY")
+		if bin == "" {
+			var err error
+			if bin, err = exec.LookPath("wealthdb"); err != nil {
+				return fmt.Errorf("wealthdb is not on the PATH")
+			}
 		}
-		c := exec.Command(bin, append(argv, args...)...)
+		c := exec.Command(bin, args...)
 		c.Stdin, c.Stdout, c.Stderr = stdin, stdout, stderr
-		// The setup goes on by itself, so the command names no next step.
-		c.Env = append(os.Environ(), "WEALTHDB_SETUP_NEXT=0")
-		collecting.Store(true)
-		defer collecting.Store(false)
-		return c.Run()
+		// The setup has listed what refresh collects.
+		c.Env = append(os.Environ(), "WEALTHDB_REFRESH_LISTED=1")
+		running.Store(true)
+		defer running.Store(false)
+		err := c.Run()
+		var failed *exec.ExitError
+		if errors.As(err, &failed) {
+			return &wizard.CommandFailed{Err: err}
+		}
+		return err
 	}
 }
 
-// collecting is set while hostCollect runs a collect command. The
-// terminal sends an interrupt to the command too, so the setup leaves it
-// to the command (stops).
-var collecting atomic.Bool
+// running is set while hostRun runs a command. The terminal sends an
+// interrupt to the command too, so the setup leaves it to the command
+// (stops).
+var running atomic.Bool
 
 // stops says the signal s stops the setup: a hangup or a termination
-// always, an interrupt unless a collect command runs (collecting).
+// always, an interrupt unless a command of the setup runs (running).
 func stops(s os.Signal) bool {
-	return s != os.Interrupt || !collecting.Load()
+	return s != os.Interrupt || !running.Load()
 }
 
 // validateConfig is `wealthdb config validate`: the verdict on the

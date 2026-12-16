@@ -40,6 +40,7 @@ var collectors = []silver.Collector{
 		Group:   silver.GroupMarketData,
 		Covers:  "what each fund holds, for the exposure report",
 		Files:   []string{"refdata.db"},
+		Public:  true,
 	},
 }
 

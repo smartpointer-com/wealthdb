@@ -268,6 +268,26 @@ out="$(STUB_RUNNING=1 STUB_RUNNING_IMAGE=sha256:old STUB_CURRENT_IMAGE=sha256:ne
 check     "a server turned off is left alone" "0 []" "$rc [$out]"
 config 1 3300 token 0
 
+echo "== start --if-new =="
+# if_new: the command in a subshell, as mcp_main turns errexit on, with a
+# data folder of its own, which mcp_main resolves anew; its output and
+# status.
+if_new() { out="$( (export WEALTHDB_MCP_DATA_DIR="$tmp/new"; mcp_main start "$@") 2>&1)"; rc=$?; }
+config 0 3300 token 0
+if_new --if-new
+check     "a server that is off is left alone, quietly" "0 []" "$rc [$out]"
+config 1 3300 none 1
+if_new --if-new
+check     "so is one without a token, which leaves no trace of a start" "0 []" "$rc [$out]"
+config 1 3300 token 0
+if_new --if-new
+check     "one that is on and never ran starts" "is up" "$out"
+if [ -s "$tmp/new/token" ]; then pass "...and has its token"; else fail "no token was made"; fi
+if_new --if-new
+check     "one that ran and was stopped stays stopped, quietly" "0 []" "$rc [$out]"
+if_new --if-newer
+check     "start takes no other argument" "2 mcp: start takes only --if-new, not --if-newer" "$rc $out"
+
 echo "== mcp_stop (the container, and a server the native engine left) =="
 : > "$tmp/docker-calls"
 out="$(STUB_RUNNING=1 mcp_stop 2>&1)"

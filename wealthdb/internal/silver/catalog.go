@@ -101,14 +101,20 @@ type Collector struct {
 	// Setup is what follows `wealthdb collect <name>` in the command
 	// that collects a login for the first time, from its sign-in to its
 	// silver, and goes on where a stop left off; `{item}` as in Start.
-	// Where data is not collected yet, it is the command the setup names
-	// (config.CollectArgs), and runs when it can (wizard.Actions.Collect).
-	// Empty: the collector has none.
+	// `wealthdb refresh` runs it for a login with no data yet. Empty: the
+	// first run is the start verb, then the download and the load.
 	Setup string
-	// Needs is what the first collect asks for that a bank's own login
-	// does not give: an account with a service in between, and its keys.
-	// The setup names it and asks whether it is at hand, in place of its
-	// offer to collect at once. Empty: the bank's login is enough.
+	// Public: its download needs no account and no key, so its first one
+	// runs with no one there too.
+	Public bool
+	// Asks is what the first run asks of a person, in a few words that
+	// follow "needs you: " where the sources without data are listed.
+	// Empty: to sign in (FirstAsks).
+	Asks string
+	// Needs is what the first run asks for that a bank's own login does
+	// not give: an account with a service in between, and its keys. The
+	// setup says so where the collector is picked. Empty: the bank's
+	// login is enough.
 	Needs string
 	// FX: its silver holds exchange rates, so the reports can convert
 	// the currencies they cover.
@@ -120,6 +126,15 @@ type Collector struct {
 
 // StartArgs is the collector's Start, or `login` where it states none.
 func (c Collector) StartArgs() string { return cmp.Or(c.Start, "login") }
+
+// FirstAsks is what the collector's first run asks of a person: its
+// Asks, a sign-in where it states none, or nothing when it is Public.
+func (c Collector) FirstAsks() string {
+	if c.Public {
+		return ""
+	}
+	return cmp.Or(c.Asks, "sign in")
+}
 
 // Catalog is every registered kind's collectors, by group and then by
 // display name, after the one that heads the group (Collector.First).

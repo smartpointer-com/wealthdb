@@ -44,8 +44,11 @@ case "$cmd" in
         host_has_flag --check ${@+"$@"} && echo "manual: no session to probe — --check has nothing to check here." >&2
         # The `first` lines of setup.txt name the two files every load
         # needs and their folder. A `login` at a terminal ends with the
-        # commands that follow it.
+        # command that follows it.
         setup_print_first
+        echo "$NAME: An example of each to copy: $(wealthdb_shell_word "$HERE/examples")" >&2
+        # A step of a run of several (wealthdb refresh) says no more.
+        if setup_in_a_run; then exit 0; fi
         if [[ "$cmd" == login ]]; then setup_arm_next login ${@+"$@"}; fi
         cat >&2 <<EOF
 manual: no-op. The CSVs are the source of truth, kept by hand. Three

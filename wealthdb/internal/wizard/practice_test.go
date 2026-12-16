@@ -9,10 +9,10 @@ import (
 )
 
 // The catalog ends with the practice bank, alone under the Testing
-// heading. A pick writes its entry and names its sign-in.
+// heading. A pick writes its entry, and its sign-in is listed at the end.
 func TestPracticeBankIsListedUnderTesting(t *testing.T) {
 	h := newHarness(t)
-	h.write(`{"gold_db": "/x/g.db", "default_currency": "CHF"}`, 0o600)
+	h.write(fxConfig(h), 0o600)
 	h.section = "banks"
 	out, err := h.run(num(t, "practice"), "")
 	if err != nil {
@@ -28,7 +28,7 @@ func TestPracticeBankIsListedUnderTesting(t *testing.T) {
 	if want := num(t, "practice") + " Practice Bank invented data, to try wealthdb without a real bank"; group != want {
 		t.Errorf("the Testing group reads %q, want %q", group, want)
 	}
-	for _, want := range []string{"Added Practice Bank.", "wealthdb collect practice login"} {
+	for _, want := range []string{"Added Practice Bank.", "   1  Practice Bank  needs you: sign in\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the section does not say %q:\n%s", want, out)
 		}

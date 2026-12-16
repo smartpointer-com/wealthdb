@@ -108,8 +108,8 @@ Three of them prompt:
 - `wealthdb config`, the setup, asks its questions;
 - `wealthdb collect` reads a code when a collector's sign-in asks for
   one;
-- `wealthdb refresh`, at a terminal, asks before each sign-in, and the
-  sign-in reads its code.
+- `wealthdb refresh`, at a terminal, asks before each sign-in. A first
+  sign-in asks for the keys it needs, and each reads its code.
 
 Every other subcommand is fully non-interactive, and the gold layer
 never asks for secrets.
@@ -161,12 +161,16 @@ Four hidden commands serve the host scripts and the collectors.
   collector's wrapper reads `containers`
   ([collectors/README.md](../../collectors/README.md#the-container-engine-of-an-installed-copy)).
   `sources` prints one line per silver path, for host scripts.
-  `refresh` prints one line per collector whose silver the config
-  reads, in config order. A line names the collector, the verb that
-  starts it and, for a collector with one silver per login, its
-  logins. In the verb, `{item}` stands for a login's name.
-  `wealthdb refresh` reads it. `collectors` reads no config: it prints
-  the name of each collector the setup offers, one per line.
+  `refresh` prints the gold path, then one line per collector whose
+  silver the config reads, in config order. A line names the collector,
+  the verb that starts it and, for a collector with one silver per
+  login, its logins. In the verb, `{item}` stands for a login's name.
+  One line per source with no data yet follows (`config.Waiting`). It
+  says what a first run asks of a person, the verb that collects a login
+  whole, the data folder, and whether the source holds accounts and
+  exchange rates. `wealthdb refresh` reads it. `collectors` reads no
+  config: it prints the name of each collector the setup offers, one per
+  line.
 - `web-materialize` rewrites the report and serving tables
   ([web/DESIGN.md §8](../../web/DESIGN.md#8-materialized-returns-gains-exposure-yield-and-serving-tables)).
 - `refdata-wanted` prints the wanted list
@@ -253,13 +257,13 @@ rule when they are run on their own with `WEALTHDB_CONFIG` set.
 ### 4.3 `wealthdb init`
 
 Creates the gold DuckDB file at the path given by the `gold_db` field in
-the config file, applies the schema (§7), and ends with the to-do
-block (§4.9). A gold file that exists already is left as it is, and the
-command still exits 0. The block names `wealthdb config` when no source
-is configured. Otherwise it names the collect command of each source
-with no silver yet (`wealthdb collect <collector> login`), then
-`wealthdb load -a`. To start over, delete the file, or rebuild it from silver with
-`wealthdb reload -a` (§9).
+the config file, applies the schema (§7), and ends with the one command
+that follows. A gold file that exists already is left as it is, and the
+command still exits 0. The last line names `wealthdb config` when no
+source is configured, `wealthdb refresh` while a source has no silver
+yet, and else `wealthdb load -a`. As a step of `wealthdb refresh`
+(`WEALTHDB_SETUP_NEXT=0`) it names none. To start over, delete the file,
+or rebuild it from silver with `wealthdb reload -a` (§9).
 
 ### 4.4 `wealthdb load <id> | -a`
 
@@ -296,8 +300,8 @@ reloaded. `wealthdb reload <id>` reloads such a source, and `wealthdb
 reload -a` every source.
 
 A source gold has never loaded, none of whose silver files exists, has
-**no data yet**. `load <id>` fails on it and names the collect command
-(`wealthdb collect <collector> login`). `load -a` prints that line,
+**no data yet**. `load <id>` fails on it and names the command that
+collects it, `wealthdb refresh`. `load -a` prints that line,
 skips the source and loads the others; it exits 0 when they load. A
 subsource of such a source whose file does not exist is left out of
 the source's first load with the same line.
@@ -523,8 +527,8 @@ stored `high_watermark`, and silver-side
 `LatestChangeNumber` (from `plugin.Status()`). A `*` flag marks
 sources where silver has advanced past the watermark — load
 candidates. A source gold does not hold yet, none of whose silver
-files exists, reads "no data yet" with its collect command. A source
-gold holds whose file is missing reads `ERROR: its data file is
+files exists, reads "no data yet" with the command that collects it. A
+source gold holds whose file is missing reads `ERROR: its data file is
 missing: <path>` (§4.4). The overview ends with the line on amounts
 with no exchange rate to the config's currency, when it applies
 (§10.6).
@@ -678,26 +682,43 @@ without a terminal:
 
 **The wizard** walks Primary currency, Banks and brokers, Dashboards and MCP
 server. It shows the data folder at the top, then a summary of the
-setup. It offers to create the gold file when none exists. `--wizard`
-walks it on any config.
+setup. It creates the gold file when none exists. `--wizard` walks it
+on any config.
 
-**Every run ends with what to do next**, set apart from the text
-before it so that it reads as an instruction:
+**Every run ends with what is left to do**, in as few commands as there
+can be. `wealthdb refresh` works out by itself what a setup still needs
+([collectors/README.md](../../collectors/README.md#a-first-run)), so
+the setup names that one command and no list of steps:
 
 - A run that stops (q, Ctrl+D, Ctrl+C) before every wizard step holds
   an answer prints that the answers are saved, then the setup command
   on a line of its own.
-- Every other run ends with the to-do block: a rule, "What to do now",
-  the commands numbered in the order to run them, each on a line of its
-  own with a line or two on what it does, and a closing rule. The
-  commands are `wealthdb init` when no gold file exists, the collect
-  command of each source with no silver yet, `wealthdb load -a` while a
-  source is not loaded, `wealthdb config banks` while the line on
-  exchange rates applies (see Banks and brokers below), the start
-  command of each server the run turned on, and the commands that use
-  a model the run saved. While a wizard step has no answer, the block
-  names the setup command first, in place of the database and the
+- While a source has no silver yet, the run lists each such source and
+  what its first run asks of a person, those that run by themselves
+  last. The native engine then offers to collect them, and yes runs
+  `wealthdb refresh` for them with the terminal. The container engine
+  cannot run a command on the computer, so the run names `wealthdb
+  refresh`. A server the run turned on is in the list too, and starts
+  once there is data (`refresh --start web`).
+- With data for every source, the native engine offers to start a
+  server the run turned on.
+- What is left after that stands in the to-do block: a rule, "What to
+  do now", the commands numbered in the order to run them, each on a
+  line of its own with a line or two on what it does, and a closing
+  rule. The commands are `wealthdb init` when no gold file exists and
+  `wealthdb load -a` while a source is not loaded, both only when no
+  source waits for data; `wealthdb config banks` while the line on
+  exchange rates applies (see Banks and brokers below); the start
+  command of a server turned on and not started; and the commands that
+  use a model the run saved. While a wizard step has no answer, the
+  block names the setup command first, in place of the database and the
   data. With nothing to run there is no block.
+
+While `wealthdb refresh` runs, Ctrl+C stops it and not the setup.
+Refresh then says how to go on.
+
+`init` and a collector's sign-in end with one line, `Next:` and the one
+command that follows.
 
 **The screen.** Every line the setup prints passes through one layer
 that keeps the spacing: never two blank lines in a row, and one blank
@@ -707,8 +728,8 @@ an option bold yellow, a command to run cyan, a question bold green, a
 confirmation green, an answer not taken red, and the menu's marked line
 in reverse video. `NO_COLOR` (passed into the container by the
 wrapper) or `TERM=dumb` turns the colors off, as does output that is
-no terminal. The to-do block of `init` and of the collectors
-takes the same colors.
+no terminal. The last line of `init` and of the collectors takes the
+same colors.
 
 **The menu** lists every section with its saved value, one entry that
 walks the wizard again, and one that validates the file. On a terminal
@@ -763,8 +784,9 @@ end a run.
 Each silver adapter states its collectors (`silver.Collector`): the
 collector's name, display name, group, a line on what it covers, the
 subsource kind or the silver file names, whether its silver holds
-exchange rates, and the command that collects a login for the first
-time, where it has one. A pick writes the entry at once, at the
+exchange rates, what its first run asks of a person (nothing for public
+data), and the command that collects a login for the first time, where
+it has one. A pick writes the entry at once, at the
 collector's default silver path,
 `${WEALTHDB_DATA_ROOT}/<collector>/<file>` (an absolute path for the
 default config when the variable is unset). The entry id is the file's
@@ -773,37 +795,23 @@ pick first offers the banks whose data is collected already, all at
 once, and offers to drop an entry of the collector that never got
 data. For one more bank it asks the bank's name, the one the
 collector's `--item` flag takes, and offers no default. The entry is
-`${WEALTHDB_DATA_ROOT}/plaid/<item>/<item>.db`, and its collect command
-names the login: `wealthdb collect plaid setup --item <item>`, the first
-collection the catalog states for a collector that links one login at
-a time.
+`${WEALTHDB_DATA_ROOT}/plaid/<item>/<item>.db`. `wealthdb refresh`
+collects it with `setup --item <item>`, the first collection the
+catalog states for a collector that links one login at a time.
 An svb pick also writes an entry for each of svb's other silvers that
 exists. UBS and Schwab entries use the subsources form, with the kind
 as the id. A pick of the second feed adds its subsource to the
 existing entry; for UBS a line then says that pairing the two feeds
 needs `relationships` (§5.1). A source gold has loaded takes no feed
 without data, since its load reads every feed or none (§4.4): the
-section names the collect command instead, and offers the feed once
-its data is there. After a pick the section prints the collect
-command, `wealthdb collect <collector> login`, on a line of its own
-with space around it, and says to run it after the setup; or it offers
-a load when the silver exists already. A collector that collects a
-login in one command, from its sign-in to its silver (Plaid's `setup
---item <name>`), has that command named instead. Where the engine runs
-on the computer (the native engine), the section offers to run it at
-once, with the terminal. The command asks for the keys a missing env
-file lacks (the setup check,
-[collectors/README.md](../../collectors/README.md#the-setup-declaration--setuptxt)),
-opens the sign-in, downloads and loads. The setup then loads the
-source into the database, made first where there is none. Once that
-load succeeds, `holdings accounts` shows the first report. Ctrl+C while
-the command runs stops the command, not the setup. A command that
-stops or fails leaves what it did in place, and the setup names it:
-run again, it goes on from there. The catalog is listed on the way
-in and when `?` asks for it, and not again after a pick, so the
-command stays on the screen above the prompt. An entry in another
-shape (the path form of a subsource kind, or a file no collector
-writes) shows as "edited by hand" and is left alone.
+section names the commands that collect it instead, and offers the feed
+once its data is there. After a pick the section says that the data is
+collected after the setup, or it offers a load when the silver exists
+already. The catalog is listed on the way in and when `?` asks for it,
+and not again after a pick, so what the pick added stays on the screen
+above the prompt. An entry in another shape (the path form of a
+subsource kind, or a file no collector writes) shows as "edited by hand"
+and is left alone.
 
 While no configured source states exchange rates, the section says in
 one line, under the configured sources, that the ECB's exchange rates
@@ -832,9 +840,9 @@ The practice bank and market data do not count. No line stands under
 the sources while it is missing: the reports work without it.
 
 **Dashboards** and **MCP server** ask on or off. The menu also asks the
-port. Turning one on names `wealthdb web start` or `wealthdb mcp
-start` in the same way, and adds it to the to-do block. Every other
-member of the block (`mcp.auth`, `mcp.insecure`) stays as it is.
+port. One that is turned on starts at the end of the run, or its start
+command joins the to-do block. Every other member of the config's block
+(`mcp.auth`, `mcp.insecure`) stays as it is.
 
 **The data folder** is shown, never asked. For the default config it
 is `WEALTHDB_DATA_ROOT`, else `$XDG_DATA_HOME/wealthdb`, else
@@ -4554,10 +4562,8 @@ token as a read-only file. The image is the same; the command is
 
 ```sh
 ./wealthdb build               # docker build; skipped when nothing changed
-./wealthdb config              # the setup: currency, sources, servers (§4.9)
-./wealthdb init                # creates the gold DB at the configured gold_db path
-# then the collect commands `wealthdb config` names, one per source
-./wealthdb load -a             # merges every configured silver into gold
+./wealthdb config              # the setup: currency, sources, servers (§4.9); creates the gold DB
+./wealthdb refresh             # collects every configured source and merges it into gold
 ./wealthdb holdings positions -f csv    # query
 ```
 

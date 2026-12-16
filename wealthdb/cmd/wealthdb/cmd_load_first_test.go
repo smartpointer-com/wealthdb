@@ -1,15 +1,12 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/loader"
 )
@@ -49,6 +46,21 @@ func TestAFirstLoadNamesTheFirstReport(t *testing.T) {
 		if !strings.Contains(so, "reload: schwab-test: ") || strings.Contains(so, "holdings accounts") {
 			t.Errorf("%v reloads nothing, or names the first report:\n%s", args, so)
 		}
+	}
+}
+
+// A step of a run of several names no command to run next, since the run
+// goes on by itself: the first load its report, and init the load.
+func TestAStepOfARunNamesNoNextCommand(t *testing.T) {
+	cfg := setupCLITest(t)
+	t.Setenv("WEALTHDB_SETUP_NEXT", "0")
+	so, se, code := run(t, "-c", cfg, "init")
+	if code != 0 || !strings.Contains(so, "created the database at") || strings.Contains(so, "Next: ") {
+		t.Errorf("init: exit %d\n%s%s", code, so, se)
+	}
+	so, se, code = run(t, "-c", cfg, "load", "-a")
+	if code != 0 || !strings.Contains(so, "(watermark -1 → ") || strings.Contains(so, "holdings accounts") {
+		t.Errorf("load -a: exit %d, no first load or a command after it:\n%s%s", code, so, se)
 	}
 }
 
@@ -117,23 +129,5 @@ func TestHoldsAccounts(t *testing.T) {
 		if got := holdsAccounts(loader.SourceSpec{Kind: kind, Path: "/data/" + kind + ".db"}); got != want {
 			t.Errorf("holdsAccounts(%s) = %v, want %v", kind, got, want)
 		}
-	}
-}
-
-// The setup's own first report is the one a first `load -a` names.
-func TestTheSetupShowsTheFirstReport(t *testing.T) {
-	cfg := setupCLITest(t)
-	freshGoldFor(t, cfg)
-	if _, se, code := run(t, "-c", cfg, "load", "-a"); code != 0 {
-		t.Fatalf("load: code=%d stderr=%s", code, se)
-	}
-	want := mustRun(t, "-c", cfg, "holdings", "accounts")
-	var got bytes.Buffer
-	g := globalFlags{ConfigPath: cfg, now: func() time.Time { return fixtureToday }}
-	if err := setupReport(context.Background(), g, nil, &got); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(want, "schwab-test") || got.String() != want {
-		t.Errorf("the setup's report:\n%s\nwant holdings accounts:\n%s", got.String(), want)
 	}
 }

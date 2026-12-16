@@ -9,13 +9,14 @@
 #     right after a link, is loaded all the same;
 #   - a step that fails stops the run with its exit status, and the run
 #     names the command that goes on from there;
-#   - a run that ends well names the commands that follow it: the load
-#     into the one database, after `config banks` when the config does
-#     not name the bank; the steps name none, and neither does a run of
-#     `wealthdb config` (WEALTHDB_SETUP_NEXT=0);
+#   - a run that ends well names the one command that follows it:
+#     `wealthdb refresh`, or the setup when the config does not read the
+#     bank; the steps name none, and neither does a run of `wealthdb
+#     refresh` (WEALTHDB_SETUP_NEXT=0);
 #   - the sandbox flags go to link and download, the folders to every
 #     step; a bank linked in the Sandbox goes on there without the flag
-#     and without the Production secret;
+#     and without the Production secret, in the download and the check of
+#     a `wealthdb refresh` too;
 #   - no --item, or an argument it does not know, is refused; missing
 #     app keys stop it before any step, as they stop link;
 #   - --help prints its flags and runs nothing.
@@ -60,14 +61,18 @@ printf "PLAID_CLIENT_ID='synthetic-client'\nPLAID_SECRET='synthetic-secret'\n" >
 chmod 600 "$SECRETS/plaid.env"
 
 # setup ARGS...: the verb, with stdout and stderr, then "rc=N"; the
-# scripts it ran are in $TMP/log, one line each.
-setup() {
+# scripts it ran are in $TMP/log, one line each. verb VERB ARGS... runs
+# another one so.
+setup() { verb setup "$@"; }
+verb() {
+    local verb="$1"
+    shift
     : > "$TMP/log"
     env -i PATH="/usr/bin:/bin" HOME="$TMP/home" LC_ALL=C TMPDIR="$TMP" \
         XDG_DATA_HOME="$TMP/xd" XDG_CACHE_HOME="$TMP/xc" XDG_CONFIG_HOME="$TMP/xcfg" \
         STUB_LOG="$TMP/log" STUB_FAIL="${STUB_FAIL:-}" STUB_RC="${STUB_RC:-}" \
         WEALTHDB_SETUP_NEXT="${NEXT:-1}" \
-        "$TREE/collectors/plaid/plaid" setup --data-dir "$DATA" "$@" < /dev/null 2>&1
+        "$TREE/collectors/plaid/plaid" "$verb" ${DATA:+--data-dir "$DATA"} "$@" < /dev/null 2>&1
     echo "rc=$?"
 }
 scripts() { awk '{print $1}' "$TMP/log" | tr '\n' ' '; }
@@ -81,15 +86,7 @@ has_item "link names the bank and the secrets folder" "link.py --secrets-dir $SE
 has_item "the download reads the whole history" "download.py --bronze-dir $DATA --secrets-dir $SECRETS --item bank1 --lookback all" "$(cat "$TMP/log")"
 has_item "the load reads the bank's runs" "load.py --bronze-dir $DATA --item bank1" "$(cat "$TMP/log")"
 lacks "no step names the commands that follow it" "wealthdb collect plaid" "$out"
-has_text "the run ends with the commands that follow it" "What to do now
-
-Run these commands in the terminal, in this order:
-
-  1.  wealthdb config banks
-
-      Adds the bank to the sources wealthdb reads, when it is not there yet.
-
-  2.  wealthdb load -a
+has "the run ends with the one command that follows it: the setup, with no config yet" "Next: wealthdb config
 " "$out"
 
 echo "a bank linked already:"
@@ -103,25 +100,23 @@ cat > "$TMP/xcfg/wealthdb.cfg" <<'CFG'
 {"silver_sources": [{"id": "bank1", "kind": "plaid", "path": "${WEALTHDB_DATA_ROOT}/plaid/bank1/bank1.db"}]}
 CFG
 out="$(setup --item bank1)"
-has_text "a bank the config names: the load alone" "Run this command in the terminal:
-
-  1.  wealthdb load -a
+has "a bank the config reads" "Next: wealthdb refresh
 " "$out"
-lacks "...and no step to add it" "wealthdb config banks" "$out"
 out="$(setup --item=bank1)"
-lacks "...named as --item=NAME too" "wealthdb config banks" "$out"
+has "...named as --item=NAME too" "Next: wealthdb refresh" "$out"
 out="$(setup --item bank)"
-has "a bank whose name only starts like it is not named" "  1.  wealthdb config banks" "$out"
+has "a bank whose name only starts like it is added first" "Next: wealthdb config banks
+" "$out"
 out="$(NEXT=0 setup --item bank1)"
-has "under wealthdb config the run ends well" "rc=0" "$out"
-lacks "...and names nothing" "What to do now" "$out"
+has "as a step of wealthdb refresh the run ends well" "rc=0" "$out"
+lacks "...and names nothing" "Next:" "$out"
 rm -f "$TMP/xcfg/wealthdb.cfg" "$SECRETS/plaid-token-bank.json"
 
 echo "a download that came back short:"
 out="$(STUB_FAIL=download.py STUB_RC=4 setup --item bank1)"
 check "what it read is loaded" "$(scripts)" "download.py load.py "
 has "...and the run ends well" "rc=0" "$out"
-has "...with what follows" "wealthdb load -a" "$out"
+has "...with what follows" "Next: " "$out"
 
 echo "a step that fails:"
 rm -f "$SECRETS/plaid-token-bank2.json"
@@ -130,9 +125,9 @@ check "a failed link stops the run" "$(scripts)" "link.py "
 has "...with its exit status" "rc=3" "$out"
 has_text "...and the command that goes on" "plaid: the setup stopped. To go on from where it stopped, run:
   wealthdb collect plaid setup --item bank2" "$out"
-lacks "...and nothing that would follow a full run" "What to do now" "$out"
+lacks "...and nothing that would follow a full run" "Next:" "$out"
 out="$(NEXT=0 STUB_FAIL=link.py setup --item bank2)"
-lacks "under wealthdb config, which names the command itself, it does not" "To go on" "$out"
+lacks "as a step of wealthdb refresh, which names the command itself, it does not" "To go on" "$out"
 out="$(STUB_FAIL=download.py setup --item bank1)"
 check "a failed download loads nothing" "$(scripts)" "download.py "
 has "...with its exit status" "rc=3" "$out"
@@ -153,6 +148,21 @@ out="$(setup --item sandbank)"
 has "it goes on, with no Production secret" "rc=0" "$out"
 check "...with no second link" "$(scripts)" "download.py load.py "
 has_item "...and reads it in the Sandbox" "download.py --bronze-dir $DATA --secrets-dir $SECRETS --item sandbank --lookback all --sandbox" "$(cat "$TMP/log")"
+verb download --item sandbank > /dev/null
+has "a download of it reads the Sandbox too" "--item sandbank --sandbox" "$(cat "$TMP/log")"
+verb login --check --item sandbank > /dev/null
+has_item "...and so does its check" "login.py --secrets-dir $SECRETS --check --item sandbank --sandbox" "$(cat "$TMP/log")"
+verb download --item bank1 > /dev/null
+lacks "...not the one of a Production bank" "--sandbox" "$(cat "$TMP/log")"
+verb download > /dev/null
+lacks "...nor a download of every bank, while one is in Production" "--sandbox" "$(cat "$TMP/log")"
+mkdir "$TMP/other"
+mv "$SECRETS/plaid-token-bank1.json" "$TMP/other/"
+verb download > /dev/null
+has "with Sandbox banks alone, every bank is read there" "--secrets-dir $SECRETS --sandbox" "$(cat "$TMP/log")"
+verb login --check > /dev/null
+lacks "...and a check of the keys stays in Production" "--sandbox" "$(cat "$TMP/log")"
+mv "$TMP/other/plaid-token-bank1.json" "$SECRETS/"
 mv "$SECRETS" "$TMP/elsewhere"
 out="$(setup --secrets-dir "$TMP/elsewhere" --item=sandbank)"
 has "its token is looked for in the secrets folder of the run" "rc=0" "$out"

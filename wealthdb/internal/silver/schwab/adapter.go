@@ -30,6 +30,7 @@ var collectors = []silver.Collector{
 		Covers:    "brokerage accounts through Schwab's official API; needs a developer app",
 		Subsource: "schwab-api",
 		Files:     []string{"schwab-api.db"},
+		Asks:      "a developer app at Schwab, then sign in",
 	},
 	{
 		Name:      "schwab-web",

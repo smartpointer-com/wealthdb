@@ -338,21 +338,17 @@ Then, whichever way it was installed:
 
 ```sh
 wealthdb config                   # pick the currency and the banks; each answer is saved at once
-wealthdb init                     # create the gold database
-wealthdb collect viac login       # the collect commands the setup names, here for VIAC
-wealthdb collect viac download --lookback all    # fetch the whole history (bronze)
-wealthdb collect viac load        # parse it into the source's database (silver)
-wealthdb load -a                  # consolidate every source (gold)
-wealthdb holdings accounts        # the first report
-wealthdb web start                # the dashboards (optional; see web/README.md)
-wealthdb mcp start                # the reports for AI agents (optional; see mcp/README.md)
+wealthdb refresh                  # collect them, and later fetch what is new
+wealthdb holdings accounts        # each account and what it is worth
+wealthdb help                     # every other report
 ```
 
-`wealthdb config` asks a few questions and names the next command at
-each step. Later, `wealthdb refresh` fetches new data from every bank
-of the config, loads it and refreshes the dashboards in one go.
-Credentials go in `~/.secrets/<source>.env`, and the data lands under
-`~/.local/share/wealthdb`.
+`wealthdb refresh` is the one command to remember. It works out what is
+left to do, asks for the sign-ins it needs, loads the data and shows the
+accounts. Stop it at any time and run it again: it goes on from there.
+Once every bank has data, it fetches what is new and refreshes the
+dashboards. Credentials go in `~/.secrets/<source>.env`, and the data
+lands under `~/.local/share/wealthdb`.
 
 To try this without a real bank, pick the practice bank at the end of
 the setup's list ([INSTALL.md](INSTALL.md#the-first-run)).

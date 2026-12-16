@@ -70,12 +70,12 @@ each pair together:
 
 [tests/connect_path.py](tests/connect_path.py) is no pytest file. It
 walks the practice bank from `wealthdb config` to a first report, at a
-pseudo-terminal, on a built engine: the setup, the typed username and
-password, the code, `wealthdb collect practice download`, the loads and
-a holdings report.
+pseudo-terminal, on a built engine: the setup, a first `wealthdb
+refresh` that is stopped at the password, the next one with the code, a
+later one with no terminal, and a holdings report.
 
 - `make test-wealthdb` runs it, in a setup of its own that it removes.
 - The native walk (`shared/native/e2e.sh`) runs it on an installed copy.
 - It waits for the setup's prompts by short patterns. A change to the
-  wording of `wealthdb config`, of the setup check or of the sign-in
-  can need a change there.
+  wording of `wealthdb config`, of `wealthdb refresh`, of the setup
+  check or of the sign-in can need a change there.

@@ -35,11 +35,12 @@ var collectors = []silver.Collector{
 		Display: "Plaid (linked banks)",
 		Group:   silver.GroupWorldwide,
 		First:   true,
-		Covers:  "banks and brokers linked through a Plaid account",
+		Covers:  "other banks and brokers, linked through a free Plaid account",
 		PerItem: true,
 		Logins:  "banks",
 		Start:   "link --item {item}",
 		Setup:   "setup --item {item}",
+		Asks:    "sign in at your bank",
 		Needs:   "a free Plaid account and its keys",
 	},
 }

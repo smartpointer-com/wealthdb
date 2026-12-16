@@ -29,15 +29,15 @@ institution login is one Plaid Item with a local name. Subcommands:
                       link as the first step.
   setup --item NAME   Collect one bank for the first time: link it unless
                       its Item exists, then download its whole history
-                      and load it. It ends with the commands that bring
-                      the bank into the reports. A re-run goes on where a
-                      stop left off: an Item that exists is not linked
-                      again, and the download and the load add to what is
-                      there. `wealthdb config` runs it. --sandbox,
-                      --sandbox-institution, --require and --new-link go
-                      to link, --sandbox and --lookback (default all) to
-                      download. An Item linked in the Sandbox stays there,
-                      with or without --sandbox.
+                      and load it. A re-run goes on where a stop left
+                      off: an Item that exists is not linked again, and
+                      the download and the load add to what is there.
+                      `wealthdb refresh` runs it for each bank that has
+                      no data yet. --sandbox, --sandbox-institution,
+                      --require and --new-link go to link, --sandbox and
+                      --lookback (default all) to download. An Item linked
+                      in the Sandbox stays there, with or without
+                      --sandbox.
   banks               List the linked banks: each Item's name, its bank,
                       when it was linked, its newest download and whether
                       that is loaded. Reads only files on this computer
@@ -113,15 +113,15 @@ institution login is one Plaid Item with a local name. Subcommands:
                       link as the first step.
   setup --item NAME   Collect one bank for the first time: link it unless
                       its Item exists, then download its whole history
-                      and load it. It ends with the commands that bring
-                      the bank into the reports. A re-run goes on where a
-                      stop left off: an Item that exists is not linked
-                      again, and the download and the load add to what is
-                      there. `wealthdb config` runs it. --sandbox,
-                      --sandbox-institution, --require and --new-link go
-                      to link, --sandbox and --lookback (default all) to
-                      download. An Item linked in the Sandbox stays there,
-                      with or without --sandbox.
+                      and load it. A re-run goes on where a stop left
+                      off: an Item that exists is not linked again, and
+                      the download and the load add to what is there.
+                      `wealthdb refresh` runs it for each bank that has
+                      no data yet. --sandbox, --sandbox-institution,
+                      --require and --new-link go to link, --sandbox and
+                      --lookback (default all) to download. An Item linked
+                      in the Sandbox stays there, with or without
+                      --sandbox.
   banks               List the linked banks: each Item's name, its bank,
                       when it was linked, its newest download and whether
                       that is loaded. Reads only files on this computer

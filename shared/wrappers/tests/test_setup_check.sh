@@ -24,7 +24,7 @@
 # Fleet: every collector's `login` with an empty secrets folder prints
 # its instructions and starts nothing; plaid, manual, svb and curves
 # print the first step their declaration states and exit 0, and the
-# last three end with the commands that follow.
+# last three end with the command that follows.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -68,8 +68,7 @@ skip --sandbox
 provider Ask the provider for access first.
 docs Setup
 signin A code arrives by SMS.
-then wealthdb collect testcol download
-then wealthdb collect testcol load
+then download --lookback all
 EOF
 COMPLETE="TESTCOL_USERNAME='synthetic-user'
 TESTCOL_PASSWORD='$SECRET_MARK'"
@@ -151,8 +150,7 @@ has "no folder: the README section" "section \"Setup\"" "$out"
 has "no folder: the README, named as it is" "More: $TMP/run-" "$out"
 has "no folder: how the sign-in runs" "A code arrives by SMS." "$out"
 has "no folder: run login again" "Then run: wealthdb collect testcol login" "$out"
-has "no folder: the next commands" "  1.  wealthdb collect testcol download" "$out"
-has "no folder: what a download does" "      Fetches the data from the provider and saves the raw files on" "$out"
+lacks "no folder: ...and no other command to remember" "testcol download" "$out"
 lacks "no folder: the old error is gone" "secrets dir does not exist" "$out"
 
 mkdir -p "$SECRETS"
@@ -172,8 +170,6 @@ has "the file exists: open it" "open -e $SECRETS/testcol.env" "$out"
 
 out="$(docker_run docker "$DECL" download)"
 has "download is checked too" "Then run: wealthdb collect testcol download" "$out"
-lacks "the next commands start after download" ".  wealthdb collect testcol download" "$out"
-has "the next commands: load" "  1.  wealthdb collect testcol load" "$out"
 
 printf '%s\n' "$COMPLETE" > "$SECRETS/testcol.env"
 out="$(docker_run docker none login)"
@@ -390,106 +386,95 @@ out="$(docker_run docker "$DECL" login --secrets-dir "$TMP/cost \$5")"
 has "a \$: the folder in single quotes" "mkdir -p '$TMP/cost \$5'" "$out"
 rm -rf "$SP" "$TMP/sub dir" "$TMP/my col-"*
 
-echo "a login that ends well names the commands that follow:"
+echo "a login that ends well names the one command that follows:"
 fresh_secrets
 mkdir -p "$SECRETS"
 echo "$COMPLETE" > "$SECRETS/testcol.env"
-NEXT_BLOCK="What to do now
-
-Run these commands in the terminal, in this order:
-
-  1.  wealthdb collect testcol download
-
-      Fetches the data from the provider and saves the raw files on
-      this computer. It changes nothing at the provider.
-
-  2.  wealthdb collect testcol load
-
-      Reads the saved files into this source's own database.
-------------------------------------------------------------------------"
-out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" login)"
+CFG_DIR="$TMP/xcfg-next"
+# next_run ARGS...: docker_run as a person at a terminal sees it, with
+# the config in $CFG_DIR.
+next_run() { WEALTHDB_SETUP_NEXT="${NEXT-1}" XDG_CONFIG_HOME="$CFG_DIR" docker_run "$@"; }
+out="$(next_run docker "$DECL" login)"
 has "login: docker runs" "docker=yes" "$out"
-has_text "login: the block follows, each command with what it does" "$NEXT_BLOCK" "$out"
+has "login, with no config yet: the setup" "Next: wealthdb config
+" "$out"
 has "login: exit 0" "rc=0" "$out"
-out="$(docker_run docker "$DECL" login)"
-lacks "no terminal: no block, a scheduled run's output is as it was" "What to do now" "$out"
-out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" login --check)"
-lacks "a session probe: no block" "What to do now" "$out"
-out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" download)"
-lacks "another verb: no block" "What to do now" "$out"
-out="$(WEALTHDB_SETUP_NEXT=0 docker_run docker "$DECL" login)"
-lacks "WEALTHDB_SETUP_NEXT=0: no block" "What to do now" "$out"
-out="$(WEALTHDB_SETUP_NEXT=1 FOLD=1 docker_run docker "$DECL" login)"
-has "a folded login: its notice" "folded notice" "$out"
-has_text "a folded login: the block after the notice" "$NEXT_BLOCK" "$out"
-out="$(WEALTHDB_SETUP_NEXT=1 docker_run host "$DECL" login)"
-has "host family: the verb runs" "host verb ran" "$out"
-has_text "host family: the block follows" "$NEXT_BLOCK" "$out"
-# A collector that links one login at a time: its `link` names what
-# follows too, from the commands after its own line.
-sed -e 's|^then wealthdb collect testcol download$|then wealthdb collect testcol link --item <name>   # once for each bank\
-then wealthdb collect testcol download|' "$DECL" > "$TMP/link.txt"
-out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$TMP/link.txt" link --item x)"
-has "link: the commands after it" "  1.  wealthdb collect testcol download" "$out"
-lacks "link: not its own line again" "testcol link --item <name>" "$out"
-out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$TMP/link.txt" login)"
-has_text "login before link: link comes first, its note below it" "  1.  wealthdb collect testcol link --item <name>
+mkdir -p "$CFG_DIR"
+echo '{"silver_sources": [{"id": "other", "kind": "x", "path": "${WEALTHDB_DATA_ROOT}/other/other.db"}]}' > "$CFG_DIR/wealthdb.cfg"
+has "login, with a config that does not read the source: the step that adds it" "Next: wealthdb config banks
+" "$(next_run docker "$DECL" login)"
+echo '{"silver_sources": [{"id": "t", "kind": "x", "path": "${WEALTHDB_DATA_ROOT}/testcol/testcol.db"},
+    {"id": "one", "kind": "x", "path": "${WEALTHDB_DATA_ROOT}/testcol/one/one.db"}]}' > "$CFG_DIR/wealthdb.cfg"
+out="$(next_run docker "$DECL" login)"
+has "login, with a config that reads it: the command that does the rest" "Next: wealthdb refresh
+" "$out"
+lacks "...and no list of commands" "testcol download" "$out"
+lacks "no terminal: no line, a scheduled run's output is as it was" "Next:" "$(NEXT='' next_run docker "$DECL" login)"
+lacks "a session probe: no line" "Next:" "$(next_run docker "$DECL" login --check)"
+lacks "another verb: no line" "Next:" "$(next_run docker "$DECL" download)"
+lacks "a step of a run of several: no line" "Next:" "$(NEXT=0 next_run docker "$DECL" login)"
+out="$(FOLD=1 next_run docker "$DECL" login)"
+has "a folded login: its notice, then the line" "folded notice
 
-      Links one bank: it prints the address of a sign-in page to open
-      in a browser.
-      once for each bank
-" "$out"
-# An optional part names the login the verb ran with, and goes when it
-# ran with none.
-sed -e 's|^then wealthdb collect testcol download$|then wealthdb collect testcol link --item <name>   # once for each bank\
-then wealthdb collect testcol download [--item <name>] --lookback all|' \
-    -e 's|^then wealthdb collect testcol load$|then wealthdb collect testcol load [--item <name>]|' "$DECL" > "$TMP/item.txt"
-out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$TMP/item.txt" link --item schwab)"
-has "link --item: download names it" "  1.  wealthdb collect testcol download --item schwab --lookback all" "$out"
-has "link --item: load names it" "  2.  wealthdb collect testcol load --item schwab" "$out"
-out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$TMP/item.txt" link --item=chase)"
-has "link --item=: the name too" "  2.  wealthdb collect testcol load --item chase" "$out"
-out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$TMP/item.txt" login)"
-has "no --item: the part goes" "  2.  wealthdb collect testcol download --lookback all" "$out"
-has "no --item: load alone" "  3.  wealthdb collect testcol load
-" "$out"
-lacks "no --item: no bracket is left" "[--item" "$out"
-# Colors, as wealthdb config shows them: only when asked for here, the
-# commands in cyan and what each does dimmed.
-out="$(WEALTHDB_SETUP_NEXT=1 WEALTHDB_SETUP_COLOR=1 docker_run docker "$DECL" login)"
-has "colors: a command in cyan" $'\033[36mwealthdb collect testcol download\033[0m' "$out"
-has "colors: the title in bold" $'\033[1mWhat to do now\033[0m' "$out"
-lacks "no colors without a terminal" $'\033[' "$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" login)"
-lacks "NO_COLOR: no colors" $'\033[' "$(NO_COLOR= WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" login)"
+Next: wealthdb refresh" "$out"
+out="$(next_run host "$DECL" login)"
+has "host family: the verb, then the line" "host verb ran
+
+Next: wealthdb refresh" "$out"
+# A collector that links one login at a time: the line is the login's.
+has "link: a login the config reads" "Next: wealthdb refresh" "$(next_run docker "$DECL" link --item one)"
+has "link: ...named as --item=NAME too" "Next: wealthdb refresh" "$(next_run docker "$DECL" link --item=one)"
+has "link: a login it does not read, though its name starts one" "Next: wealthdb config banks" \
+    "$(next_run docker "$DECL" link --item on)"
+# Colors, as wealthdb config shows them: only when asked for here.
+has "colors: the command in cyan" $'Next: \033[36mwealthdb refresh\033[0m' \
+    "$(WEALTHDB_SETUP_COLOR=1 next_run docker "$DECL" login)"
+lacks "no colors without a terminal" $'\033[' "$(next_run docker "$DECL" login)"
+lacks "NO_COLOR: no colors" $'\033[' "$(NO_COLOR= next_run docker "$DECL" login)"
 out="$(WEALTHDB_SETUP_COLOR=1 docker_run docker "$TMP/decl2" login)"
 has "colors: the key files' step in bold, as every numbered step" \
     $'\033[1m3. Put these files in the secrets folder:\033[0m' "$out"
 rm -f "$SECRETS/testcol.env"
 # A verb that names a login is named back with it.
-sed -i.bak -e 's/^checks .*/checks link login/' "$TMP/item.txt"
+sed -e 's/^checks .*/checks link login/' "$DECL" > "$TMP/item.txt"
 out="$(docker_run docker "$TMP/item.txt" link --item schwab)"
 has "a stopped link names itself with its login" "Then run: wealthdb collect testcol link --item schwab" "$out"
-out="$(docker_run docker "$TMP/item.txt" link)"
-has "...and with the placeholder when it named none" "Then run: wealthdb collect testcol link --item <name>" "$out"
-out="$(docker_run docker "$TMP/item.txt" login)"
-has "a verb with no then line stays bare" "Then run: wealthdb collect testcol login" "$out"
+out="$(WEALTHDB_SETUP_NEXT=0 docker_run docker "$TMP/item.txt" link --item schwab)"
+has "...and as a step of a run of several, that run" "Then run: wealthdb refresh
+" "$out"
 printf "TESTCOL_USERNAME=u\nTESTCOL_PASSWORD='%s\n" "$SECRET_MARK" > "$SECRETS/testcol.env"
 out="$(docker_run docker "$TMP/item.txt" link --item schwab)"
 has "a file that is not valid: exit 78" "rc=78" "$out"
 has "a file that is not valid names the stopped link with its login" \
     "Then run: wealthdb collect testcol link --item schwab" "$out"
 rm -f "$SECRETS/testcol.env"
-out="$(WEALTHDB_SETUP_NEXT=1 docker_run docker "$DECL" login)"
+out="$(next_run docker "$DECL" login)"
 has "a login the check stops: exit 78" "rc=78" "$out"
-lacks "a login the check stops: no block" "What to do now" "$out"
+lacks "a login the check stops: no line" "Next:" "$out"
+
+echo "a setup probe, the check of a source with no data yet:"
+probe() { WEALTHDB_SETUP_PROBE=1 docker_run "$@" login --check; }
+for mode in docker host; do
+    fresh_secrets
+    out="$(probe "$mode" "$DECL")"
+    is "$mode, no credentials: 78 at once, in one line" "testcol: not set up yet
+rc=78" "$out"
+    # Whatever the verbs the declaration checks (plaid's are link and setup).
+    sed -e 's/^checks .*/checks link/' "$DECL" > "$TMP/probe.txt"
+    has "$mode, ...of a collector whose login needs none too" "rc=78" "$(probe "$mode" "$TMP/probe.txt")"
+    mkdir -p "$SECRETS"
+    echo "$COMPLETE" > "$SECRETS/testcol.env"
+    has "$mode, credentials in place: the session is asked for" "rc=0" "$(probe "$mode" "$DECL")"
+    out="$(WEALTHDB_SETUP_PROBE=1 docker_run "$mode" "$DECL" login --help)"
+    has "$mode, a help flag is no probe" "rc=0" "$out"
+done
+has "docker: the container starts then" "docker=yes" "$(probe docker "$DECL")"
 
 echo "a setup of its own: the commands name its config:"
 # The words the engine launcher hands the wrappers of `-c $OWN_CFG`.
 OWN_CFG="$TMP/my try/wealthdb.cfg"
 OWN="wealthdb -c $(wealthdb_shell_word "$OWN_CFG")"
-# Exported in a subshell, as a wrapper finds them: the block a login ends
-# with is printed from an exit trap, which a variable set for one call
-# does not reach.
+# Exported in a subshell, as a wrapper finds them.
 own() { (export WEALTHDB_CONFIG="$OWN_CFG" WEALTHDB_PROGRAM="$OWN" WEALTHDB_COLLECT="$OWN collect"; "$@"); }
 cat > "$TMP/own.txt" <<'EOF'
 var TESTCOL_USERNAME required plain <email> The email you sign in with
@@ -502,23 +487,11 @@ signin   wealthdb config banks
 first Put the files in $XDG_DATA_HOME/wealthdb/testcol by default.
 first Keep $XDG_DATA_HOME/wealthdb/testcol apart from $XDG_DATA_HOME/wealthdb/old.
 first   wealthdb collect testcol link --item <name>
-then wealthdb collect testcol link --item <name>   # wealthdb collect runs it once for each bank.
-then wealthdb collect testcol download [--item <name>] --lookback all
-then wealthdb collect testcol load
-then wealthdb config banks   # Adds the bank to the sources wealthdb reads.
-then wealthdb load -a
 EOF
 fresh_secrets
 out="$(own docker_run docker "$TMP/own.txt" login)"
 has "the stopped verb is named with the config" "Then run: $OWN collect testcol login" "$out"
 lacks "...and never as the default setup's command" "Then run: wealthdb collect" "$out"
-has "a step of the collector carries it" "  1.  $OWN collect testcol link --item <name>" "$out"
-has "...with its flags" "  2.  $OWN collect testcol download --lookback all" "$out"
-has "an engine command carries it" "  4.  $OWN config banks" "$out"
-has "...the load into the one database too" "  5.  $OWN load -a" "$out"
-has "what a step does is still found by its verb" "Reads the saved files into this source's own database." "$out"
-has "a note is text, left as it is" "wealthdb collect runs it once for each bank." "$out"
-has "...the engine command's too" "Adds the bank to the sources wealthdb reads." "$out"
 has "a command indented in a text line carries it" "     $OWN collect testcol vnc-login --mode none" "$out"
 has "a command inside a sentence carries it" "To test the key, run: $OWN collect testcol login --check" "$out"
 has "an engine command indented in a text line carries it" "     $OWN config banks" "$out"
@@ -526,12 +499,12 @@ has "a sentence that names wealthdb stays a sentence" "   and wealthdb says the 
 out="$(own docker_run docker "$TMP/own.txt" link --item schwab)"
 has "a stopped link names itself with its login and the config" \
     "Then run: $OWN collect testcol link --item schwab" "$out"
-has "the steps after it name the login" "  1.  $OWN collect testcol download --item schwab --lookback all" "$out"
+out="$(WEALTHDB_SETUP_NEXT=0 own docker_run docker "$TMP/own.txt" link --item schwab)"
+has "...and so does the run it is a step of" "Then run: $OWN refresh" "$out"
 mkdir -p "$SECRETS"
 echo "$COMPLETE" > "$SECRETS/testcol.env"
 out="$(WEALTHDB_SETUP_NEXT=1 own docker_run docker "$TMP/own.txt" login)"
-has "a login that ends well names the next commands with the config" "  1.  $OWN collect testcol link --item <name>" "$out"
-has "...to the last one" "  5.  $OWN load -a" "$out"
+has "a login that ends well names the next command with the config" "Next: $OWN config" "$out"
 # The first step of a collector with nothing to sign in to.
 first_lines() {
     (
@@ -550,6 +523,9 @@ has "a first line names the setup's folder, not the default data root" \
 has "...each time a line names it" \
     "testcol: Keep $TMP/my try/testcol apart from $TMP/my try/old." "$out"
 has "...and its command carries the config" "testcol:   $OWN collect testcol link --item <name>" "$out"
+# In a run of several the default setup's folder is named too.
+out="$(WEALTHDB_SETUP_NEXT=0 WEALTHDB_DATA_ROOT="$TMP/root" first_lines)"
+has "a run of several names the real folder" "testcol: Put the files in $TMP/root/testcol by default." "$out"
 # A wrapper's help banner names the folder the same way.
 printf '#!/bin/sh\n# Bronze: $XDG_DATA_HOME/wealthdb/testcol, silver: $XDG_DATA_HOME/wealthdb/silver.\nexit 0\n' \
     > "$TMP/banner.sh"
@@ -578,7 +554,7 @@ has "...its command too" "testcol:   wealthdb collect testcol link --item <name>
 rm -f "$SECRETS/testcol.env"
 out="$(docker_run docker "$TMP/own.txt" login)"
 has "the default config: the stopped verb as the declaration writes it" "Then run: wealthdb collect testcol login" "$out"
-has "...an engine command too" "  5.  wealthdb load -a" "$out"
+has "...an engine command too" "     wealthdb config banks" "$out"
 has "...and a text line" "To test the key, run: wealthdb collect testcol login --check" "$out"
 lacks "...and no config anywhere" " -c " "$out"
 # Words with a quote, an & or a backslash reach the text as they are
@@ -713,6 +689,13 @@ has "a required value left empty is asked again" "A value is needed here." "$out
 has "...three times, then the instructions" "rc=78" "$out"
 has "...which name the file to write" "touch $ENVF" "$out"
 [[ ! -e "$ENVF" ]] && ok "...and nothing is saved" || bad "a file was saved: $(cat "$ENVF")"
+out="$(WEALTHDB_SETUP_NEXT=0 ask $'synthetic-user\n\n' host "$DECL" login)"
+has "in a run of several, Enter leaves the source for later" "rc=78" "$out"
+has "...as the lines above the questions say" "If you do not have them yet, press Enter to go on without
+   testcol. Nothing is saved then, and the next run asks again." "$out"
+lacks "...with nothing asked again" "A value is needed here." "$out"
+lacks "...and no long instructions" "open -e" "$out"
+[[ ! -e "$ENVF" ]] && ok "...and nothing is saved" || bad "a file was saved: $(cat "$ENVF")"
 
 cp "$DECL" "$TMP/decl-opt"
 echo "var TESTCOL_NOTE optional plain <note> A note for the provider" >> "$TMP/decl-opt"
@@ -741,11 +724,11 @@ lacks "no output ever holds the username" "synthetic-user" "$(cat "$ALL")"
 echo
 echo "the setup declarations:"
 
-KEYWORDS=" var alias flag envfile keyfile session checks skip provider signin first then docs "
+KEYWORDS=" var alias flag envfile keyfile session checks skip provider signin first then files docs "
 
 # validate NAME DECL: print one line per fault of the declaration.
 validate() {
-    local name="$1" decl="$2" kw rest n need kind shape label a b vars=" " f
+    local name="$1" decl="$2" kw rest n need kind shape label a b vars=" " f last_then=download
     while IFS= read -r line || [[ -n "$line" ]]; do
         [[ -z "$line" || "$line" == \#* ]] && continue
         kw="${line%% *}"
@@ -770,12 +753,14 @@ validate() {
                 [[ ${#rest} -le 66 ]] || echo "$kw line over 66 columns"
                 ;;
             then)
-                [[ "$rest" == "wealthdb collect $name "* || "$rest" == "wealthdb "* ]] ||
-                    echo "then '$rest' is no wealthdb command"
-                if [[ "$rest" == *"["* || "$rest" == *"]"* ]]; then
-                    [[ "$rest" =~ ^[^][]*(\[[^][]*\<name\>[^][]*\][^][]*)+$ ]] ||
-                        echo "then '$rest': a [ ] part holds <name>, once each"
-                fi
+                # A verb of the collector and its flags. The last one
+                # downloads: what it fetched is loaded next.
+                [[ "$rest" =~ ^[a-z][a-z-]*(\ --[a-z-]+(\ [a-z0-9-]+)?)*$ ]] ||
+                    echo "then '$rest' is no verb with its flags"
+                last_then="$rest"
+                ;;
+            files)
+                [[ "$rest" =~ ^[A-Za-z0-9._-]+$ ]] || echo "files '$rest' is no name in the data folder"
                 ;;
             docs)
                 grep -qE "^#+ $rest\$" "$REPO/collectors/$name/README.md" ||
@@ -786,6 +771,7 @@ validate() {
                 ;;
         esac
     done < "$decl"
+    [[ "$last_then" == download* ]] || echo "the last then line '$last_then' does not download"
 }
 
 # wrapper_env_vars WRAPPER: the ENV_VARS the wrapper forwards, one per
@@ -860,7 +846,7 @@ echo "login on each collector, from an empty secrets folder:"
 
 # fleet_run NAME ROOT ARGS...: the collector's wrapper and setup.txt in a
 # tree of their own (no .venv), with stub docker and python3. FLEET_NEXT=1
-# asks for the block a login ends with, as a terminal does. FLEET_ENV
+# asks for the line a login ends with, as a terminal does. FLEET_ENV
 # holds more NAME=VALUE pairs for the wrapper's environment.
 cat > "$TMP/bin/python3" <<'EOF'
 #!/usr/bin/env bash
@@ -921,7 +907,7 @@ for name in plaid manual svb; do
 done
 
 # A collector with nothing to sign in to prints the `first` lines of its
-# declaration, and its login ends with the declaration's `then` commands.
+# declaration, and its login ends with the command that follows it.
 for name in manual svb curves; do
     root="$TMP/next-$name"
     mkdir -p "$root/home/.secrets"
@@ -931,20 +917,23 @@ for name in manual svb curves; do
     has "$name: login exits 0" "rc=0" "$out"
     has "$name: login prints the declaration's first step" "$name: $first" "$out"
     has "$name: ...to its last line" "$name: $last" "$out"
-    has "$name: login ends with what to do now" "What to do now" "$out"
-    has "$name: ...its own load" "wealthdb collect $name load" "$out"
-    has "$name: ...and the load into the one database" "wealthdb load -a" "$out"
+    has "$name: login ends with the one command to run next" "Next: wealthdb config
+" "$out"
     lacks "$name: no script runs" "python3 ran" "$out"
     out="$(fleet_run "$name" "$root" login)"
-    lacks "$name: no terminal, no block" "What to do now" "$out"
+    lacks "$name: no terminal, no such line" "Next:" "$out"
     out="$(FLEET_NEXT=1 fleet_run "$name" "$root" login --check)"
-    lacks "$name: a session probe ends with no block" "What to do now" "$out"
+    lacks "$name: a session probe ends with none" "Next:" "$out"
+    out="$(FLEET_NEXT=0 fleet_run "$name" "$root" login)"
+    has "$name: as a step of a run of several, the first step" "$name: $first" "$out"
+    # refresh runs no login of curves, which are public.
+    [[ $name == curves ]] || lacks "$name: ...and no command" "wealthdb " "$out"
 done
 for name in manual svb; do
     out="$(FLEET_NEXT=1 fleet_run "$name" "$TMP/next-$name" download)"
     has "$name: download prints the first step too" \
         "$name: $(sed -n 's/^first //p' "$REPO/collectors/$name/setup.txt" | sed -n '1p')" "$out"
-    lacks "$name: download ends with no block" "What to do now" "$out"
+    lacks "$name: download ends with no next command" "Next:" "$out"
 done
 
 # A setup of its own: a wrapper's own text names the config in the
@@ -973,7 +962,7 @@ for name in manual svb curves refdata fred ubs-psn; do
 done
 out="$(FLEET_NEXT=1 fleet_run manual "$TMP/own-manual" login)"
 has "manual: the data folder is the setup's" "the data folder, $TMP/try/manual by default." "$out"
-has "manual: the last step loads into the setup's database" "wealthdb -c $FLEET_CFG load -a" "$out"
+has "manual: the next command is the setup's" "Next: wealthdb -c $FLEET_CFG config" "$out"
 out="$(FLEET_NEXT=1 fleet_run svb "$TMP/own-svb" login)"
 has "svb: the statement folder is the setup's" "folder of the data folder, $TMP/try/svb/bronze" "$out"
 unset FLEET_ENV

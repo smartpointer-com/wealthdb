@@ -23,7 +23,10 @@
 #     a last list, and makes the run 4;
 #   - a failed step fails the run (1), a short download or a skip that is
 #     no one's choice makes it 4, a usage error 2, Ctrl-C 130;
-#   - --dry-run, --lookback, --no-web and named collectors.
+#   - a source with no data yet is listed, collected with its first run's
+#     commands and loaded at once; the accounts show after the first one;
+#     with no terminal it is only named;
+#   - --dry-run, --lookback, --no-web, --start and named collectors.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -44,15 +47,19 @@ case "$1 $2" in
         if [ -n "${STUB_ENV_RC:-}" ]; then echo "wealthdb: Not set up yet. Run: wealthdb config" >&2; exit "$STUB_ENV_RC"; fi
         cat "$STUB_LIST"; exit 0 ;;
     "config-env web") echo "WEALTHDB_WEB_ENABLED=${STUB_WEB:-1}"; exit 0 ;;
+    "init ") : > "$STUB_GOLD_DB"; exit "${STUB_INIT:-0}" ;;
     "load -a") exit "${STUB_GOLD:-0}" ;;
+    "holdings accounts") echo "the accounts"; exit 0 ;;
     "web refresh") exit "${STUB_WEB_REFRESH:-0}" ;;
+    "web start") exit "${STUB_WEB_START:-0}" ;;
+    "mcp start") exit "${STUB_MCP_START:-0}" ;;
     "mcp restart") exit "${STUB_MCP_RESTART:-0}" ;;
     "collect dedup") exit "${STUB_DEDUP:-0}" ;;
     "collect describe")
         if [ -n "${STUB_DESCRIBE_RC:-}" ]; then echo "describe: no declaration" >&2; exit "$STUB_DESCRIBE_RC"; fi
         shift 2
         for n in "$@"; do
-            awk -v n="$n" '$1 == n { printf "{\"name\": \"%s\", \"unattended\": %s, \"window\": %s, \"reads_gold\": %s, \"trusted_device\": %s}\n", $1, $2, $3, $4, $5 }' "$STUB_SPECS"
+            awk -v n="$n" '$1 == n { printf "{\"name\": \"%s\", \"unattended\": %s, \"window\": %s, \"reads_gold\": %s, \"trusted_device\": %s, \"first_run\": %s, \"files\": %s}\n", $1, $2, $3, $4, $5, ($6 ? "[" $6 "]" : "[]"), ($7 ? "[" $7 "]" : "[]") }' FS='|' "$STUB_SPECS"
         done
         exit 0 ;;
     collect\ *)
@@ -60,7 +67,7 @@ case "$1 $2" in
         if [ "$verb" = login ] && [ "${4:-}" = --check ]; then key="CHECK_$(up "$name")${6:+_$(up "$6")}"
         else key="$(up "$verb")_$(up "$name")"; fi
         if [ -t 0 ]; then echo "$name $verb tty" >> "$STUB_LOG.tty"; fi
-        if [ -n "${WEALTHDB_SETUP_NEXT:-}" ]; then echo "$name $verb next=$WEALTHDB_SETUP_NEXT" >> "$STUB_LOG.tty"; fi
+        echo "$name $verb next=${WEALTHDB_SETUP_NEXT:-} probe=${WEALTHDB_SETUP_PROBE:-}" >> "$STUB_LOG.env"
         nap="STUB_SLEEP_$key"
         if [ -n "${!nap:-}" ]; then sleep "${!nap}" & echo "$!" > "$STUB_LOG.pid"; wait; fi
         if [ -n "${STUB_LOGLINES:-}" ]; then
@@ -85,24 +92,26 @@ WEALTHDB_COLLECTOR='paper' WEALTHDB_START='login' WEALTHDB_ITEMS=''
 WEALTHDB_COLLECTOR='plaid' WEALTHDB_START='link --item {item}' WEALTHDB_ITEMS='first second'
 WEALTHDB_COLLECTOR='wanted' WEALTHDB_START='login' WEALTHDB_ITEMS=''
 EOF
-# name, unattended, window, reads_gold, trusted_device: as
-# `wealthdb collect describe`.
+# name, unattended, window, reads_gold, trusted_device, first_run, files:
+# as `wealthdb collect describe`.
 SPECS="$TMP/specs"
 cat > "$SPECS" <<'EOF'
-ready true "bounded" false false
-person true "bounded" false false
-quiet true "bounded" false false
-signs false "bounded" false false
-trust false "bounded" false true
-paper false null false false
-plaid true "bounded" false false
-wanted true "full" true false
+ready|true|"bounded"|false|false
+person|true|"bounded"|false|false
+quiet|true|"bounded"|false|false
+signs|false|"bounded"|false|false
+trust|false|"bounded"|false|true|"vnc-login --mode none", "download"
+paper|false|null|false|false||"positions.csv", "pdfs"
+plaid|true|"bounded"|false|false
+wanted|true|"full"|true|false
+rates|true|"bounded"|false|false|"download --lookback all"
+curves|true|"bounded"|false|false
 EOF
 export WEALTHDB_ENTRY="$STUB" STUB_LIST="$LIST" STUB_SPECS="$SPECS" STUB_LOG="$TMP/log"
 export STUB_CHECK_PERSON=1 STUB_CHECK_QUIET=3 STUB_CHECK_PLAID_SECOND=1
 unset WEALTHDB_PROGRAM WEALTHDB_COLLECT WEALTHDB_SETUP_NEXT
 
-reset_log() { : > "$STUB_LOG"; : > "$STUB_LOG.tty"; rm -f "$STUB_LOG.pid"; }
+reset_log() { : > "$STUB_LOG"; : > "$STUB_LOG.tty"; : > "$STUB_LOG.env"; rm -f "$STUB_LOG.pid"; }
 # refresh ARGS...: the run's output (blanks squeezed) and status, with no
 # terminal.
 refresh() { reset_log; out="$(python3 "$R" "$@" < /dev/null 2>&1 | tr -s ' ')"; rc="${PIPESTATUS[0]}"; }
@@ -139,7 +148,7 @@ has "no verdict, with what the check said" "quiet skipped no verdict: quiet: log
 has "the one with no download is loaded" "paper loaded" "$out"
 has "the login to renew is named with its command" \
     "plaid loaded the login second needs renewing: plaid: login said its last line. Run: wealthdb collect plaid link --item second" "$out"
-has "the summary names gold, merged twice" "gold loaded (load -a, and again after the collectors that read gold)" "$out"
+has "the summary names gold" "gold loaded (load -a)" "$out"
 has "...and the dashboards" "dashboards refreshed" "$out"
 has "...and dedup" "dedup done for 4 collector(s)" "$out"
 has "a last list names what needs a person again" "refresh: these need a person to sign in again" "$out"
@@ -227,7 +236,10 @@ has "...each signed in, then downloaded, before the ready ones" \
 has "the sign-in and its download keep the terminal" "person login tty" "$(cat "$STUB_LOG.tty")"
 has "..." "signs download tty" "$(cat "$STUB_LOG.tty")"
 lacks "the ready ones get none" "ready download tty" "$(cat "$STUB_LOG.tty")"
-has "the setup's own next steps stay quiet" "person login next=0" "$(cat "$STUB_LOG.tty")"
+lacks "no step names a next command of its own" "next= " "$(cat "$STUB_LOG.env")"
+lacks "no check of a source with data is a setup probe" "probe=1" "$(cat "$STUB_LOG.env")"
+lacks "a run with no new source lists none" "no data yet" "$out"
+lacks "...and ends with no list" "To fetch what is new" "$out"
 has "then the run says the rest needs no one" "every sign-in is done; the rest needs no one" "$out"
 STUB_CHECK_QUIET=0 STUB_CHECK_PLAID_SECOND=0 attended "s,s,s" ""
 check_rc "s skips them, and the run is 0" 0
@@ -243,7 +255,7 @@ lacks "...and nothing of it downloads" "collect person download" "$(calls)"
 has "...and what it has is loaded" "collect person login|collect person load|load -a|" "$(calls)"
 STUB_LOGIN_PERSON=78 attended "" "" person
 check_rc "a sign-in of a collector not set up makes it 4" 4
-has "...and names the setup" "person skipped not set up. Run: wealthdb config banks" "$out"
+has "...and names the setup" "person skipped not set up. At a terminal, run: wealthdb refresh person" "$out"
 lacks "...and it is not loaded" "collect person load" "$(calls)"
 STUB_SLEEP_DOWNLOAD_READY=30 attended "" "refresh: ready download" ready
 check_rc "Ctrl-C stops the run with 130" 130
@@ -357,6 +369,147 @@ lacks "...in no color, even where color is forced" $'\033[' "$out"
 STUB_DESCRIBE_RC=2 refresh ready
 check_rc "a declaration that cannot be read stops the run" 1
 has "...saying why" "describe: no declaration" "$out"
+
+echo "a first run:"
+# first_setup: the config of a first run, with a folder of its own and no
+# database. One login of plaid has data.
+FIRST="$TMP/first"
+export STUB_LIST="$FIRST/list" STUB_GOLD_DB="$FIRST/wealthdb.db"
+first_setup() {
+    rm -rf "$FIRST"
+    mkdir -p "$FIRST/person"
+    {
+        echo "WEALTHDB_GOLD_DB='$STUB_GOLD_DB'"
+        cat <<'EOF'
+WEALTHDB_COLLECTOR='rates' WEALTHDB_START='login' WEALTHDB_ITEMS=''
+WEALTHDB_COLLECTOR='curves' WEALTHDB_START='login' WEALTHDB_ITEMS=''
+WEALTHDB_COLLECTOR='person' WEALTHDB_START='login' WEALTHDB_ITEMS=''
+WEALTHDB_COLLECTOR='plaid' WEALTHDB_START='link --item {item}' WEALTHDB_ITEMS='sand first'
+WEALTHDB_COLLECTOR='paper' WEALTHDB_START='login' WEALTHDB_ITEMS=''
+EOF
+        waits rates "" "Exchange rates" "" 0 1
+        waits curves "" "Yield curves" "" 0 0
+        waits person "" "The Bank" "sign in" 1 0
+        waits plaid sand sand "sign in at your bank" 1 0 "setup --item {item}"
+        waits paper "" "Paper" "put two files in its folder" 1 0
+    } > "$STUB_LIST"
+}
+# waits COLLECTOR ITEM NAME ASKS ACCOUNTS FX [SETUP]: a source with no data.
+waits() {
+    echo "WEALTHDB_WAITING='$1' WEALTHDB_ITEM='$2' WEALTHDB_NAME='$3' WEALTHDB_ASKS='$4' WEALTHDB_SETUP='${7:-}' WEALTHDB_FOLDER='$FIRST/$1${2:+/$2}' WEALTHDB_ACCOUNTS=$5 WEALTHDB_FX=$6"
+}
+export STUB_CHECK_PERSON=78 STUB_CHECK_PLAID_SAND=1 STUB_CHECK_PLAID_FIRST=0
+first_setup
+attended "," ""
+check_rc "files a person still has to bring make it 4" 4
+has "a list names every source with no data, the ones that need a person first" \
+    "5 sources have no data yet: 1 The Bank needs you: sign in 2 sand needs you: sign in at your bank 3 Paper needs you: put two files in its folder 4 Exchange rates runs by itself 5 Yield curves runs by itself" \
+    "$(tr -s '\n ' ' ' <<<"$out")"
+has "a check of a new one is a setup probe" "person login next=0 probe=1" "$(cat "$STUB_LOG.env")"
+has "...one of a login with data is not" "plaid login next=0 probe= " "$(tr '\n' ' ' < "$STUB_LOG.env")"
+lacks "a public source is not checked" "rates login" "$(calls)"
+has "one that needs a person is named by its name" "The Bank needs you: sign in. Enter to start, s to skip: " "$(tr -s '\n ' ' ' <<<"$out")"
+has "it signs in, downloads and loads at once; the rates, the database and the accounts follow, before the next sign-in" \
+    "collect person login|collect person download|collect person load|collect rates download --lookback all|collect rates load|init|load -a|holdings accounts|collect plaid setup --item sand|" "$(calls)"
+has "a new login's setup has the terminal" "plaid setup tty" "$(cat "$STUB_LOG.tty")"
+lacks "...and the public sources have none" "rates download tty" "$(cat "$STUB_LOG.tty")"
+has "the rest follows, and the logins with data download by name; nothing is loaded twice" \
+    "collect plaid setup --item sand|collect curves download|collect curves load|collect plaid download --item first|collect paper login|collect plaid load|load -a|" "$(calls)"
+[ "$(grep -c '^collect person load$' "$STUB_LOG")" = 1 ] && ok "...the bank neither" || bad "the loads: $(calls)"
+lacks "a source whose files are not there is not loaded" "collect paper load" "$(calls)"
+has "...and is named with its folder" "paper waiting its files are not in $FIRST/paper yet" "$out"
+[ -d "$FIRST/paper/pdfs" ] && ok "...which is there" || bad "no folder $FIRST/paper/pdfs"
+has "at the end the dashboards refresh, the accounts show again, and servers that never ran start" \
+    "config-env web|web refresh|holdings accounts|web start --if-new|mcp start --if-new|mcp restart --if-outdated|" "$(calls)"
+has "the last lines name what is left, and the one command" \
+    "One source has no data yet: 1 Paper needs you: put two files in its folder To go on with it, run this again at any time: wealthdb refresh" "$(tr -s '\n ' ' ' <<<"$out")"
+
+first_setup
+mkdir -p "$FIRST/paper/pdfs"; : > "$FIRST/paper/positions.csv"; : > "$FIRST/paper/pdfs/one.pdf"
+attended "," ""
+check_rc "with every file there it is 0" 0
+has "...the files are loaded" "collect paper load|" "$(calls)"
+has "...the list says so" "Paper runs by itself" "$out"
+has "...and the end says what the command does from now on" \
+    "Every source has data. To fetch what is new, run this at any time: wealthdb refresh" "$(tr -s '\n ' ' ' <<<"$out")"
+
+first_setup
+WEALTHDB_REFRESH_LISTED=1 attended "s" "" person --start web
+check_rc "one skipped at the prompt is 0" 0
+[ "$(grep -c 'no data yet' <<<"$out")" = 1 ] && ok "a list the setup has shown is not shown again, but for the end" || bad "the lists: $out"
+has "...which names every source left, not only those named" "5 sources have no data yet" "$out"
+lacks "...and it is not loaded, which would make an empty database" "collect person load" "$(calls)"
+lacks "nothing loaded: no database, and no server starts" "init|" "$(calls)"
+lacks "..." "web start" "$(calls)"
+mkdir -p "$FIRST/person/20260102T030405Z"
+echo '{"status": "in-progress"}' > "$FIRST/person/20260102T030405Z/run.json"
+attended "s" "" person
+lacks "a run that did not complete is not loaded" "collect person load" "$(calls)"
+echo '{"status": "complete"}' > "$FIRST/person/20260102T030405Z/run.json"
+attended "s" "" person
+has "a run that a download by hand left is loaded" "collect person load|init|load -a|" "$(calls)"
+
+first_setup
+attended "" "" person --start web --lookback 1y
+has "--start starts a server that ran before too" "web start|mcp start --if-new|" "$(calls)"
+has "--lookback is the first run's window too" "collect person download --lookback 1y|" "$(calls)"
+first_setup
+attended "" "" rates curves --lookback 1y --no-web
+has "...in place of the declared one" "collect rates download --lookback 1y|" "$(calls)"
+has "a run of public sources asks nobody, and loads them" "collect rates load|collect curves download --lookback 1y|collect curves load|init|load -a|" "$(calls)"
+lacks "...and shows no accounts, which they do not hold" "holdings accounts" "$(calls)"
+lacks "--no-web starts no dashboards" "web start" "$(calls)"
+first_setup
+STUB_WEB_START=1 attended "" "" person
+check_rc "a server that does not start fails the run" 1
+has "...and is named" "dashboards failed to start (web start exit 1)" "$out"
+first_setup
+STUB_INIT=1 attended "" "" person
+check_rc "a database that cannot be made fails the run" 1
+has "...and is named" "gold failed (init exit 1)" "$out"
+lacks "...and nothing merges" "load -a" "$(calls)"
+first_setup
+STUB_LOGIN_PERSON=78 attended "" "" person
+check_rc "a key that a person does not have yet makes it 4" 4
+has "...and the source stays on the list" "1 The Bank needs you: sign in" "$out"
+has "...which ends with the one command" "run this again at any time: wealthdb refresh" "$(tr -s '\n ' ' ' <<<"$out")"
+lacks "...and the summary names no other" "At a terminal, run" "$out"
+first_setup
+STUB_CHECK_PERSON=3 attended "" "" person
+has "one whose check gave no verdict goes to the sign-in" "collect person login|collect person download|" "$(calls)"
+first_setup
+STUB_CHECK_PERSON=0 attended "" "" person
+has "one that a sign-in by hand left ready asks nobody" "collect person login --check|collect person download|collect person load|" "$(calls)"
+first_setup
+STUB_SLEEP_DOWNLOAD_CURVES=30 attended "," "refresh: curves download"
+check_rc "Ctrl-C stops it with 130" 130
+has "...and the end names what is left" "To go on with them, run this again at any time:" "$out"
+lacks "...without what has loaded" "The Bank needs you" "$(sed -n '/refresh: summary/,$p' <<<"$out")"
+
+first_setup
+sed -i.bak "s/'curves'/'trust'/; s/WEALTHDB_ASKS='' WEALTHDB_SETUP='' WEALTHDB_FOLDER='[^']*curves'/WEALTHDB_ASKS='sign in' WEALTHDB_SETUP='' WEALTHDB_FOLDER='$(sed 's/[\/&]/\\&/g' <<<"$FIRST")\/trust'/" "$STUB_LIST"
+attended "" "" trust
+has "a first run's other commands come before the download" "collect trust login|collect trust vnc-login --mode none|collect trust download|collect trust load|" "$(calls)"
+rm "$STUB_GOLD_DB"
+refresh --unattended
+check_rc "with no one there, a first sign-in to do makes it 4" 4
+lacks "...and no sign-in runs" "person login|" "$(calls)"
+lacks "...not on a trusted device either" "collect trust" "$(calls)"
+lacks "...nor a link" "plaid setup" "$(calls)"
+has "...and each is named with its command" "person skipped no data yet; it needs you: sign in. At a terminal, run: wealthdb refresh person" "$out"
+has "...a login too" "sand skipped no data yet; it needs you: sign in at your bank. At a terminal, run: wealthdb refresh plaid" "$out"
+lacks "...and none is one to sign in to again" "need a person to sign in again" "$out"
+has "what needs no one runs" "collect rates download --lookback all|collect rates load|" "$(calls)"
+lacks "...and makes no database: a missing one fails the load" "init|" "$(calls)"
+has "..." "load -a|" "$(calls)"
+lacks "...and no server starts" "start --if-new" "$(calls)"
+lacks "...nor are accounts shown" "holdings" "$(calls)"
+first_setup
+refresh --dry-run
+lacks "a dry run makes no database" "init" "$(calls)"
+has "...and asks a public source for its dry run" "collect rates download --lookback all --dry-run|" "$(calls)"
+lacks "...and links nothing" "plaid setup" "$(calls)"
+export STUB_LIST="$LIST" STUB_CHECK_PERSON=1
 
 echo "a setup of its own:"
 STUB_CHECK_QUIET=0 WEALTHDB_PROGRAM='wealthdb -c "/x/my try/wealthdb.cfg"' \

@@ -390,8 +390,8 @@ def main(argv: list[str] | None = None) -> int:
             n = len(answer.get(sid, []))
             total += n
             manifest["series"][sid] = {**SERIES[sid], "rows": n}
-            log.info("series %s (%s): %d dated observations", sid,
-                     _describe(sid), n)
+            log.debug("series %s (%s): %d dated observations", sid,
+                      _describe(sid), n)
         run.write_bytes(entry["file"], body)
 
     # A run that fetched nothing and found nothing unchanged is a failure

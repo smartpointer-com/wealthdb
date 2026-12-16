@@ -705,6 +705,25 @@ wrapper_login_folds() {
     return 0
 }
 
+# _wrapper_probe_setup ARGS... — the `login --check` of a source with no
+# data yet (WEALTHDB_SETUP_PROBE=1, setup_check) ends with SETUP_EXIT
+# before any container where the answer is known: a credential is missing,
+# or this installed copy never made its engine or fetched the image, so no
+# one signed in here. The fetch takes minutes, and belongs to the sign-in,
+# where a person sees it.
+_wrapper_probe_setup() {
+    [[ "${WEALTHDB_SETUP_PROBE:-}" == 1 ]] || return 0
+    setup_check docker "$HOST_SECRETS" "$@"
+    _wrapper_installed_copy || return 0
+    _wrapper_engine
+    if [[ "$ENGINE_KIND" != own ]] || _engine_made; then
+        engine_ensure
+        wealthdb_image_state "$IMAGE"
+        [[ "$IMAGE_STATE" == missing ]] || return 0
+    fi
+    setup_not_yet
+}
+
 # wrapper_wants_help [args...] — are the args a request for the
 # wrapper's help: none at all, or help / --help / -h as the verb?
 wrapper_wants_help() {
@@ -727,6 +746,7 @@ wrapper_main() {
     # then continue with the remaining args as the positional parameters.
     wrapper_resolve_dir_args "$@"
     set -- ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"}
+    _wrapper_probe_setup "$@"
     # Then the engine, which must see every folder the verb mounts. No
     # container runs without the image, and a verb that cannot run makes
     # no folder and asks for no credential.

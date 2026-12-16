@@ -78,6 +78,11 @@ old binary until something restarts it:
   not the current one, and leaves any other server alone. A native
   server that a system service or a terminal runs is named, never
   restarted from here: its service would start a second one.
+- `wealthdb refresh` at a terminal runs `wealthdb mcp start --if-new`
+  once something loaded. It starts a server that the config turns on and
+  that never ran: one with token authentication and no token yet. It
+  says nothing in any other case. Without a token (`"auth": "none"`)
+  nothing tells a new server from a stopped one, so it starts none.
 - `wealthdb mcp status` compares the running engine with the current
   one at any time.
 

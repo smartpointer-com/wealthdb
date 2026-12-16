@@ -80,6 +80,24 @@ func TestTraitsOf(t *testing.T) {
 	}
 }
 
+// TestFirstAsks pins what a first run asks of a person: the collector's
+// own words, a sign-in where it states none, nothing where it is public.
+func TestFirstAsks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		c    Collector
+		want string
+	}{
+		{Collector{}, "sign in"},
+		{Collector{Asks: "a free API key"}, "a free API key"},
+		{Collector{Public: true}, ""},
+	} {
+		if got := tc.c.FirstAsks(); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.c, got, tc.want)
+		}
+	}
+}
+
 // TestStartArgs pins the start a collector's command carries: its own,
 // or `login` where it states none.
 func TestStartArgs(t *testing.T) {

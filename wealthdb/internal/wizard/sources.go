@@ -79,10 +79,7 @@ func (w *setup) expand(p string) string {
 }
 
 // exists says a regular file is at p.
-func exists(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && fi.Mode().IsRegular()
-}
+func exists(p string) bool { return config.Feed{Path: p}.Collected() }
 
 // stateOf is where an entry stands: waiting for its first download (no
 // silver file yet), collected but not loaded, or loaded. A feed of
@@ -345,16 +342,14 @@ func (w *setup) pick(c silver.Collector) error {
 		// The bank is linked after the setup, under the name given here:
 		// any new name, and Enter backs out with nothing added.
 		w.out.title(c.Display)
-		how := "After this setup, you link the bank\nwith that name:"
-		if c.Setup != "" {
-			how = "Under that name, this command links\nthe bank and collects its data:"
+		w.out.help("It links one bank at a time. Choose a short name for the bank you want\n" +
+			"to add, such as chase or schwab.")
+		if c.Needs != "" {
+			w.out.help("It needs %s. When the bank's data is collected, after this setup, you are told how to get them.", c.Needs)
 		}
-		w.out.help("It links one bank at a time. Choose a short name for the bank you want\n"+
-			"to add, such as chase or schwab. %s", how)
-		w.out.command(w.opts.collect(config.CollectArgs(config.Feed{Collector: c.Name, Item: "<name>"})))
 		if c.Logins != "" {
 			w.out.help("A bank you linked already keeps its name. To see those names, run:")
-			w.out.command(w.opts.collect(c.Name + " " + c.Logins))
+			w.out.command(w.cmd("collect " + c.Name + " " + c.Logins))
 		}
 		item, err = w.p.askValid("Name for the bank (Enter to go back)", "", func(s string) (string, error) {
 			if s == "" {
@@ -382,7 +377,9 @@ func (w *setup) pick(c silver.Collector) error {
 		return nil
 	case collectFirst:
 		w.out.say("The %s source is loaded already, and %s has no data yet. Collect it first:", c.Kind, c.Display)
-		w.out.command(w.opts.collect(config.CollectArgs(config.Feed{Collector: c.Name, Item: item})))
+		for _, verb := range []string{c.StartArgs(), "download", "load"} {
+			w.out.command(w.cmd("collect " + c.Name + " " + verb))
+		}
 		w.out.say("Then run %s again: the data shows under \"Collected, but not in the list\".", w.cmd("config"))
 		return nil
 	default:
@@ -485,16 +482,9 @@ func (w *setup) pairComplete(kind string) bool {
 	return false
 }
 
-// collectorNamed is the collector afterAdd offers to collect with
-// (silver.CollectorNamed). A test stands in one that no registered
-// collector is.
-var collectorNamed = silver.CollectorNamed
-
-// afterAdd names the next step for the silver file at abs, which an
-// entry lists: its collector's first collect command, run at once where
-// the collector has a Setup command and the setup can run it
-// (offerCollect), or, when the file is there already, a load of that
-// entry.
+// afterAdd says what comes next for the silver file at abs, which an
+// entry lists: the end of the setup, which collects what has no data yet
+// (closing), or, when the file is there already, a load of that entry.
 func (w *setup) afterAdd(abs string) error {
 	es, err := w.entries()
 	if err != nil {
@@ -505,11 +495,8 @@ func (w *setup) afterAdd(abs string) error {
 			if filepath.Clean(f.Path) != abs {
 				continue
 			}
-			if !exists(f.Path) {
-				if c, _ := collectorNamed(f.Collector); c.Setup != "" && w.opts.Actions.Collect != nil {
-					return w.offerCollect(e, f, c)
-				}
-				w.printNext(f)
+			if !f.Collected() {
+				w.out.help("Its data is collected after this setup.")
 				return nil
 			}
 			fmt.Fprintln(w.out, "Its data is collected already.")
@@ -517,74 +504,6 @@ func (w *setup) afterAdd(abs string) error {
 		}
 	}
 	return nil
-}
-
-// printNext prints the first step of collecting a collector's data:
-// the command on a line of its own, with space around it, and when to
-// run it.
-func (w *setup) printNext(f config.Feed) {
-	c, _ := silver.CollectorNamed(f.Collector)
-	w.runLater("To collect the data of "+cmp.Or(c.Display, f.Collector), w.opts.collect(config.CollectArgs(f)))
-}
-
-// offerCollect offers to collect f's data at once: its collector
-// collects a login from its sign-in to its silver in one command
-// (silver.Collector.Setup), and the setup can run it (Actions.Collect).
-// Yes runs it with the terminal. It asks for what it needs, opens the
-// sign-in, downloads and loads. Then the source goes into the database,
-// made first where there is none, and the first report shows once the
-// load succeeds. A stop leaves what is done in place, and the setup names
-// the command, which goes on from there. No names it to run later.
-//
-// A collector that needs more than the bank's login (silver.Collector.Needs)
-// is not offered that way: the setup says what it needs and asks whether
-// it is at hand, with no as the default. Yes collects at once. No
-// names the command, which says how to get what is missing. So Enter
-// leads no one to a question about keys they do not have.
-func (w *setup) offerCollect(e entry, f config.Feed, c silver.Collector) error {
-	bank := cmp.Or(f.Item, c.Display)
-	const what = "This collects %s now: it asks for what it needs, opens the sign-in, then downloads and loads."
-	var ok bool
-	var err error
-	if c.Needs == "" {
-		w.out.help(what, bank)
-		ok, err = w.p.yesNo("Collect "+bank+" now?", true)
-	} else {
-		w.out.help("%s needs %s.", c.Display, c.Needs)
-		if ok, err = w.p.yesNo("Do you have them?", false); err == nil && ok {
-			w.out.help(what, bank)
-		} else if err == nil {
-			w.out.help("The command below says how to get them.")
-		}
-	}
-	if err != nil {
-		return err
-	}
-	if !ok {
-		w.printNext(f)
-		return nil
-	}
-	args := config.CollectArgs(f)
-	w.out.gap()
-	err = w.opts.Actions.Collect(strings.Fields(args))
-	w.out.outside()
-	if err != nil {
-		w.out.fail("Collecting %s stopped (%s). To go on from where it stopped, run:", bank, err.Error())
-		w.out.command(w.opts.collect(args))
-		return nil
-	}
-	if !w.goldExists() && w.opts.Actions.Init != nil {
-		if err := w.opts.Actions.Init(); err != nil {
-			return w.explain(err)
-		}
-	}
-	if w.opts.Actions.Load == nil || !w.load(e.src.ID) || w.opts.Actions.Report == nil {
-		return nil
-	}
-	w.out.gap()
-	err = w.opts.Actions.Report()
-	w.out.outside()
-	return err
 }
 
 // offerLoad offers to load e's collected data, when the database exists

@@ -33,7 +33,8 @@
 #   describe   (top-level) print each named source's declaration, its
 #              collector.py, as one JSON object per line: what its download
 #              signs in with, whether it runs with no one there
-#              (collectorkit.spec). wealthdb refresh reads it.
+#              (collectorkit.spec), and the commands and files of a first
+#              run, from its setup.txt. wealthdb refresh reads it.
 #
 # flags:
 #   --secrets-dir <dir>   where credentials / sessions live (default ~/.secrets)

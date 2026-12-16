@@ -52,11 +52,6 @@ type Options struct {
 	// program, with the flag that names a config other than the default
 	// one (`wealthdb -c <file>`). Empty: `wealthdb`.
 	Program string
-	// Collect is how every collect command the setup names starts:
-	// `wealthdb collect`, or `wealthdb -c <file> collect` for a config
-	// other than the default one, so that the collector writes into
-	// this setup's data folder. Empty: `wealthdb collect`.
-	Collect string
 	// InContainer says the engine runs in a container, where localhost
 	// is the container itself and not this computer.
 	InContainer bool
@@ -73,7 +68,7 @@ type Terminal interface {
 }
 
 // Actions are what the setup runs: each prints as its command does. A
-// nil Init, Load, Reset, TestModel, Collect or Report is not offered.
+// nil Init, Load, Reset, TestModel or Run is not offered.
 type Actions struct {
 	// Init creates the database, as `wealthdb init` does.
 	Init func() error
@@ -91,14 +86,12 @@ type Actions struct {
 	// TestModel sends the model a short question and returns its reply.
 	// A failure the server answered is a *ModelRefused.
 	TestModel func(m config.ModelConfig) (string, error)
-	// Collect runs a collect command on the computer, with the
-	// terminal: args are the words after `wealthdb collect`. Nil where
-	// the setup cannot run one (the container engine, which holds no
-	// collector): it names the command to run later instead.
-	Collect func(args []string) error
-	// Report shows the first report: what the database holds, in the
-	// reports' currency.
-	Report func() error
+	// Run runs a command on the computer, with the terminal: args are
+	// the words after `wealthdb`. A command that ran and failed is a
+	// *CommandFailed. Nil where the setup cannot run one (the container
+	// engine, from inside which the computer is out of reach): it names
+	// the command instead.
+	Run func(args []string) error
 }
 
 // command is the engine command args as this setup's program runs it:
@@ -107,18 +100,12 @@ func (o Options) command(args string) string {
 	return cmp.Or(o.Program, "wealthdb") + " " + args
 }
 
-// collect is the collect command args as this setup runs it: the
-// collector and its verb, after Collect.
-func (o Options) collect(args string) string {
-	return collectCommand(o.Collect, args)
-}
+// CommandFailed is a command that Actions.Run ran and that failed: it
+// said why itself.
+type CommandFailed struct{ Err error }
 
-// collectCommand is the collect command args after collect, how such a
-// command starts for the config a run reads: `wealthdb collect` when
-// empty.
-func collectCommand(collect, args string) string {
-	return cmp.Or(collect, "wealthdb collect") + " " + args
-}
+func (e *CommandFailed) Error() string { return e.Err.Error() }
+func (e *CommandFailed) Unwrap() error { return e.Err }
 
 // setup is one run.
 type setup struct {
@@ -130,10 +117,13 @@ type setup struct {
 	// walking: the run is in the wizard, whose Banks and brokers step
 	// wants a source before it goes on.
 	walking bool
-	// then are the commands a change of this run calls for: the start
-	// of a server turned on, the first run of the AI model. They join the
-	// to-do block the run ends with.
+	// then are the commands a change of this run calls for, such as the
+	// first run of the AI model. They join the to-do block the run ends
+	// with.
 	then []Step
+	// turnedOn are the servers this run turned on. They start at its end
+	// (closing).
+	turnedOn []server
 	// practiceOffered: this run has offered to remove the practice bank
 	// (offerDropPractice), and does not offer it again.
 	practiceOffered bool
@@ -197,21 +187,18 @@ func Run(o Options) error {
 	if err != nil && !quit {
 		return err
 	}
-	// The run ends with what to do next, set apart so that it reads as
-	// an instruction.
 	if quit {
 		// A stop with a step unanswered names the setup command alone,
 		// unless a change of this run calls for a command too: the to-do
 		// block then lists both.
-		if !w.answered() && len(w.then) == 0 {
+		if !w.answered() && len(w.then)+len(w.turnedOn) == 0 {
 			fmt.Fprint(w.out, Stopped(o.Colors, o.command("config")))
 			return nil
 		}
 		w.out.gap()
 		fmt.Fprintln(w.out, "Stopped. Every answer so far is saved.")
 	}
-	fmt.Fprint(w.out, ToDo(o.Colors, w.todo()))
-	return nil
+	return w.closing(quit)
 }
 
 // Stopped is what a setup that stops part-way prints: that the answers
@@ -258,36 +245,180 @@ func ToDo(p Palette, steps []Step) string {
 	return b.String()
 }
 
-// todo are the commands this setup leaves to run: the database's
-// creation, the first collect command of each collector without data
-// (config.CollectArgs), the load while a source is not loaded, the
-// setup's own banks section while an exchange-rate source is needed
-// (fxHint), and what this run's changes call for (setup.then). While a
-// wizard step has no answer, the setup itself comes first, in place of
-// the database and the data.
+// closing ends the run with what is left to do. `wealthdb refresh`
+// works out by itself what a setup still needs, so the sources without
+// data are one step, whatever their number: the list of them, and one
+// question, or the one command (collectWaiting). Next come the servers
+// this run turned on, then the commands left (todo). quit says the run
+// was stopped: it is asked nothing more.
+func (w *setup) closing(quit bool) error {
+	ask := !quit && w.opts.Actions.Run != nil
+	if w.answered() {
+		es, err := w.entries()
+		if err != nil {
+			return err
+		}
+		if waiting := config.Waiting(feedsOf(es)); len(waiting) > 0 {
+			if err := w.collectWaiting(waiting, ask); err != nil {
+				return err
+			}
+		} else if ask && w.goldExists() {
+			if err := w.startServers(); err != nil {
+				return err
+			}
+		}
+	}
+	fmt.Fprint(w.out, ToDo(w.opts.Colors, w.todo()))
+	return nil
+}
+
+// collectWaiting lists the sources that have no data yet and, with ask,
+// offers to collect them now: yes runs `wealthdb refresh` for them, which
+// ends with what is left after it. No, or no ask, names that command. The
+// servers this run turned on are in the list: refresh starts them once
+// there is data.
+func (w *setup) collectWaiting(waiting []config.Feed, ask bool) error {
+	w.out.gap()
+	title, them := waitingTitle(len(waiting))
+	fmt.Fprintf(w.out, "Your setup is saved. %s:\n\n", title)
+	args := []string{"refresh"}
+	var rows [][2]string
+	for _, f := range waiting {
+		c, _ := silver.CollectorNamed(f.Collector)
+		does := "runs by itself"
+		if asks := c.FirstAsks(); asks != "" {
+			does = "needs you: " + asks
+		}
+		rows = append(rows, [2]string{f.Name(), does})
+		if !slices.Contains(args, f.Collector) {
+			args = append(args, f.Collector)
+		}
+	}
+	// What needs a person comes first, as refresh runs it.
+	slices.SortStableFunc(rows, func(a, b [2]string) int {
+		return cmp.Compare(btoi(a[1] == "runs by itself"), btoi(b[1] == "runs by itself"))
+	})
+	for _, s := range w.turnedOn {
+		rows = append(rows, [2]string{s.name, "starts at the end"})
+		args = append(args, "--start", s.command)
+	}
+	w.turnedOn = nil
+	wide := 0
+	for _, r := range rows {
+		wide = max(wide, utf8.RuneCountInString(r[0]))
+	}
+	for i, r := range rows {
+		fmt.Fprintf(w.out, "  %2d  %-*s  %s\n", i+1, wide, r[0], w.out.Help(r[1]))
+	}
+	w.out.gap()
+	again := w.cmd("refresh")
+	if ask {
+		w.out.say("This takes one command. If you stop it, run it again: it goes on from there.")
+		w.out.command(again)
+		yes, err := w.p.yesNo("Collect "+them+" now?", true)
+		if err != nil && !errors.Is(err, errQuit) {
+			return err
+		}
+		if yes && err == nil {
+			w.out.gap()
+			err := w.opts.Actions.Run(args)
+			w.out.outside()
+			var failed *CommandFailed
+			if err != nil && !errors.As(err, &failed) {
+				w.out.fail("It did not start: %s", err.Error())
+				w.out.command(again)
+			}
+			return nil
+		}
+		w.out.say("When you are ready, run the command above.")
+		return nil
+	}
+	w.out.say("To collect %s, run this command in the terminal. If you stop it, run it again: it goes on from there.", them)
+	w.out.command(again)
+	return nil
+}
+
+// waitingTitle says that n sources have no data yet, and is the word
+// that stands for them in the next sentence.
+func waitingTitle(n int) (title, them string) {
+	if n == 1 {
+		return "One source has no data yet", "it"
+	}
+	return strconv.Itoa(n) + " sources have no data yet", "them"
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// server is the dashboards or the MCP server: how a sentence names it,
+// and the command that runs it (`wealthdb <command> start`).
+type server struct{ name, command string }
+
+// startServers offers to start each server this run turned on. One that
+// is not started stays for the to-do block.
+func (w *setup) startServers() error {
+	left := w.turnedOn
+	w.turnedOn = nil
+	for i, s := range left {
+		yes, err := w.p.yesNo("Start "+s.name+" now?", true)
+		if err != nil {
+			w.turnedOn = append(w.turnedOn, left[i:]...)
+			if errors.Is(err, errQuit) {
+				return nil
+			}
+			return err
+		}
+		if yes {
+			w.out.gap()
+			err = w.opts.Actions.Run([]string{s.command, "start"})
+			w.out.outside()
+		}
+		if !yes || err != nil {
+			w.turnedOn = append(w.turnedOn, s)
+		}
+	}
+	return nil
+}
+
+// todo are the commands this setup leaves to run. While a wizard step
+// has no answer, the setup itself comes first. While a source has no
+// data, `wealthdb refresh` makes the database and loads (collectWaiting);
+// else the block names the database's creation and the load, where one is
+// missing. Then come the setup's own banks section while an
+// exchange-rate source is needed (fxHint), the servers turned on and not
+// started, and what else this run's changes call for (setup.then).
 func (w *setup) todo() []Step {
 	var steps []Step
 	if !w.answered() {
 		steps = append(steps, Step{w.cmd("config"), "Goes on with the setup: a step has no answer yet."})
-		return append(steps, w.then...)
-	}
-	if !w.goldExists() {
-		steps = append(steps, Step{w.cmd("init"), "Creates the database."})
-	}
-	if es, err := w.entries(); err == nil {
+	} else if es, err := w.entries(); err == nil {
 		loaded := w.loaded()
-		unloaded := false
-		for _, e := range es {
-			unloaded = unloaded || !loaded[e.src.ID]
+		unloaded := slices.ContainsFunc(es, func(e entry) bool { return !loaded[e.src.ID] })
+		if len(config.Waiting(feedsOf(es))) == 0 {
+			if !w.goldExists() {
+				steps = append(steps, Step{w.cmd("init"), "Creates the database."})
+			}
+			if unloaded {
+				steps = append(steps, Step{w.cmd("load -a"), loadDoes})
+			}
 		}
-		steps = append(steps, collectSteps(feedsOf(es), unloaded, w.opts.Collect, w.cmd("load -a"))...)
 		if fx, ok := FXSource(); ok && w.fxHint(es) != "" {
 			steps = append(steps, Step{w.cmd("config banks"), strings.Join(wrap(
 				"Adds "+fx.Display+", so that the reports can convert amounts in another currency.", todoWidth), "\n")})
 		}
 	}
+	for _, s := range w.turnedOn {
+		steps = append(steps, Step{w.cmd(s.command + " start"), "Starts " + s.name + "."})
+	}
 	return append(steps, w.then...)
 }
+
+// loadDoes is what `wealthdb load -a` does, as a to-do block says it.
+const loadDoes = "Brings the database of every source into the one database that\nthe reports read."
 
 // cmd is the engine command args as this run names it (Options.command).
 func (w *setup) cmd(args string) string { return w.opts.command(args) }
@@ -340,28 +471,20 @@ func (w *setup) wizard() error {
 	return w.finish()
 }
 
-// finish shows the saved setup and offers to create the database. Run
-// names what to run next.
+// finish shows the saved setup and makes the database where there is
+// none.
 func (w *setup) finish() error {
 	w.out.title("Your setup:")
 	for _, sec := range basicSections {
 		fmt.Fprintf(w.out, "  %-18s %s\n", sec.title, sec.summary(w))
 	}
-	if !w.goldExists() && w.opts.Actions.Init != nil {
-		w.out.gap()
-		fmt.Fprintln(w.out, "The database does not exist yet.")
-		ok, err := w.p.yesNo("Create it now?", true)
-		if err != nil || !ok {
-			return err
-		}
-		w.out.gap()
-		err = w.opts.Actions.Init()
-		w.out.outside()
-		if err != nil {
-			return err
-		}
+	if w.goldExists() || w.opts.Actions.Init == nil {
+		return nil
 	}
-	return nil
+	w.out.gap()
+	err := w.opts.Actions.Init()
+	w.out.outside()
+	return err
 }
 
 func feedsOf(es []entry) [][]config.Feed {
@@ -372,50 +495,10 @@ func feedsOf(es []entry) [][]config.Feed {
 	return out
 }
 
-// NextSteps is the to-do block that follows a new database: the first
-// collect command of each collector whose data is not there yet, then
-// the load. sources are the feeds of each configured source, collect
-// how a collect command starts (Options.Collect), and loadAll the
-// command that loads them all.
-func NextSteps(p Palette, collect, loadAll string, sources [][]config.Feed) string {
-	return ToDo(p, collectSteps(sources, true, collect, loadAll))
-}
-
-// collectSteps are the first collect command of each collector whose
-// data is not there yet (config.CollectArgs), in config order, each as
-// collect starts it (collectCommand), then loadAll, the command that
-// loads every source, when load says a source is not loaded or a
-// collector waits.
-func collectSteps(sources [][]config.Feed, load bool, collect, loadAll string) []Step {
-	var steps []Step
-	var waiting []string
-	for _, feeds := range sources {
-		for _, f := range feeds {
-			command := collectCommand(collect, config.CollectArgs(f))
-			if f.Collector == "" || exists(f.Path) || slices.Contains(waiting, command) {
-				continue
-			}
-			waiting = append(waiting, command)
-			c, _ := silver.CollectorNamed(f.Collector)
-			what := "Starts collecting the data of " + cmp.Or(c.Display, f.Collector) + ".\n" +
-				"It says what it needs first, if anything, and the commands\n" +
-				"that follow it."
-			if c.Setup != "" {
-				what = "Collects the data of " + cmp.Or(f.Item, c.Display) + ": it asks for what it needs,\n" +
-					"opens the sign-in, then downloads and loads. A run that stops\n" +
-					"goes on from there when you run it again."
-			}
-			steps = append(steps, Step{command, what})
-		}
-	}
-	switch {
-	case len(waiting) > 0:
-		steps = append(steps, Step{loadAll,
-			"Brings the database of every source into the one database that\nthe reports read. Run it when the steps above are done."})
-	case load:
-		steps = append(steps, Step{loadAll, "Brings the database of every source into the one database that\nthe reports read."})
-	}
-	return steps
+// Next is the one line a command ends with that has one command after
+// it.
+func Next(p Palette, command string) string {
+	return "\nNext: " + p.Cmd(command) + "\n"
 }
 
 // menuItem is one line of the menu: a section, walking the wizard, or

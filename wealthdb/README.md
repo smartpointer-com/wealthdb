@@ -114,8 +114,8 @@ describes the engine as a program on the computer. From the repo root:
 make build-wealthdb                    # build the engine image (~2 min the first time)
 make install                           # put wealthdb on PATH (~/.local/bin)
 wealthdb config                        # the setup: currency, banks and brokers, servers
-wealthdb init                          # create the gold DB
-wealthdb load -a                       # merge every configured silver, once collected
+wealthdb refresh                       # collect every source, merge it into gold; later, fetch what is new
+wealthdb load -a                       # merge the configured silvers alone
 wealthdb holdings positions            # consolidated positions, in the default currency
 wealthdb holdings positions -x CHF     # the same, in CHF
 wealthdb holdings positions -f csv     # CSV for scripting

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -500,14 +501,7 @@ func (w *setup) editEntry(e entry, loaded map[string]bool) error {
 	st := stateOf(e, loaded)
 	w.out.title(fmt.Sprintf("%s (%s)", e.display, e.src.ID))
 	fmt.Fprintf(w.out, "%s.\n", strings.ToUpper(st[:1])+st[1:])
-	collected := false
-	for _, f := range e.feeds {
-		if exists(f.Path) {
-			collected = true
-		} else if f.Collector != "" {
-			w.printNext(f)
-		}
-	}
+	collected := slices.ContainsFunc(e.feeds, config.Feed.Collected)
 	canLoad := collected && w.goldExists() && w.opts.Actions.Load != nil
 	var opts [][2]string
 	if canLoad {
@@ -569,19 +563,20 @@ func (w *setup) mcpSummary() string {
 
 func (w *setup) editWeb(withPort bool) error {
 	w.out.help("Dashboards show the reports in a web browser, on this computer only.")
-	return w.editService("web", "Dashboards", w.cmd("web start"), config.DefaultWebPort, withPort)
+	return w.editService("web", "Dashboards", "the dashboards", config.DefaultWebPort, withPort)
 }
 
 func (w *setup) editMCP(withPort bool) error {
 	w.out.help("The MCP server lets an AI agent on this computer read the reports.")
-	return w.editService("mcp", "MCP server", w.cmd("mcp start"), config.DefaultMCPPort, withPort)
+	return w.editService("mcp", "MCP server", "the MCP server", config.DefaultMCPPort, withPort)
 }
 
 // editService asks on or off, and the port when withPort, and keeps
-// every other member of the block. An answer is written even when it
-// is off, as {"enabled": false}: a block present is how a re-run knows
-// the step was answered.
-func (w *setup) editService(key, title, start string, defaultPort int, withPort bool) error {
+// every other member of the block. A server turned on starts at the end
+// of the run (closing), and name is how a sentence names it. An answer
+// is written even when it is off, as {"enabled": false}: a block present
+// is how a re-run knows the step was answered.
+func (w *setup) editService(key, title, name string, defaultPort int, withPort bool) error {
 	saved := w.service(key)
 	on, err := w.p.onOff(title, saved.Enabled)
 	if err != nil {
@@ -616,25 +611,12 @@ func (w *setup) editService(key, title, start string, defaultPort int, withPort 
 		return w.explain(err)
 	}
 	w.out.ok("Saved: %s.", onOffWord(on))
+	w.turnedOn = slices.DeleteFunc(w.turnedOn, func(s server) bool { return s.command == key })
 	if on && !saved.Enabled {
-		what := strings.ToLower(title[:1]) + title[1:]
-		if key == "mcp" {
-			what = title
-		}
-		w.runLater("To start the "+what, start)
-		w.thenRun(Step{start, "Starts the " + what + "."})
+		w.turnedOn = append(w.turnedOn, server{name, key})
+		w.out.help("It starts after this setup.")
 	}
 	return nil
-}
-
-// runLater names a command to run once the setup is done: what it is
-// for, the command on a line of its own between blank lines, and that
-// the end of the setup lists it again.
-func (w *setup) runLater(purpose, command string) {
-	w.out.gap()
-	w.out.say("%s, run this command when %s is done:", purpose, w.cmd("config"))
-	w.out.command(command)
-	w.out.help("%s lists it again at the end.", w.cmd("config"))
 }
 
 // ---- Data folder ----

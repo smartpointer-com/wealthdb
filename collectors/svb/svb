@@ -46,8 +46,10 @@ case "$cmd" in
         # with no session, so there is nothing for it to probe.
         host_has_flag --check ${@+"$@"} && echo "svb: login --check is a no-op; there is no session to probe." >&2
         # The `first` lines of setup.txt name the statements' folder. A
-        # `login` at a terminal ends with the commands that follow it.
+        # `login` at a terminal ends with the command that follows it.
         setup_print_first
+        # A step of a run of several (wealthdb refresh) says no more.
+        if setup_in_a_run; then exit 0; fi
         if [[ "$cmd" == login ]]; then setup_arm_next login ${@+"$@"}; fi
         cat >&2 <<EOF
 svb: no-op. The statements are a fixed historical archive: SVB wound down

@@ -67,6 +67,7 @@ var collectors = []silver.Collector{
 		Group:   silver.GroupWorldwide,
 		Covers:  "property, loans and other holdings recorded by hand",
 		Files:   []string{"manual.db"},
+		Asks:    "put two CSV files in its folder",
 	},
 }
 

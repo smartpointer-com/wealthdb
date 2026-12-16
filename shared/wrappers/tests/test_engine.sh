@@ -19,6 +19,8 @@
 #   - a start that fails, tools that are missing, a no to installing
 #     them, and an engine that does not answer each stop the verb with
 #     status 2 and what to do;
+#   - the check of a source with no data yet makes no engine and fetches
+#     no image: without them no one signed in there (78);
 #   - an image fetch keeps the mark fresh, and a second wrapper waits for
 #     the first one's start, and says so; a start's lock whose maker is
 #     gone is broken at once, and a wrapper stopped during its start lets
@@ -322,6 +324,28 @@ out="$(verb STUB_DOWN=1 -- login 2>&1)"; rc=$?
     "testcol: the container engine does not answer. Run this again. If it fails again, remove the engine, and the next run makes it anew: colima delete --profile wealthdb" "$out" ||
     bad "exit $rc: $out"
 lacks "...not the start of Colima's default profile" "colima start" "$out"
+
+echo "the check of a source with no data yet (WEALTHDB_SETUP_PROBE=1):"
+# probe ENV... : login --check so, and what the copy did for it.
+probe() { out="$(verb WEALTHDB_SETUP_PROBE=1 "$@" -- login --check 2>&1)"; rc=$?; }
+reset
+probe
+[[ "$rc" == 78 && "$out" == "testcol: not set up yet" ]] && ok "no Colima: no one signed in here, and nothing is asked" || bad "exit $rc: $out"
+reset tools
+probe
+[[ "$rc" == 78 && -z "$(calls 'colima start')$(calls docker)" ]] && ok "an engine never made is not made for it" || bad "exit $rc: $(cat "$STUB_LOG")"
+reset tools made
+probe STUB_NO_IMAGE=1
+[[ "$rc" == 78 && -z "$(calls 'docker pull')" ]] && ok "an image never fetched is not fetched for it" || bad "exit $rc: $(cat "$STUB_LOG")"
+probe STUB_NO_IMAGE=1 WEALTHDB_CONTAINER_ENGINE=existing
+[[ "$rc" == 78 && -z "$(calls 'docker pull')" ]] && ok "...nor into the Docker that is there" || bad "exit $rc: $(cat "$STUB_LOG")"
+reset tools made
+probe
+[[ "$rc" == 0 ]] && has "with the image there, the engine starts and the session is asked for" "docker run" "$(calls docker)" ||
+    bad "exit $rc: $out"
+reset tools running made
+out="$(verb TEST_TREE="$CHK" WEALTHDB_SETUP_PROBE=1 STUB_NO_IMAGE=1 -- login --check 2>&1)"; rc=$?
+[[ "$rc" == 2 ]] && has "a checkout, which fetches no image, says what is missing" "is not built yet" "$out" || bad "exit $rc: $out"
 
 echo "Colima and Docker not installed:"
 reset

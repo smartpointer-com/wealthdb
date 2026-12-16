@@ -98,6 +98,10 @@ open http://127.0.0.1:3000/        # log in as admin@wealthdb.local
 wealthdb load -a && wealthdb web refresh
 ```
 
+`wealthdb refresh` does this by itself. It starts the dashboards when
+they are on and never ran (`wealthdb web start --if-new`), and
+refreshes them after a load. Dashboards that were stopped stay stopped.
+
 After an upgrade or a rebuild, a running server keeps the old Metabase
 until it starts again. `wealthdb web status` says so, and the next
 `wealthdb web refresh` starts it anew. A server that a system service

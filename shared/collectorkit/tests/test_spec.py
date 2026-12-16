@@ -105,18 +105,27 @@ def test_describe_prints_one_json_object_per_collector(tmp_path, capsys):
         "from collectorkit.spec import Collector\n"
         "SPEC = Collector(name='other', env_prefix='OTHER', session='none',\n"
         "                 unattended=False, window=None)\n"))
+    (b / "setup.txt").write_text(
+        "# what a first run needs\n"
+        "checks login\n"
+        "then vnc-login --mode none\n"
+        "  then download --lookback all\n"
+        "files in.csv\n", encoding="utf-8")
     assert spec.main(["describe", str(a), str(b)]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert [json.loads(line) for line in lines] == [
         {"name": "acme", "env_prefix": "ACME", "session": "profile",
          "unattended": False, "window": "full", "debug_subdirs": [],
          "debug_globs": ["raw/*.html"], "trusted_device": False,
-         "reads_gold": False, "min_lookback_days": 0},
+         "reads_gold": False, "min_lookback_days": 0,
+         "first_run": [], "files": []},
         {"name": "other", "env_prefix": "OTHER", "session": "none",
          "unattended": False, "window": None,
          "debug_subdirs": [debugcap.SCREENSHOTS_DIR], "debug_globs": [],
          "trusted_device": False, "reads_gold": False,
-         "min_lookback_days": 0}]
+         "min_lookback_days": 0,
+         "first_run": ["vnc-login --mode none", "download --lookback all"],
+         "files": ["in.csv"]}]
 
 
 def test_load_refuses_a_dir_without_a_declaration(tmp_path):

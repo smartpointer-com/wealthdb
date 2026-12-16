@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """wealthdb refresh — fetch new data from every connected bank and broker,
-load it, and refresh the dashboards.
+load it, and refresh the dashboards. A source with no data yet is
+collected for the first time, so a person needs no other command: each
+run works out what is left, and one that is stopped goes on when it is
+run again.
 
 The collectors are those whose data the config reads, in config order
 (`wealthdb config-env refresh`), or the ones named. Each one's declaration
@@ -36,13 +39,36 @@ names every collector, what happened, and the command for each one
 skipped; a last list names each one that needs a person to sign in
 again, its credentials or its device trust lapsed.
 
+A source with no data yet differs in this:
+
+  - At a terminal a list names every such source and what it needs of a
+    person. The list comes again at the end, with what is left.
+  - A public source is ready with no check. Any other is checked as
+    above, and one that is not ready goes to the sign-in, whatever the
+    check said: the sign-in asks for a missing key and says what is
+    wrong. With no terminal it is skipped and named.
+  - It is collected with the commands its declaration names (`first_run`),
+    which fetch its whole history, and is loaded at once, so that a stop
+    loses nothing. A login of several runs the setup of its collector
+    (`setup --item NAME` of Plaid), which does all of it.
+  - One whose files a person puts in its folder (`files`) is loaded once
+    they are there. Until then the run says where they go.
+  - At a terminal, the database is made before the first merge, and the
+    accounts are then shown: after the first source that holds some when
+    another sign-in follows, and at the end.
+  - A run at a terminal that loaded something starts the dashboards and
+    the MCP server where the config turns them on and they never ran
+    (`start --if-new`).
+
 `wealthdb refresh -h` prints the flags and the exit status.
 
 The launcher runs this (`wealthdb refresh`), and hands it the command it
 was started by (WEALTHDB_ENTRY), the config (WEALTHDB_CONFIG), and the
 words a command it prints starts with (WEALTHDB_PROGRAM, WEALTHDB_COLLECT
 for a setup of its own). Every step runs through that command, so a
-setup of its own is refreshed in its own folder.
+setup of its own is refreshed in its own folder. Each step runs with
+WEALTHDB_SETUP_NEXT=0, so it names no next command. `wealthdb config`,
+which shows the list itself, sets WEALTHDB_REFRESH_LISTED=1.
 """
 
 from __future__ import annotations
@@ -50,6 +76,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import dataclasses
+import glob
 import json
 import os
 import re
@@ -125,19 +152,18 @@ def end_checks() -> None:
         _end(proc)
 
 
-def run(args: list[str], *, terminal: bool = False, env: dict | None = None) -> int:
+def run(args: list[str], *, terminal: bool = False) -> int:
     """Run the launcher with args, its output printing as it runs. With
     terminal, the step keeps this process's stdin; else it reads
     /dev/null, so it can ask nobody for anything."""
+    sys.stdout.flush()
     return subprocess.run(
-        entry() + args,
-        stdin=None if terminal else subprocess.DEVNULL,
-        env=env,
+        entry() + args, stdin=None if terminal else subprocess.DEVNULL
     ).returncode
 
 
 def ask_launcher(
-    args: list[str], *, timeout: float | None = None
+    args: list[str], *, timeout: float | None = None, env: dict | None = None
 ) -> tuple[int | None, str]:
     """Run the launcher with args, its output (stderr with stdout) kept.
     The status is None when it did not end within timeout; it is then
@@ -149,6 +175,7 @@ def ask_launcher(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         start_new_session=True,
+        env=env,
     )
     with _CHECKS_LOCK:
         _CHECKS.add(proc)
@@ -195,27 +222,6 @@ def verdict(text: str) -> str:
 
 
 @dataclasses.dataclass
-class Collector:
-    name: str
-    start: str
-    items: list[str]
-    # From its declaration: "load" (no download), "trusted" (a download
-    # that signs in on a trusted device), "person" (one that signs in
-    # otherwise), or "check".
-    kind: str = "check"
-    reads_gold: bool = False
-    # After the checks: "ready", "person", "no-verdict", "not-set-up" or
-    # "failed", with what the check said.
-    state: str = ""
-    said: str = ""
-    # The logins to download, when only some of several are ready; the
-    # line for the others, and the worst of their states.
-    download_items: list[str] = dataclasses.field(default_factory=list)
-    others: str = ""
-    others_state: str = ""
-
-
-@dataclasses.dataclass
 class Outcome:
     state: str
     why: str = ""
@@ -229,17 +235,56 @@ class Outcome:
     not_set_up: bool = False
 
 
-def not_set_up() -> Outcome:
-    return Outcome(
-        "skipped",
-        f"not set up. Run: {program()} config banks",
-        short=True,
-        not_set_up=True,
-    )
+@dataclasses.dataclass
+class Collector:
+    name: str
+    start: str
+    items: list[str]
+    # From its declaration: "load" (no download), "trusted" (a download
+    # that signs in on a trusted device), "person" (one that signs in
+    # otherwise), or "check".
+    kind: str = "check"
+    reads_gold: bool = False
+    # A source with no data yet (_mark_new): its name for a person, what
+    # its first run asks of one ("" for nothing), its data folder, and
+    # whether it holds accounts and exchange rates.
+    new: bool = False
+    title: str = ""
+    asks: str = ""
+    folder: str = ""
+    accounts: bool = False
+    fx: bool = False
+    # A new login of several: its name, and the verb that links,
+    # downloads and loads it.
+    item: str = ""
+    setup: str = ""
+    # From its declaration: the commands of a first run, and the files
+    # that a person puts in its folder.
+    first_run: list[str] = dataclasses.field(default_factory=list)
+    files: list[str] = dataclasses.field(default_factory=list)
+    # After the checks: "ready", "person", "no-verdict", "not-set-up" or
+    # "failed", with what the check said.
+    state: str = ""
+    said: str = ""
+    # The logins to download, when only some of several are ready; the
+    # line for the others, and the worst of their states.
+    download_items: list[str] = dataclasses.field(default_factory=list)
+    others: str = ""
+    others_state: str = ""
+    # What this run did with it: the summary's line, whether its data is
+    # loaded, and whether a report showed its accounts.
+    outcome: Outcome | None = None
+    loaded: bool = False
+    shown: bool = False
+
+    @property
+    def label(self) -> str:
+        return self.item or self.name
 
 
-def collectors() -> list[Collector]:
-    """The config's collectors: name, start verb and logins, in order."""
+def collectors() -> tuple[list[Collector], str]:
+    """The config's collectors, in order, and the path of its database
+    ("" from an engine that does not name it)."""
     rc, out = ask_launcher(["config-env", "refresh"])
     if rc != 0:
         # The engine's own words: a config not set up yet names its setup.
@@ -248,24 +293,57 @@ def collectors() -> list[Collector]:
             file=sys.stderr,
         )
         sys.exit(rc or 1)
-    rows = []
+    rows, waiting, gold_db = [], [], ""
     for line in out.splitlines():
-        if not line.startswith("WEALTHDB_COLLECTOR="):
+        if not line.startswith("WEALTHDB_"):
             continue
         fields = dict(word.split("=", 1) for word in shlex.split(line))
-        rows.append(
-            Collector(
-                name=fields["WEALTHDB_COLLECTOR"],
-                start=fields["WEALTHDB_START"],
-                items=fields.get("WEALTHDB_ITEMS", "").split(),
+        gold_db = fields.get("WEALTHDB_GOLD_DB", gold_db)
+        if "WEALTHDB_WAITING" in fields:
+            waiting.append(fields)
+        elif "WEALTHDB_COLLECTOR" in fields:
+            rows.append(
+                Collector(
+                    name=fields["WEALTHDB_COLLECTOR"],
+                    start=fields["WEALTHDB_START"],
+                    items=fields.get("WEALTHDB_ITEMS", "").split(),
+                )
             )
-        )
-    return rows
+    return [c for row in rows for c in _mark_new(row, waiting)], gold_db
+
+
+def _mark_new(c: Collector, waiting: list[dict[str, str]]) -> list[Collector]:
+    """c with what the engine says of it when it has no data yet. Each new
+    login of several becomes a row of its own, and c keeps the others."""
+    new = []
+    for w in waiting:
+        if w["WEALTHDB_WAITING"] != c.name:
+            continue
+        known = {
+            "new": True,
+            "title": w["WEALTHDB_NAME"],
+            "asks": w["WEALTHDB_ASKS"],
+            "folder": w["WEALTHDB_FOLDER"],
+            "accounts": w["WEALTHDB_ACCOUNTS"] == "1",
+            "fx": w["WEALTHDB_FX"] == "1",
+        }
+        item = w["WEALTHDB_ITEM"]
+        if not item:
+            return [dataclasses.replace(c, **known)]
+        setup = w["WEALTHDB_SETUP"].replace("{item}", item)
+        new.append(Collector(c.name, c.start, [], item=item, setup=setup, **known))
+    if not new:
+        return [c]
+    c.items = [i for i in c.items if i not in {n.item for n in new}]
+    # Its download names them: without a name it would read a new login too.
+    c.download_items = c.items
+    return new + ([c] if c.items else [])
 
 
 def declare(every: list[Collector]) -> None:
     """Set each collector's kind from its declaration."""
-    rc, out = ask_launcher(["collect", "describe", *(c.name for c in every)])
+    names = dict.fromkeys(c.name for c in every)
+    rc, out = ask_launcher(["collect", "describe", *names])
     if rc != 0:
         sys.exit(
             f"wealthdb refresh: {last_line(out) or 'no declaration could be read'}"
@@ -286,12 +364,17 @@ def declare(every: list[Collector]) -> None:
         elif not spec["unattended"]:
             c.kind = "person"
         c.reads_gold = bool(spec.get("reads_gold"))
+        c.first_run = spec.get("first_run", [])
+        c.files = spec.get("files", [])
 
 
-def check(name: str, item: str | None = None) -> tuple[str, str]:
-    """A collector's state from its `login --check`, and what it said."""
-    args = ["collect", name, "login", "--check"] + (["--item", item] if item else [])
-    rc, out = ask_launcher(args, timeout=CHECK_TIMEOUT_S)
+def check(c: Collector, item: str | None) -> tuple[str, str]:
+    """The state of c, or of its login item, from its `login --check`, and
+    what it said. For a new one the wrapper answers "not set up" at once
+    where a key is missing (WEALTHDB_SETUP_PROBE, setup_check)."""
+    args = ["collect", c.name, "login", "--check"] + (["--item", item] if item else [])
+    env = {**os.environ, "WEALTHDB_SETUP_PROBE": "1"} if c.new else None
+    rc, out = ask_launcher(args, timeout=CHECK_TIMEOUT_S, env=env)
     said = verdict(out)
     if rc is None:
         return "no-verdict", f"its check did not answer within {CHECK_TIMEOUT_S} s"
@@ -351,17 +434,74 @@ def ask(question: str) -> bool:
     return answer.strip().lower() not in ("s", "skip")
 
 
+def files_there(c: Collector) -> bool:
+    """Are the files in c's folder that a person puts there? A folder
+    counts once it holds something."""
+    for name in c.files:
+        path = os.path.join(c.folder, name)
+        if not (os.listdir(path) if os.path.isdir(path) else os.path.isfile(path)):
+            return False
+    return True
+
+
+def make_folder(c: Collector) -> None:
+    """Make the folder the files go in, so that a person finds it. A file
+    declared with no extension is a folder in it."""
+    for name in c.files:
+        folder = os.path.join(c.folder, "" if os.path.splitext(name)[1] else name)
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+
+
+def has_run(c: Collector) -> bool:
+    """Did a download by hand leave a complete run in c's folder? Without
+    one, a load would make an empty database, and c would look collected."""
+    for manifest in glob.glob(os.path.join(glob.escape(c.folder), "*", "run.json")):
+        try:
+            with open(manifest, encoding="utf-8") as f:
+                if json.load(f).get("status") == "complete":
+                    return True
+        except (OSError, ValueError, AttributeError):
+            continue
+    return False
+
+
+def print_new(which: list[Collector]) -> None:
+    """Print the list of sources with no data yet and what each needs, the
+    ones that need a person first, as they run."""
+    count = "One source has" if len(which) == 1 else f"{len(which)} sources have"
+    print(f"\n{count} no data yet:\n")
+    rows = [
+        (c.title, f"needs you: {c.asks}" if c.asks and c.state != "ready" else "")
+        for c in which
+    ]
+    rows.sort(key=lambda row: not row[1])
+    width = max(len(title) for title, _ in rows)
+    for i, (title, does) in enumerate(rows, 1):
+        print(f"  {i:2}  {title:<{width}}  {does or 'runs by itself'}")
+    sys.stdout.flush()
+
+
 class Refresh:
-    def __init__(self, args: argparse.Namespace, every: list[Collector]):
+    def __init__(
+        self, args: argparse.Namespace, every: list[Collector], new: list[Collector],
+        gold_db: str,
+    ):
         self.args = args
         self.every = every
-        self.result: dict[str, Outcome] = {}
-        self.gold: list[int] = []
+        # Every source of the config that has no data yet, named or not.
+        self.new = new
+        self.gold_db = gold_db
+        # Is there something loaded that gold has not merged yet? The
+        # steps that merged, and their statuses.
+        self.unmerged = False
+        self.gold: list[tuple[str, int]] = []
         # The collectors that downloaded and loaded, and dedup's status
         # for each.
         self.loaded: list[str] = []
         self.dedup: list[tuple[str, int]] = []
         self.web: int | None = None
+        # The servers that did not start: the command, and its status.
+        self.not_started: list[tuple[str, int]] = []
         # `mcp restart --if-outdated`'s status; None when it did not run.
         self.mcp: int | None = None
         self.attended = (
@@ -374,33 +514,31 @@ class Refresh:
     def step(self, what: str) -> None:
         print(f"\nrefresh: {what}", flush=True)
 
-    def go(self) -> None:
-        checked = [c for c in self.every if c.kind == "check"]
-        if checked:
-            self.check_all(checked)
-        for c in self.every:
-            # Of several logins, c.said names each one already.
-            said = c.said if c.items else f"{_LABEL.get(c.state, '')}: {c.said}"
-            if c.state in ("no-verdict", "not-set-up"):
-                self.result[c.name] = Outcome(
-                    "skipped",
-                    said,
-                    short=True,
-                    not_set_up=c.state == "not-set-up",
-                )
-            elif c.state == "failed":
-                self.result[c.name] = Outcome("failed", c.said, failed=True)
+    def later(self, c: Collector, why: str) -> str:
+        """why, and the command that goes on with c at a terminal. A new
+        source of a run at a terminal gets none: that run ends with the
+        one command for all of them (whats_left)."""
+        if c.new and self.attended:
+            return why
+        return f"{why}. At a terminal, run: {program()} refresh {c.name}"
 
-        people = [
-            c
-            for c in self.every
-            if c.kind == "person"
-            or (c.kind == "trusted" and (self.attended or self.args.dry_run))
-            or (c.kind == "check" and c.state == "person")
-        ]
+    def not_set_up(self, c: Collector) -> Outcome:
+        return Outcome(
+            "skipped", self.later(c, "not set up"), short=True, not_set_up=True
+        )
+
+    def go(self) -> None:
+        self.check_all()
+        new = [c for c in self.every if c.new]
+        if new and self.attended and os.environ.get("WEALTHDB_REFRESH_LISTED") != "1":
+            print_new(new)
+
+        people = [c for c in self.every if c.outcome is None and self.needs_person(c)]
         signed_in = False
-        for c in people:
+        for i, c in enumerate(people):
             signed_in |= self.sign_in(c)
+            if i + 1 < len(people):
+                self.show_accounts()
         if signed_in:
             print(
                 "\nrefresh: every sign-in is done; the rest needs no one.", flush=True
@@ -408,18 +546,16 @@ class Refresh:
 
         # With no one there, a sign-in on a trusted device runs with the
         # rest: no terminal, and a lapsed trust ends it at once.
-        asked = {c.name for c in people}
         for c in self.every:
-            runs = c.state == "ready" or (c.kind == "trusted" and c.name not in asked)
-            if runs and not c.reads_gold:
-                self.download(c)
-            elif c.kind == "load" and self.args.dry_run:
-                self.result[c.name] = Outcome("dry run", "it has no download")
-        later = [c for c in self.every if c.state == "ready" and c.reads_gold]
+            if c.outcome is None and c.kind != "load" and not c.reads_gold:
+                self.fetch(c)
+            elif c.kind == "load":
+                self.look_for_files(c)
+        later = [c for c in self.every if c.outcome is None and c.reads_gold]
         self.load([c for c in self.every if c not in later])
 
         for c in later:
-            self.download(c)
+            self.fetch(c)
         self.load(later)
 
         # Every run downloaded here is complete and quiet now: its files
@@ -431,30 +567,39 @@ class Refresh:
             rc = run(["collect", "dedup", "--source", name, "--min-age-hours", "0"])
             self.dedup.append((name, rc))
 
-        if (
-            self.gold
-            and not self.args.no_web
-            and all(rc == 0 for rc in self.gold)
-            and web_on()
-        ):
+        if self.merged() and not self.args.no_web and web_on():
             self.step("the dashboards' refresh")
             self.web = run(["web", "refresh"])
+        self.show_accounts()
+        if self.attended and self.merged():
+            self.start_servers()
 
         # It prints nothing unless the server runs an older engine.
         if not self.args.dry_run:
             self.mcp = run(["mcp", "restart", "--if-outdated"])
 
-    def check_all(self, checked: list[Collector]) -> None:
-        print(
-            f"refresh: checking {len(checked)} collector(s); no check signs in …",
-            flush=True,
-        )
-        jobs = [(c, item) for c in checked for item in (c.items or [None])]
+    def check_all(self) -> None:
+        """Set the state of each collector that has a session, and the
+        outcome of one that is neither ready nor for a person."""
+        for c in self.every:
+            # A new source that asks nothing of a person has no session.
+            if c.new and (files_there(c) if c.kind == "load" else not c.asks):
+                c.state = "ready"
+        checked = [c for c in self.every if c.kind == "check" and not c.state]
+        if not checked:
+            return
+        if all(c.new for c in checked):
+            print("refresh: looking at what is set up already …", flush=True)
+        else:
+            print(
+                f"refresh: checking {len(checked)} collector(s);"
+                " no check signs in …",
+                flush=True,
+            )
+        jobs = [(c, item) for c in checked for item in (c.items or [c.item or None])]
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
         try:
-            verdicts = list(
-                pool.map(lambda job: (job[1], *check(job[0].name, job[1])), jobs)
-            )
+            verdicts = list(pool.map(lambda job: (job[1], *check(*job)), jobs))
         except BaseException:
             end_checks()
             pool.shutdown(wait=True, cancel_futures=True)
@@ -465,17 +610,43 @@ class Refresh:
                 c,
                 [v for (owner, _), v in zip(jobs, verdicts, strict=True) if owner is c],
             )
+            if self.needs_person(c):
+                continue
+            # Of several logins, c.said names each one already.
+            said = c.said if c.items else f"{_LABEL.get(c.state, '')}: {c.said}"
+            if c.state in ("no-verdict", "not-set-up"):
+                c.outcome = Outcome(
+                    "skipped", said, short=True, not_set_up=c.state == "not-set-up"
+                )
+            elif c.state == "failed":
+                c.outcome = Outcome("failed", c.said, failed=True)
+
+    def needs_person(self, c: Collector) -> bool:
+        """Does c wait for a person in this run? A new one whose check did
+        not say "ready" goes to its sign-in, which says what is wrong."""
+        if c.kind == "person":
+            return True
+        if c.kind == "trusted":
+            return self.attended or self.args.dry_run or c.new
+        if c.kind != "check" or c.state == "ready":
+            return False
+        if c.new and (self.attended or c.state == "not-set-up"):
+            return True
+        return c.state == "person"
 
     def sign_in(self, c: Collector) -> bool:
         """Run c's sign-in, then its download, with the person, or name
         the command for later. True when a sign-in ran."""
-        name = c.name
-        later = f"At a terminal, run: {program()} refresh {name}"
         if c.items:
             # A login of several renews with a command of its own.
-            self.result[name] = Outcome("skipped", c.said, needs_you=True)
+            c.outcome = Outcome("skipped", c.said, needs_you=True)
             return False
-        if c.kind == "person":
+        what, prompt = f"{c.name}:", "Enter to sign in now, s to skip: "
+        if c.new:
+            why = f"no data yet; it needs you: {c.asks}"
+            what, prompt = c.title, "Enter to start, s to skip: "
+            question = f"needs you: {c.asks}"
+        elif c.kind == "person":
             why, question = (
                 "its download signs in",
                 "its download signs in, and may ask you for a code or a push",
@@ -490,69 +661,104 @@ class Refresh:
             why = f"the sign-in needs you: {c.said}"
             question = f"the sign-in needs you. Its check said: {c.said}"
         if not self.attended:
-            if self.args.dry_run and c.kind in ("person", "trusted"):
-                self.result[name] = Outcome(
-                    "skipped", f"its download signs in, a dry run too. {later}"
+            if c.new:
+                c.outcome = Outcome("skipped", self.later(c, why), short=True)
+            elif self.args.dry_run and c.kind in ("person", "trusted"):
+                c.outcome = Outcome(
+                    "skipped", self.later(c, "its download signs in, a dry run too")
                 )
             else:
                 # A session that lapsed needs the person again; a collector
                 # that always signs in waits for a run at a terminal.
-                self.result[name] = Outcome(
-                    "skipped", f"{why}. {later}", needs_you=c.kind == "check"
+                c.outcome = Outcome(
+                    "skipped", self.later(c, why), needs_you=c.kind == "check"
                 )
             return False
-        if not ask(f"\n{name}: {question}.\nEnter to sign in now, s to skip: "):
-            self.result[name] = Outcome("skipped", f"skipped at the prompt. {later}")
+        if not ask(f"\n{what} {question}.\n{prompt}"):
+            c.outcome = Outcome("skipped", self.later(c, "skipped at the prompt"))
             return False
-        self.step(f"{name} {c.start}")
-        # The setup's own "what to do now" names the steps this runs next.
-        env = {**os.environ, "WEALTHDB_SETUP_NEXT": "0"}
-        rc = run(["collect", name, *shlex.split(c.start)], terminal=True, env=env)
-        if rc == EXIT_NOT_SET_UP:
-            self.result[name] = not_set_up()
+        if not c.setup and not self.command(c, shlex.split(c.start), terminal=True):
             return False
-        if rc != 0:
-            self.result[name] = Outcome("failed", f"{c.start} exit {rc}", failed=True)
-            return False
-        self.download(c, terminal=True, env=env)
-        return True
+        self.fetch(c, terminal=True)
+        return c.outcome.state not in ("failed", "skipped")
 
-    def download(
-        self, c: Collector, *, terminal: bool = False, env: dict | None = None
-    ) -> None:
-        name = c.name
-        extra = ["--lookback", self.args.lookback] if self.args.lookback else []
+    def command(self, c: Collector, words: list[str], *, terminal: bool) -> bool:
+        """Run c's verb. A failure is c's outcome, and false."""
+        self.step(f"{c.name} {shlex.join(words)}")
+        rc = run(["collect", c.name, *words], terminal=terminal)
+        if rc == EXIT_NOT_SET_UP:
+            c.outcome = self.not_set_up(c)
+        elif rc != 0:
+            c.outcome = Outcome("failed", f"{words[0]} exit {rc}", failed=True)
+        return rc == 0
+
+    def fetch(self, c: Collector, *, terminal: bool = False) -> None:
+        """Download c. A new one runs its first run's commands, and loads."""
+        if not c.new:
+            self.download(c, [], terminal=terminal)
+            return
+        window = ["--lookback", self.args.lookback] if self.args.lookback else []
+        if c.setup:
+            if self.args.dry_run:
+                c.outcome = Outcome("dry run", "no data yet; its first run has none")
+            elif self.command(c, shlex.split(c.setup) + window, terminal=terminal):
+                self.has_loaded(c)
+            return
+        for words in map(shlex.split, c.first_run or ["download"]):
+            if words[0] == "download":
+                # --lookback replaces the window of the first run.
+                self.download(c, [] if window else words[1:], terminal=terminal)
+            elif not self.command(c, words, terminal=terminal):
+                return
+        if c.outcome.state == "downloaded":
+            self.load_one(c)
+
+    def download(self, c: Collector, flags: list[str], *, terminal: bool) -> None:
+        extra = list(flags)
+        if self.args.lookback:
+            extra += ["--lookback", self.args.lookback]
         if self.args.dry_run:
             extra.append("--dry-run")
         for item in c.download_items:
             extra += ["--item", item]
-        self.step(f"{name} download")
-        rc = run(["collect", name, "download", *extra], terminal=terminal, env=env)
+        self.step(f"{c.name} download")
+        rc = run(["collect", c.name, "download", *extra], terminal=terminal)
         others = f"; {c.others}" if c.others else ""
         if rc in (0, EXIT_SHORT):
             # Logins of it that were not ready count as their state does.
             short = rc == EXIT_SHORT or c.others_state in ("no-verdict", "not-set-up")
             why = ("the download came back short" if rc == EXIT_SHORT else "") + others
-            state = "dry run" if self.args.dry_run else "downloaded"
-            self.result[name] = Outcome(
-                state,
+            c.outcome = Outcome(
+                "dry run" if self.args.dry_run else "downloaded",
                 why.removeprefix("; "),
                 short=short,
                 failed=c.others_state == "failed",
                 needs_you=c.others_state == "person",
             )
         elif rc == EXIT_NEEDS_PERSON:
-            self.result[name] = Outcome(
-                "skipped",
+            why = (
                 "its sign-in needs a person again: its credentials or its device "
-                f"trust have lapsed. At a terminal, run: {program()} refresh {name}",
-                needs_you=True,
+                "trust have lapsed"
             )
+            c.outcome = Outcome("skipped", self.later(c, why), needs_you=True)
         elif rc == EXIT_NOT_SET_UP:
-            self.result[name] = not_set_up()
+            c.outcome = self.not_set_up(c)
         else:
-            self.result[name] = Outcome(
-                "failed", f"download exit {rc}{others}", failed=True
+            c.outcome = Outcome("failed", f"download exit {rc}{others}", failed=True)
+
+    def look_for_files(self, c: Collector) -> None:
+        """A collector with no download: make the folder of a new one's
+        files and say what goes there, unless they are there."""
+        if self.args.dry_run:
+            c.outcome = Outcome("dry run", "it has no download")
+        elif c.new and c.state != "ready":
+            if self.attended:
+                self.step(f"{c.title} needs you: {c.asks}")
+                make_folder(c)
+                run(["collect", c.name, "login"])
+            c.outcome = Outcome(
+                "waiting", f"its files are not in {c.folder} yet", short=True,
+                not_set_up=True,
             )
 
     def load(self, which: list[Collector]) -> None:
@@ -560,50 +766,98 @@ class Refresh:
         not, then gold when one loaded. A dry run loads nothing."""
         if self.args.dry_run:
             return
-        loaded = False
         for c in which:
-            before = self.result.get(c.name, Outcome("not run"))
-            if before.not_set_up:
+            before = c.outcome or Outcome("not run")
+            if c.loaded or before.not_set_up:
                 continue
-            self.step(f"{c.name} load")
-            rc = run(["collect", c.name, "load"])
+            if c.new and c.kind != "load" and not has_run(c):
+                continue
+            self.load_one(c)
+        self.merge()
+
+    def load_one(self, c: Collector) -> None:
+        self.step(f"{c.label} load")
+        before = c.outcome or Outcome("not run")
+        item = ["--item", c.item] if c.item else []
+        rc = run(["collect", c.name, "load", *item])
+        if rc != 0:
+            why = f"load exit {rc}" + (f"; {before.why}" if before.why else "")
+            c.outcome = dataclasses.replace(before, state="failed", why=why, failed=True)
+            return
+        self.has_loaded(c)
+
+    def has_loaded(self, c: Collector) -> None:
+        before = c.outcome or Outcome("not run")
+        c.loaded = self.unmerged = True
+        # The summary still says why a collector was not downloaded.
+        if before.state not in ("skipped", "failed"):
+            c.outcome = dataclasses.replace(before, state="loaded")
+        if (before.state == "downloaded" or c.setup) and c.name not in self.loaded:
+            self.loaded.append(c.name)
+
+    def merge(self) -> None:
+        """Merge into gold what loaded since the last merge. At a terminal
+        the database is made first where there is none. With no one there,
+        a missing one is an error, which `load -a` reports: it may be in a
+        folder that is not mounted."""
+        if not self.unmerged:
+            return
+        self.unmerged = False
+        if self.attended and self.gold_db and not os.path.exists(self.gold_db):
+            self.step("init")
+            rc = run(["init"])
             if rc != 0:
-                why = f"load exit {rc}" + (f"; {before.why}" if before.why else "")
-                self.result[c.name] = dataclasses.replace(
-                    before, state="failed", why=why, failed=True
-                )
+                self.gold.append(("init", rc))
+                return
+        self.step("load -a")
+        self.gold.append(("load -a", run(["load", "-a"])))
+
+    def merged(self) -> bool:
+        """Did this run load gold, and every merge of it end well?"""
+        return bool(self.gold) and all(rc == 0 for _, rc in self.gold)
+
+    def show_accounts(self) -> None:
+        """At a terminal, show every account once a new source that holds
+        some has loaded. New exchange rates that need no one come first:
+        the report converts with them."""
+        fresh = [c for c in self.every if c.accounts and c.loaded and not c.shown]
+        if not fresh or not self.attended:
+            return
+        for c in self.every:
+            if c.fx and c.outcome is None and c.state == "ready":
+                self.fetch(c)
+        self.merge()
+        if self.merged():
+            self.step("your accounts")
+            run(["holdings", "accounts"], terminal=True)
+            for c in fresh:
+                c.shown = True
+
+    def start_servers(self) -> None:
+        """Start each server --start names, and each one the config turns
+        on that never ran. The command says nothing of any other."""
+        for server in ("web", "mcp"):
+            if server == "web" and self.args.no_web:
                 continue
-            loaded = True
-            # The summary still says why a collector was not downloaded.
-            if before.state not in ("skipped", "failed"):
-                self.result[c.name] = dataclasses.replace(before, state="loaded")
-            if before.state == "downloaded":
-                self.loaded.append(c.name)
-        if loaded:
-            self.step("load -a")
-            self.gold.append(run(["load", "-a"]))
+            named = server in self.args.start
+            rc = run([server, "start", *([] if named else ["--if-new"])])
+            if rc != 0:
+                self.not_started.append((server, rc))
 
     def summary(self) -> None:
         print("\nrefresh: summary")
         width = max(
             len(n)
-            for n in [c.name for c in self.every]
+            for n in [c.label for c in self.every]
             + ["gold", "dedup", "dashboards", "mcp server"]
         )
         for c in self.every:
-            o = self.result.get(c.name, Outcome("not run"))
-            print(f"  {c.name:<{width}}  {o.state}{'  ' + o.why if o.why else ''}")
+            o = c.outcome or Outcome("not run")
+            print(f"  {c.label:<{width}}  {o.state}{'  ' + o.why if o.why else ''}")
         if self.gold:
-            failed = next((rc for rc in self.gold if rc != 0), 0)
-            again = (
-                ", and again after the collectors that read gold"
-                if len(self.gold) > 1
-                else ""
-            )
+            failed = next(((what, rc) for what, rc in self.gold if rc != 0), None)
             state = (
-                f"failed (load -a exit {failed})"
-                if failed
-                else f"loaded (load -a{again})"
+                f"failed ({failed[0]} exit {failed[1]})" if failed else "loaded (load -a)"
             )
             print(f"  {'gold':<{width}}  {state}")
         if self.dedup:
@@ -621,26 +875,42 @@ class Refresh:
                 else f"failed (web refresh exit {self.web})"
             )
             print(f"  {'dashboards':<{width}}  {state}")
+        for server, rc in self.not_started:
+            name = {"web": "dashboards", "mcp": "mcp server"}[server]
+            print(f"  {name:<{width}}  failed to start ({server} start exit {rc})")
         if self.mcp not in (None, 0):
             state = f"failed to restart (mcp restart exit {self.mcp})"
             print(f"  {'mcp server':<{width}}  {state}")
-        needed = [
-            (c.name, self.result[c.name])
-            for c in self.every
-            if c.name in self.result and self.result[c.name].needs_you
-        ]
+        needed = [c for c in self.every if c.outcome and c.outcome.needs_you]
         if needed:
             sys.stdout.flush()
             print("\nrefresh: these need a person to sign in again", file=sys.stderr)
-            for name, o in needed:
-                print(f"  {name:<{width}}  {o.why}", file=sys.stderr)
+            for c in needed:
+                print(f"  {c.label:<{width}}  {c.outcome.why}", file=sys.stderr)
+            sys.stderr.flush()
+        self.whats_left()
+
+    def whats_left(self) -> None:
+        """End a run at a terminal that had new sources with the ones still
+        without data, and the command for them."""
+        if not self.attended or not self.new:
+            return
+        left = [c for c in self.new if not c.loaded]
+        if left:
+            print_new(left)
+            them = "it" if len(left) == 1 else "them"
+            print(f"\nTo go on with {them}, run this again at any time:")
+        else:
+            print("\nEvery source has data. To fetch what is new, run this at any time:")
+        print(f"\n    {program()} refresh\n", flush=True)
 
     def status(self) -> int:
-        outcomes = self.result.values()
+        outcomes = [c.outcome for c in self.every if c.outcome]
         if (
             any(o.failed for o in outcomes)
-            or any(rc != 0 for rc in self.gold)
+            or any(rc != 0 for _, rc in self.gold)
             or any(rc != 0 for _, rc in self.dedup)
+            or self.not_started
             or self.web not in (None, 0)
             or self.mcp not in (None, 0)
         ):
@@ -666,7 +936,8 @@ def main(argv: list[str]) -> int:
         prog="wealthdb refresh",
         description="Fetch new data from every collector of the config, load it, and\n"
         "refresh the dashboards. The collectors that need a person run first, at\n"
-        "a terminal; the rest runs with no one there.",
+        "a terminal; the rest runs with no one there. A source with no data yet\n"
+        "is collected for the first time. To go on after a stop, run it again.",
         epilog=EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         # Help prints no color (AGENTS.md §6). Python 3.14's argparse
@@ -683,7 +954,8 @@ def main(argv: list[str]) -> int:
         "--unattended",
         action="store_true",
         help="for a nightly job: nothing waits for a person. Only a sign-in on a "
-        "trusted device runs, and one whose trust has lapsed is named at the end",
+        "trusted device runs, and one whose trust has lapsed is named at the end. "
+        "A first sign-in never runs",
     )
     p.add_argument(
         "--lookback",
@@ -697,24 +969,36 @@ def main(argv: list[str]) -> int:
         "one whose dry run signs in is left out",
     )
     p.add_argument(
-        "--no-web", action="store_true", help="no dashboards' refresh"
+        "--no-web", action="store_true", help="no dashboards' refresh or start"
+    )
+    p.add_argument(
+        "--start",
+        action="append",
+        choices=("web", "mcp"),
+        default=[],
+        help="at a terminal, start this server once data is loaded (one that the "
+        "config turns on and that never ran starts without it)",
     )
     args = p.parse_args(argv)
     os.umask(0o077)
+    # A step of this run names no next command of its own.
+    os.environ["WEALTHDB_SETUP_NEXT"] = "0"
 
     try:
-        every = collectors()
+        every, gold_db = collectors()
     except KeyboardInterrupt:
         end_checks()
         print("\nrefresh: stopped", flush=True)
         return 130
+    new = [c for c in every if c.new]
     if args.collectors:
         known = {c.name for c in every}
         unknown = [n for n in args.collectors if n not in known]
         if unknown:
             print(
                 f"wealthdb refresh: the config reads no data of {', '.join(unknown)}"
-                f" (it reads: {', '.join(sorted(known)) or 'none'})",
+                f" (it reads: {', '.join(sorted(known)) or 'none'}). To add a"
+                f" bank or a broker, run: {program()} config banks",
                 file=sys.stderr,
             )
             return 2
@@ -725,7 +1009,7 @@ def main(argv: list[str]) -> int:
         )
         return 0
     declare(every)
-    r = Refresh(args, every)
+    r = Refresh(args, every, new, gold_db)
     try:
         r.go()
     except KeyboardInterrupt:

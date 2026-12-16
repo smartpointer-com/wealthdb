@@ -87,6 +87,7 @@ var collectors = []silver.Collector{
 		Group:   silver.GroupUnitedStates,
 		Covers:  "past SVB statements, read once from PDF files",
 		Files:   []string{"svb.db", "svb-deposit.db", "svb-mortgage.db"},
+		Asks:    "put the statement PDFs in its folder",
 	},
 }
 

@@ -62,15 +62,11 @@ wealthdb collect practice prune --dry-run
 From a new setup to the first report:
 
 ```sh
-wealthdb config                                   # pick the practice bank, under "Testing"
-wealthdb collect practice login
-wealthdb collect practice download --lookback all
-wealthdb collect practice load
-wealthdb load -a
-wealthdb holdings accounts                        # the first report
+wealthdb config               # pick the practice bank, under "Testing"
+wealthdb refresh              # sign in, download the year, load it, show the accounts
 ```
 
-At a terminal, the first `login` asks for the username and the password
+At a terminal, the first sign-in asks for the username and the password
 and saves them in `practice.env` in the secrets folder
 ([the setup declaration](../README.md#the-setup-declaration--setuptxt)).
 Without a terminal it prints what to set up and stops.
@@ -101,7 +97,8 @@ The scripts need the Python standard library and the shared
 `collectorkit`, and no other package.
 
 [`tests/connect_path.py`](tests/connect_path.py) walks the whole path
-at a pseudo-terminal, from `wealthdb config` to a holdings report.
+at a pseudo-terminal, from `wealthdb config` and `wealthdb refresh` to a
+holdings report.
 `make test-wealthdb` runs it on the built engine.
 
 ## Files

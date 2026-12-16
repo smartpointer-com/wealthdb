@@ -50,9 +50,6 @@ func TestEnvConfigPathHonorsWealthdbConfig(t *testing.T) {
 	if got, want := commandFor(g.ConfigPath, "load -a"), "wealthdb -c /elsewhere/my.cfg load -a"; got != want {
 		t.Errorf("commandFor = %q, want %q", got, want)
 	}
-	if got, want := collectFor(g.ConfigPath, "viac login"), "wealthdb -c /elsewhere/my.cfg collect viac login"; got != want {
-		t.Errorf("collectFor = %q, want %q", got, want)
-	}
 	// The variable naming the default config changes nothing.
 	t.Setenv("WEALTHDB_CONFIG", "/xdg/conf/../conf/wealthdb.cfg")
 	if g, _, _ = parseGlobal([]string{"status"}, io.Discard); commandFor(g.ConfigPath, "load -a") != "wealthdb load -a" {
@@ -142,30 +139,6 @@ func TestCommandForNamesTheConfig(t *testing.T) {
 	if got, want := fmt.Sprintf(missingGoldMsg("/x/100%.cfg"), "/x/g.db"),
 		`gold database "/x/g.db" does not exist. Run 'wealthdb -c /x/100%.cfg init' first (requires write access).`; got != want {
 		t.Errorf("missingGoldMsg: %q, want %q", got, want)
-	}
-}
-
-// A collect command a message names is `wealthdb collect` for the
-// default config, as a bare one acts on the default setup, and
-// `wealthdb -c <config> collect` for any other, with the path quoted as
-// commandFor quotes it.
-func TestCollectForNamesTheConfig(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", "/x")
-	t.Setenv("WEALTHDB_CONFIG", "")
-	for _, tc := range []struct{ path, rest, want string }{
-		{"/x/wealthdb.cfg", "viac login", "wealthdb collect viac login"},
-		{"/x/wealthdb.cfg", "", "wealthdb collect"},
-		{"/x/try/wealthdb.cfg", "viac login", "wealthdb -c /x/try/wealthdb.cfg collect viac login"},
-		{"/x/try/wealthdb.cfg", "", "wealthdb -c /x/try/wealthdb.cfg collect"},
-		{"/x/my setup/wealthdb.cfg", "plaid link --item first",
-			`wealthdb -c "/x/my setup/wealthdb.cfg" collect plaid link --item first`},
-		{"/x/it's/try.cfg", "viac login", `wealthdb -c "/x/it's/try.cfg" collect viac login`},
-		// No path is the default config.
-		{"", "viac login", "wealthdb collect viac login"},
-	} {
-		if got := collectFor(tc.path, tc.rest); got != tc.want {
-			t.Errorf("collectFor(%q, %q) = %q, want %q", tc.path, tc.rest, got, tc.want)
-		}
 	}
 }
 

@@ -131,8 +131,8 @@ func TestConfigValidate(t *testing.T) {
 // TestConfigThenInitThenStatus walks the wizard end to end on a scratch
 // data folder, for the default config and for a setup of its own: the
 // config it writes loads, init creates the database in the setup's data
-// folder, and the to-do block, status and load name the collect command
-// of the source with no data, for the config the run read.
+// folder, and its end, status and load name the one command that collects
+// the sources with no data, for the config the run read.
 func TestConfigThenInitThenStatus(t *testing.T) {
 	pick := ""
 	for i, c := range silver.Catalog() {
@@ -142,7 +142,7 @@ func TestConfigThenInitThenStatus(t *testing.T) {
 	}
 	// The reports are in USD and VIAC reports in CHF: the exchange-rate
 	// source follows VIAC.
-	answers := strings.Join([]string{"", pick, "", "", "", ""}, "\n") + "\n"
+	answers := strings.Join([]string{"", pick, "", "", ""}, "\n") + "\n"
 	for _, tc := range []struct {
 		name string
 		// cfg and root are the config and the data folder its setup
@@ -184,10 +184,9 @@ func TestConfigThenInitThenStatus(t *testing.T) {
 				named = nil
 			}
 			args := func(rest ...string) []string { return append(slices.Clone(named), rest...) }
-			prog, collect := "wealthdb", "wealthdb collect"
+			refresh := "wealthdb refresh"
 			if tc.own {
-				prog = "wealthdb -c " + shellWord(cfg)
-				collect = prog + " collect"
+				refresh = "wealthdb -c " + shellWord(cfg) + " refresh"
 			}
 
 			var so, se bytes.Buffer
@@ -210,10 +209,12 @@ func TestConfigThenInitThenStatus(t *testing.T) {
 			}
 			for _, want := range []string{"Data folder:  " + root + "\n",
 				"created the database at " + filepath.Join(root, "wealthdb.db"),
-				"What to do now", "\n  1.  " + collect + " viac login\n\n",
-				// The sources the setup added have their steps.
-				"\n  2.  " + collect + " ecb login\n\n", "\n  3.  " + collect + " curves login\n\n",
-				"\n  4.  " + prog + " load -a\n\n"} {
+				// The sources the setup added are in the list too.
+				"\nYour setup is saved. 3 sources have no data yet:\n\n" +
+					"   1  VIAC                     needs you: sign in\n" +
+					"   2  ECB exchange rates       runs by itself\n" +
+					"   3  Government yield curves  runs by itself\n",
+				"\n\n      " + refresh + "\n\n"} {
 				if !strings.Contains(so.String(), want) {
 					t.Errorf("output lacks %q:\n%s", want, so.String())
 				}
@@ -226,7 +227,7 @@ func TestConfigThenInitThenStatus(t *testing.T) {
 			if left, _ := os.ReadDir(elsewhere); root != elsewhere && len(left) != 0 {
 				t.Errorf("the run wrote into %s, the folder of another setup: %v", elsewhere, left)
 			}
-			noData := "no data yet. Run: " + collect + " viac login"
+			noData := "no data yet. Run: " + refresh
 			out, errOut, code := run(t, args("status")...)
 			if code != 0 || !strings.Contains(out, "[viac] "+noData+"\n") {
 				t.Errorf("status: exit %d, want %q\n%s%s", code, noData, out, errOut)
@@ -240,8 +241,8 @@ func TestConfigThenInitThenStatus(t *testing.T) {
 			if _, errOut, code = run(t, args("load", "viac")...); code == 0 || !strings.Contains(errOut, "viac: "+noData) {
 				t.Errorf("load viac: exit %d, want %q\n%s", code, noData, errOut)
 			}
-			if tc.own == strings.Contains(so.String()+out+errOut, "wealthdb collect") {
-				t.Errorf("own setup %v, but the collect commands read:\n%s%s%s", tc.own, so.String(), out, errOut)
+			if tc.own == strings.Contains(so.String()+out+errOut, "wealthdb refresh") {
+				t.Errorf("own setup %v, but the commands read:\n%s%s%s", tc.own, so.String(), out, errOut)
 			}
 			// The menu runs now, and leaves the file as it is.
 			so.Reset()
@@ -317,9 +318,11 @@ func TestConfigEnvCollectors(t *testing.T) {
 	}
 }
 
-// TestConfigEnvRefresh: the refresh block names each collector whose
-// silver the config reads, once, in config order, with its start and,
-// for Plaid, its logins; a file no collector writes is left out.
+// TestConfigEnvRefresh: the refresh block names the gold path, then each
+// collector whose silver the config reads, once, in config order, with
+// its start and, for Plaid, its logins, then each source with no data
+// yet and what its first run needs; a file no collector writes is left
+// out.
 func TestConfigEnvRefresh(t *testing.T) {
 	t.Parallel()
 	cfg := setupCLITest(t)
@@ -332,25 +335,46 @@ func TestConfigEnvRefresh(t *testing.T) {
   {"id": "second", "kind": "plaid", "path": %q},
   {"id": "svb", "kind": "fidelity", "path": %q},
   {"id": "svb-deposit", "kind": "fidelity", "path": %q},
-  {"id": "own", "kind": "fidelity", "path": %q}]}`,
+  {"id": "own", "kind": "fidelity", "path": %q},
+  {"id": "ecb", "kind": "ecb", "path": %q}]}`,
 		filepath.Join(dir, "wealthdb.db"),
 		filepath.Join(dir, "plaid", "first", "first.db"),
 		filepath.Join(dir, "schwab-api", "schwab-api.db"), filepath.Join(dir, "schwab-web", "schwab-web.db"),
 		filepath.Join(dir, "plaid", "second", "second.db"),
 		filepath.Join(dir, "svb", "svb.db"), filepath.Join(dir, "svb", "svb-deposit.db"),
-		filepath.Join(dir, "statements.db"))
+		filepath.Join(dir, "statements.db"), filepath.Join(dir, "ecb", "ecb.db"))
 	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	// The first Plaid login has data, and so has svb with one of its files.
+	for _, f := range []string{"plaid/first/first.db", "svb/svb-deposit.db"} {
+		p := filepath.Join(dir, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	so, se, code := run(t, "-c", cfg, "config-env", "refresh")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, se)
 	}
 	want := []string{
+		"WEALTHDB_GOLD_DB='" + filepath.Join(dir, "wealthdb.db") + "'",
 		"WEALTHDB_COLLECTOR='plaid' WEALTHDB_START='link --item {item}' WEALTHDB_ITEMS='first second'",
 		"WEALTHDB_COLLECTOR='schwab-api' WEALTHDB_START='login' WEALTHDB_ITEMS=''",
 		"WEALTHDB_COLLECTOR='schwab-web' WEALTHDB_START='login' WEALTHDB_ITEMS=''",
 		"WEALTHDB_COLLECTOR='svb' WEALTHDB_START='login' WEALTHDB_ITEMS=''",
+		"WEALTHDB_COLLECTOR='ecb' WEALTHDB_START='login' WEALTHDB_ITEMS=''",
+		"WEALTHDB_WAITING='schwab-api' WEALTHDB_ITEM='' WEALTHDB_NAME='Schwab Trader API' WEALTHDB_ASKS='a developer app at Schwab, then sign in'" +
+			" WEALTHDB_SETUP='' WEALTHDB_FOLDER='" + filepath.Join(dir, "schwab-api") + "' WEALTHDB_ACCOUNTS=1 WEALTHDB_FX=0",
+		"WEALTHDB_WAITING='schwab-web' WEALTHDB_ITEM='' WEALTHDB_NAME='Schwab website' WEALTHDB_ASKS='sign in'" +
+			" WEALTHDB_SETUP='' WEALTHDB_FOLDER='" + filepath.Join(dir, "schwab-web") + "' WEALTHDB_ACCOUNTS=1 WEALTHDB_FX=0",
+		"WEALTHDB_WAITING='plaid' WEALTHDB_ITEM='second' WEALTHDB_NAME='second' WEALTHDB_ASKS='sign in at your bank'" +
+			" WEALTHDB_SETUP='setup --item {item}' WEALTHDB_FOLDER='" + filepath.Join(dir, "plaid", "second") + "' WEALTHDB_ACCOUNTS=1 WEALTHDB_FX=0",
+		"WEALTHDB_WAITING='ecb' WEALTHDB_ITEM='' WEALTHDB_NAME='ECB exchange rates' WEALTHDB_ASKS=''" +
+			" WEALTHDB_SETUP='' WEALTHDB_FOLDER='" + filepath.Join(dir, "ecb") + "' WEALTHDB_ACCOUNTS=0 WEALTHDB_FX=1",
 	}
 	if got := strings.Split(strings.TrimSpace(so), "\n"); !slices.Equal(got, want) {
 		t.Errorf("refresh block:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -358,7 +382,7 @@ func TestConfigEnvRefresh(t *testing.T) {
 }
 
 // TestLoadSkipsWhatHasNoData: for sources gold has never loaded, load
-// -a loads what has data and names the collect command of what has
+// -a loads what has data and names the refresh that collects what has
 // none, a subsource without data is left out of its source's first
 // load, and load of the source alone fails naming it; status says the
 // same.
@@ -382,15 +406,15 @@ func TestLoadSkipsWhatHasNoData(t *testing.T) {
 	if _, se, code := run(t, "-c", cfg, "init"); code != 0 {
 		t.Fatalf("init: %s", se)
 	}
-	// The config is not the default one, so a collect command names it.
-	collect := "wealthdb -c " + cfg + " collect"
+	// The config is not the default one, so the command names it.
+	refresh := "wealthdb -c " + cfg + " refresh"
 	so, se, code := run(t, "-c", cfg, "load", "-a")
 	if code != 0 {
 		t.Fatalf("load -a exit %d\n%s%s", code, so, se)
 	}
 	for _, want := range []string{
-		"load: viac: no data yet. Run: " + collect + " viac login\n",
-		"load: schwab-test: schwab-web: no data yet. Run: " + collect + " schwab-web login\n",
+		"load: viac: no data yet. Run: " + refresh + "\n",
+		"load: schwab-test: schwab-web: no data yet. Run: " + refresh + "\n",
 		"load: schwab-test: 1 snapshot row(s)",
 		// No collector is known for the file: the line names the file.
 		"load: own: no data yet; the file " + own + " does not exist\n",
@@ -405,15 +429,15 @@ func TestLoadSkipsWhatHasNoData(t *testing.T) {
 		t.Errorf("the first load into an empty gold announced the first pass:\n%s", so)
 	}
 	_, se, code = run(t, "-c", cfg, "load", "viac")
-	if code == 0 || !strings.Contains(se, "viac: no data yet. Run: "+collect+" viac login") {
+	if code == 0 || !strings.Contains(se, "viac: no data yet. Run: "+refresh+"") {
 		t.Errorf("load viac: exit %d, %s", code, se)
 	}
 	so, _, _ = run(t, "-c", cfg, "status")
-	if !strings.Contains(so, "[viac] no data yet. Run: "+collect+" viac login\n") {
+	if !strings.Contains(so, "[viac] no data yet. Run: "+refresh+"\n") {
 		t.Errorf("status:\n%s", so)
 	}
 	so, _, _ = run(t, "-c", cfg, "status", "viac")
-	if !strings.Contains(so, "\n  no data yet. Run: "+collect+" viac login\n") {
+	if !strings.Contains(so, "\n  no data yet. Run: "+refresh+"\n") {
 		t.Errorf("status viac:\n%s", so)
 	}
 
@@ -558,9 +582,9 @@ func TestReloadSkipsWhatHasNoData(t *testing.T) {
 		return so
 	}
 	before := held()
-	// The config is not the default one, so the collect command names it.
-	collect := "wealthdb -c " + cfg + " collect viac login"
-	noData := "reload: viac: no data yet. Run: " + collect + "\n"
+	// The config is not the default one, so the command names it.
+	refresh := "wealthdb -c " + cfg + " refresh"
+	noData := "reload: viac: no data yet. Run: " + refresh + "\n"
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -581,7 +605,7 @@ func TestReloadSkipsWhatHasNoData(t *testing.T) {
 		}
 	}
 	_, se, code := run(t, "-c", cfg, "reload", "viac")
-	if code == 0 || !strings.Contains(se, "viac: no data yet. Run: "+collect) {
+	if code == 0 || !strings.Contains(se, "viac: no data yet. Run: "+refresh) {
 		t.Errorf("reload viac: exit %d, %s", code, se)
 	}
 
@@ -656,14 +680,14 @@ func TestLoadNamesWhatTheConfigLeavesOut(t *testing.T) {
 				t.Fatalf("load -a: exit %d\n%s%s", code, so, se)
 			}
 			wants := []string{
-				"load: first: no data yet. Run: wealthdb collect plaid setup --item first\n",
+				"load: first: no data yet. Run: wealthdb refresh\n",
 				"load: collected, but not in the config, so not loaded: Plaid (linked banks): second, Plaid (linked banks): third\n",
 				"load: to add it, run: wealthdb config banks\n",
 			}
 			if tc.own {
 				prog := `wealthdb -c "` + cfg + `"`
 				wants = []string{
-					"load: first: no data yet. Run: " + prog + " collect plaid setup --item first\n",
+					"load: first: no data yet. Run: " + prog + " refresh\n",
 					"load: collected, but not in the config, so not loaded: Plaid (linked banks): second\n",
 					"load: to add it, run: " + prog + " config banks\n",
 				}

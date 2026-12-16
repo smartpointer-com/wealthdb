@@ -311,6 +311,16 @@ mcp_start() {
     _start_banner
 }
 
+# mcp_start_new is `start --if-new`, with which `wealthdb refresh` ends a
+# first run: start the server only when the config turns it on and none
+# has run here yet, so there is no token. A server that a person stopped
+# stays stopped. One without a token leaves no such trace, so it is never
+# started this way. Otherwise nothing is done, and nothing is printed.
+mcp_start_new() {
+    _load_config || return 1
+    if [ "$ENABLED" = 1 ] && [ "$AUTH" = token ] && [ ! -s "$TOKEN_FILE" ]; then mcp_start; fi
+}
+
 mcp_stop() {
     _require_docker || return 1
     _service_stop "the token is kept in $TOKEN_FILE"
@@ -484,7 +494,9 @@ usage:
   wealthdb mcp <subcommand>
 
 subcommands:
-  start      run the server in the background
+  start      run the server in the background; with --if-new, only a
+             server that the config turns on and that never ran
+             ('wealthdb refresh' does this at its end)
   stop       stop the server (the token is kept)
   status     running state, URL, auth, whether the engine is outdated
   restart    stop, then start (after rebuilding or upgrading the engine);
@@ -546,7 +558,12 @@ mcp_main() {
     local cmd="${1:-help}"
     if [ "$#" -gt 0 ]; then shift; fi
     case "$cmd" in
-        start)            mcp_start ;;
+        start)
+            case "$*" in
+                '') mcp_start ;;
+                --if-new) mcp_start_new ;;
+                *) printf 'mcp: start takes only --if-new, not %s\n' "$*" >&2; return 2 ;;
+            esac ;;
         stop)             mcp_stop ;;
         status)           mcp_status ;;
         restart)

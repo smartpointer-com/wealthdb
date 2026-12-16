@@ -33,6 +33,7 @@ var collectors = []silver.Collector{
 		Covers:    "daily bank files by SFTP; needs an agreement with UBS",
 		Subsource: "ubs-psn",
 		Files:     []string{"ubs-psn.db"},
+		Asks:      "a login ID and a key that UBS activated",
 		FX:        true,
 	},
 }

@@ -68,7 +68,7 @@ exit: 0
 --- stderr
 manual: Nothing to sign in to. Put positions.csv and valuations.csv in
 manual: the data folder, $XDG_DATA_HOME/wealthdb/manual by default.
-manual: collectors/manual/examples holds a skeleton to copy.
+manual: An example of each to copy: <TMP>/w-manual/tree/collectors/manual/examples
 manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,
@@ -82,7 +82,7 @@ exit: 0
 --- stderr
 manual: Nothing to sign in to. Put positions.csv and valuations.csv in
 manual: the data folder, $XDG_DATA_HOME/wealthdb/manual by default.
-manual: collectors/manual/examples holds a skeleton to copy.
+manual: An example of each to copy: <TMP>/w-manual/tree/collectors/manual/examples
 manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,
@@ -110,7 +110,7 @@ exit: 0
 manual: no session to probe — --check has nothing to check here.
 manual: Nothing to sign in to. Put positions.csv and valuations.csv in
 manual: the data folder, $XDG_DATA_HOME/wealthdb/manual by default.
-manual: collectors/manual/examples holds a skeleton to copy.
+manual: An example of each to copy: <TMP>/w-manual/tree/collectors/manual/examples
 manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,
@@ -124,7 +124,7 @@ exit: 0
 --- stderr
 manual: Nothing to sign in to. Put positions.csv and valuations.csv in
 manual: the data folder, $XDG_DATA_HOME/wealthdb/manual by default.
-manual: collectors/manual/examples holds a skeleton to copy.
+manual: An example of each to copy: <TMP>/w-manual/tree/collectors/manual/examples
 manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,
@@ -182,7 +182,7 @@ exit: 0
 --- stderr
 manual: Nothing to sign in to. Put positions.csv and valuations.csv in
 manual: the data folder, $XDG_DATA_HOME/wealthdb/manual by default.
-manual: collectors/manual/examples holds a skeleton to copy.
+manual: An example of each to copy: <TMP>/w-manual/tree/collectors/manual/examples
 manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,
@@ -196,7 +196,7 @@ exit: 0
 --- stderr
 manual: Nothing to sign in to. Put positions.csv and valuations.csv in
 manual: the data folder, $XDG_DATA_HOME/wealthdb/manual by default.
-manual: collectors/manual/examples holds a skeleton to copy.
+manual: An example of each to copy: <TMP>/w-manual/tree/collectors/manual/examples
 manual: no-op. The CSVs are the source of truth, kept by hand. Three
 more are optional: accounts.csv gives a position its own tax sleeve and
 management style, cost_basis.csv holds the capital paid in over time,

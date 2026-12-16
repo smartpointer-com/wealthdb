@@ -12,7 +12,5 @@ docs Sessions and MFA
 signin The sign-in is part of every download. Fidelity may send a
 signin 6-digit code. Type it in the terminal when asked. The browser
 signin is then trusted for about 30 days.
-then wealthdb collect fidelity-web vnc-login --mode none
-then wealthdb collect fidelity-web download
-then wealthdb collect fidelity-web load
-then wealthdb load -a
+then vnc-login --mode none
+then download

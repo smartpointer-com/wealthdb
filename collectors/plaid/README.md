@@ -106,11 +106,10 @@ wealthdb collect plaid prune --dry-run                              # what prune
 
 `setup` collects a bank for the first time, in one command: it asks for
 the app keys when `plaid.env` lacks them, links the bank, downloads its
-whole history and loads it. At its end it names the command that brings
-the bank into the reports, `wealthdb load -a`. A run that stops goes on
-from there when it runs again: a bank that is linked already is not
-linked again. `wealthdb config` offers to run it when a bank is added,
-where the engine runs on this computer (Homebrew, the Debian package).
+whole history and loads it. A run that stops goes on from there when it
+runs again: a bank that is linked already is not linked again.
+`wealthdb refresh` runs it for each bank of the config that has no data
+yet, so a bank picked in `wealthdb config` needs no command of its own.
 
 `download` reads the bank and card ledger and the investment transactions
 from the `--lookback` date to today. Plaid holds about two years of each
@@ -135,6 +134,10 @@ wealthdb collect plaid setup --item test-platypus --sandbox --sandbox-institutio
 wealthdb collect plaid login --check --sandbox
 wealthdb collect plaid download --sandbox --lookback 2y --data-dir ~/plaid-sandbox
 ```
+
+A bank linked in the Sandbox stays there. `setup`, `login --item` and
+`download` of such a bank use the Sandbox without the flag, and so does
+`wealthdb refresh`.
 
 `wealthdb collect plaid <verb> --help` lists the flags of a verb.
 

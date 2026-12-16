@@ -283,6 +283,12 @@ if [ -n "${NO_COLOR+x}" ]; then
     set -- -e NO_COLOR="$NO_COLOR" "$@"
 fi
 
+# WEALTHDB_SETUP_NEXT=0 marks a step of `wealthdb refresh`, which names
+# no next command of its own.
+if [ -n "${WEALTHDB_SETUP_NEXT:-}" ]; then
+    set -- -e WEALTHDB_SETUP_NEXT="$WEALTHDB_SETUP_NEXT" "$@"
+fi
+
 # WEALTHDB_CONFIG goes to the engine as the host set it, made absolute.
 # A -c path stays a flag. The engine names a config that is not the
 # default one in every command it prints, whichever way it was named.

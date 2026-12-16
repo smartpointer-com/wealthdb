@@ -40,9 +40,8 @@ type harness struct {
 	// the failure the Load action returns.
 	afterLoad func()
 	loadErr   error
-	// program is Options.Program and collectCmd Options.Collect: empty
-	// for the default config.
-	program, collectCmd string
+	// program is Options.Program: empty for the default config.
+	program string
 	// own is Options.OwnSetup.
 	own bool
 	// unconvertible are the currencies the database holds with no rate
@@ -55,14 +54,11 @@ type harness struct {
 	asked    []config.ModelConfig
 	reply    string
 	replyErr error
-	// canCollect sets Actions.Collect: it records each command's words
-	// in collects and, unless collectErr, writes the silver of the
-	// --item it names, as a first collection does. reports counts the
-	// Report action.
-	canCollect bool
-	collects   [][]string
-	collectErr error
-	reports    int
+	// canRun sets Actions.Run, as the native engine does: it records each
+	// command's words in runs, and returns runErr.
+	canRun bool
+	runs   []string
+	runErr error
 }
 
 func newHarness(t *testing.T) *harness {
@@ -92,7 +88,7 @@ func newOwnHarness(t *testing.T) *harness {
 	t.Setenv("WEALTHDB_DATA_ROOT", filepath.Join(dir, "elsewhere"))
 	cfg := filepath.Join(root, "wealthdb.cfg")
 	prog := `wealthdb -c "` + cfg + `"`
-	return &harness{t: t, cfg: cfg, root: root, own: true, program: prog, collectCmd: prog + " collect"}
+	return &harness{t: t, cfg: cfg, root: root, own: true, program: prog}
 }
 
 func (h *harness) write(body string, mode os.FileMode) {
@@ -151,7 +147,6 @@ func (h *harness) run(lines ...string) (string, error) {
 		Section:         h.section,
 		InContainer:     h.inContainer,
 		Program:         h.program,
-		Collect:         h.collectCmd,
 		Actions: Actions{
 			Init: func() error {
 				h.inits++
@@ -174,28 +169,21 @@ func (h *harness) run(lines ...string) (string, error) {
 				h.asked = append(h.asked, m)
 				return h.reply, h.replyErr
 			},
-			Collect: h.collectAction(),
-			Report:  func() error { h.reports++; return nil },
+			Run: h.runAction(),
 		},
 	})
 	return out.String(), err
 }
 
-// collectAction is Actions.Collect where the harness can collect, else
-// nil (canCollect).
-func (h *harness) collectAction() func([]string) error {
-	if !h.canCollect {
+// runAction is Actions.Run where the harness can run a command, else nil
+// (canRun).
+func (h *harness) runAction() func([]string) error {
+	if !h.canRun {
 		return nil
 	}
 	return func(args []string) error {
-		h.collects = append(h.collects, args)
-		if h.collectErr != nil {
-			return h.collectErr
-		}
-		if i := slices.Index(args, "--item"); i >= 0 && i+1 < len(args) {
-			h.collect(args[0], args[i+1], args[i+1]+".db")
-		}
-		return nil
+		h.runs = append(h.runs, strings.Join(args, " "))
+		return h.runErr
 	}
 }
 
@@ -331,6 +319,13 @@ func TestSectionsCoverEveryKey(t *testing.T) {
 	}
 }
 
+// oneCommand is how a run ends that cannot run a command itself: the one
+// that collects them, the sources listed above it.
+func oneCommand(them, command string) string {
+	return strings.Join(wrap("To collect "+them+", run this command in the terminal. If you stop it, run it again: it goes on from there.", 79), "\n") +
+		"\n\n      " + command + "\n\n"
+}
+
 func TestWizardFromNothing(t *testing.T) {
 	h := newHarness(t)
 	out, err := h.run(
@@ -339,7 +334,6 @@ func TestWizardFromNothing(t *testing.T) {
 		"", // done with the banks
 		"", // dashboards: keep off
 		"", // MCP server: keep off
-		"", // run init
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -366,37 +360,24 @@ func TestWizardFromNothing(t *testing.T) {
 		"Data folder:  " + h.root,
 		"Currency [CHF]: ", // guessed from the locale
 		"Added VIAC.",
-		// The command of a pick stands on a line of its own, set apart.
-		"\n\nTo collect the data of VIAC, run this command when wealthdb config is done:\n\n      wealthdb collect viac login\n\n" +
-			"wealthdb config lists it again at the end.\n",
+		"Its data is collected after this setup.\n",
 		// A blank line stands before every question, and a title begins a
 		// step, with what it asks below it.
 		"\n\nStep 1 of 4: Primary currency\nThe currency the reports show amounts in, such as CHF, EUR or USD.\n\nCurrency [CHF]: ",
-		"The database does not exist yet.\n\nCreate it now? [Y/n]: ",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
-	// The run ends with the to-do block, and nothing after it.
-	rule := strings.Repeat("-", 72)
-	block := "\n" + rule + "\nWhat to do now\n\nRun these commands in the terminal, in this order:\n" +
-		"\n  1.  wealthdb collect viac login\n\n" +
-		"      Starts collecting the data of VIAC.\n" +
-		"      It says what it needs first, if anything, and the commands\n" +
-		"      that follow it.\n" +
-		"\n  2.  wealthdb collect curves login\n\n" +
-		"      Starts collecting the data of Government yield curves.\n" +
-		"      It says what it needs first, if anything, and the commands\n" +
-		"      that follow it.\n" +
-		"\n  3.  wealthdb load -a\n\n" +
-		"      Brings the database of every source into the one database that\n" +
-		"      the reports read. Run it when the steps above are done.\n" + rule + "\n"
-	if !strings.HasSuffix(out, block) {
-		t.Errorf("the run does not end with the to-do block:\n%s", out)
+	// The run ends with the sources that have no data, those that need a
+	// person first, and the one command that collects them.
+	if want := "\nYour setup is saved. 2 sources have no data yet:\n\n" +
+		"   1  VIAC                     needs you: sign in\n" +
+		"   2  Government yield curves  runs by itself\n\n" + oneCommand("them", "wealthdb refresh"); !strings.HasSuffix(out, want) {
+		t.Errorf("the run does not end with %q:\n%s", want, out)
 	}
-	// After a pick the catalog is not listed again, so the command
-	// stays on the screen above the prompt.
+	// After a pick the catalog is not listed again, so what the pick
+	// added stays on the screen above the prompt.
 	if n := strings.Count(out, "Add one:"); n != 1 {
 		t.Errorf("the catalog is listed %d times, want once:\n%s", n, out)
 	}
@@ -571,13 +552,9 @@ func TestBanksIDsAndItems(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("sources = %v\nwant      %v", got, want)
 	}
-	// A per-item collector's command names the login it starts with.
-	if !strings.Contains(out, "\n      wealthdb collect plaid setup --item broker\n") {
-		t.Errorf("the plaid command does not name the login:\n%s", out)
-	}
 	for _, w := range []string{"Use letters, digits, - and _ only.", "Plaid (linked banks) is in the list already.",
 		"\nPlaid (linked banks)\nIt links one bank at a time. Choose a short name for the bank you want\nto add",
-		"Under that name, this command links\nthe bank and collects its data:\n\n      wealthdb collect plaid setup --item <name>\n\n",
+		"\nIt needs a free Plaid account and its keys. When the bank's data is collected,\nafter this setup, you are told how to get them.\n",
 		"\n\nName for the bank (Enter to go back): ",
 		"Type one of the numbers or letters on the list.", "Chase (plaid)", "Plaid (linked banks) (broker)",
 		"SVB statement archive (svb-mortgage)"} {
@@ -974,135 +951,106 @@ func TestCurvesAddedAfterAdd(t *testing.T) {
 	}
 }
 
-// A collector that collects a login in one command (silver.Collector.Setup)
-// is offered to collect at once, where the setup can run collect
-// commands: yes runs it, then makes the database where there is none,
-// loads the source and shows the first report, unless the load fails.
-// No, a run that stops, and a setup that cannot run commands (the
-// container engine) name the command instead, which goes on where a stop
-// left off. Plaid needs an account of its own (silver.Collector.Needs):
-// the setup asks whether it is at hand, and Enter is a no.
-func TestGuidedCollect(t *testing.T) {
-	cmd := "\n      wealthdb collect plaid setup --item first\n"
-	offer := "Plaid (linked banks) needs a free Plaid account and its keys. Do you have them? [y/N]: "
-
-	h := newHarness(t)
-	h.canCollect = true
-	h.write(fxConfig(h, "fred"), 0o600)
-	h.section = "banks"
-	out, err := h.run(num(t, "plaid"), "first", "y", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(flat(out), offer+"This collects first now: it asks for what it needs, opens the sign-in, then downloads and loads.") {
-		t.Errorf("the question is not asked, or a yes does not say what runs:\n%s", out)
-	}
-	if !slices.EqualFunc(h.collects, [][]string{{"plaid", "setup", "--item", "first"}}, slices.Equal) {
-		t.Errorf("collects = %v, want the first collection of first", h.collects)
-	}
-	if h.inits != 1 || !slices.Equal(h.loads, []string{"first"}) || h.reports != 1 {
-		t.Errorf("inits %d, loads %v, reports %d; want the database made, first loaded, a report", h.inits, h.loads, h.reports)
-	}
-	if strings.Contains(out, cmd) {
-		t.Errorf("a collection that ran names its command to run later:\n%s", out)
-	}
-
-	// No, typed or by Enter: the command is named, to run later; nothing
-	// runs.
-	for _, answer := range []string{"n", ""} {
-		h = newHarness(t)
-		h.canCollect = true
-		h.write(fxConfig(h, "fred"), 0o600)
+// The run ends by offering to collect what has no data yet, where it can
+// run a command (Actions.Run): Enter runs the refresh of those sources,
+// which says the rest itself. No, a stop, and a run that did not start
+// leave the command.
+func TestTheRunEndsByCollecting(t *testing.T) {
+	const listed = "\nYour setup is saved. 3 sources have no data yet:\n\n" +
+		"   1  first                    needs you: sign in at your bank\n" +
+		"   2  second                   needs you: sign in at your bank\n" +
+		"   3  Government yield curves  runs by itself\n\n" +
+		"This takes one command. If you stop it, run it again: it goes on from there.\n\n      wealthdb refresh\n\n" +
+		"Collect them now? [Y/n]: "
+	const later = "When you are ready, run the command above.\n"
+	for _, tc := range []struct {
+		name, answer string
+		runErr       error
+		runs         []string
+		then         string
+	}{
+		{name: "Enter", runs: []string{"refresh curves plaid"}},
+		{name: "yes", answer: "y", runs: []string{"refresh curves plaid"}},
+		{name: "no", answer: "n", then: later},
+		{name: "a stop", answer: "q", then: later},
+		{name: "a refresh that failed said why itself", runErr: &CommandFailed{errors.New("exit status 1")}, runs: []string{"refresh curves plaid"}},
+		{name: "a refresh that did not start", runErr: errors.New("wealthdb is not on the PATH"), runs: []string{"refresh curves plaid"},
+			then: "It did not start: wealthdb is not on the PATH\n\n      wealthdb refresh\n\n"},
+	} {
+		h := newHarness(t)
+		h.canRun, h.runErr = true, tc.runErr
+		h.write(fxConfig(h, "curves", "fred"), 0o600)
+		h.collect("fred", "fred.db")
 		h.section = "banks"
-		if out, err = h.run(num(t, "plaid"), "first", answer, ""); err != nil {
-			t.Fatal(err)
+		out, err := h.run(num(t, "plaid"), "first", num(t, "plaid"), "second", "", tc.answer)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
 		}
-		if len(h.collects) != 0 || len(h.loads) != 0 || !strings.Contains(out, cmd) ||
-			!strings.Contains(flat(out), offer+"The command below says how to get them. To collect the data of Plaid (linked banks), run") {
-			t.Errorf("after the answer %q: collects %v, loads %v:\n%s", answer, h.collects, h.loads, out)
+		_, after, ok := strings.Cut(out, listed)
+		if !ok {
+			t.Errorf("%s: the run does not end with the list and the question %q:\n%s", tc.name, listed, out)
 		}
-	}
-
-	// A run that stops: nothing is loaded, and the command that goes on
-	// from there is named.
-	h = newHarness(t)
-	h.canCollect = true
-	h.collectErr = errors.New("exit status 1")
-	h.write(fxConfig(h, "fred"), 0o600)
-	h.section = "banks"
-	if out, err = h.run(num(t, "plaid"), "first", "y", ""); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "Collecting first stopped (exit status 1). To go on from where it stopped, run:\n"+cmd) ||
-		len(h.loads) != 0 || h.reports != 0 {
-		t.Errorf("a stopped collection: loads %v, reports %d:\n%s", h.loads, h.reports, out)
-	}
-
-	// A load that fails: the failure is printed, and no report follows.
-	h = newHarness(t)
-	h.canCollect = true
-	h.loadErr = errors.New("the silver cannot be read")
-	h.write(fxConfig(h, "fred"), 0o600)
-	h.section = "banks"
-	if out, err = h.run(num(t, "plaid"), "first", "y", ""); err != nil {
-		t.Fatal(err)
-	}
-	if len(h.collects) != 1 || !slices.Equal(h.loads, []string{"first"}) || h.reports != 0 ||
-		!strings.Contains(out, "The load of first failed: the silver cannot be read") {
-		t.Errorf("a failed load: collects %v, loads %v, reports %d:\n%s", h.collects, h.loads, h.reports, out)
-	}
-
-	// No Collect action (the container engine): no offer, the command.
-	h = newHarness(t)
-	h.write(fxConfig(h, "fred"), 0o600)
-	h.section = "banks"
-	if out, err = h.run(num(t, "plaid"), "first", ""); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(flat(out), offer) || !strings.Contains(out, cmd) {
-		t.Errorf("without Collect: an offer, or no command:\n%s", out)
-	}
-
-	// A collector with no such command is never offered.
-	h = newHarness(t)
-	h.canCollect = true
-	h.write(fxConfig(h, "fred"), 0o600)
-	h.section = "banks"
-	if out, err = h.run(num(t, "viac"), ""); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "now? [Y/n]") || len(h.collects) != 0 || !strings.Contains(out, "wealthdb collect viac login") {
-		t.Errorf("viac: an offer, or no login command:\n%s", out)
+		if strings.TrimLeft(after, "\n") != tc.then || !slices.Equal(h.runs, tc.runs) {
+			t.Errorf("%s: runs %q, then %q; want %q, then %q", tc.name, h.runs, after, tc.runs, tc.then)
+		}
 	}
 }
 
-// A collector whose bank login is all its first collect needs (no
-// silver.Collector.Needs) is offered to collect at once, and Enter is a
-// yes. No registered collector is one, so the test takes Plaid's Needs
-// away.
-func TestGuidedCollectWithNothingMoreNeeded(t *testing.T) {
-	collectorNamed = func(name string) (silver.Collector, bool) {
-		c, ok := silver.CollectorNamed(name)
-		c.Needs = ""
-		return c, ok
-	}
-	t.Cleanup(func() { collectorNamed = silver.CollectorNamed })
-
+// A server the run turned on starts with the rest: refresh is told its
+// name. With every source collected, the run offers to start it, and one
+// that is not started stays in the to-do block.
+func TestTheRunEndsByStartingServers(t *testing.T) {
 	h := newHarness(t)
-	h.canCollect = true
-	h.write(fxConfig(h, "fred"), 0o600)
-	h.section = "banks"
-	out, err := h.run(num(t, "plaid"), "first", "", "")
+	h.canRun = true
+	out, err := h.run("usd", num(t, "chase"), "", "on", "on", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	offer := "This collects first now: it asks for what it needs, opens the sign-in, then downloads and loads. Collect first now? [Y/n]: "
-	if got := flat(out); !strings.Contains(got, offer) || strings.Contains(got, "Do you have them?") {
-		t.Errorf("the offer is not asked, or asks for what is needed:\n%s", out)
+	if want := "One source has no data yet:\n\n" +
+		"   1  Chase           needs you: sign in\n" +
+		"   2  the dashboards  starts at the end\n" +
+		"   3  the MCP server  starts at the end\n"; !strings.Contains(out, want) || !strings.Contains(out, "Collect it now? [Y/n]: ") {
+		t.Errorf("output lacks %q:\n%s", want, out)
 	}
-	if !slices.EqualFunc(h.collects, [][]string{{"plaid", "setup", "--item", "first"}}, slices.Equal) ||
-		!slices.Equal(h.loads, []string{"first"}) || h.reports != 1 {
-		t.Errorf("Enter: collects %v, loads %v, reports %d; want first collected, loaded and a report", h.collects, h.loads, h.reports)
+	if !slices.Equal(h.runs, []string{"refresh chase --start web --start mcp"}) || strings.Contains(out, "What to do now") {
+		t.Errorf("runs %q:\n%s", h.runs, out)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		answers []string
+		runErr  error
+		runs    []string
+		todo    []string
+	}{
+		{name: "both", answers: []string{"", "y"}, runs: []string{"web start", "mcp start"}},
+		{name: "one", answers: []string{"n", ""}, runs: []string{"mcp start"}, todo: []string{"web start"}},
+		{name: "a stop", answers: []string{"q"}, todo: []string{"web start", "mcp start"}},
+		{name: "a start that failed", answers: []string{"", ""}, runErr: errors.New("exit status 1"),
+			runs: []string{"web start", "mcp start"}, todo: []string{"web start", "mcp start"}},
+	} {
+		h := newHarness(t)
+		h.canRun, h.runErr = true, tc.runErr
+		h.collect("wealthdb.db")
+		h.collect("chase", "chase.db")
+		h.loaded = []string{"chase"}
+		h.wizard = true
+		h.write(strings.Replace(fxConfig(h, "chase"), `"CHF"`, `"USD"`, 1), 0o600)
+		out, err := h.run(append([]string{"", "", "on", "on"}, tc.answers...)...)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if !slices.Equal(h.runs, tc.runs) {
+			t.Errorf("%s: runs %q, want %q:\n%s", tc.name, h.runs, tc.runs, out)
+		}
+		if strings.Contains(out, "What to do now") != (len(tc.todo) > 0) {
+			t.Errorf("%s: the to-do block:\n%s", tc.name, out)
+		}
+		for i, c := range tc.todo {
+			if !strings.Contains(out, fmt.Sprintf("\n  %d.  wealthdb %s\n", i+1, c)) {
+				t.Errorf("%s: the to-do block lacks %s:\n%s", tc.name, c, out)
+			}
+		}
 	}
 }
 
@@ -1161,8 +1109,8 @@ func TestServices(t *testing.T) {
 	if !cfg.MCP.Enabled || cfg.MCP.Port != 3301 || cfg.MCP.Auth != "none" || !cfg.MCP.Insecure {
 		t.Errorf("mcp = %+v", cfg.MCP)
 	}
-	if !strings.Contains(out, "\n\nTo start the MCP server, run this command when wealthdb config is done:\n\n      wealthdb mcp start\n\n") {
-		t.Errorf("no next step:\n%s", out)
+	if !strings.Contains(out, "Saved: on.\nIt starts after this setup.\n") {
+		t.Errorf("no word on when it starts:\n%s", out)
 	}
 	// A server turned on joins the to-do block the run ends with.
 	// The setup is not finished here, so it comes first; then the
@@ -1517,68 +1465,33 @@ func TestRefusedConfigIsLeftAlone(t *testing.T) {
 	}
 }
 
-func TestNextSteps(t *testing.T) {
-	dir := t.TempDir()
-	have := filepath.Join(dir, "have.db")
-	if err := os.WriteFile(have, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got := NextSteps(Palette{}, "", "wealthdb load -a", [][]config.Feed{
-		{{Path: have, Collector: "viac"}},
-		{{Path: filepath.Join(dir, "a.db"), Collector: "ubs-web"}, {Path: filepath.Join(dir, "b.db"), Collector: "ubs-psn"}},
-		{{Path: filepath.Join(dir, "c.db"), Collector: "ubs-web"}},
-	})
+// A to-do block numbers its commands, each with what it does; no
+// command, no block. A single next command is a line of its own.
+func TestToDoAndNext(t *testing.T) {
 	rule := strings.Repeat("-", 72)
-	want := "\n" + rule + "\nWhat to do now\n\nRun these commands in the terminal, in this order:\n" +
-		"\n  1.  wealthdb collect ubs-web login\n\n" +
-		"      Starts collecting the data of UBS e-banking.\n" +
-		"      It says what it needs first, if anything, and the commands\n      that follow it.\n" +
-		"\n  2.  wealthdb collect ubs-psn login\n\n" +
-		"      Starts collecting the data of UBS PSN (SFTP files).\n" +
-		"      It says what it needs first, if anything, and the commands\n      that follow it.\n" +
-		"\n  3.  wealthdb load -a\n\n" +
-		"      Brings the database of every source into the one database that\n      the reports read. Run it when the steps above are done.\n" + rule + "\n"
-	if got != want {
-		t.Errorf("got\n%s\nwant\n%s", got, want)
-	}
+	load := Step{"wealthdb load -a", loadDoes}
 	one := "\n" + rule + "\nWhat to do now\n\nRun this command in the terminal:\n" +
 		"\n  1.  wealthdb load -a\n\n      Brings the database of every source into the one database that\n      the reports read.\n" + rule + "\n"
-	if got := NextSteps(Palette{}, "", "wealthdb load -a", [][]config.Feed{{{Path: have, Collector: "viac"}}}); got != one {
+	if got := ToDo(Palette{}, []Step{load}); got != one {
 		t.Errorf("got\n%s\nwant\n%s", got, one)
 	}
-	// For a config that is not the default one, each collect command
-	// starts as the caller states it, a per-item one too. A collector
-	// with a Setup command says what that one command does; one that
-	// signs in nowhere reads as one that does.
-	const prog = `wealthdb -c "/x/my setup/wealthdb.cfg"`
-	got = NextSteps(Palette{}, prog+" collect", prog+" load -a", [][]config.Feed{
-		{{Path: filepath.Join(dir, "a.db"), Collector: "ubs-web"}},
-		{{Path: filepath.Join(dir, "first", "first.db"), Collector: "plaid", Item: "first"}},
-		{{Path: filepath.Join(dir, "ecb.db"), Collector: "ecb"}},
-	})
-	for _, w := range []string{"\n  1.  " + prog + " collect ubs-web login\n",
-		"\n  2.  " + prog + " collect plaid setup --item first\n\n" +
-			"      Collects the data of first: it asks for what it needs,\n      opens the sign-in, then downloads and loads. A run that stops\n" +
-			"      goes on from there when you run it again.\n",
-		"\n  3.  " + prog + " collect ecb login\n\n" +
-			"      Starts collecting the data of ECB exchange rates.\n" +
-			"      It says what it needs first, if anything, and the commands\n      that follow it.\n",
-		"\n  4.  " + prog + " load -a\n"} {
-		if !strings.Contains(got, w) {
-			t.Errorf("the block lacks %q:\n%s", w, got)
-		}
-	}
-	if strings.Contains(got, "wealthdb collect") {
-		t.Errorf("a collect command names no config:\n%s", got)
+	two := "\n" + rule + "\nWhat to do now\n\nRun these commands in the terminal, in this order:\n" +
+		"\n  1.  wealthdb init\n\n      Creates the database.\n" +
+		"\n  2.  wealthdb load -a\n\n      Brings the database of every source into the one database that\n      the reports read.\n" + rule + "\n"
+	if got := ToDo(Palette{}, []Step{{"wealthdb init", "Creates the database."}, load}); got != two {
+		t.Errorf("got\n%s\nwant\n%s", got, two)
 	}
 	if got := ToDo(Palette{}, nil); got != "" {
 		t.Errorf("no step gives a block: %q", got)
 	}
+	if got := Next(Palette{}, "wealthdb refresh"); got != "\nNext: wealthdb refresh\n" {
+		t.Errorf("Next = %q", got)
+	}
 }
 
 // A run that stops before every step holds an answer names the setup
-// command, on a line of its own; one that stops later ends with the
-// to-do block. Leaving the menu ends with the block too.
+// command, on a line of its own. Leaving the menu is no stop: the run ends
+// with what is left to do, the one command while a source has no data.
 func TestTheRunEndsWithWhatToDo(t *testing.T) {
 	h := newHarness(t)
 	out, err := h.run("chf", "q")
@@ -1600,10 +1513,35 @@ func TestTheRunEndsWithWhatToDo(t *testing.T) {
 	if strings.Contains(out, "Stopped.") {
 		t.Errorf("leaving the menu is no stop:\n%s", out)
 	}
-	if !strings.Contains(out, "What to do now") || !strings.Contains(out, "\n  1.  wealthdb init\n\n      Creates the database.\n") ||
-		!strings.Contains(out, "\n  2.  wealthdb collect viac login\n") || !strings.Contains(out, "\n  3.  wealthdb load -a\n") ||
-		!strings.HasSuffix(out, strings.Repeat("-", 72)+"\n") {
-		t.Errorf("leaving the menu does not end with the to-do block:\n%s", out)
+	// The refresh makes the database and loads, so it is the one command.
+	if want := "\nYour setup is saved. One source has no data yet:\n\n   1  VIAC  needs you: sign in\n\n" +
+		oneCommand("it", "wealthdb refresh"); !strings.Contains(out, want) || strings.Contains(out, "wealthdb init") || strings.Contains(out, "load -a") {
+		t.Errorf("leaving the menu does not name the one command, %q:\n%s", want, out)
+	}
+
+	// With the data there, the database's creation and the load are what
+	// is left, and the load alone once the database is there.
+	h = newHarness(t)
+	h.write(fxConfig(h, "viac"), 0o600)
+	h.collect("viac", "viac.db")
+	for _, want := range []string{
+		"\n  1.  wealthdb init\n\n      Creates the database.\n\n  2.  wealthdb load -a\n",
+		"Run this command in the terminal:\n\n  1.  wealthdb load -a\n",
+		"",
+	} {
+		if out, err = h.run("q"); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "What to do now") != (want != "") || !strings.Contains(out, want) || strings.Contains(out, "no data yet") {
+			t.Errorf("the to-do block is not %q:\n%s", want, out)
+		}
+		if want != "" && !strings.HasSuffix(out, strings.Repeat("-", 72)+"\n") {
+			t.Errorf("the run does not end with the block:\n%s", out)
+		}
+		if exists(filepath.Join(h.root, "wealthdb.db")) {
+			h.loaded = []string{"viac"}
+		}
+		h.collect("wealthdb.db")
 	}
 }
 
@@ -1845,7 +1783,7 @@ func TestLoadedSourceTakesNoFeedWithoutData(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, w := range []string{"The ubs source is loaded already, and UBS PSN (SFTP files) has no data yet.",
-		"  wealthdb collect ubs-psn login", "VIAC                               loaded; the data file of VIAC is missing"} {
+		"\n      wealthdb collect ubs-psn login\n\n      wealthdb collect ubs-psn download\n\n      wealthdb collect ubs-psn load\n", "VIAC                               loaded; the data file of VIAC is missing"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
@@ -1912,7 +1850,7 @@ func TestNoLineIsLabeledQ(t *testing.T) {
 // takes none.
 func TestCommandsNameTheConfig(t *testing.T) {
 	const prog = "wealthdb -c /x/try.cfg"
-	bare := regexp.MustCompile(`wealthdb collect|wealthdb (init|load|web|mcp|resolve-symbols|categorize|config (is|goes|lists|validate|again))`)
+	bare := regexp.MustCompile(`wealthdb collect|wealthdb (init|load|refresh|web|mcp|resolve-symbols|categorize|config (is|goes|lists|validate|again))`)
 	// A sentence wraps where the window ends, so the check reads the
 	// output with every run of white space as one space.
 	check := func(t *testing.T, out string, wants ...string) {
@@ -1928,24 +1866,18 @@ func TestCommandsNameTheConfig(t *testing.T) {
 		}
 	}
 	h := newHarness(t)
-	h.program, h.collectCmd = prog, prog+" collect"
-	out, err := h.run("chf", num(t, "viac"), "", "on", "on", "n")
+	h.program = prog
+	out, err := h.run("chf", num(t, "viac"), "", "on", "on")
 	if err != nil {
 		t.Fatal(err)
 	}
 	check(t, out,
 		"Type q to stop; "+prog+" config goes on from there.",
-		"To collect the data of VIAC, run this command when "+prog+" config is done: "+prog+" collect viac login "+
-			prog+" config lists it again at the end.",
-		"To start the dashboards, run this command when "+prog+" config is done: "+prog+" web start ",
-		"To start the MCP server, run this command when "+prog+" config is done: "+prog+" mcp start ",
-		" 1. "+prog+" init Creates", " 2. "+prog+" collect viac login Starts",
-		" 3. "+prog+" collect curves login Starts", " 4. "+prog+" load -a Brings",
-		" 5. "+prog+" web start Starts", " 6. "+prog+" mcp start Starts")
+		"To collect them, run this command in the terminal. If you stop it, run it again: it goes on from there. "+prog+" refresh")
 
 	// A stop part-way names the setup command, and so does a section.
 	h = newHarness(t)
-	h.program, h.collectCmd = prog, prog+" collect"
+	h.program = prog
 	if out, err = h.run("chf", "q"); err != nil {
 		t.Fatal(err)
 	}
@@ -1957,8 +1889,8 @@ func TestCommandsNameTheConfig(t *testing.T) {
 	}
 	// VIAC reports in another currency than the reports', and no source
 	// states exchange rates: the block names the setup's banks section.
-	check(t, out, " 4. "+prog+" config banks Adds ECB exchange rates, so that the reports can convert amounts in another currency.",
-		" 5. "+prog+" resolve-symbols Asks", " 6. "+prog+" categorize Asks")
+	check(t, out, " 1. "+prog+" config banks Adds ECB exchange rates, so that the reports can convert amounts in another currency.",
+		" 2. "+prog+" resolve-symbols Asks", " 3. "+prog+" categorize Asks")
 	h.section = "settings"
 	if out, err = h.run(); err != nil {
 		t.Fatal(err)
@@ -2004,8 +1936,8 @@ func TestRegisteredFileIsTheOneLoaded(t *testing.T) {
 		t.Errorf("the load is offered for another entry:\n%s", out)
 	}
 
-	// A second file that is not collected yet names its collect command,
-	// though the first entry's file is there.
+	// A second file that is not collected yet waits for the end, though
+	// the first entry's file is there.
 	h = newHarness(t)
 	h.write(basics+"}\n", 0o600)
 	h.collect("plaid", "chase", "chase.db")
@@ -2013,7 +1945,7 @@ func TestRegisteredFileIsTheOneLoaded(t *testing.T) {
 	if out, err = h.run("n", num(t, "plaid"), "n", "schwab", ""); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "\n      wealthdb collect plaid setup --item schwab\n") || strings.Contains(out, "Its data is collected already") {
+	if !strings.Contains(out, "Its data is collected after this setup.\n") || strings.Contains(out, "Its data is collected already") {
 		t.Errorf("the next step of the login just named:\n%s", out)
 	}
 }
@@ -2033,27 +1965,6 @@ func TestAStopListsTheCommandsOfTheRun(t *testing.T) {
 		"\n  2.  wealthdb web start\n\n      Starts the dashboards.\n" + rule + "\n"
 	if !strings.HasSuffix(out, want) {
 		t.Errorf("the stop does not end with the setup command and the start:\n%s", out)
-	}
-}
-
-// At the offer to create the database, n leaves it to the to-do block,
-// and an answer that is neither is asked again.
-func TestWizardDoesNotCreateTheDatabaseOnNo(t *testing.T) {
-	for _, answers := range [][]string{{"n"}, {"no"}, {"later", "n"}} {
-		h := newHarness(t)
-		out, err := h.run(append([]string{"chf", num(t, "viac"), "", "", ""}, answers...)...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if h.inits != 0 {
-			t.Errorf("%v created the database", answers)
-		}
-		if !strings.Contains(out, "\n  1.  wealthdb init\n\n      Creates the database.\n") || strings.Contains(out, "Stopped") {
-			t.Errorf("%v: the to-do block does not name the creation:\n%s", answers, out)
-		}
-		if asked := strings.Count(out, "Create it now? [Y/n]: "); asked != len(answers) {
-			t.Errorf("%v: asked %d times", answers, asked)
-		}
 	}
 }
 
@@ -2096,12 +2007,11 @@ func TestNoLoadActionNoOffer(t *testing.T) {
 // A config that is not the default one is a setup of its own: the data
 // folder is the config's folder whatever WEALTHDB_DATA_ROOT says, the
 // paths the setup writes go through the variable and load into that
-// folder, and every collect command names the config, quoted for a
-// shell.
+// folder, and every command names the config, quoted for a shell.
 func TestSetupOfItsOwn(t *testing.T) {
 	h := newOwnHarness(t)
-	prog, collect := h.program, h.collectCmd
-	out, err := h.run("chf", num(t, "viac"), "", "", "", "")
+	prog := h.program
+	out, err := h.run("chf", num(t, "viac"), "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2120,18 +2030,13 @@ func TestSetupOfItsOwn(t *testing.T) {
 	}
 	for _, w := range []string{
 		"Data folder:  " + h.root + "\n",
-		// The command of the pick, on a line of its own, and the to-do
-		// block.
-		"\n\n      " + collect + " viac login\n\n",
-		"\n  1.  " + collect + " viac login\n\n",
-		"\n  2.  " + collect + " curves login\n\n",
-		"\n  3.  " + prog + " load -a\n\n",
+		oneCommand("them", prog+" refresh"),
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
 	}
-	if strings.Contains(out, "wealthdb collect") || strings.Contains(out, "elsewhere") {
+	if strings.Contains(out, "wealthdb refresh") || strings.Contains(out, "elsewhere") {
 		t.Errorf("the output names the default setup:\n%s", out)
 	}
 
@@ -2166,22 +2071,22 @@ func TestSetupOfItsOwn(t *testing.T) {
 		t.Errorf("the ledger is not held to the config's folder:\n%s\n%s", out, h.read())
 	}
 
-	// The collect commands of a per-item collector name the config too.
+	// The commands of a collector with one silver per login name the
+	// config too.
 	h.section = "banks"
 	if out, err = h.run("n", num(t, "plaid"), "chase", ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, w := range []string{
-		"collects its data:\n\n      " + collect + " plaid setup --item <name>\n\n",
-		"To see those names, run:\n\n      " + collect + " plaid banks\n\n",
-		"\n      " + collect + " plaid setup --item chase\n",
+		"To see those names, run:\n\n      " + prog + " collect plaid banks\n\n",
+		oneCommand("them", prog+" refresh"),
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
 	}
-	if strings.Contains(out, "wealthdb collect") {
-		t.Errorf("a collect command names no config:\n%s", out)
+	if strings.Contains(out, "wealthdb collect") || strings.Contains(out, "wealthdb refresh") {
+		t.Errorf("a command names no config:\n%s", out)
 	}
 }
 

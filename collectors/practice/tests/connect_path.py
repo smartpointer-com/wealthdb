@@ -9,14 +9,18 @@ config, the data and the secrets folder. Nothing is read from the network.
 The steps, each with its own check:
 
   1. `wealthdb config` at a pseudo-terminal: a primary currency, the
-     practice bank picked from the list, and the database.
-  2. `collect practice login` at a pseudo-terminal. The setup check asks
-     for the username and the password and writes practice.env. The
+     practice bank picked from the list, and the database. It ends with
+     the sources that have no data yet, and offers to collect them, or
+     names `wealthdb refresh` where its engine cannot run it.
+  2. That run, or `wealthdb refresh`, at the pseudo-terminal. It asks for
+     the username and the password, and Ctrl-C stops it there. Its end
+     names the one command that goes on.
+  3. `wealthdb refresh` again. The setup check writes practice.env. The
      sign-in shows its code, refuses a wrong one, and takes the right one.
-  3. `login --check`, `download --lookback all` and `load`, with no
-     terminal. The statements are in the setup's primary currency.
-  4. `wealthdb load -a`, and a holdings report that shows a practice fund
-     in that currency.
+     The whole history is downloaded and loaded, in the setup's primary
+     currency, and the accounts show.
+  4. `wealthdb refresh` with no terminal fetches and loads what is new, and
+     a holdings report shows a practice fund in that currency.
 
 `make test-wealthdb` runs this on the built engine, and the native walk
 (shared/native/e2e.sh) on an installed copy. The exit status is 0 when
@@ -117,6 +121,19 @@ class Terminal:
                 raise Failed(f"{' '.join(self.argv)}: no {pattern!r} in:\n"
                              f"{_tail(self.text)}")
 
+    def more(self, pattern: str) -> bool:
+        """Does the command print `pattern` before it ends?"""
+        deadline = time.monotonic() + WAIT_S
+        while not (found := re.search(pattern, self.text[self._seen:])):
+            if not self._read(deadline):
+                return False
+        self._seen += found.end()
+        return True
+
+    def interrupt(self) -> None:
+        """Type Ctrl-C."""
+        os.write(self._fd, b"\x03")
+
     def type(self, line: str) -> None:
         os.write(self._fd, line.encode() + b"\n")
 
@@ -168,6 +185,7 @@ class Walk:
         self.work = work
         self.config = work / "wealthdb.cfg"
         self.secrets = work / "secrets"
+        self.env_file = self.secrets / "practice.env"
         self.bronze = work / "practice"
         self.base = [launcher, "-c", str(self.config)]
         self.env = {k: v for k, v in os.environ.items()
@@ -203,24 +221,45 @@ class Walk:
         for _ in ("the dashboards", "the MCP server"):
             t.expect(r"\[off\]: ")
             t.type("")
-        t.expect(r"\[Y/n\]: ")
-        t.type("y")
-        t.expect(r"collect practice login")
-        status = t.close()
-        if status != 0:
-            raise Failed(f"wealthdb config: exit {status}:\n{_tail(t.text)}")
+        t.expect(r"One source has no data yet:\n\n +1  Practice Bank +needs you: sign in\n")
+        t.expect(r" refresh\n")
+        # The native engine runs it, and the container engine names it.
+        if t.more(r"Collect it now\? \[Y/n\]: "):
+            t.type("")
+            self.first = t
+        else:
+            self.ended(t, 0)
+            self.first = self.terminal("refresh")
         sources = json.loads(self.config.read_text()).get("silver_sources", [])
         if [s.get("kind") for s in sources] != ["practice"]:
             raise Failed(f"the config's sources are {sources}")
 
-    def sign_in(self) -> None:
-        env_file = self.secrets / "practice.env"
-        if env_file.exists():
-            raise Failed(f"{env_file} is there before the setup check ran")
-        t = self.terminal("collect", "practice", "login")
+    def ended(self, t: Terminal, *wanted: int) -> None:
+        """Read t to its end. A status not among `wanted` fails the step."""
+        status = t.close()
+        if status not in wanted:
+            raise Failed(f"{' '.join(t.argv)}: exit {status}:\n{_tail(t.text)}")
+
+    def to_password(self, t: Terminal) -> None:
+        t.expect(r"Enter to start, s to skip: ")
+        t.type("")
         t.expect(r"username[^\n]*: ")
         t.type(USERNAME)
         t.expect(r"password[^\n]*: ")
+
+    def stop(self) -> None:
+        t = self.first
+        self.to_password(t)
+        t.interrupt()
+        t.expect(r"To go on with it, run this again at any time:\n\n[^\n]* refresh\n")
+        # 130 from refresh itself, 0 from the setup that ran it.
+        self.ended(t, 130, 0)
+        if self.env_file.exists():
+            raise Failed(f"{self.env_file} is there after a stop at the password")
+
+    def sign_in(self) -> None:
+        t = self.terminal("refresh")
+        self.to_password(t)
         t.type(SECRET)
         code = t.expect(r"shows it here: (\d+)").group(1)
         t.expect(r"Code: ")
@@ -228,35 +267,34 @@ class Walk:
         t.expect(r"that code is not right")
         t.expect(r"Code: ")
         t.type(code)
-        t.expect(r"collect practice download --lookback all")
-        status = t.close()
-        if status != 0:
-            raise Failed(f"collect practice login: exit {status}:\n"
-                         f"{_tail(t.text)}")
-        mode = stat.S_IMODE(env_file.stat().st_mode)
+        t.expect(r"Practice Investment Account")
+        t.expect(r"Every source has data\.")
+        self.ended(t, 0)
+        mode = stat.S_IMODE(self.env_file.stat().st_mode)
         if mode != 0o600:
-            raise Failed(f"{env_file} has mode {mode:o}, not 600")
-        written = env_file.read_text()
+            raise Failed(f"{self.env_file} has mode {mode:o}, not 600")
+        written = self.env_file.read_text()
         if f"PRACTICE_USERNAME='{USERNAME}'" not in written or SECRET not in written:
-            raise Failed(f"{env_file} does not hold the typed answers")
-
-    def collect(self) -> None:
-        said = self.run("collect", "practice", "login", "--check")
-        if "ALIVE" not in said:
-            raise Failed(f"login --check: no ALIVE in:\n{_tail(said)}")
-        self.run("collect", "practice", "download", "--lookback", "all")
-        manifests = sorted(self.bronze.glob("*/run.json"))
-        if len(manifests) != 1:
-            raise Failed(f"{len(manifests)} run dirs under {self.bronze}")
-        manifest = json.loads(manifests[0].read_text())
-        if (manifest.get("status"), manifest.get("currency")) != ("complete", CURRENCY):
-            raise Failed(f"the run's manifest is {manifest}")
-        self.run("collect", "practice", "load")
+            raise Failed(f"{self.env_file} does not hold the typed answers")
+        self.runs(1)
         if not (self.bronze / "practice.db").is_file():
             raise Failed(f"no practice.db under {self.bronze}")
 
+    def runs(self, count: int) -> None:
+        """Check that `count` complete runs are there, in the currency."""
+        manifests = sorted(self.bronze.glob("*/run.json"))
+        if len(manifests) != count:
+            raise Failed(f"{len(manifests)} run dirs under {self.bronze}, not {count}")
+        for path in manifests:
+            run = json.loads(path.read_text())
+            if (run.get("status"), run.get("currency")) != ("complete", CURRENCY):
+                raise Failed(f"the run's manifest is {run}")
+
     def report(self) -> None:
-        self.run("load", "-a")
+        said = self.run("refresh")
+        if "no data yet" in said:
+            raise Failed(f"a later refresh lists a first run:\n{_tail(said)}")
+        self.runs(2)
         said = self.run("-r", "holdings", "positions")
         for want in ("Practice Investment Account", "PB-WORLD",
                      f"value_{CURRENCY}"):
@@ -273,11 +311,14 @@ def main(argv: list[str]) -> int:
     work.mkdir(parents=True, exist_ok=True)
     walk = Walk(argv[0], work.resolve())
     steps = (
-        ("the setup lists the practice bank and adds it", walk.setup),
-        ("the sign-in writes the env file and takes the typed code",
+        ("the setup adds the practice bank and ends with the one command",
+         walk.setup),
+        ("a first run stopped at the password names the same command",
+         walk.stop),
+        ("the next one signs in, downloads, loads and shows the accounts",
          walk.sign_in),
-        ("the download and the load run on the saved session", walk.collect),
-        ("a report shows a practice holding", walk.report),
+        ("a later one needs no one, and a report shows a practice holding",
+         walk.report),
     )
     for what, step in steps:
         try:

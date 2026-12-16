@@ -427,6 +427,15 @@ web_start() {
     fi
 }
 
+# web_start_new is `start --if-new`, with which `wealthdb refresh` ends a
+# first run: start the server only when the config turns it on and no
+# Metabase has run here yet. A server that a person stopped stays
+# stopped. Otherwise nothing is done, and nothing is printed.
+web_start_new() {
+    _load_config || return 1
+    if [ "$ENABLED" = 1 ] && ! compgen -G "$H2_DIR/metabase.db*" >/dev/null; then web_start; fi
+}
+
 web_stop() { _service_stop "Metabase metadata kept in $H2_DIR"; }
 
 web_status() {
@@ -857,7 +866,9 @@ usage:
   wealthdb web <subcommand>
 
 subcommands:
-  start      snapshot gold (if needed) and run Metabase in the background
+  start      snapshot gold (if needed) and run Metabase in the background;
+             with --if-new, only a server that the config turns on and
+             that never ran ('wealthdb refresh' does this at its end)
   stop       stop the server (keeps dashboards/users in H2)
   status     running state, port, snapshot freshness, an outdated program
   restart    stop then start
@@ -927,7 +938,12 @@ web_main() {
     if [ "$#" -gt 0 ]; then shift; fi
     case "$cmd" in
         build)            web_build "$@" ;;
-        start)            web_start ;;
+        start)
+            case "$*" in
+                '') web_start ;;
+                --if-new) web_start_new ;;
+                *) printf 'web: start takes only --if-new, not %s\n' "$*" >&2; return 2 ;;
+            esac ;;
         stop)             web_stop ;;
         status)           web_status ;;
         restart)

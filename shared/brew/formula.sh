@@ -136,7 +136,9 @@ cat <<RUBY
     <<~EOS
       To set up wealthdb, run:
         wealthdb config
-      It asks a few questions, and names the next command at each step.
+      It asks a few questions, then collects the data of your banks.
+      From then on, one command does the rest and fetches what is new:
+        wealthdb refresh
 
       Most collectors that sign in to a bank run in a container. The
       first one asks before it installs what that needs:

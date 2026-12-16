@@ -1075,7 +1075,7 @@ guarded() {
     shift 2
     : > "$tmp/guard-calls"
     (
-        _load_config() { ENABLED=1; PORT=3000; GOLD_DB="$tmp/gold.db"; CONFIG_LOADED=1; }
+        _load_config() { ENABLED="${GUARD_ENABLED:-1}"; PORT=3000; GOLD_DB="$tmp/gold.db"; CONFIG_LOADED=1; }
         docker() {
             printf '%s\n' "$*" >> "$tmp/guard-calls"
             if grep -q '^rm ' "$tmp/guard-calls"; then return 0; fi
@@ -1122,6 +1122,20 @@ out="$(guarded "$tmp/guard/metabase" 1 web_main restart)"
 check_eq "a restart of this setup's server stops, removes and starts it" "stop rm run" "$(changed)"
 out="$(guarded "$tmp/guard-other" 0 web_main start)"
 check    "a folder whose name only starts the same is another folder" "is the server of another setup" "$out"
+rm -rf "$tmp/guard/metabase"
+out="$(GUARD_ENABLED=0 guarded "$tmp/guard/metabase" 0 web_main start --if-new)"
+check_eq "start --if-new: dashboards that are off are left alone, quietly" "rc=0" "$out"
+out="$(guarded "$tmp/guard/metabase" 0 web_main start --if-new)"
+check    "...ones that are on and never ran start" "rc=0" "$out"
+check_eq "...as start does" "rm run" "$(changed)"
+: > "$tmp/guard/metabase/metabase.db.mv.db"
+out="$(guarded "$tmp/guard/metabase" 0 web_main start --if-new)"
+check_eq "...and a server that ran and was stopped stays stopped, quietly" "rc=0" "$out"
+check_eq "......nothing is started" "" "$(changed)"
+out="$(guarded "$tmp/guard/metabase" 0 web_main start --if-new now)"
+check    "start takes no other argument" "web: start takes only --if-new, not --if-new now
+rc=2" "$out"
+rm -rf "$tmp/guard/metabase"
 # refresh with another setup's server under the name: the snapshot is
 # this setup's to refresh, and the server is left as it is.
 out="$(guarded /elsewhere/web/metabase 1 web_main refresh)"

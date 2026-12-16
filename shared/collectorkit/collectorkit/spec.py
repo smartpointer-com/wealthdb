@@ -7,8 +7,9 @@ it without the collector's own dependencies::
     python -m collectorkit.spec describe collectors/fred collectors/amex
 
 prints one JSON object per collector: what its download signs in with,
-whether it can run with no person present, and whether it can bound its
-fetch. :func:`paths` derives the default file locations from the name.
+whether it can run with no person present, whether it can bound its
+fetch, and what its first run needs (:func:`first_run`). :func:`paths`
+derives the default file locations from the name.
 
 Imported as ``from collectorkit import spec``; it is not imported by the
 package itself.
@@ -139,6 +140,25 @@ def load(collector_dir: Path) -> Collector:
     return found
 
 
+def first_run(collector_dir: Path) -> dict:
+    """What the first run of the collector in `collector_dir` needs, from
+    its setup.txt (collectors/README.md, "The setup declaration"):
+    ``first_run``, the commands that fetch its data the first time, a verb
+    with its flags each (the ``then`` lines; none stands for a plain
+    ``download``), and ``files``, the paths in its data folder that a
+    person fills (the ``files`` lines)."""
+    out: dict[str, list[str]] = {"first_run": [], "files": []}
+    path = Path(collector_dir) / "setup.txt"
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            keyword, _, value = line.strip().partition(" ")
+            if keyword == "then":
+                out["first_run"].append(value.strip())
+            elif keyword == "files":
+                out["files"].append(value.strip())
+    return out
+
+
 def describe(spec: Collector) -> dict:
     """`spec` as a JSON-ready dict."""
     out = dataclasses.asdict(spec)
@@ -152,13 +172,15 @@ def main(argv: list[str] | None = None) -> int:
         prog="python -m collectorkit.spec",
         description="Print collector declarations as JSON.")
     sub = p.add_subparsers(dest="command", required=True)
-    d = sub.add_parser("describe", help="Print the SPEC of each collector dir, "
-                                        "one JSON object per line.")
+    d = sub.add_parser("describe", help="Print the SPEC of each collector dir "
+                                        "and what its first run needs, one "
+                                        "JSON object per line.")
     d.add_argument("dirs", nargs="+", type=Path, metavar="DIR",
                    help="A collector dir holding a collector.py.")
     args = p.parse_args(argv)
     for collector_dir in args.dirs:
-        print(json.dumps(describe(load(collector_dir)), sort_keys=True))
+        out = describe(load(collector_dir)) | first_run(collector_dir)
+        print(json.dumps(out, sort_keys=True))
     return 0
 
 

@@ -75,6 +75,32 @@ func TestCatalog(t *testing.T) {
 	}
 }
 
+// The market data that needs no account and no key runs with no one
+// there. Every other collector's first run asks for something, in words
+// that follow "needs you: " on one line.
+func TestWhatAFirstRunAsks(t *testing.T) {
+	var public []string
+	for _, c := range silver.Catalog() {
+		asks := c.FirstAsks()
+		if c.Public {
+			public = append(public, c.Name)
+		}
+		if (asks == "") != c.Public {
+			t.Errorf("%s: public is %v, and its first run asks %q", c.Name, c.Public, asks)
+		}
+		if len(asks) > 40 || strings.HasSuffix(asks, ".") || strings.TrimSpace(asks) != asks {
+			t.Errorf("%s: %q is not a few words that end a line", c.Name, asks)
+		}
+		if strings.Contains(c.Covers, "needs a") && c.Asks == "" {
+			t.Errorf("%s needs more than a sign-in, but its first run asks only %q", c.Name, asks)
+		}
+	}
+	slices.Sort(public)
+	if want := []string{"curves", "ecb", "refdata"}; !slices.Equal(public, want) {
+		t.Errorf("public collectors = %v, want %v", public, want)
+	}
+}
+
 func TestCollectorOf(t *testing.T) {
 	for _, tc := range []struct{ kind, sub, path, want string }{
 		{"viac", "", "/d/viac/viac.db", "viac"},

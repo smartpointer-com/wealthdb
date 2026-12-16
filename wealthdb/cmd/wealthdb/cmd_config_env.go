@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -60,7 +61,9 @@ a host script to eval. The blocks:
   refresh  one line per collector whose silver the config reads, in
            config order: its name, the verb that starts it ({item}
            standing for a login's name), and the logins of a collector
-           with one silver per login
+           with one silver per login. Then one line per source with no
+           data yet: what a first run of it needs. First of all the
+           gold path
   collectors
            the name of each collector the setup offers, one per line;
            reads no config`)
@@ -159,17 +162,27 @@ func sourcesEnv(cfg *config.Config, stdout io.Writer) {
 	}
 }
 
-// refreshEnv prints, for `wealthdb refresh`, one line per collector whose
-// silver the config reads, the first time the config names it: the
-// collector, the start the catalog states for it (`login` when it
-// states none) and, for a collector with one silver per linked login,
-// those logins, a blank apart. A source whose kind no collector writes
-// (a file edited by hand) is left out.
+// refreshEnv prints, for `wealthdb refresh`:
+//
+//   - the gold path, so that a first run makes the database;
+//   - one line per collector whose silver the config reads, the first
+//     time the config names it: the collector, the start the catalog
+//     states for it (`login` when it states none) and, for a collector
+//     with one silver per linked login, those logins, a blank apart. A
+//     source whose kind no collector writes (a file edited by hand) is
+//     left out;
+//   - one line per source with no data yet (config.Waiting): its
+//     collector and login, the name a person knows it by, what the first
+//     run asks of a person (empty: nothing), the verb that collects a
+//     login whole (empty: none), its data folder, and whether it holds
+//     accounts and exchange rates.
 func refreshEnv(cfg *config.Config, stdout io.Writer) {
+	fmt.Fprintf(stdout, "WEALTHDB_GOLD_DB=%s\n", shellSingleQuote(cfg.GoldDB))
+	sources := cfg.SourceFeeds()
 	var order []string
 	items := map[string][]string{}
-	for _, s := range cfg.SilverSources {
-		for _, f := range s.Feeds() {
+	for _, feeds := range sources {
+		for _, f := range feeds {
 			if f.Collector == "" {
 				continue
 			}
@@ -187,6 +200,15 @@ func refreshEnv(cfg *config.Config, stdout io.Writer) {
 		fmt.Fprintf(stdout, "WEALTHDB_COLLECTOR=%s WEALTHDB_START=%s WEALTHDB_ITEMS=%s\n",
 			shellSingleQuote(name), shellSingleQuote(c.StartArgs()),
 			shellSingleQuote(strings.Join(items[name], " ")))
+	}
+	flag := map[bool]int{true: 1}
+	for _, f := range config.Waiting(sources) {
+		c, _ := silver.CollectorNamed(f.Collector)
+		fmt.Fprintf(stdout, "WEALTHDB_WAITING=%s WEALTHDB_ITEM=%s WEALTHDB_NAME=%s WEALTHDB_ASKS=%s WEALTHDB_SETUP=%s"+
+			" WEALTHDB_FOLDER=%s WEALTHDB_ACCOUNTS=%d WEALTHDB_FX=%d\n",
+			shellSingleQuote(f.Collector), shellSingleQuote(f.Item), shellSingleQuote(f.Name()),
+			shellSingleQuote(c.FirstAsks()), shellSingleQuote(c.Setup), shellSingleQuote(filepath.Dir(f.Path)),
+			flag[c.Group != silver.GroupMarketData], flag[c.FX])
 	}
 }
 

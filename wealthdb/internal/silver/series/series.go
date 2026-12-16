@@ -52,6 +52,7 @@ var kinds = map[string]silver.Collector{
 		Group:   silver.GroupMarketData,
 		Covers:  "exchange rates and US interest rates; needs a free API key",
 		Files:   []string{"fred.db"},
+		Asks:    "a free API key",
 		FX:      true,
 	},
 	"ecb": {
@@ -60,6 +61,7 @@ var kinds = map[string]silver.Collector{
 		Group:   silver.GroupMarketData,
 		Covers:  "exchange rates of about thirty currencies, from 1999; no key",
 		Files:   []string{"ecb.db"},
+		Public:  true,
 		FX:      true,
 	},
 	"curves": {
@@ -68,6 +70,7 @@ var kinds = map[string]silver.Collector{
 		Group:   silver.GroupMarketData,
 		Covers:  "EUR and CHF yield curves, for the yield report",
 		Files:   []string{"curves.db"},
+		Public:  true,
 	},
 }
 
