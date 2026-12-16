@@ -229,8 +229,8 @@ def build_mapping(
             mapping[sym] = pair
             log.debug("mapped %s → %s", sym, pair)
         else:
-            log.warning("no Binance USDT pair for %s — USD prices "
-                        "will be missing for this coin", sym)
+            log.warning("no Binance USDT pair for %s; it is priced only "
+                        "where CoinTracking states a price", sym)
             mapping[sym] = None
     return mapping
 

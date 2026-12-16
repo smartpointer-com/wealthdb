@@ -48,6 +48,8 @@ wealthdb refresh --unattended   # nothing waits for a person, for a nightly job
 wealthdb refresh plaid fred     # some collectors only
 ```
 
+`wealthdb refresh -h` prints the flags.
+
 It takes the collectors in config order, and reads each one's
 declaration ([`collector.py`](#the-declaration--collectorpy)):
 
@@ -115,33 +117,37 @@ command that goes on: `wealthdb refresh`.
   missing key or password, then the sign-in runs. Enter at a first
   question leaves the source for the next run.
 - It runs the commands of its
-  [`then` lines](#the-setup-declaration--setuptxt), which fetch its
-  whole history. Its data is loaded at once, so a stop loses nothing. A
-  Plaid login runs `setup --item NAME`, which does all of it.
+  [`then` lines](#the-setup-declaration--setuptxt). Its data is loaded
+  at once, so a stop loses nothing. A Plaid login runs
+  `setup --item NAME`, which does all of it.
+- The first run fetches the history those lines ask for.
+  `then download --lookback all` asks for all of it. With no such line,
+  a download reads its default window, the last 90 days. A collector
+  that always fetches its full history does so here too.
+  `wealthdb refresh <name> --lookback all` widens the window later.
 - A public source (ecb, curves, refdata) needs no one.
 - A source whose files a person brings (svb, manual) says which folder
   they go in, and makes it. It is loaded once they are there.
 - The database is made before the first load into it. The accounts show
-  at the end, and after the first bank when another sign-in follows.
-- The dashboards and the MCP server start when the config turns them on
-  and they never ran. A server that was stopped stays stopped.
+  after each new bank when another sign-in follows, and at the end.
+- Once something loaded, the dashboards and the MCP server start when
+  they are on and never ran. The MCP server starts this way only with
+  token authentication. A server that was stopped stays stopped.
 
 With `--unattended`, only a public source and one that is signed in
 already get a first run. Any other is skipped and named. No database is
 made: a missing one fails the load, as it may be in a folder that is not
 mounted.
 
-The exit status:
+#### Exit status
 
-- `0`: everything asked ran, a collector that runs only at a terminal
-  skipped included;
+- `0`: everything asked ran. A collector skipped at its prompt does not
+  change this, nor does one with data that runs only at a terminal;
 - `1`: a step failed;
 - `2`: a usage error;
-- `4`: a check gave no verdict, a collector is not set up or needs a
-  person to sign in again, or a download came back short;
+- `4`: a check gave no verdict, a source waits for a person (a key, a
+  sign-in or its files), or a download came back short;
 - `130`: stopped with Ctrl-C. The summary still prints.
-
-`wealthdb refresh -h` prints the flags.
 
 ## Two runtimes
 
@@ -272,7 +278,7 @@ the wrapper, the env file, and the image name.
 ```
 collectors/<name>/
 ├── <name>                 the wrapper — what wealthdb collect dispatches to (executable)
-├── setup.txt              what the first sign-in needs: credentials, steps, next commands
+├── setup.txt              what the first run needs: credentials, steps, commands, files
 ├── collector.py           the declaration: SPEC, a collectorkit.spec.Collector
 ├── login.py               mints/refreshes the session  (may be a no-op or absent)
 ├── download.py            fetches bronze
@@ -541,9 +547,9 @@ runs before each verb of `checks`, in both wrapper families:
   Enter at the first question leaves the source for another time, with
   exit status 78.
 - `WEALTHDB_SETUP_PROBE=1` has `login --check` answer 78 at once, with
-  one line, when a credential is missing. In an installed copy it
-  answers so too while the collector's packages or its image are not
-  there yet. `wealthdb refresh` sets it for a source with no data.
+  one line, when a credential is missing. In an installed copy, it
+  answers so too for a collector whose container image is not there
+  yet. `wealthdb refresh` sets it for a source with no data.
 - On a terminal, that line and the setup's instructions are colored
   as `wealthdb config` colors: titles bold, commands to run cyan,
   what each does dimmed. `NO_COLOR` or `TERM=dumb` turns the colors
@@ -691,12 +697,13 @@ structurally cannot narrow a fetch, the collector says so at runtime
   is one database per Item too, `<data-dir>/<item>/<item>.db`, so
   `load --silver-db` needs the one `--item` it is for. A sign-in has a
   verb of its own, `link --item NAME`: it makes a new Item, billed by
-  Plaid, or renews one, so no orchestrator runs it. `setup --item NAME`
-  collects a new bank in one run: the link, when the Item is new, then
-  the whole history and its load. A run that stops goes on from there,
-  and `wealthdb config` names it for a new bank. Its `login` opens no
-  page. It settles the sign-ins a stopped `link` left open, and with
-  none it does nothing, so `login → download → load` runs it safely.
+  Plaid, or renews one. So only a person runs it, directly or through
+  `setup`. `setup --item NAME` collects a new bank in one run: the link,
+  when the Item is new, then the whole history and its load. A run that
+  stops goes on from there. `wealthdb refresh` runs it at a terminal for
+  a login with no data yet. Its `login` opens no page. It settles the
+  sign-ins a stopped `link` left open, and with none it does nothing, so
+  `login → download → load` runs it safely.
   Its `link`, `setup`, `login` and `download` also take `--sandbox`,
   which switches a run to Plaid's test institutions and the Items made
   there. Its `download --refresh` asks Plaid to fetch investments from

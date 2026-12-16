@@ -5,7 +5,7 @@ shared-flag surface: cointracking always exports the complete trade history
 (its holdings replay needs every row), so it accepts --lookback purely for
 fleet uniformity and treats it as a no-op (logs a warning); and
 --debug, which gates the bronze-resident DOM/screenshot captures. It also
-covers the terminal run.json write.
+covers the terminal run.json write and the masked id in a logged error.
 """
 from __future__ import annotations
 
@@ -37,6 +37,15 @@ def test_debug_flag():
     assert download.parse_args(["--debug"]).debug is True
     assert download.parse_args([]).debug is False
 
+
+def test_a_failure_is_logged_without_the_portfolio_id():
+    # Playwright quotes the URL it was navigating to.
+    error = RuntimeError(
+        "Timeout 30000ms exceeded at https://cointracking.info/"
+        "overview.php?change_user=100000001")
+    assert download._masked(error, 100000001) == (
+        "Timeout 30000ms exceeded at https://cointracking.info/"
+        "overview.php?change_user=…0001")
 
 
 def test_write_manifest_finishes_the_run(tmp_path):

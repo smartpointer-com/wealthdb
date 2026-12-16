@@ -106,12 +106,16 @@ def safe_download_name(suggested: str | None, seq: int) -> str:
     is source-controlled input, so the sequence number carries uniqueness
     and an allow-list decides the characters: enumerating the dangerous
     ones is the spelling that keeps missing one. Dot runs collapse so no
-    path segment can read as a traversal.
+    path segment can read as a traversal. A name that is too long loses the
+    end of its stem and keeps its suffix.
     """
     name = (suggested or "").strip() or f"download-{seq}"
     name = re.sub(r"[^A-Za-z0-9._-]", "_", name)
     name = re.sub(r"\.{2,}", ".", name).strip("._-") or f"download-{seq}"
-    return f"{seq:02d}-{name[:120]}"
+    stem, ext = os.path.splitext(name)
+    if len(ext) > 10:  # a dot inside the name, not a file type
+        stem, ext = name, ""
+    return f"{seq:02d}-{stem[:120 - len(ext)].rstrip('.')}{ext}"
 
 
 def add_args(p: argparse.ArgumentParser, *, url: str,
@@ -471,7 +475,7 @@ class Session:
             # Text-shaped bodies only. A file lands under downloads/: a PDF
             # from its response, any other through the page's download hook.
             if "pdf" in ctype:
-                self._save_pdf(response)
+                payload.update(self._save_pdf(response))
             elif any(t in ctype for t in TEXT_CONTENT_HINTS):
                 try:
                     body = response.body()
@@ -602,30 +606,40 @@ class Session:
             download.save_as(str(out))
         except Exception as exc:
             event["save_error"] = debugcap.safe_error(exc)
+            self.log.warning("download %s not saved: %s", out.name,
+                             event["save_error"])
+        else:
+            self.log.info("download saved: %s", out.name)
         self.event(event)
-        self.log.info("download saved: %s", out.name)
 
-    def _save_pdf(self, response) -> None:
-        # A PDF served inline opens in the browser's viewer, which starts
-        # no download, so its bytes are read off the response. One served
-        # as an attachment has no body to read, and the download hook saves
-        # it.
+    def _save_pdf(self, response) -> dict:
+        """Save a PDF response under downloads/, and return what its
+        network line says about it: where it went, or why it did not.
+
+        A PDF served inline opens in the browser's viewer, which starts no
+        download, so its bytes are read off the response. One served as an
+        attachment has no body to read, and the download hook saves it."""
         try:
             body = response.body()
         except Exception as exc:
-            self.log.debug("pdf body: %s", debugcap.safe_error(exc))
-            return
+            return {"body_error": debugcap.safe_error(exc)}
         if not body.startswith(b"%PDF"):
-            return
+            return {}
         self.downloads += 1
         stem = Path(urlparse(response.url).path).stem
         out = self.downloads_dir / safe_download_name(
             f"{stem}.pdf" if stem else None, self.downloads)
-        out.write_bytes(body)
+        try:
+            out.write_bytes(body)
+        except OSError as exc:
+            error = debugcap.safe_error(exc)
+            self.log.warning("pdf %s not saved: %s", out.name, error)
+            return {"save_error": error}
         self.event({"kind": "pdf", "ts": iso_now(),
                     "url": debugcap.redact_url(response.url),
                     "saved_to": str(out)})
         self.log.info("pdf saved: %s (%d bytes)", out.name, len(body))
+        return {"saved_to": str(out)}
 
     def try_prefill(self, page) -> bool:
         """Offer the login-form fill to `page`; log it when it filled."""

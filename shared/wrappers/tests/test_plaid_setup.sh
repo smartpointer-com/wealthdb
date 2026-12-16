@@ -6,7 +6,8 @@
 #   - a bank linked already: no link (it would open in update mode), the
 #     download and the load;
 #   - a download that came back short (exit 4), as Plaid's often does
-#     right after a link, is loaded all the same;
+#     right after a link, is loaded all the same; a run of `wealthdb
+#     refresh` is told (exit 4);
 #   - a step that fails stops the run with its exit status, and the run
 #     names the command that goes on from there;
 #   - a run that ends well names the one command that follows it:
@@ -16,7 +17,8 @@
 #   - the sandbox flags go to link and download, the folders to every
 #     step; a bank linked in the Sandbox goes on there without the flag
 #     and without the Production secret, in the download and the check of
-#     a `wealthdb refresh` too;
+#     a `wealthdb refresh` too; a download that names banks of both
+#     environments runs once for each;
 #   - no --item, or an argument it does not know, is refused; missing
 #     app keys stop it before any step, as they stop link;
 #   - --help prints its flags and runs nothing.
@@ -50,7 +52,7 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
-if [ "$script" = "${STUB_FAIL:-}" ]; then exit "${STUB_RC:-3}"; fi
+if [ "$script" = "${STUB_FAIL:-}" ] && [[ "$environment" == "${STUB_IN:-$environment}" ]]; then exit "${STUB_RC:-3}"; fi
 if [ "$script" = link.py ]; then
     printf '{\n  "environment": "%s"\n}\n' "$environment" > "$secrets/plaid-token-$item.json"
 fi
@@ -70,7 +72,7 @@ verb() {
     : > "$TMP/log"
     env -i PATH="/usr/bin:/bin" HOME="$TMP/home" LC_ALL=C TMPDIR="$TMP" \
         XDG_DATA_HOME="$TMP/xd" XDG_CACHE_HOME="$TMP/xc" XDG_CONFIG_HOME="$TMP/xcfg" \
-        STUB_LOG="$TMP/log" STUB_FAIL="${STUB_FAIL:-}" STUB_RC="${STUB_RC:-}" \
+        STUB_LOG="$TMP/log" STUB_FAIL="${STUB_FAIL:-}" STUB_RC="${STUB_RC:-}" STUB_IN="${STUB_IN:-}" \
         WEALTHDB_SETUP_NEXT="${NEXT:-1}" \
         "$TREE/collectors/plaid/plaid" "$verb" ${DATA:+--data-dir "$DATA"} "$@" < /dev/null 2>&1
     echo "rc=$?"
@@ -117,13 +119,18 @@ out="$(STUB_FAIL=download.py STUB_RC=4 setup --item bank1)"
 check "what it read is loaded" "$(scripts)" "download.py load.py "
 has "...and the run ends well" "rc=0" "$out"
 has "...with what follows" "Next: " "$out"
+out="$(NEXT=0 STUB_FAIL=download.py STUB_RC=4 setup --item bank1)"
+check "as a step of wealthdb refresh it is loaded too" "$(scripts)" "download.py load.py "
+has "...and the run says it came back short" "rc=4" "$out"
+out="$(NEXT=0 STUB_FAIL=load.py setup --item bank1)"
+has "...but a failed load is the load's" "rc=3" "$out"
 
 echo "a step that fails:"
 rm -f "$SECRETS/plaid-token-bank2.json"
 out="$(STUB_FAIL=link.py setup --item bank2)"
 check "a failed link stops the run" "$(scripts)" "link.py "
 has "...with its exit status" "rc=3" "$out"
-has_text "...and the command that goes on" "plaid: the setup stopped. To go on from where it stopped, run:
+has "...and the command that goes on" "plaid: the setup stopped. To go on from where it stopped, run:
   wealthdb collect plaid setup --item bank2" "$out"
 lacks "...and nothing that would follow a full run" "Next:" "$out"
 out="$(NEXT=0 STUB_FAIL=link.py setup --item bank2)"
@@ -156,6 +163,24 @@ verb download --item bank1 > /dev/null
 lacks "...not the one of a Production bank" "--sandbox" "$(cat "$TMP/log")"
 verb download > /dev/null
 lacks "...nor a download of every bank, while one is in Production" "--sandbox" "$(cat "$TMP/log")"
+
+echo "a download that names banks of both environments:"
+both() { verb download --lookback 1y --item sandbank "$@" --item=bank1; }
+out="$(both)"
+has "it ends well" "rc=0" "$out"
+check "each environment is read once, with its own banks" \
+    "$(sed "s|^.*--secrets-dir $SECRETS ||" "$TMP/log")" "--lookback 1y --item bank1
+--lookback 1y --item sandbank --sandbox"
+out="$(STUB_FAIL=download.py STUB_IN=production both)"
+check "a failure in one does not stop the other" "$(scripts)" "download.py download.py "
+has "...and is the status of both" "rc=3" "$out"
+has "...the other way round too" "rc=3" "$(STUB_FAIL=download.py STUB_IN=sandbox both)"
+has "a short one makes it 4" "rc=4" "$(STUB_FAIL=download.py STUB_RC=4 STUB_IN=production both)"
+has "...the other way round too" "rc=4" "$(STUB_FAIL=download.py STUB_RC=4 STUB_IN=sandbox both)"
+out="$(both --sandbox)"
+check "with --sandbox given, one run, as it is written" \
+    "$(sed "s|^.*--secrets-dir $SECRETS ||" "$TMP/log")" "--lookback 1y --item sandbank --sandbox --item=bank1"
+
 mkdir "$TMP/other"
 mv "$SECRETS/plaid-token-bank1.json" "$TMP/other/"
 verb download > /dev/null

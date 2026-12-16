@@ -545,8 +545,7 @@ def _with_expiry(pending: items.PendingLink, doc: dict,
         raise items.ItemStoreError(
             f"{items.pending_path(secrets_dir, pending.name)} records no "
             f"usable expiry, and Plaid states none for its sign-in either. "
-            f"Nothing was changed. If no sign-in on that page is still under "
-            f"way, move the file out of the secrets dir and run link again.")
+            f"Nothing was changed. {items.DROP_SIGN_IN}")
     return dataclasses.replace(pending, expires_at=stated)
 
 

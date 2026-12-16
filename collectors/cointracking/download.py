@@ -268,6 +268,12 @@ def set_table_mode_extended_plus(page) -> None:
                              force=True, timeout=10_000)
 
 
+def _masked(text: object, cu_id: object) -> str:
+    """`text` for the log, with the portfolio id in it masked: a
+    Playwright error quotes the page's URL, change_user included."""
+    return str(text).replace(str(cu_id), bronze.log_id(cu_id))
+
+
 def trigger_export(page, item_selector: str, out_path: Path,
                    dry_run: bool) -> Path | None:
     """Open the Export menu, click `item_selector`, save_as the
@@ -277,7 +283,7 @@ def trigger_export(page, item_selector: str, out_path: Path,
     before clicking it."""
     if dry_run:
         log.info("(dry-run) would click Export → %s → save to %s",
-                 item_selector, out_path)
+                 item_selector, out_path.name)
         return None
 
     page.locator(EXPORT_BUTTON).first.click(timeout=10_000)
@@ -303,7 +309,7 @@ def trigger_overview_csv_export(page, out_path: Path,
     the comma-separated variant is then picked."""
     if dry_run:
         log.info("(dry-run) would click Export → CSV → Comma separated "
-                 "→ save to %s", out_path)
+                 "→ save to %s", out_path.name)
         return None
 
     page.locator(EXPORT_BUTTON).first.click(timeout=10_000)
@@ -319,7 +325,7 @@ def download_portfolio(page, portfolio: dict, run_dir: Path,
     """Run the per-portfolio scrape: trade CSV, balance CSV and the
     daily balance overview CSV."""
     cu_id = portfolio["id"]
-    log_prefix = f"[cu={cu_id}]"
+    log_prefix = f"[cu={bronze.log_id(cu_id)}]"
     portfolio_dir = run_dir / f"cu_{cu_id}"
 
     # Trade history. Set the table to the extended mode first,
@@ -506,12 +512,12 @@ def main(argv: list[str]) -> int:
             cache_only = [p for p in portfolios
                           if str(p["id"]) not in scraped_ids]
             if cache_only:
-                names = [p.get("name", p["id"]) for p in cache_only]
+                missing = [bronze.log_id(p["id"]) for p in cache_only]
                 log.warning(
                     "%d portfolio(s) in cache but missing from this "
                     "discovery (likely flaky CT linked-user list): %s "
                     "— attempting downloads anyway",
-                    len(cache_only), names,
+                    len(cache_only), ", ".join(missing),
                 )
             # Save the union (scraped ∪ cache) so the next run
             # already knows about any newly discovered portfolios
@@ -523,8 +529,7 @@ def main(argv: list[str]) -> int:
             failures: list[dict] = []
             for portfolio in portfolios:
                 log.info(
-                    "→ portfolio cu=%s name=%r%s",
-                    portfolio["id"], portfolio["name"],
+                    "→ portfolio cu=%s%s", bronze.log_id(portfolio["id"]),
                     " [master]" if portfolio.get("is_master") else "",
                 )
                 try:
@@ -533,7 +538,9 @@ def main(argv: list[str]) -> int:
                     successes.append(portfolio)
                 except Exception as exc:  # noqa: BLE001 — isolate per-portfolio
                     log.error("cu=%s download failed: %s — continuing "
-                              "with next portfolio", portfolio["id"], exc)
+                              "with next portfolio",
+                              bronze.log_id(portfolio["id"]),
+                              _masked(exc, portfolio["id"]))
                     # Captured on the failure path only: the page is still
                     # on whichever export surface raised, so this is the
                     # DOM the failing selector was matched against. A

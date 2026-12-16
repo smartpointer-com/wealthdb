@@ -217,17 +217,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--no-fetch-prices", dest="fetch_prices", action="store_false",
         help=("Skip the post-ingest USD price fill. By DEFAULT, after "
-              "ingest, missing USD prices are fetched for every coin held "
-              "in any portfolio on every day (crypto from Binance, "
-              "USDT-denominated; fiat from the ECB via Frankfurter), and "
-              "a held day with no fetched price takes CoinTracking's own "
-              "price, or else the next known price within a year. They "
-              "are inserted into coin_prices with ON "
-              "CONFLICT DO NOTHING (already-fetched dates untouched); the "
-              "previous run's latest priced day is always re-fetched (an "
-              "intraday snapshot upgraded to the close). Equivalent to "
-              "running `fetch-prices --missing` immediately after load. Pass "
-              "this to skip the price fill (e.g. an offline reload)."),
+              "ingest, missing USD prices are fetched: crypto from "
+              "Binance (in USDT), fiat from the ECB via Frankfurter. A "
+              "fetched price is kept, except the latest priced day, "
+              "which is fetched again to replace an intraday price with "
+              "the close. A day silver holds a balance for, with no "
+              "fetched price, then takes CoinTracking's own price, or "
+              "else the next known price within a year. These are worked "
+              "out again on every fill. Same as running "
+              "`fetch-prices --missing` after load. Pass this to skip "
+              "the price fill (e.g. an offline reload)."),
     )
     p.add_argument(
         "--timezone", dest="timezones", action="append",
@@ -408,7 +407,8 @@ def ingest_transactions(
         cu_id = portfolio["id"]
         trades_csv = _bronze_csv(run_dir, cu_id, "trades")
         if trades_csv is None:
-            log.warning("no trades.csv for cu_%s — skipping", cu_id)
+            log.warning("no trades.csv for cu_%s — skipping",
+                        bronze.log_id(cu_id))
             continue
         conn.execute(
             "DELETE FROM transactions WHERE portfolio_external_id = ?",
@@ -495,7 +495,8 @@ def ingest_transactions(
         """, {"zone": timezone_for(timezones, f"cu_{cu_id}")})
         loaded = conn.execute(
             "SELECT COUNT(*) FROM transactions").fetchone()[0] - n_before
-        log.info("  cu_%s: %d transactions loaded", cu_id, loaded)
+        log.info("  cu_%s: %d transactions loaded", bronze.log_id(cu_id),
+                 loaded)
         total += loaded
 
     conn.execute("DROP TABLE IF EXISTS raw")
@@ -593,7 +594,8 @@ def ingest_portfolio_prices(
         portfolio_id = f"cu_{cu_id}"
         overview_csv = _bronze_csv(run_dir, cu_id, "overview")
         if overview_csv is None:
-            log.warning("cu_%s: no overview.csv to ingest", cu_id)
+            log.warning("cu_%s: no overview.csv to ingest",
+                        bronze.log_id(cu_id))
             continue
 
         # Stage the CSV (all_varchar=true so empty cells parse cleanly
@@ -620,7 +622,8 @@ def ingest_portfolio_prices(
 
         if not pairs:
             log.warning("cu_%s: overview.csv has no recognizable coin "
-                        "column pairs (%d cols total)", cu_id, len(cols))
+                        "column pairs (%d cols total)",
+                        bronze.log_id(cu_id), len(cols))
             continue
 
         # Fold the wide pairs into one long stream with a UNION ALL
@@ -707,7 +710,7 @@ def ingest_portfolio_prices(
         fiats = sorted({fiat for _, fiat in pairs})
         log.info("cu_%s: portfolio_prices %d row(s) total; %d coin "
                  "pair(s) ingested; quote=%s",
-                 cu_id, n_rows_for_portfolio, len(pairs),
+                 bronze.log_id(cu_id), n_rows_for_portfolio, len(pairs),
                  fiats[0] if len(fiats) == 1 else fiats)
 
     conn.execute("DROP TABLE IF EXISTS raw_overview")
@@ -761,7 +764,8 @@ def reconcile_balances(
     positions_daily) against the balance.csv from
     /balance_by_exchange.php. Discrepancies bigger than the
     8-decimal export precision are logged as warnings — not
-    failures.
+    failures. A warning names the instrument and how far apart the two
+    balances are; the wallet and the balances go to the debug log.
 
     CoinTracking's UI filters zero-balance entries from
     /balance_by_exchange.php; the replay retains them. So:
@@ -771,9 +775,10 @@ def reconcile_balances(
         position (warn); zero rows only in mine are fine."""
     for portfolio in manifest["portfolios"]:
         cu_id = portfolio["id"]
+        masked = bronze.log_id(cu_id)
         balance_csv = _bronze_csv(run_dir, cu_id, "balance")
         if balance_csv is None:
-            log.warning("cu_%s: no balance.csv to reconcile against", cu_id)
+            log.warning("cu_%s: no balance.csv to reconcile against", masked)
             continue
 
         # Full outer join in SQL; status column classifies each pair.
@@ -825,7 +830,7 @@ def reconcile_balances(
 
         if not rows:
             log.info("cu_%s: no reconciliation data (balance.csv may "
-                     "be empty)", cu_id)
+                     "be empty)", masked)
             continue
 
         from decimal import Decimal
@@ -854,34 +859,32 @@ def reconcile_balances(
             log.info("cu_%s: reconciliation OK — %d pair(s) match, "
                      "%d zero-balance pair(s) only in replay (CT "
                      "UI filters those)",
-                     cu_id, n_match, n_only_mine_zero)
+                     masked, n_match, n_only_mine_zero)
             continue
 
-        # Issues exist — log each one with wallet + instrument +
-        # amounts so a human reviewer can act on them. These values
-        # are private to the deployment; never copy a log line into
-        # a tracked file or shared dump.
+        # Issues exist — log each one. The wallet and the balances are
+        # private to the deployment, and terminal output gets pasted, so
+        # they show under --verbose only.
         log.warning(
             "cu_%s: reconciliation issues — %d match, %d zero-"
             "only-mine, %d mismatch beyond ±%s, %d CT-has-I-don't, "
             "%d non-zero-only-mine",
-            cu_id, n_match, n_only_mine_zero, len(mismatch), tol,
+            masked, n_match, n_only_mine_zero, len(mismatch), tol,
             len(only_ct), len(only_mine_nonzero),
         )
         for wallet, instrument, mine_v, ct_v in mismatch:
             diff = abs(Decimal(str(mine_v)) - Decimal(str(ct_v)))
-            log.warning("  mismatch: wallet=%s instrument=%s "
-                        "replay=%s ct=%s diff=%s",
-                        wallet, instrument, mine_v, ct_v, diff)
+            log.warning("  mismatch: instrument=%s diff=%s", instrument,
+                        diff)
+            log.debug("    wallet=%s replay=%s ct=%s", wallet, mine_v, ct_v)
         for wallet, instrument, ct_v in only_ct:
-            log.warning("  CT-only: wallet=%s instrument=%s "
-                        "ct_amount=%s (replay produces nothing)",
-                        wallet, instrument, ct_v)
+            log.warning("  CT-only: instrument=%s (replay produces "
+                        "nothing)", instrument)
+            log.debug("    wallet=%s ct=%s", wallet, ct_v)
         for wallet, instrument, mine_v in only_mine_nonzero:
-            log.warning("  non-zero replay-only: wallet=%s "
-                        "instrument=%s replay_amount=%s "
-                        "(CT balance.csv has no entry)",
-                        wallet, instrument, mine_v)
+            log.warning("  non-zero replay-only: instrument=%s (CT "
+                        "balance.csv has no entry)", instrument)
+            log.debug("    wallet=%s replay=%s", wallet, mine_v)
 
 
 def process_snapshot(
@@ -973,7 +976,7 @@ def reingest_reason(
         portfolio_id = f"cu_{portfolio['id']}"
         zone = timezone_for(timezones, portfolio_id)
         if applied.get(portfolio_id) != zone:
-            return (f"{portfolio_id} was read in "
+            return (f"cu_{bronze.log_id(portfolio['id'])} was read in "
                     f"{applied.get(portfolio_id)}, now {zone}")
     return None
 

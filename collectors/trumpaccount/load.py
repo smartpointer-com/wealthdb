@@ -8,11 +8,12 @@ executions, the dividends, the transfers with their contribution detail,
 the instruments, the trade-confirmation and statement listings and PDFs,
 and the gift feeds as served. After the runs, the statement pass reads
 each statement PDF the current parser has not read into the statement
-tables (statement_parser.py, migration 0002). The frame is the shared one (`collectorkit.loader`): an
-already-loaded run is skipped, every write converges on its key, and
-`--force` builds a fresh silver beside the old one, so a failed rebuild
-loses nothing. An event row read again replaces silver's only from a run
-as new or newer, so the runs may load in any order.
+tables (statement_parser.py, migration 0002). The frame is the shared
+one (`collectorkit.loader`): an already-loaded run is skipped, every
+write converges on its key, and `--force` builds a fresh silver beside
+the old one, so a failed rebuild loses nothing. An event row read again
+replaces silver's only from a run as new or newer, so the runs may load
+in any order.
 
 A run whose run.json or account list is unreadable stops the load, since
 gold reads each run's list as the whole roster. So does any other file
@@ -546,8 +547,8 @@ def _record_documents(conn: sqlite3.Connection, run_dir: Path,
                       snapshot_at: int, account: str, folder: Path,
                       kind: str) -> int:
     """Index the PDFs of `folder`, named `<date>_<id>.pdf`, as documents
-    of `kind`. Returns how many are new. A PDF that cannot be read stops the load, naming it
-    under the account number masked."""
+    of `kind`. Returns how many are new. A PDF that cannot be read stops
+    the load, naming it under the account number masked."""
     new = 0
     for pdf in sorted(folder.glob("*.pdf")):
         try:
@@ -774,27 +775,26 @@ def load_statements(conn: sqlite3.Connection, bronze_dir: Path) -> int:
     into the statement tables, and record it read. Returns how many were
     read.
 
-    The rows of every pending document go first, so a moved generation
-    reads every statement into empty tables, in the pass's order. A
-    document whose file is gone is left unrecorded, so a later load reads
-    it if the file comes back, and so is one whose pdftotext timed out.
-    One that pdftotext cannot read, that prints no period or that fails
-    its checks is recorded with no row and a warning: its bytes will not
-    read better under the same parser. A missing pdftotext stops the
-    load."""
-    pending = derivations.pending_derivations(
-        conn, STATEMENT_SCOPE, STATEMENT_GENERATION, _STATEMENTS_SQL)
-    for table in _STATEMENT_TABLES:
-        conn.executemany(f"DELETE FROM {table} WHERE source_sha256 = ?",
-                         [(row[0],) for row in pending])
-    read = 0
-    for sha, account, filename, run_dir in pending:
+    The PDFs are read first. Then the rows of every one that was read go,
+    and the new rows are written, so a moved generation writes its
+    statements into empty tables, in the pass's order. A document whose
+    file is gone, or whose pdftotext timed out, stays pending: a later
+    load reads it, and the rows an earlier parser wrote for it stay until
+    then. One that pdftotext cannot read, that prints no period or that
+    fails its checks is recorded with no row and a warning: its bytes
+    will not read better under the same parser. A missing pdftotext stops
+    the load."""
+    results: list[tuple[str, str, dict | None]] = []
+    for sha, account, filename, run_dir in derivations.pending_derivations(
+            conn, STATEMENT_SCOPE, STATEMENT_GENERATION, _STATEMENTS_SQL):
         label = f"statement {bronze.log_id(account)} {filename}"
         path = (bronze_dir / Path(run_dir).name / bronze.safe_stem(account)
                 / "statements" / filename)
         if not path.is_file():
-            log.warning("%s: not in bronze; not read", label)
+            log.warning("%s: not in bronze; not read, and the rows of an "
+                        "earlier read stay", label)
             continue
+        parsed = None
         try:
             parsed = statement_parser.parse_statement_pdf(path)
         except pdftotext.ToolMissing as exc:
@@ -802,21 +802,25 @@ def load_statements(conn: sqlite3.Connection, bronze_dir: Path) -> int:
                 f"{exc}. No statement can be read; install poppler-utils, "
                 f"then load again.") from exc
         except pdftotext.ExtractionError as exc:
-            log.warning("%s: %s", label, exc)
             if isinstance(exc.__cause__, subprocess.TimeoutExpired):
+                log.warning("%s: %s; the next load reads it", label, exc)
                 continue
-            parsed = None
-        stored = 0
-        if parsed is None:
-            log.warning("%s: no statement read; nothing kept", label)
-        elif problems := statement_problems(account, parsed):
-            log.warning("%s: %s; nothing kept", label, "; ".join(problems))
+            problems = [str(exc)]
         else:
-            stored = store_statement(conn, account, sha, parsed)
+            problems = ["no statement read"] if parsed is None \
+                else statement_problems(account, parsed)
+        if problems:
+            log.warning("%s: %s; nothing kept", label, "; ".join(problems))
+            parsed = None
+        results.append((sha, account, parsed))
+    for table in _STATEMENT_TABLES:
+        conn.executemany(f"DELETE FROM {table} WHERE source_sha256 = ?",
+                         [(sha,) for sha, _, _ in results])
+    for sha, account, parsed in results:
+        stored = store_statement(conn, account, sha, parsed) if parsed else 0
         derivations.record_derivation(conn, sha, STATEMENT_SCOPE,
                                       STATEMENT_GENERATION, stored)
-        read += 1
-    return read
+    return len(results)
 
 
 def _statement_pass(conn: sqlite3.Connection, load: loader.Load) -> None:

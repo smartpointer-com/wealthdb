@@ -9,13 +9,6 @@ from conftest import access_token, leave_pending, store
 from test_load import write_run
 
 
-@pytest.fixture(autouse=True)
-def default_setup(monkeypatch):
-    """The default config: the launcher handed no words of a setup of
-    its own, so a command is printed as `wealthdb collect`."""
-    monkeypatch.delenv("WEALTHDB_COLLECT", raising=False)
-
-
 def run(secrets, data, *argv):
     return banks.main(["--secrets-dir", str(secrets), "--bronze-dir",
                        str(data), *argv])
@@ -26,6 +19,21 @@ def test_nothing_linked_names_the_first_link(secrets, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "No bank is linked through Plaid yet (sandbox)" in out
     assert "    wealthdb collect plaid link --item <name> --sandbox\n" in out
+
+
+@pytest.mark.parametrize("argv, stored, sentence", [
+    ([], "sandbox",
+     "Linked in the Sandbox: chase. To work with it, add --sandbox."),
+    (["--sandbox"], "production",
+     "Linked in production: chase. To work with it, drop --sandbox."),
+])
+def test_nothing_linked_names_the_banks_of_the_other_environment(
+        secrets, tmp_path, capsys, argv, stored, sentence):
+    store(secrets, "chase", environment=stored)
+    assert run(secrets, tmp_path / "plaid", *argv) == 0
+    out = capsys.readouterr().out
+    assert "No bank is linked through Plaid yet" in out
+    assert sentence in out.splitlines()
 
 
 def test_each_bank_and_where_its_data_stands(secrets, tmp_path, capsys,

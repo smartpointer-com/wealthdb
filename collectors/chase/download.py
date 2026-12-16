@@ -139,9 +139,13 @@ PICKER_UNREADABLE = "unreadable"
 OPT_ACTIVITY_ALL = "showing-activity-select-all transactions"
 OPT_ACTIVITY_ALL_LABEL = "All transactions"
 # A dropdown's options may render some time after the form does. How often to
-# open one for an option that is not there, and how long to look each time.
+# open one for an option that is not there, and how often to look for it each
+# time, half a second apart. An option that is there but cannot be clicked
+# makes every look run out the click timeouts, so a try also ends at its first
+# look past OPTION_TRY_SECS.
 OPTION_TRIES = 3
-OPTION_WAIT_SECS = 4
+OPTION_POLLS = 8
+OPTION_TRY_SECS = 15
 # The download-transactions page's trigger is <button id="downloadButton">
 # (data-testid "downloadButton"); it is enabled with the default selection.
 SEL_DOWNLOAD_BUTTON = "#downloadButton"
@@ -1315,11 +1319,14 @@ def _select_option(page, select_sel: str, option_testid_prefix: str,
         if not mdsui.click(page, select_sel):     # open the dropdown
             mdsui.activate(page, select_sel)
         _settle(page, 400)
-        for _ in range(OPTION_WAIT_SECS * 2):
+        deadline = time.monotonic() + OPTION_TRY_SECS
+        for _ in range(OPTION_POLLS):
             if (mdsui.click(page, testid_sel)
                     or (option_label is not None
                         and mdsui.click_role(page, "option", option_label))
                     or mdsui.activate(page, testid_sel)):
                 return True
+            if time.monotonic() >= deadline:
+                break
             page.wait_for_timeout(500)
     return False

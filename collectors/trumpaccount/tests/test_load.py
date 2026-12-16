@@ -7,12 +7,14 @@ load (an account list missing, unreadable or of the wrong shape, another
 file or a PDF unreadable, a corrupt run.json, another account's rows),
 and the statement pass (a statement read into its tables once per parser
 generation, kept out when it fails its checks or is another account's,
-a second copy of a period, a missing pdftotext)."""
+a second copy of a period, a PDF that is gone, does not extract or times
+out, a missing pdftotext)."""
 from __future__ import annotations
 
 import json
 import logging
 import sqlite3
+import subprocess
 from decimal import Decimal
 from pathlib import Path
 
@@ -20,7 +22,7 @@ import pytest
 from collectorkit import pdftotext
 
 import load
-from statement_text import CONTRIBUTION, statement
+from statement_text import BUY, CONTRIBUTION, statement
 from synth import ACCOUNT, INSTRUMENT, OTHER
 BANK = "00000000-0000-4000-8000-0000000000b1"
 T0 = 1_767_268_800            # 2026-01-01T12:00:00Z
@@ -392,17 +394,23 @@ def test_gift_feeds_of_any_shape_load(tmp_path):
         "SELECT COUNT(*) FROM gift_feeds").fetchone()[0] == 2
 
 
-def test_runs_loaded_one_by_one_equal_one_forced_load(tmp_path):
-    # The later runs move the value, add an order, and drop the documents.
+def test_runs_loaded_one_by_one_equal_one_forced_load(tmp_path, texts):
+    # The later runs move the value, add an order, drop the documents, and
+    # hold the statement again, the last one rendered anew.
     from collectorkit import incremental
 
+    again = b"%PDF-1.4 synthetic statement, rendered again"
+    texts[again] = statement()
     fixture = tmp_path / "fixture"
-    runs = [make_run(fixture, "20260102T200000Z"),
+    runs = [make_run(fixture, "20260102T200000Z",
+                     statements=[("stmt-1", STATEMENT_PDF)]),
             make_run(fixture, "20260103T200000Z", quantity="2.00000000",
                      orders=[_order(1, "2026-01-02"), _order(2, "2026-01-03")],
                      points=[(T0, "100.00"), (T0 + 300, "102.00"),
-                             (T0 + 86400, "201.00")]),
+                             (T0 + 86400, "201.00")],
+                     statements=[("stmt-1", STATEMENT_PDF)]),
             make_run(fixture, "20260104T200000Z", pdf=False,
+                     statements=[("stmt-1", again)],
                      transfers=[_transfer("t1", "100.00"),
                                 _transfer("t2", "100.00", state="pending")])]
     incremental.check(load.main, lambda db, bronze: [
@@ -503,13 +511,17 @@ STATEMENT_PDF = b"%PDF-1.4 synthetic statement"
 @pytest.fixture
 def texts(monkeypatch):
     """The text each statement PDF extracts to, by its bytes, in place of
-    pdftotext; the call count per file name is kept under 'calls'."""
+    pdftotext, or the error it raises; the call count per file name is
+    kept under 'calls'."""
     by_bytes = {STATEMENT_PDF: statement()}
     calls: dict[str, int] = {}
 
     def layout_text(path, *, timeout=None):
         calls[Path(path).name] = calls.get(Path(path).name, 0) + 1
-        return by_bytes[Path(path).read_bytes()]
+        found = by_bytes[Path(path).read_bytes()]
+        if isinstance(found, Exception):
+            raise found
+        return found
     monkeypatch.setattr(pdftotext, "layout_text", layout_text)
     by_bytes["calls"] = calls
     return by_bytes
@@ -574,7 +586,8 @@ def test_a_statement_is_read_once_per_parser_generation(tmp_path, texts,
 
 
 @pytest.mark.parametrize("text, problem", [
-    (statement(cash="$300.00"), "do not add up to the total priced portfolio"),
+    (statement(cash="$300.00"), "holdings, securities and cash: does not add "
+                                "up"),
     (statement(last4="0009"), "the printed account number is not the "
                               "account's"),
     ("no statement here\n", "no statement read"),
@@ -612,6 +625,73 @@ def test_a_second_copy_of_a_period_keeps_the_first(tmp_path, texts, caplog):
     assert db.execute("SELECT cash_balance FROM statements").fetchone()[0] \
         == "200.00"
     assert _count(db, "statement_activity") == 3
+
+
+def test_a_copy_with_the_same_totals_writes_nothing(tmp_path, texts, caplog):
+    again = b"%PDF-1.4 synthetic statement, rendered again"
+    texts[again] = statement()
+    make_run(tmp_path, "20261201T200000Z",
+             statements=[("stmt-1", STATEMENT_PDF)])
+    make_run(tmp_path, "20261202T200000Z", statements=[("stmt-1", again)])
+    with caplog.at_level(logging.WARNING):
+        assert _load(tmp_path) == 0
+    assert "statement" not in caplog.text
+    db = _db(tmp_path)
+    assert (_count(db, "statements"), _count(db, "statement_activity")) == (
+        1, 3)
+    assert [r[0] for r in db.execute(
+        "SELECT row_count FROM document_derivations ORDER BY 1")] == [0, 10]
+
+
+def test_a_pdf_pdftotext_cannot_read_is_recorded_with_no_row(tmp_path, texts,
+                                                            caplog):
+    texts[STATEMENT_PDF] = pdftotext.ExtractionError("pdftotext exited 1: x")
+    make_run(tmp_path, "20261201T200000Z",
+             statements=[("stmt-1", STATEMENT_PDF)])
+    with caplog.at_level(logging.WARNING):
+        assert _load(tmp_path) == 0
+        assert _load(tmp_path) == 0
+    # One warning, from the one load that read it.
+    assert [r.getMessage() for r in caplog.records] == [
+        "statement …0001 2026-11-30_stmt-1.pdf: pdftotext exited 1: x; "
+        "nothing kept"]
+    db = _db(tmp_path)
+    assert _count(db, "statements") == 0
+    assert db.execute("SELECT row_count FROM document_derivations"
+                      ).fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("failure", ["gone", "timed out"])
+def test_a_pdf_not_read_again_keeps_its_rows(tmp_path, texts, monkeypatch,
+                                             caplog, failure):
+    # A new parser generation reads the statement again. Without its text
+    # the rows of the generation before stay, and the next load reads it.
+    run = make_run(tmp_path, "20261201T200000Z",
+                   statements=[("stmt-1", STATEMENT_PDF)])
+    assert _load(tmp_path) == 0
+    monkeypatch.setattr(load, "STATEMENT_GENERATION", "moved")
+    pdf = run / ACCOUNT / "statements" / "2026-11-30_stmt-1.pdf"
+    if failure == "gone":
+        pdf.unlink()
+    else:
+        timeout = pdftotext.ExtractionError("pdftotext timed out after 60s")
+        timeout.__cause__ = subprocess.TimeoutExpired("pdftotext", 60)
+        texts[STATEMENT_PDF] = timeout
+    with caplog.at_level(logging.WARNING):
+        assert _load(tmp_path) == 0
+    (warning,) = [r.getMessage() for r in caplog.records]
+    assert ("not in bronze" if failure == "gone" else "timed out") in warning
+
+    def state() -> tuple:
+        db = _db(tmp_path)
+        return (*(_count(db, t) for t in load._STATEMENT_TABLES), db.execute(
+            "SELECT generation = 'moved' FROM document_derivations"
+        ).fetchone()[0])
+    assert state() == (1, 5, 1, 3, 0)
+    pdf.write_bytes(STATEMENT_PDF)
+    texts[STATEMENT_PDF] = statement(activity=(CONTRIBUTION, BUY, ("Shares",)))
+    assert _load(tmp_path) == 0
+    assert state() == (1, 5, 1, 3, 1)
 
 
 def test_a_missing_pdftotext_stops_the_load(tmp_path, monkeypatch, caplog):

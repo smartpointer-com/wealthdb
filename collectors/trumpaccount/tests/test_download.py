@@ -25,6 +25,7 @@ POSITION = f"https://api.robinhood.com/positions/{ACCOUNT}/{INSTRUMENT}/"
 POSITION_PATH = urlsplit(POSITION).path
 # The statements screen with none listed: a test of the confirmations.
 NO_STATEMENTS = {"/rad/statements": (200, {"statements": []})}
+STATEMENT = "plan_530a_trump_statement"
 LINK = "https://bucket.s3.amazonaws.com/doc.pdf?X-Amz-Signature=synthetic"
 PDF = b"%PDF-1.4 synthetic"
 
@@ -43,10 +44,10 @@ def _order(n: int, day: str) -> dict:
 
 def _statement(number: str, day: str) -> dict:
     return {"id": f"stmt-{number}-{day}", "accountId": number, "date": day,
-            "fileType": "pdf", "docType": rh.STATEMENT,
+            "fileType": "pdf", "docType": STATEMENT,
             "downloadRequestUrl":
                 "https://api.robinhood.com/documents/edocs_v2/custodial/"
-                f"download/?edoc_type={rh.STATEMENT}&account_id={number}"
+                f"download/?edoc_type={STATEMENT}&account_id={number}"
                 f"&date={day}&file_type=pdf"}
 
 

@@ -48,7 +48,7 @@ English `pension` / `pillar` / `vested`, French `prévoyance` /
 
 Documented in detail in [README.md](README.md) ("Identifier
 canonicalization") and the header of
-[migrations/0002](migrations/0002_canonicalize_ids_and_promote_portfolio_columns.sql).
+[migrations/0002](migrations/0002_canonicalise_ids_and_promote_portfolio_columns.sql).
 Short form for adapter authors:
 
 - `account_external_id` on `cash_accounts`, `cash_balances`, and on

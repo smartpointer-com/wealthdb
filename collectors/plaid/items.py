@@ -99,6 +99,19 @@ class PendingLink:
     expires_at: int
 
 
+# What to do about a pending link whose record cannot be used.
+DROP_SIGN_IN = ("If no sign-in for this bank is still under way, move the "
+                "file out of the secrets dir and run link again.")
+# What to do about a file that cannot be read. A token file that is moved
+# aside reads as "no such Item", and the next link makes a second one.
+_DAMAGED = {
+    Item: ("Restore the file from its backup. Do not link the bank again: "
+           "that makes a second Item, and on a Trial plan it uses one more "
+           "of the ten."),
+    PendingLink: DROP_SIGN_IN,
+}
+
+
 def token_path(secrets_dir: Path, name: str) -> Path:
     return Path(secrets_dir) / f"{_TOKEN_PREFIX}{check_name(name)}.json"
 
@@ -122,8 +135,7 @@ def _read(path: Path, kind: type, prefix: str):
     except (OSError, ValueError) as e:
         raise ItemStoreError(
             f"{path} exists but cannot be read ({type(e).__name__}). "
-            f"Nothing was changed. Restore the file from a backup, or "
-            f"move it aside to start over.") from e
+            f"Nothing was changed. {_DAMAGED[kind]}") from e
     names = [f.name for f in fields(kind)]
     if not isinstance(doc, dict) or any(
             not isinstance(doc.get(n), str) or not doc[n]
@@ -193,29 +205,43 @@ def of_environment(secrets_dir: Path, environment: str) -> list[Item]:
     return [i for i in list_items(secrets_dir) if i.environment == environment]
 
 
-def command(text: str, environment: str) -> str:
-    """A command of this collector to suggest, quoted and in full, as it
-    runs in `environment`: a Sandbox one carries --sandbox, so it never
-    reaches Production."""
+def command_line(text: str, environment: str | None) -> str:
+    """A command of this collector to suggest, in full, as it runs in
+    `environment`: a Sandbox one carries --sandbox, so it never reaches
+    Production. `load` takes no environment, so its commands pass None.
+
+    It starts with `wealthdb collect`, or with the words the launcher
+    hands a setup of its own."""
     collect = os.environ.get("WEALTHDB_COLLECT", "wealthdb collect")
-    return (f"`{collect} plaid {text}"
-            f"{' --sandbox' if environment == 'sandbox' else ''}`")
+    return (f"{collect} plaid {text}"
+            f"{' --sandbox' if environment == 'sandbox' else ''}")
+
+
+def command(text: str, environment: str) -> str:
+    """The command_line, quoted for a sentence."""
+    return f"`{command_line(text, environment)}`"
+
+
+def linked_elsewhere(secrets_dir: Path, environment: str) -> str:
+    """A sentence that names the Items of the other environment, which a
+    run in `environment` does not read, and the flag that reaches them.
+    Empty when there are none."""
+    other = "production" if environment == "sandbox" else "sandbox"
+    names = ", ".join(i.name for i in of_environment(secrets_dir, other))
+    if not names:
+        return ""
+    where = "the Sandbox" if other == "sandbox" else other
+    return (f"Linked in {where}: {names}. To work with "
+            f"{'it' if ',' not in names else 'them'}, "
+            f"{'add' if other == 'sandbox' else 'drop'} --sandbox.")
 
 
 def none_linked(secrets_dir: Path, environment: str) -> str:
     """What to say when no Item of `environment` is stored: how to link
-    one, and the Items of the other environment, which such a run does not
-    read."""
+    one, and the Items of the other environment."""
     text = (f"no {environment} Item is linked; "
             f"{command('link --item NAME', environment)} links one.")
-    other = "production" if environment == "sandbox" else "sandbox"
-    names = ", ".join(i.name for i in of_environment(secrets_dir, other))
-    if names:
-        where = "the Sandbox" if other == "sandbox" else other
-        text += (f" Linked in {where}: {names}. To work with "
-                 f"{'it' if ',' not in names else 'them'}, "
-                 f"{'add' if other == 'sandbox' else 'drop'} --sandbox.")
-    return text
+    return f"{text} {linked_elsewhere(secrets_dir, environment)}".rstrip()
 
 
 def remedy(item: Item, error_code: str | None,

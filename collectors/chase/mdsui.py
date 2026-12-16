@@ -11,9 +11,8 @@ snapshots, DESIGN.md §A):
   or a role=option, deeper in a list/select's shadow tree, not in the host's
   own (empty) shadow. Playwright pierces an open shadow, so the reliable
   activation is a **real Playwright click** on that rendered element
-  (`click_role` / a boxed descendant) — verified live. A native `.click()`, a
-  synthesized dispatch, keyboard, and coordinate clicks were all tried and did
-  not fire the handler.
+  (`click_role` / a boxed descendant). A native `.click()`, a synthesized
+  dispatch, keyboard, and coordinate clicks do not fire the handler.
 
 Shared by `login.py` (2FA) and `download.py` (the export/statement scrape).
 
@@ -140,10 +139,10 @@ def role_shown(page, role: str, name: str) -> bool:
 def click_role(page, role: str, name: str, *, exact: bool = False,
                once: bool = False) -> bool:
     """Real Playwright click of `get_by_role(role, name=…)` across the chase
-    frames. The PROVEN path for MDS: its navigational list rows render as
+    frames. The first choice for MDS: its navigational list rows render as
     `<a href>` (role=link) and its buttons as role=button inside an OPEN shadow
     root, which Playwright pierces; a real click on that element fires the
-    handler where a native `.click()` did not. Verified live."""
+    handler where a native `.click()` does not."""
     for frame in chase_frames(page):
         try:
             loc = frame.get_by_role(role, name=name, exact=exact).first

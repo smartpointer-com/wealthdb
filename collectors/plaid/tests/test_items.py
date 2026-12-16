@@ -99,6 +99,18 @@ def test_the_error_does_not_quote_the_file(secrets):
     assert token not in str(caught.value)
 
 
+def test_a_damaged_token_file_is_restored_never_linked_again(secrets):
+    path = secrets / "plaid-token-bank.json"
+    path.write_text("{")
+    with pytest.raises(items.ItemStoreError) as caught:
+        items.load_item(secrets, "bank")
+    text = str(caught.value)
+    assert "Restore the file from its backup." in text
+    assert "Do not link the bank again" in text
+    assert "run link again" not in text
+    assert path.read_text() == "{"
+
+
 def test_a_file_renamed_to_another_item_is_refused(secrets):
     items.save_item(secrets, an_item("bank"))
     (secrets / "plaid-token-bank.json").rename(
@@ -174,9 +186,14 @@ def test_a_pending_link_is_not_an_item(secrets):
 
 
 def test_an_unreadable_pending_link_is_an_error(secrets):
-    (secrets / "plaid-link-bank.json").write_text("{")
-    with pytest.raises(items.ItemStoreError):
+    # It holds no Item, so it has no backup to come from.
+    path = secrets / "plaid-link-bank.json"
+    path.write_text("{")
+    with pytest.raises(items.ItemStoreError) as caught:
         items.load_pending(secrets, "bank")
+    assert items.DROP_SIGN_IN in str(caught.value)
+    assert "Restore" not in str(caught.value)
+    assert path.read_text() == "{"
 
 
 # ---- choosing Items for a run ----------------------------------------------------

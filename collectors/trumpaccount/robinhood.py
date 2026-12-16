@@ -257,7 +257,6 @@ def performance_url(account_number: str) -> str:
 DOCUMENTS_PATH = "/documents/edocs_v2/custodial/"
 EDOC_FILE_TYPE = "pdf"
 TRADE_CONFIRM = "plan_530a_trump_trade_confirm"
-STATEMENT = "plan_530a_trump_statement"
 
 
 def documents_url(account_number: str, *, edoc_type: str, day: str) -> str:

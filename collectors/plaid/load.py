@@ -539,15 +539,15 @@ def main(argv: list[str] | None = None) -> int:
     found = trees.select(args.bronze_dir, args.item)
     if not found:
         log.info("no Item tree under %s; nothing to load. Download first: "
-                 "%s plaid download", args.bronze_dir,
-                 os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"))
+                 "%s", args.bronze_dir, items.command_line("download", None))
         return 0
     status = 0
     for tree in found:
         db_path = args.silver_db or tree / f"{tree.name}.db"
-        command = (f"load --force --item {tree.name}"
-                   + (f" --silver-db {args.silver_db}" if args.silver_db
-                      else ""))
+        command = items.command_line(
+            f"load --force --item {tree.name}"
+            + (f" --silver-db {args.silver_db}" if args.silver_db else ""),
+            None)
         try:
             n = load_item(tree, db_path, force=args.force, command=command)
         except (trees.TreeError, RunBroken, rebuild.LoadStop) as e:

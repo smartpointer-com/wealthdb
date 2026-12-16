@@ -926,7 +926,7 @@ the two fills.
 
 That guard is a safety rule, not tidiness. A blank submit is not a
 no-op — Fidelity counts it as a failed sign-in attempt, so a run that
-makes one nightly walks the account towards a lockout while reporting
+makes one nightly walks the account toward a lockout while reporting
 only that no post-auth URL appeared within 15s. A drifted username
 selector produces exactly that, and its symptoms read like anti-bot
 blocking. A last-resort branch fills the first visible text input and

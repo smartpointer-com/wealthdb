@@ -3,11 +3,10 @@
 
 Two modes:
 
-  - Default (no flag): FULL re-fetch. Drops every existing
-    coin_prices row from the active provider and the Frankfurter FX
-    rows, then re-fetches the complete held range for every coin.
-    Use after suspected provider data-quality issues (occasional bad
-    values).
+  - Default (no flag): FULL re-fetch. Fetches the complete held range
+    for every coin and fiat again, and replaces the stored rows of the
+    active provider and of Frankfurter. Use after suspected provider
+    data-quality issues (occasional bad values).
 
   - --missing: fetch only (held, unpriced) gaps + the previous
     run's latest priced day (always re-fetched because it was an
@@ -28,6 +27,9 @@ polite-client details. Fiat from the ECB's reference rates via
 Frankfurter (frankfurter.py). Either mode ends by pricing each held
 day still unpriced from CoinTracking's own price, or else the next known
 price within a year (`prices.derive_prices`).
+
+A coin whose fetch fails keeps the prices it has. The other coins are
+still fetched, and the command exits 1.
 """
 from __future__ import annotations
 
@@ -81,9 +83,12 @@ def main(argv: list[str]) -> int:
         # Bring the schema up to date, so an older silver gains the
         # price tables.
         apply_migrations(conn)
-        prices.fill(conn, "missing" if args.missing else "full")
+        failures = prices.fill(conn, "missing" if args.missing else "full")
     finally:
         conn.close()
+    if failures:
+        log.error("%d price fetch(es) failed; see above", failures)
+        return 1
     return 0
 
 

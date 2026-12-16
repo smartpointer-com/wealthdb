@@ -108,7 +108,7 @@ wealthdb collect cointracking load --no-fetch-prices # build silver offline
 wealthdb collect cointracking load --replay-only     # re-run the holdings replay only
 wealthdb collect cointracking load --force           # rebuild silver from all bronze
 wealthdb collect cointracking fetch-prices --missing # fill price gaps only
-wealthdb collect cointracking fetch-prices           # drop and re-fetch every price
+wealthdb collect cointracking fetch-prices           # fetch every price again
 ```
 
 `download --dry-run` uses the stored session and never signs in. On an
@@ -142,9 +142,10 @@ neither is read as UTC. A changed zone applies at the next `load`.
 - The latest priced day is always fetched again. That row was an
   intraday price when it was written.
 
-`fetch-prices` with no flag drops every fetched price and re-fetches the
-whole held range. Use it to recover from bad provider data. An optional
-`BINANCE_API_KEY` raises Binance's rate limit.
+`fetch-prices` with no flag fetches the whole held range again and
+replaces every fetched price. Use it to recover from bad provider data. A
+coin whose fetch fails keeps the prices it has, and `fetch-prices` then
+exits 1. An optional `BINANCE_API_KEY` raises Binance's rate limit.
 
 Binance keeps pair metadata after it purges a delisted coin's history. A
 coin can therefore map to a symbol with no prices. It is priced only where

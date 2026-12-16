@@ -106,8 +106,8 @@ wealthdb collect fred load
 
 `download` honors the shared
 [`--lookback` window](../README.md#collector-cli-conventions). FRED
-clamps it to each series' own start date. The directory overrides follow
-the
+clamps it to each series' own start date. The setup's first download
+takes `--lookback all`. The directory overrides follow the
 [shared contract](../README.md#the-wrapper--the-wealthdb-collect-contract).
 
 Each `download` writes one UTC-timestamped bronze run dir under

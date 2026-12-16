@@ -179,14 +179,14 @@ Open:
   hold the child's name.
 - **A contribution's detail.** `GET bonfire …/rad/windsor/transfer?transferId=<uuid>&accountType=…`
   answers `direction: CONTRIBUTION`, the amount, the state, and the
-  `taxYear` the contribution counts towards. A transfer without a detail
+  `taxYear` the contribution counts toward. A transfer without a detail
   answers 404. A detail that fails otherwise is left out, and the run is
   short.
 - **A transfer's direction.** A contribution is an ACH pull that the
   530A account originates from the linked bank: `direction: pull`, the
   account on the originating side, and `details.direction: deposit`.
   The amounts are positive figures. The pull completes before the
-  automatic buy is placed.
+  automatic buy is placed. A push from the account is read as money out.
 - **The other side.** A transfer can name an account on its receiving
   side. There the other side pulled or pushed, so a pull is money out
   and a push money in. A transfer between two of the login's accounts is
@@ -196,7 +196,7 @@ Open:
   `GET bonfire …/rad/gifting/gifts?pageSize=…` for the login. Both page
   (`next`, `nextCursor`). The collector keeps the first page of each as
   served. A feed that names another page is not written, and the run is
-  short.
+  short. Gold reads no gift: the row is not mapped.
 - **Dividends.** `GET api.robinhood.com/dividends/?account_numbers=…`
   lists them. A dividend is listed from its record date, `pending`, with
   no `paid_at` until its payable date. Its row names the account by its
@@ -206,15 +206,11 @@ Open:
 
 Open:
 
-- the dividend row once it is paid, and the order that reinvests it;
 - how far back the transfers reach, and whether they page like the
   orders;
-- the gift row's shape, and whether a gift also reaches the transfers.
-  Gold reads no gift until the row is mapped;
-- whether the unified transfers carry every source of a contribution
-  (an employer, the pilot contribution), or only the ACH pulls;
-- a withdrawal's direction. A push from the account is read as money
-  out.
+- whether a gift also reaches the transfers;
+- whether the unified transfers carry every source of a contribution, an
+  employer's and the pilot contribution included.
 
 ### §E — Documents
 
@@ -238,7 +234,9 @@ Open:
   (`plan_530a_trump_statement`) and a `downloadRequestUrl`: the
   custodial download call above, for that type and date. The answer's
   `config` holds the screen's titles and the account's display name,
-  which holds the child's name. The download keeps the statements only.
+  which holds the child's name. The download keeps the statements only,
+  split by `accountId`: a login with several accounts gets one listing
+  for each.
 - **The statement PDF.** A statement covers one calendar month. Its first
   page prints the period, the account number masked to its last four
   digits, and three summary blocks: the account (net account balance,
@@ -246,18 +244,16 @@ Open:
   expenses, and contributions by kind (this period and the year to
   date). The next pages hold the holdings with the cash balance, the
   funds paid and received, and the trades and cash pending settlement.
-  Each table's cells start at its header's column. A first statement
-  prints "N/A" for the opening balances.
+  Each table's cells start at its header's column. The parser reads every
+  table by those columns, the holdings like the others. Where the header
+  prints again on a new page, its columns there count for that page. A
+  first statement prints "N/A" for the opening balances.
 - **Activity reports.** `GET bonfire …/edocs_orchestrator/<id>/` lists
   the generated reports, and says whether a new one may be requested.
 - **Tax forms.** The web app shows no tax center.
 
 Open:
 
-- how the statements screen lists the statements of a login with
-  several accounts;
-- a statement's holdings rows, which the parser reads by their header
-  columns as the other tables;
 - the activity report's request, format and columns;
 - where the tax forms appear once the first are issued.
 
@@ -267,10 +263,10 @@ Open:
   answers one line of points. Each point has a timestamp, the account's
   value (`price_chart_data.dollar_value`), and the values its return is
   computed from. The spacing of the points follows the span and the
-  account's age: the `all` span of a new account answers five-minute
-  points. With `include_all_hours=false`, as the SPA asks, the points
-  leave out the extended hours: each is a regular-session value. The one
-  exception is the last point, the instant of the read.
+  account's age, from five minutes up. With `include_all_hours=false`, as
+  the SPA asks, the points leave out the extended hours: each is a
+  regular-session value. The one exception is the last point, the instant
+  of the read.
 - **No call the SPA makes returns a share count.** An order names its
   position resource
   (`api.robinhood.com/positions/<account_number>/<instrument_id>/`), but
@@ -372,8 +368,6 @@ Still open:
   the US get additional reviews, and that sign-ins from some countries
   are blocked. Whether a sign-in from outside the US raises an extra
   check is open.
-- **Statement backfill.** Whether the statements reach further back than
-  the history decides whether a backfill exists at all.
 
 ## 4. Silver and the gold mapping
 
@@ -400,11 +394,12 @@ tables:
 | `gift_feeds` | the gift feeds, as served | run, feed, account number |
 
 The statement tables are derived from the PDFs by `statement_parser.py`,
-once per parser generation (`document_derivations`). A statement whose
-own arithmetic does not hold is kept out with a warning: its summary,
-its holdings with the cash, each table against its total, and the
-closing net balance against the opening one and the funds moved. The
-adapter reads none of them yet.
+once per parser generation (`document_derivations`). A statement with a
+line that does not read is kept out with a warning. So is one whose own
+arithmetic does not hold: its summary, its holdings with the cash, each
+table against its total, and the closing net balance against the opening
+one and the funds moved. A PDF that is gone from bronze keeps the rows an
+earlier parser wrote for it. The adapter reads none of the tables yet.
 
 Figures stay the decimal strings the API serves. A transfer's amounts
 are signed from the account's side: money into the account is positive.

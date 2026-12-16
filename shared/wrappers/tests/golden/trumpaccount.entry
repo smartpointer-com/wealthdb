@@ -27,8 +27,9 @@ Subcommands:
               session. 'login --check' probes the session read-only
               (exit 0 alive / 1 none / 3 no verdict; no challenge).
   load        Ingest bronze into the SQLite silver (accounts, positions,
-              the value series, orders, dividends, transfers, documents).
-              --force rebuilds from all bronze.
+              the value series, orders, dividends, transfers, documents,
+              and the figures of each monthly statement). --force
+              rebuilds from all bronze.
   prune       Delete non-complete dumps from the bronze tree. --dry-run
               prints the plan. Usually run host-side via the wrapper.
   sh|bash     Open an interactive shell.
@@ -65,8 +66,9 @@ Subcommands:
               session. 'login --check' probes the session read-only
               (exit 0 alive / 1 none / 3 no verdict; no challenge).
   load        Ingest bronze into the SQLite silver (accounts, positions,
-              the value series, orders, dividends, transfers, documents).
-              --force rebuilds from all bronze.
+              the value series, orders, dividends, transfers, documents,
+              and the figures of each monthly statement). --force
+              rebuilds from all bronze.
   prune       Delete non-complete dumps from the bronze tree. --dry-run
               prints the plan. Usually run host-side via the wrapper.
   sh|bash     Open an interactive shell.

@@ -47,8 +47,9 @@ A read-only collector for a Trump account, the US savings account for a
 minor under IRC §530A, at [trumpaccount.com](https://trumpaccount.com/),
 the app Robinhood runs for the US Treasury. It reads the **530A
 accounts** a login can see: their balance, holdings, history, trade
-confirmations and monthly statements. Contributions, bank links, elections and every other
-surface of the app are out of scope (see [AGENTS.md](AGENTS.md)).
+confirmations and monthly statements. Contributions, bank links,
+elections and every other surface of the app are out of scope (see
+[AGENTS.md](AGENTS.md)).
 
 Part of the **wealthdb** suite. See
 [the architecture overview](../../DESIGN.md) for the bronze → silver →

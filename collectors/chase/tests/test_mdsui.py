@@ -1,7 +1,7 @@
 """Unit tests for mdsui's click helpers: the activation-strategy ordering
-for Chase's MDS controls (zero-box host, open shadow root), and `once`,
-which counts a click that raised as made. No browser: the strategies are
-stubbed.
+for Chase's MDS controls (zero-box host, open shadow root), `once`, which
+counts a click that raised as made, and `role_shown`, which the waits for a
+control ask. No browser: the strategies are stubbed.
 """
 from __future__ import annotations
 
@@ -135,7 +135,7 @@ class _RoleFrame:
 
 
 def test_click_role_real_clicks_the_anchor():
-    # The proven path: a real Playwright click on get_by_role in the chase
+    # The first choice: a real Playwright click on get_by_role in the chase
     # frame that has a match.
     hit = _RoleFrame("https://secure05c.chase.com/x", 1)
     page = _EvalPage([_RoleFrame("https://secure.chase.com/x", 0), hit])
@@ -148,6 +148,38 @@ def test_click_role_skips_foreign_and_missing():
         _EvalPage([_RoleFrame("https://evil.example/x", 1)]), "link", "x") is False
     assert mdsui.click_role(
         _EvalPage([_RoleFrame("https://secure.chase.com/x", 0)]), "link", "x") is False
+
+
+class _Row:
+    """A frame with one row of a role and a name. As Playwright does,
+    get_by_role leaves a hidden row out unless it is asked for."""
+
+    def __init__(self, url="https://secure.chase.com/x", hidden=False):
+        self.url = url
+        self.hidden = hidden
+
+    def get_by_role(self, role, name=None, include_hidden=False):
+        shown = ((role, name) == ("link", "Get a text")
+                 and (include_hidden or not self.hidden))
+        return types.SimpleNamespace(count=lambda: int(shown))
+
+
+@pytest.mark.parametrize("frame, shown", [
+    (_Row(), True),
+    (_Row(url="https://widgets.example.net/x"), False),
+    (_Row(hidden=True), False),
+])
+def test_role_shown_sees_a_visible_row_in_a_chase_frame(frame, shown):
+    page = _EvalPage([_RoleFrame("https://secure05c.chase.com/x", 0), frame])
+    assert mdsui.role_shown(page, "link", "Get a text") is shown
+    assert mdsui.role_shown(page, "link", "Get a call") is False
+
+
+def test_role_shown_passes_over_a_frame_that_raises():
+    # A frame detached by a navigation answers with an error.
+    detached = types.SimpleNamespace(url="https://secure.chase.com/x")
+    assert mdsui.role_shown(_EvalPage([detached, _Row()]), "link",
+                            "Get a text") is True
 
 
 def test_chase_frames_filters_by_origin():

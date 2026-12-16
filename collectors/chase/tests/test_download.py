@@ -1,16 +1,18 @@
 """Unit tests for download.py's browserless helpers — the roster reducers,
 the statement-year window, filename sanitizing, coverage and manifest — plus
 the browser-side helpers whose failure is silent: the statement row-save
-driver, the statement pass's failure accounting, and the export form's
-account-picker, window and format guards, all exercised against a stub page. The stub models sync Playwright's
-download expectation faithfully enough to price a missing trigger. The scrape
-itself needs a live authenticated page and is validated on a real run.
-Synthetic data only.
+driver, the statement pass's failure accounting, the pick of a dropdown
+option that renders late, and the export form's account-picker, window and
+format guards, all exercised against a stub page. The stub models sync
+Playwright's download expectation faithfully enough to price a missing
+trigger. The scrape itself needs a live authenticated page and is validated
+on a real run. Synthetic data only.
 """
 from __future__ import annotations
 
 import json
 import sys
+import types
 from datetime import date
 from pathlib import Path
 
@@ -899,11 +901,17 @@ def test_ensure_export_account_refuses_when_the_switch_does_not_take(monkeypatch
 
 class _Dropdown:
     """A select that draws its option only once `ready_after` polls have
-    passed, and only while it is open. A click on it toggles it."""
+    passed, and only while it is open. A click on it toggles it. A look that
+    picks nothing takes `look_secs` on the stub clock, as a click timeout on
+    an option that is covered does."""
 
-    def __init__(self, monkeypatch, *, ready_after, is_open=False):
+    def __init__(self, monkeypatch, *, ready_after, is_open=False,
+                 look_secs=0):
         self.is_open, self.ready_after = is_open, ready_after
-        self.polls, self.picks = 0, 0
+        self.look_secs, self.now = look_secs, 0.0
+        self.polls, self.looks, self.picks = 0, 0, 0
+        monkeypatch.setattr(download, "time", types.SimpleNamespace(
+            monotonic=lambda: self.now))
         monkeypatch.setattr(download, "_settle", lambda *_a: None)
         monkeypatch.setattr(download, "_dismiss_dropdown",
                             lambda _page: setattr(self, "is_open", False))
@@ -918,24 +926,29 @@ class _Dropdown:
         if self.is_open and self.polls >= self.ready_after:
             self.picks += 1
             return True
+        self.looks += 1
+        self.now += self.look_secs
         return False
 
-    def wait_for_timeout(self, _ms):
+    def wait_for_timeout(self, ms):
         self.polls += 1
+        self.now += ms / 1000
 
 
-TRY_POLLS = download.OPTION_WAIT_SECS * 2
+TRY_POLLS = download.OPTION_POLLS
 
 
-@pytest.mark.parametrize("ready_after, is_open, polls", [
-    (0, False, 0),                   # the option is there: no wait
-    (3, False, 3),                   # drawn late
-    (0, True, TRY_POLLS),            # the click closed it: opened again
-    (TRY_POLLS + 2, False, TRY_POLLS + 2),
+@pytest.mark.parametrize("ready_after, is_open, look_secs, polls", [
+    (0, False, 0, 0),                # the option is there: no wait
+    (3, False, 0, 3),                # drawn late
+    (TRY_POLLS - 1, False, 1, TRY_POLLS - 1),  # late on a slow page
+    (0, True, 0, TRY_POLLS),         # the click closed it: opened again
+    (TRY_POLLS + 2, False, 0, TRY_POLLS + 2),
 ])
 def test_select_option_waits_for_the_option(monkeypatch, ready_after, is_open,
-                                            polls):
-    page = _Dropdown(monkeypatch, ready_after=ready_after, is_open=is_open)
+                                            look_secs, polls):
+    page = _Dropdown(monkeypatch, ready_after=ready_after, is_open=is_open,
+                     look_secs=look_secs)
     assert download._select_option(page, "#select", "opt", "Option") is True
     assert (page.picks, page.polls) == (1, polls)
 
@@ -944,6 +957,15 @@ def test_select_option_gives_up_on_an_option_that_never_comes(monkeypatch):
     page = _Dropdown(monkeypatch, ready_after=10_000)
     assert download._select_option(page, "#select", "opt", "Option") is False
     assert page.polls == download.OPTION_TRIES * TRY_POLLS
+
+
+def test_select_option_looks_once_a_try_for_an_option_it_cannot_click(
+        monkeypatch):
+    # Each look runs out the click timeouts, so the tries end by the clock.
+    page = _Dropdown(monkeypatch, ready_after=10_000,
+                     look_secs=download.OPTION_TRY_SECS + 1)
+    assert download._select_option(page, "#select", "opt", "Option") is False
+    assert page.looks == download.OPTION_TRIES
 
 
 def _export_page(monkeypatch, *, failing_options):

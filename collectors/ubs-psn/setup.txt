@@ -8,5 +8,4 @@ provider Sign a UBS PSN agreement with the SFTP Pull channel. Make an
 provider RSA key pair named ubs_psn_key in the secrets folder, and
 provider send UBS its .pub half to activate.
 docs Prerequisites
-signin There is no sign-in: the key is the credential. To test it,
-signin run: wealthdb collect ubs-psn login --check
+signin There is no sign-in: the key is the credential.

@@ -914,3 +914,29 @@ def test_a_failed_snapshot_leaves_silver_as_the_last_one_did(tmp_path):
 
     assert _dump_silver_state(db) == before
     assert _query(tmp_path, "SELECT COUNT(*) FROM dump_runs") == [(1,)]
+
+
+def test_the_log_names_no_portfolio_wallet_or_balance(tmp_path, caplog):
+    # Terminal output gets pasted. A portfolio shows as the last four of
+    # its id, and a balance that does not reconcile as its instrument and
+    # the difference. The wallet and the balances show in the debug log.
+    cu = "100000001"
+    run = _seed_export(tmp_path / "bronze", "20240201T000000Z", {cu: [
+        _row("Deposit", buy="3", buy_cur="BTC"),
+        _row("Deposit", buy="4", buy_cur="ETH")]})
+    (run / f"cu_{cu}" / "balance.csv").write_text(
+        '"Exchange","Currency","Amount"\n"ExchangeA","BTC","2.75"\n'
+        '"ExchangeA","XYZ","7"\n', encoding="utf-8")
+    caplog.set_level("DEBUG", logger="cointracking.load")
+    assert loader.main(_silver_argv(tmp_path)) == 0
+    shown = "\n".join(r.getMessage() for r in caplog.records
+                      if r.levelname != "DEBUG")
+    assert cu not in caplog.text and "ExchangeA" not in shown
+    assert "cu_…0001: reconciliation issues" in shown
+    issues = [r.getMessage().strip() for r in caplog.records
+              if "instrument=" in r.getMessage()]
+    assert [i.split(" (")[0] for i in issues] == [
+        "mismatch: instrument=BTC diff=0.250000000000000000",
+        "CT-only: instrument=XYZ",
+        "non-zero replay-only: instrument=ETH"]
+    assert "wallet=ExchangeA replay=3" in caplog.text

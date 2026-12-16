@@ -124,7 +124,8 @@ GENERATIONS = {
 REBUILD_ADVICE = (
     (1, "the More dialog's detail on its tx-history rows"),
 )
-REBUILD_COMMAND = "schwab-web load --force"
+REBUILD_COMMAND = (f"{os.environ.get('WEALTHDB_COLLECT', 'wealthdb collect')}"
+                   f" schwab-web load --force")
 
 # Written exclusively by the statement passes, and keyed on parser output
 # (`as_of_date` / `period_end`, `instrument_key`), so a moved capture

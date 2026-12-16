@@ -3514,7 +3514,7 @@ def test_runs_loaded_one_at_a_time_give_the_silver_of_one_force(tmp_path):
 # ---------------------------------------------------------------------------
 
 class TestRebuildAdvice:
-    LINE = "schwab-web load --force"
+    LINE = " collect schwab-web load --force`"
 
     def _load(self, args, caplog):
         caplog.clear()

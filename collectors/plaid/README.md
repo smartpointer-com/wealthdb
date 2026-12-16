@@ -139,6 +139,9 @@ A bank linked in the Sandbox stays there. `setup`, `login --item` and
 `download` of such a bank use the Sandbox without the flag, and so does
 `wealthdb refresh`.
 
+A download that names banks of both kinds runs once for each. With no
+`--item`, it reads the Production banks alone when there are any.
+
 `wealthdb collect plaid <verb> --help` lists the flags of a verb.
 
 ## Set up a Plaid account
@@ -370,11 +373,6 @@ itself.
 
 A run reads only the products the institution was linked with. A product
 Plaid has no account for is noted in `run.json` and skipped.
-
-Plaid fetches the history of a new link in steps, over minutes or hours.
-A run made before it is done notes what was missing and exits with
-status 1. Its log names the command that reads the same window again,
-such as `wealthdb collect plaid download --item bank --lookback all`.
 
 ## Silver
 

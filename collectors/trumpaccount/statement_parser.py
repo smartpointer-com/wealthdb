@@ -4,14 +4,14 @@ A statement covers one account and one month (DESIGN.md §E). Its text, as
 `pdftotext -layout` prints it, carries on the first page the masked
 account number and the period:
 
-    Trump Account #: ********1234
+    Trump Account #: ********0001
     ...                                         11/01/2026 to 11/30/2026
 
 then three summary blocks, each a label with two figures:
 
     Account Summary            Opening Balance   Closing Balance
-    Net Account Balance                    N/A         $1,000.00
-    Total Securities                       N/A             $0.00
+    Net Account Balance                    N/A           $200.00
+    Total Securities                       N/A           $800.00
     Portfolio Value                        N/A         $1,000.00
 
     Income and Expense Summary   This Period   Year to Date   Contribution Summary   This Period   Year to Date
@@ -27,14 +27,19 @@ starts at the column its header starts at:
 - the executed trades pending settlement, and the cash pending settlement,
   each closed by its total.
 
+Where a header prints again on a new page, its columns there count for
+the rows below. A line that holds only a description continues the row
+above.
+
 The parse keeps every figure as the printed text read into a Decimal.
-:func:`problems` is the import gate: a statement whose own arithmetic does
-not hold was misread, and nothing of it is kept. The checks are the
-summary's (securities plus net balance is the portfolio value), the
-holdings' (their values add up to the total securities, and with the cash
-to the total priced portfolio), each table's (its rows add up to its
-total), and the cash's (the opening net balance plus the credits less the
-debits is the closing one).
+:func:`problems` is the import gate. A statement was misread, and nothing
+of it is kept, when one of its lines does not read, when a holding of any
+value has no quantity or price, or when its own arithmetic does not hold.
+The sums checked are the summary's (securities plus net balance is the
+portfolio value), the holdings' (their values add up to the total
+securities, and with the cash to the total priced portfolio), each
+table's (its rows add up to its total), and the cash's (the opening net
+balance plus the credits less the debits is the closing one).
 """
 from __future__ import annotations
 
@@ -43,7 +48,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from collectorkit import pdftotext
+from collectorkit import pdftotext, statement
 
 _PERIOD_RE = re.compile(r"(\d\d/\d\d/\d{4}) to (\d\d/\d\d/\d{4})")
 _ACCOUNT_RE = re.compile(r"Trump Account #:\s*\*+(\d{4})\b")
@@ -53,9 +58,12 @@ _MONEY = r"\(?-?\$-?[\d,]+\.\d{2}\)?"
 _FIGURE = rf"(N/A|{_MONEY})"
 _SUMMARY_ROW_RE = re.compile(
     rf"^\s*(\S.*?\S)\s{{2,}}{_FIGURE}\s+{_FIGURE}\s*$")
+_TWO_FIGURES_RE = re.compile(rf"{_FIGURE}\s+{_FIGURE}\s*$")
 # A figure: money, a percentage or a date. A column of figures can sit
 # one space from the next, so a figure is always a cell of its own.
 _FIGURE_RE = re.compile(rf"{_MONEY}|-?[\d,.]+%|\d\d/\d\d/\d{{4}}")
+# What a column of figures prints where it has none.
+_BLANK_RE = re.compile(r"N/A|[-–—]+")
 _PAGE_RE = re.compile(r"^\s*Page \d+ of \d+\s*$")
 # A cell printed a little left of its header still belongs to it.
 _COLUMN_SLACK = 2
@@ -72,7 +80,7 @@ _TABLES = (
     (PENDING_TRADES, "Description", "Total Executed Trades Pending Settlement"),
     (PENDING_CASH, "Description", "Total Cash Pending Settlement"),
 )
-_MONEY_COLUMNS = {"Price", "Mkt Value", "Debit", "Credit"}
+_TOTAL_LABELS = {total for _, _, total in _TABLES}
 
 # Summary blocks: the section and the header text it starts at.
 ACCOUNT_SUMMARY = "account"
@@ -94,13 +102,11 @@ def money(text: str | None) -> Decimal | None:
 
 
 def number(text: str | None) -> Decimal | None:
-    """A printed quantity or percentage as a Decimal, or None."""
-    if not text:
+    """A printed quantity or percentage as a Decimal, negative where
+    :func:`money` reads it so, or None. A money figure is none."""
+    if not text or "$" in text:
         return None
-    try:
-        return Decimal(text.replace(",", "").rstrip("%"))
-    except InvalidOperation:
-        return None
+    return money(text.replace("%", ""))
 
 
 def _day(text: str | None) -> date | None:
@@ -108,6 +114,16 @@ def _day(text: str | None) -> date | None:
         return datetime.strptime(text, "%m/%d/%Y").date() if text else None
     except ValueError:
         return None
+
+
+# The reader of each column that holds figures or dates, by its printed
+# header. Any other column is text.
+_READERS = {
+    "Qty": number, "% of Total Portfolio": number,
+    "Price": money, "Mkt Value": money, "Debit": money, "Credit": money,
+    "Date": _day, "Trade Date": _day, "Record Date": _day,
+    "Settle Date": _day,
+}
 
 
 def _cells(line: str) -> list[tuple[int, str]]:
@@ -126,24 +142,45 @@ def _cells(line: str) -> list[tuple[int, str]]:
     return [(at, text) for at, text, _ in cells]
 
 
-def _summary(lines: list[str], header: int, start: int, end: int | None,
-             ) -> dict[str, tuple[Decimal | None, Decimal | None]] | None:
-    """The rows of a summary block that starts after line `header`, read
-    in the columns `start` to `end` of each line. The block ends at the
-    first line those columns hold that is no summary row. None when a row
-    repeats a label: two rows of one name cannot both be kept."""
+def _halves(lines: list[str], header: int, title: str,
+            ) -> tuple[list[str], list[str]]:
+    """The lines after line `header`, each cut in two at the column where
+    `title` starts in it: two blocks print side by side. A cell that
+    starts a little left of that column is the right block's. Without the
+    title the lines stay whole, and the right block has none."""
+    below = lines[header + 1:]
+    column = lines[header].find(title)
+    if column <= 0:
+        return below, []
+    cuts = [next((at for at, _ in _cells(line)
+                  if at >= column - _COLUMN_SLACK), column) for line in below]
+    return ([line[:cut] for line, cut in zip(below, cuts, strict=True)],
+            [line[cut:] for line, cut in zip(below, cuts, strict=True)])
+
+
+def _summary(lines: list[str]
+             ) -> tuple[dict[str, tuple[Decimal | None, Decimal | None]],
+                        list[str]]:
+    """The rows of the summary block that `lines` start with, and its
+    unreadable lines. The block ends at the first line that is no summary
+    row. That line is unreadable when it ends in two figures, as a row
+    does. So is a row that repeats a label: two rows of one name cannot
+    both be kept."""
     rows: dict[str, tuple[Decimal | None, Decimal | None]] = {}
-    for line in lines[header + 1:]:
-        part = line[start:end]
-        if not part.strip():
+    unreadable: list[str] = []
+    for line in lines:
+        if not line.strip():
             continue
-        m = _SUMMARY_ROW_RE.match(part)
+        m = _SUMMARY_ROW_RE.match(line)
         if m is None:
+            if _TWO_FIGURES_RE.search(line):
+                unreadable.append(line.strip())
             break
         if m[1] in rows:
-            return None
-        rows[m[1]] = (money(m[2]), money(m[3]))
-    return rows
+            unreadable.append(line.strip())
+        else:
+            rows[m[1]] = (money(m[2]), money(m[3]))
+    return rows, unreadable
 
 
 def _find(lines: list[str], pattern: str, start: int = 0) -> int | None:
@@ -153,72 +190,101 @@ def _find(lines: list[str], pattern: str, start: int = 0) -> int | None:
     return None
 
 
-def _table(lines: list[str], header: int, total_label: str) -> dict:
-    """The table whose header is line `header`: its rows as dicts by
-    column name, the figures of its closing line, and its unreadable
-    lines. A row is unreadable when two of its cells fall in one column.
-    The table ends at its total line; without one, every line after the
-    header is read and `total` is None."""
+def _row(cells: list[tuple[int, str]], columns: list[tuple[int, str]],
+         ) -> dict | None:
+    """A table line's cells by column name, each read by its column's
+    reader. None for a line that does not read: two of its cells fall in
+    one column, or a cell of figures or dates holds other text."""
+    row: dict = {}
+    for at, text in cells:
+        name = next((name for start, name in reversed(columns)
+                     if start <= at + _COLUMN_SLACK), columns[0][1])
+        if name in row:
+            return None
+        read = _READERS.get(name)
+        row[name] = text if read is None else read(text)
+        if row[name] is None and not _BLANK_RE.fullmatch(text):
+            return None
+    return row
+
+
+def _table(lines: list[str], header: int, total_label: str) -> dict | None:
+    """The table whose header is line `header`: the name of its first
+    column, its rows as dicts by column name, its unreadable lines, the
+    figures of its closing line, and the line after that one. Without a
+    closing line every line after the header is read, `total` is None and
+    the table ends at its header. None when the closing line of another
+    table comes first: the header is that table's.
+
+    A line that holds only the first column continues the row above. One
+    above the first row is unreadable, as it may belong to the row below.
+    In a table without rows it is a note."""
     columns = _cells(lines[header])
     names = [name for _, name in columns]
     rows: list[dict] = []
     unreadable: list[str] = []
-    total = None
-    for line in lines[header + 1:]:
+    above: list[str] = []
+    total, end = None, header + 1
+    for at, line in enumerate(lines[header + 1:], header + 1):
         if not line.strip() or _PAGE_RE.match(line) or \
                 line.strip().startswith("These transactions"):
             continue
         cells = _cells(line)
-        if cells and cells[0][1] == total_label:
-            total = [text for _, text in cells[1:]]
+        if cells[0][1] == total_label:
+            total, end = [text for _, text in cells[1:]], at + 1
             break
+        if cells[0][1] in _TOTAL_LABELS:
+            return None
         if [text for _, text in cells] == names:
-            continue                        # the header again, on a new page
-        row: dict[str, str] = {}
-        for at, text in cells:
-            column = max((i for i, (start, _) in enumerate(columns)
-                          if start <= at + _COLUMN_SLACK), default=0)
-            name = names[column]
-            if name in row:
-                unreadable.append(line.strip())
-                break
-            row[name] = text
-        else:
+            columns = cells                 # the header again, on a new page
+            continue
+        row = _row(cells, columns)
+        if row is None:
+            unreadable.append(line.strip())
+        elif list(row) != names[:1]:
             rows.append(row)
-    return {"columns": names, "rows": rows, "total": total,
-            "unreadable": unreadable}
+        elif rows:
+            rows[-1][names[0]] = " ".join(
+                filter(None, (rows[-1].get(names[0]), row[names[0]])))
+        else:
+            above.append(line.strip())
+    if rows:
+        unreadable += above
+    return {"first": names[0], "rows": rows, "unreadable": unreadable,
+            "total": total, "end": end}
 
 
-def _holding(row: dict, columns: list[str]) -> dict:
+def _holding(row: dict, first: str) -> dict:
     return {
-        "description": row.get(columns[0]),
+        "description": row.get(first),
         "symbol": row.get("Sym/Cusip"),
         "acct_type": row.get("Acct Type"),
-        "quantity": number(row.get("Qty")),
-        "price": money(row.get("Price")),
-        "market_value": money(row.get("Mkt Value")),
-        "portfolio_pct": number(row.get("% of Total Portfolio")),
+        "quantity": row.get("Qty"),
+        "price": row.get("Price"),
+        "market_value": row.get("Mkt Value"),
+        "portfolio_pct": row.get("% of Total Portfolio"),
     }
 
 
-def _movement(row: dict, columns: list[str]) -> dict:
+def _movement(row: dict, first: str) -> dict:
     return {
-        "description": row.get(columns[0]),
+        "description": row.get(first),
         "symbol": row.get("Symbol"),
         "acct_type": row.get("Acct Type"),
         "transaction": row.get("Transaction"),
-        "date": _day(row.get("Date") or row.get("Trade Date")
-                     or row.get("Record Date")),
-        "settle_date": _day(row.get("Settle Date")),
-        "quantity": number(row.get("Qty")),
-        "price": money(row.get("Price")),
-        "debit": money(row.get("Debit")),
-        "credit": money(row.get("Credit")),
+        "date": (row.get("Date") or row.get("Trade Date")
+                 or row.get("Record Date")),
+        "settle_date": row.get("Settle Date"),
+        "quantity": row.get("Qty"),
+        "price": row.get("Price"),
+        "debit": row.get("Debit"),
+        "credit": row.get("Credit"),
     }
 
 
 def _labeled(text: str, label: str) -> Decimal | None:
-    m = re.search(rf"^\s*{re.escape(label)}\s+({_MONEY})", text, re.M)
+    """The money figure printed after `label` on its own line, or None."""
+    m = re.search(rf"^\s*{re.escape(label)}[ \t]+({_MONEY})", text, re.M)
     return money(m[1]) if m else None
 
 
@@ -238,7 +304,8 @@ def parse_statement_text(text: str) -> dict | None:
       a dict of description, symbol, acct_type, transaction, date,
       settle_date, quantity, price, debit and credit;
     - totals: per table, the figures of its closing line;
-    - unreadable: per table, the lines the parse could not place.
+    - unreadable: per block and table, the lines the parse could not
+      place.
 
     A block or table the statement does not print is empty, and its
     figures None. :func:`problems` says whether the parse can be kept."""
@@ -256,30 +323,34 @@ def parse_statement_text(text: str) -> dict | None:
     }
 
     if (i := _find(lines, r"Account Summary\s+Opening Balance")) is not None:
-        side = lines[i].find("Portfolio Allocation")
-        out[ACCOUNT_SUMMARY] = _summary(lines, i, 0, side if side > 0 else None)
+        left, _ = _halves(lines, i, "Portfolio Allocation")
+        out[ACCOUNT_SUMMARY], out["unreadable"][ACCOUNT_SUMMARY] = \
+            _summary(left)
     if (i := _find(lines, r"Income and Expense Summary")) is not None:
-        split = lines[i].find("Contribution Summary")
-        out[INCOME] = _summary(lines, i, 0, split if split > 0 else None)
-        if split > 0:
-            out[CONTRIBUTIONS] = _summary(lines, i, split, None)
+        left, right = _halves(lines, i, "Contribution Summary")
+        out[INCOME], out["unreadable"][INCOME] = _summary(left)
+        out[CONTRIBUTIONS], out["unreadable"][CONTRIBUTIONS] = _summary(right)
 
     at = 0
     for section, first, total_label in _TABLES:
         header = _find(lines, rf"^{re.escape(first)}\s{{2,}}\S", at)
-        if header is None:
+        table = None if header is None else _table(lines, header, total_label)
+        if table is None:
+            # Its closing line alone says the table is there, unread.
+            closing = _find(lines, rf"^{re.escape(total_label)}(\s{{2,}}|$)")
+            if closing is not None:
+                out["unreadable"][section] = [lines[closing].strip()]
             continue
-        table = _table(lines, header, total_label)
-        at = header + 1
-        out["totals"][section] = [money(t) if not t.endswith("%") else number(t)
+        at = table["end"]
+        out["totals"][section] = [number(t) if t.endswith("%") else money(t)
                                   for t in table["total"]] \
             if table["total"] is not None else None
         out["unreadable"][section] = table["unreadable"]
         if section == HOLDINGS:
-            out["holdings"] = [_holding(r, table["columns"])
+            out["holdings"] = [_holding(r, table["first"])
                                for r in table["rows"]]
         else:
-            out["movements"][section] = [_movement(r, table["columns"])
+            out["movements"][section] = [_movement(r, table["first"])
                                          for r in table["rows"]]
 
     holdings_total = out["totals"].get(HOLDINGS)
@@ -295,52 +366,42 @@ def parse_statement_pdf(path: Path | str) -> dict | None:
     return parse_statement_text(pdftotext.layout_text(path, timeout=60))
 
 
-def _sum(values) -> Decimal | None:
-    values = list(values)
-    if any(v is None for v in values):
-        return None
-    return sum(values, Decimal(0))
-
-
 def problems(parsed: dict) -> list[str]:
     """The checks a parse fails, as a list naming each by its figures'
     names, never an amount. Empty when the parse can be kept."""
     out: list[str] = []
     if parsed["period_start"] is None or parsed["period_end"] is None:
         out.append("the period does not read")
-    if not parsed[ACCOUNT_SUMMARY]:
-        out.append("no account summary")
     for section, lines in parsed["unreadable"].items():
         if lines:
             out.append(f"{section}: {len(lines)} line(s) do not read")
-    for name in (INCOME, CONTRIBUTIONS, ACCOUNT_SUMMARY):
-        if parsed[name] is None:
-            out.append(f"{name}: a label prints twice")
 
-    summary = parsed[ACCOUNT_SUMMARY] or {}
+    adds_up = statement.identity_problems
+    summary = parsed[ACCOUNT_SUMMARY]
+    if not summary:
+        out.append("no account summary")
     net = summary.get("Net Account Balance", (None, None))
     securities = summary.get("Total Securities", (None, None))
     value = summary.get("Portfolio Value", (None, None))
-    for side, name in ((1, "closing"), (0, "opening")):
-        if side == 0 and net[0] is None and securities[0] is None \
-                and value[0] is None:
-            continue                        # no opening balance: a new account
-        if None in (net[side], securities[side], value[side]) or \
-                net[side] + securities[side] != value[side]:
-            out.append(f"account summary: the {name} balances do not add up")
+    if (net[0], securities[0], value[0]) != (None, None, None):
+        # An account with no opening balance at all is new.
+        out += adds_up("account summary, opening balances",
+                       (net[0], securities[0]), value[0])
+    out += adds_up("account summary, closing balances",
+                   (net[1], securities[1]), value[1])
 
-    held = _sum(h["market_value"] for h in parsed["holdings"])
     total = parsed["total_securities"]
-    if held is None or total is None or held != total:
-        out.append("holdings: the values do not add up to the total securities")
-    if None in (total, parsed["cash_balance"],
-                parsed["total_priced_portfolio"]) or \
-            total + parsed["cash_balance"] != parsed["total_priced_portfolio"]:
-        out.append("holdings: securities and cash do not add up to the total "
-                   "priced portfolio")
+    out += adds_up("holdings, market values",
+                   (h["market_value"] for h in parsed["holdings"]), total)
+    out += adds_up("holdings, securities and cash",
+                   (total, parsed["cash_balance"]),
+                   parsed["total_priced_portfolio"])
     if total != securities[1] or \
             parsed["total_priced_portfolio"] != value[1]:
         out.append("holdings: the totals differ from the account summary")
+    if any(h["market_value"] and None in (h["quantity"], h["price"])
+           for h in parsed["holdings"]):
+        out.append("holdings: a quantity or price is missing")
 
     for section, rows in parsed["movements"].items():
         printed = parsed["totals"].get(section)
@@ -348,16 +409,13 @@ def problems(parsed: dict) -> list[str]:
             out.append(f"{section}: no total line")
             continue
         for column, stated in zip(("debit", "credit"), printed, strict=True):
-            summed = _sum(r[column] or Decimal(0) for r in rows)
-            if summed != stated:
-                out.append(f"{section}: the {column}s do not add up")
+            out += adds_up(f"{section}, {column}s",
+                           (r[column] or Decimal(0) for r in rows), stated)
 
-    activity = parsed["movements"].get(ACTIVITY)
-    printed = parsed["totals"].get(ACTIVITY)
-    if activity is not None and printed and len(printed) == 2 and \
-            None not in (net[1], *printed):
-        opening = net[0] if net[0] is not None else Decimal(0)
-        if opening - printed[0] + printed[1] != net[1]:
-            out.append("activity: the opening net balance and the activity "
-                       "do not give the closing one")
+    # A statement without the activity table says that no cash moved.
+    moved = parsed["totals"].get(ACTIVITY, (Decimal(0), Decimal(0)))
+    if moved is not None and len(moved) == 2 and \
+            None not in (net[1], *moved):
+        out += adds_up("opening net balance and activity",
+                       (net[0] or Decimal(0), -moved[0], moved[1]), net[1])
     return out

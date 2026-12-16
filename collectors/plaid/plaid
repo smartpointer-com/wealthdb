@@ -102,6 +102,35 @@ plaid_in_sandbox() (
     return $found
 ) 2>/dev/null
 
+# plaid_download_both ARGS... — a download that names banks of both
+# environments (--item repeats) runs once for each, since one run reads
+# one environment. Ends the wrapper with the status of the run that
+# failed, else 4 when one came back short. Returns when every bank named is
+# in one environment, or none is named.
+plaid_download_both() {
+    local -a all=("$@") rest=() live=() sandbox=()
+    local name rc=0 also=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --item)   name="${2:-}"; [[ $# -lt 2 ]] || shift ;;
+            --item=*) name="${1#*=}" ;;
+            *)        rest+=("$1"); shift; continue ;;
+        esac
+        shift
+        # The last --item is the one plaid_in_sandbox looks at.
+        if plaid_in_sandbox "${all[@]}" --item "$name"; then
+            sandbox+=(--item "$name")
+        else
+            live+=(--item "$name")
+        fi
+    done
+    [[ ${#live[@]} -gt 0 && ${#sandbox[@]} -gt 0 ]] || return 0
+    "$HERE/plaid" "${rest[@]}" "${live[@]}" || rc=$?
+    "$HERE/plaid" "${rest[@]}" "${sandbox[@]}" || also=$?
+    [[ $rc != 0 && ( $rc != 4 || $also == 0 ) ]] || rc=$also
+    exit "$rc"
+}
+
 # `wealthdb refresh` names no environment, so a bank linked in the Sandbox
 # is collected there without the flag. Known before the setup check, which
 # asks for the Production secret without --sandbox. A `login` with no
@@ -109,7 +138,10 @@ plaid_in_sandbox() (
 setup_item_of "$@"
 case "${1:-}" in
     setup|login) [[ -z "$_SETUP_ITEM" ]] || ! plaid_in_sandbox "$@" || set -- "$@" --sandbox ;;
-    download)    ! plaid_in_sandbox "$@" || set -- "$@" --sandbox ;;
+    download)
+        plaid_download_both "$@"
+        ! plaid_in_sandbox "$@" || set -- "$@" --sandbox
+        ;;
 esac
 
 host_begin link setup banks login download load prune -- "$@"
@@ -193,6 +225,9 @@ plaid_setup() {
     "$HERE/plaid" download --item "$item" --lookback "$lookback" ${sandbox[@]+"${sandbox[@]}"} "${dirs[@]}" || rc=$?
     [[ $rc == 0 || $rc == 4 ]] || plaid_setup_stopped $rc "${args[@]}"
     "$HERE/plaid" load --item "$item" "${dirs[@]}" || plaid_setup_stopped $? "${args[@]}"
+    # `wealthdb refresh` says what a 4 leaves to read. By hand, the
+    # download has said it, and the setup is done.
+    [[ "$_PLAID_NEXT" != 0 ]] || exit "$rc"
 }
 
 case "$VERB" in

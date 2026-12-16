@@ -123,10 +123,11 @@ wealthdb collect curves prune --dry-run
 ```
 
 `download` honors the shared
-[`--lookback` window](../README.md#collector-cli-conventions). An early
-date such as `--lookback 1950-01-01` fetches each series' whole history,
-since each portal answers from its own start. The directory overrides
-follow the
+[`--lookback` window](../README.md#collector-cli-conventions). The
+setup's first download takes `--lookback all`, the last 30 years. An
+early date such as `--lookback 1950-01-01` fetches each series' whole
+history, since each portal answers from its own start. The directory
+overrides follow the
 [shared contract](../README.md#the-wrapper--the-wealthdb-collect-contract).
 `--secrets-dir` is accepted but unused.
 
@@ -238,8 +239,8 @@ before the data, and `login --check` asks that endpoint alone.
   yield report's curve window is in
   [YIELD.md §4](../../wealthdb/docs/YIELD.md#4-benchmark-income-and-dividends).
 - **No CHF tenor under a year.** The SNB states the Confederation's
-  spot rates from 1Y. A franc curve's benchmark is its shortest tenor
-  the config names, 1Y when it names it. The income projection then
+  spot rates from 1Y. A franc curve's benchmark is its shortest tenor:
+  1Y, unless the config names other tenors. The income projection then
   resets a floating franc holding on the one-year forward rate, not a
   three-month one.
 - **Gaps in the franc's history.** Before 1998 the SNB holds about one

@@ -3,6 +3,8 @@ account's monthly statement (statement_parser.py). Every name, number and
 figure is invented; the columns are where the layout prints them."""
 from __future__ import annotations
 
+import re
+
 
 def line(*cells: tuple[int, str]) -> str:
     """One printed line: each cell's text starting at its column."""
@@ -120,3 +122,28 @@ def statement(*, opening=("N/A", "N/A", "N/A"),
     page6 = [line((0, "Statement of Financial Condition")),
              line((200, "Page 6 of 6"))]
     return "\n".join(page1 + page2 + page3 + page4 + page5 + page6) + "\n"
+
+
+def page_break(text: str, header: str, row: str, shift: int = 0) -> str:
+    """`text` with a page break before the first line that starts with
+    `row`. On the new page the header line that starts with `header`
+    prints again, and every column but the first sits `shift` columns
+    further right, to the end of the table."""
+    lines = text.split("\n")
+    top = next(i for i, ln in enumerate(lines) if ln.startswith(header))
+    at = next(i for i, ln in enumerate(lines) if i > top and ln.startswith(row))
+    end = next(i for i, ln in enumerate(lines) if i > at
+               and ln.startswith("Total "))
+    moved = [re.sub(r" {2,}", lambda m: m[0] + " " * shift, ln, count=1)
+             for ln in (lines[top], "", *lines[at:end + 1])]
+    return "\n".join([*lines[:at], line((110, "Page 3 of 7")),
+                      "\f" + moved[0], *moved[1:], *lines[end + 1:]])
+
+
+def without_table(text: str, header: str, total: str) -> str:
+    """`text` without the table from the line that starts with `header` to
+    the one that starts with `total`."""
+    lines = text.split("\n")
+    end = next(i for i, ln in enumerate(lines) if ln.startswith(total))
+    top = max(i for i, ln in enumerate(lines[:end]) if ln.startswith(header))
+    return "\n".join(lines[:top] + lines[end + 1:])

@@ -427,10 +427,16 @@ every exchange, needs only a client module with the same
 |---|---|---|
 | `load` (default) | missing | Fill (held, unpriced) gaps, and always re-fetch the latest priced day per coin |
 | `fetch-prices --missing` | missing | Same as above; for use after `load --no-fetch-prices` |
-| `fetch-prices` (no flag) | full | Delete every `binance` and `frankfurter` row in `coin_prices`, then re-fetch the full held range. Corruption recovery. |
+| `fetch-prices` (no flag) | full | Re-fetch the full held range and replace every `binance` and `frankfurter` row in `coin_prices`. Corruption recovery. |
 
 Each mode fetches the crypto prices, then the fiat rates, then derives
 the prices of the held days still unpriced (below).
+
+A fetch that fails is logged, and the fill goes on. That coin keeps the
+rows it has: its rows are replaced only after its own fetch returned. When
+the `exchangeInfo` lookup fails, the new tickers wait for the next fill.
+`fetch-prices` exits 1 after a failed fetch. `load` does not, as the next
+load fetches the gaps.
 
 The latest priced day is always re-fetched because it was an intraday
 price when first written. Binance's klines include a partial kline for
@@ -470,7 +476,8 @@ held day with the first of:
 1. CoinTracking's own price for that day (`portfolio_prices`), in USD,
    with `source='cointracking'`. A USD-quoted portfolio's price is taken
    as stated. Another quote currency is converted at the Frankfurter
-   rate of that day. A USD-quoted portfolio comes first.
+   rate of that day. A USD-quoted portfolio comes first. A price of zero
+   counts as none.
 2. The next fetched or CoinTracking price of the same coin within 365
    days, with `source='backfill'`. A backfilled price is never copied
    again.

@@ -14,8 +14,9 @@ WORKDIR /app
 COPY requirements.txt /app/
 RUN pip install -r requirements.txt
 
-# No source: every run of the login container mounts the checkout
-# over /app, entrypoint.sh included, so the image holds only what the
+# No source: a checkout's run of the login container mounts it over
+# /app, entrypoint.sh included. A release image adds it
+# (shared/release/release.Dockerfile). So this image holds only what the
 # code runs on.
 
 # Image default user is root. The wrapper runs the container with

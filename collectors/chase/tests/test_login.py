@@ -1,8 +1,10 @@
 """Unit tests for login.py's browserless parts — the authenticated-response
 predicate, the response watcher (preflight guard included), the frame-aware
-element lookup, the factor-control map, and argument parsing. The browser flow (pre-fill, submit, CLI 2FA, handoff to
-download.walk) needs a live session and is validated on a real run. No
-credentials or live navigation.
+element lookup, the factor-control map and argument parsing — plus the steps
+it drives on a stub page: the pick of a method and of a phone, the Next that
+sends the challenge, and `--check`. The browser flow (pre-fill, submit, CLI
+2FA, handoff to download.walk) needs a live session and is validated on a
+real run. No credentials or live navigation.
 """
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ from collectorkit import cli
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import auth_dialog  # noqa: E402
 import login  # noqa: E402
 
 
@@ -243,8 +246,7 @@ def test_locate_none_when_absent_or_all_hidden():
 
 def test_factor_control_covers_drivable_factors():
     # Each automatable factor is found by Chase's own code for it, and by
-    # the id an earlier build of the page gives it.
-    import auth_dialog
+    # the id the other build of the page gives it.
     assert set(login.FACTOR_CONTROL) == set(auth_dialog.SUPPORTED_FACTORS)
     named = {auth_dialog.FACTOR_INAPP: "#inAppSend",
              auth_dialog.FACTOR_OTP_SMS: "#sms",
@@ -254,185 +256,54 @@ def test_factor_control_covers_drivable_factors():
         assert labels
 
 
-class _MenuFrame:
-    """A chase frame on the method picker: `items` maps a list item's id to
-    its label, `rows` holds the labels whose row can be clicked, and
-    `buttons` the names of the buttons. With `raises`, a click goes out and
-    then raises. Records each click."""
-
-    url = "https://secure.chase.com/web/auth/"
-
-    def __init__(self, items, rows=None, raises=False, buttons=()):
-        self.items = items
-        self.rows = list(items.values()) if rows is None else rows
-        self.raises = raises
-        self.buttons = list(buttons)
-        self.clicks = []
-
-    def locator(self, selector):
-        ids = [s.strip().lstrip("#") for s in selector.split(",")]
-        return _MenuItem(self, next((self.items[i] for i in ids
-                                     if i in self.items), None))
-
-    def get_by_role(self, role, name=None, exact=False):
-        shown = {"link": self.rows, "button": self.buttons}[role]
-        return _MenuItem(self, next((r for r in shown if name in r), None))
-
-    def evaluate(self, _js, _arg=None):
-        return None
-
-
-class _MenuItem:
-    def __init__(self, frame, label):
-        self.frame, self.label = frame, label
-
-    @property
-    def first(self):
-        return self
-
-    def nth(self, _i):
-        return self
-
-    def count(self):
-        return 0 if self.label is None else 1
-
-    def is_visible(self):
-        return False
-
-    def get_attribute(self, _name):
-        return self.label
-
-    def scroll_into_view_if_needed(self, timeout=None):
-        pass
-
-    def evaluate(self, _js):
-        return None
-
-    def click(self, timeout=None, trial=False):
-        if trial:
-            return
-        self.frame.clicks.append(self.label)
-        if self.frame.raises:
-            raise TimeoutError("Timeout 5000ms exceeded.")
-
-
-@pytest.mark.parametrize("items, want", [
-    ({"INAPP": "Get a notification", "INAPP_PULL": "Open our mobile app"},
-     "Get a notification"),
-    ({"inAppSend": "Confirm using our mobile app"},
-     "Confirm using our mobile app"),
-    # A label no build is known by: it is read off the item.
-    ({"INAPP_PULL": "Open our mobile app", "INAPP": "Send me a push"},
-     "Send me a push"),
-])
-def test_the_push_is_picked_on_each_build_of_the_page(items, want):
-    import auth_dialog
-    frame = _MenuFrame(items)
-    assert login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
-    assert frame.clicks == [want]
-
-
-def test_the_pick_waits_for_the_row_of_its_item(monkeypatch):
-    # The item is there before the list has drawn its row.
-    import auth_dialog
-    frame = _MenuFrame({"INAPP": "Get a notification"}, rows=[])
-
-    def wait_for(pred, _page, _secs):
-        assert not pred()
-        frame.rows.append("Get a notification")
-        return pred()
-
-    monkeypatch.setattr(login, "wait_for", wait_for)
-    assert login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
-    assert frame.clicks == ["Get a notification"]
-
-
-def test_a_pick_that_raised_is_not_made_again():
-    # The pick may send the push: another click would send a second.
-    import auth_dialog
-    frame = _MenuFrame({"INAPP": "Get a notification"}, raises=True)
-    assert login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
-    assert frame.clicks == ["Get a notification"]
-
-
-def test_a_method_that_is_not_on_the_page_is_not_replaced(monkeypatch):
-    import auth_dialog
-    monkeypatch.setattr(login, "wait_for", lambda pred, _page, _secs: bool(pred()))
-    frame = _MenuFrame({"INAPP_PULL": "Open our mobile app"})
-    assert not login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
-    assert frame.clicks == []
-
-
-@pytest.mark.parametrize("buttons, invoked, refused, clicks", [
-    (["Cancel", "Next"], False, None, ["Next"]),  # known by its name alone
-    (["Cancel"], False, None, []),                # no Next on the page
-    (["Cancel", "Next"], True, None, []),         # the pick sent it
-    (["Cancel", "Next"], False, 403, []),         # Chase refused it
-])
-def test_next_is_clicked_only_while_nothing_went_out(
-        monkeypatch, buttons, invoked, refused, clicks):
-    monkeypatch.setattr(login, "wait_for", lambda pred, _page, _secs: bool(pred()))
-    frame = _MenuFrame({}, buttons=buttons)
-    watch = login._AuthWatch()
-    watch.invoked, watch.invocation_status = invoked, refused
-    login._next_if_unsent(_ChallengePage(frame), watch)
-    assert frame.clicks == clicks
-
-
-def test_next_is_waited_for_on_the_page_after_the_pick(monkeypatch):
-    frame = _MenuFrame({})
-
-    def wait_for(pred, _page, _secs):
-        assert not pred()
-        frame.buttons.append("Next")
-        return pred()
-
-    monkeypatch.setattr(login, "wait_for", wait_for)
-    login._next_if_unsent(_ChallengePage(frame), login._AuthWatch())
-    assert frame.clicks == ["Next"]
-
-
-def test_reuses_explore_prefill():
-    # login.py must not fork a second copy of the prefill; the origin gate is
-    # centralized in mdsui.chase_frames (itself built on explore.HOST_RE).
-    import explore
-    import mdsui
-    assert login._maybe_prefill_login is explore._maybe_prefill_login
-    assert mdsui.HOST_RE is explore.HOST_RE
-
-
 class _ChallengeFrame:
-    """A chase frame on the 2FA challenge. `buttons` maps a role=button name
-    to "ok", "raises" (the trial passes; the click goes out, then raises, as
-    a navigation that detaches the button does) or "covered" (the trial and
-    the click raise before anything goes out); a name not in it has no
-    match. The host selector and the deep-click script find a control only
-    when `fallbacks` is set. Records every gesture that went out."""
+    """A chase frame on the 2FA challenge.
+
+    `links` and `buttons` map the name of a rendered control to what a click
+    on it does: "ok", "raises" (the trial passes; the click goes out, then
+    raises, as a navigation that detaches the control does) or "covered" (the
+    trial and the click raise before anything goes out). `items` maps the id
+    of a host element to its `label`; a host has a box to click only with
+    `boxed`. `texts` are what the deep-click script finds. Records in
+    `gestures` every click that went out."""
 
     url = "https://secure.chase.com/web/auth/"
 
-    def __init__(self, buttons, fallbacks=False):
-        self.buttons = buttons
-        self.fallbacks = fallbacks
+    def __init__(self, *, links=None, buttons=None, items=None, boxed=False,
+                 texts=()):
+        self.controls = {"link": links or {}, "button": buttons or {}}
+        self.items = items or {}
+        self.boxed = boxed
+        self.texts = texts
         self.gestures = []
 
     def get_by_role(self, role, name=None, exact=False):
-        return _ChallengeButton(self, name, self.buttons.get(name))
+        shown = self.controls[role]
+        hit = next((n for n in shown if name in n), None)
+        return _ChallengeControl(self, hit, shown.get(hit))
 
     def locator(self, selector):
-        return _ChallengeButton(self, selector,
-                                "ok" if self.fallbacks else None)
+        ids = [s.strip().lstrip("#") for s in selector.split(",")]
+        hit = next((i for i in ids if i in self.items), None)
+        return _ChallengeControl(self, f"#{hit}", hit and "ok",
+                                 label=self.items.get(hit), boxed=self.boxed)
 
-    def evaluate(self, _js, _arg=None):
-        if not self.fallbacks:
+    def evaluate(self, _js, arg):
+        needle, exact = arg
+        hit = next((t for t in self.texts
+                    if (needle == t if exact else needle in t)), None)
+        if hit is None:
             return None
-        self.gestures.append("script click")
-        return "button"
+        self.gestures.append(f"script click {hit}")
+        return "a[role=link]"
 
 
-class _ChallengeButton:
-    def __init__(self, frame, name, behavior):
+class _ChallengeControl:
+    """The one match of a lookup, or none when `behavior` is None."""
+
+    def __init__(self, frame, name, behavior, *, label=None, boxed=True):
         self.frame, self.name, self.behavior = frame, name, behavior
+        self.label, self.boxed = label, boxed
 
     @property
     def first(self):
@@ -445,10 +316,16 @@ class _ChallengeButton:
         return 0 if self.behavior is None else 1
 
     def is_visible(self):
-        return self.behavior is not None
+        return self.boxed
+
+    def get_attribute(self, _name):
+        return self.label
 
     def scroll_into_view_if_needed(self, timeout=None):
         pass
+
+    def evaluate(self, _js):
+        return None  # an empty shadow root: the script finds no control
 
     def click(self, timeout=None, trial=False):
         if self.behavior == "covered":
@@ -459,38 +336,190 @@ class _ChallengeButton:
         if self.behavior == "raises":
             raise TimeoutError("Timeout 5000ms exceeded.")
 
-    def evaluate(self, _js):
-        self.frame.gestures.append(f"shadow click {self.name}")
-        return True
-
 
 class _ChallengePage:
     def __init__(self, frame):
         self.frames = [frame]
 
 
+@pytest.fixture
+def one_look(monkeypatch):
+    """A wait evaluates its predicate once, as a wait whose condition already
+    holds (or never will) ends."""
+    monkeypatch.setattr(login, "wait_for",
+                        lambda pred, _page, _timeout: bool(pred()))
+
+
+PUSH = "Get a notification"
+
+
+@pytest.mark.parametrize("items, want", [
+    ({"INAPP": "Get a notification", "INAPP_PULL": "Open our mobile app"},
+     "Get a notification"),
+    ({"inAppSend": "Confirm using our mobile app"},
+     "Confirm using our mobile app"),
+    # A label no build is known by: it is read off the item.
+    ({"INAPP_PULL": "Open our mobile app", "INAPP": "Send me a push"},
+     "Send me a push"),
+])
+def test_the_push_is_picked_on_each_build_of_the_page(items, want):
+    frame = _ChallengeFrame(items=items,
+                            links=dict.fromkeys(items.values(), "ok"))
+    assert login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
+    assert frame.gestures == [f"click {want}"]
+
+
+def test_the_pick_waits_for_the_row_of_its_item(monkeypatch):
+    # The item is there before the list has drawn its row.
+    frame = _ChallengeFrame(items={"INAPP": PUSH})
+
+    def wait_for(pred, _page, _secs):
+        assert not pred()
+        frame.controls["link"][PUSH] = "ok"
+        return pred()
+
+    monkeypatch.setattr(login, "wait_for", wait_for)
+    assert login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
+    assert frame.gestures == [f"click {PUSH}"]
+
+
+def test_a_pick_that_raised_is_not_made_again():
+    # The click may have opened the next page: no fallback follows it.
+    frame = _ChallengeFrame(items={"INAPP": PUSH}, links={PUSH: "raises"},
+                            boxed=True, texts=[PUSH])
+    assert login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
+    assert frame.gestures == [f"click {PUSH}"]
+
+
+@pytest.mark.parametrize("links", [{}, {PUSH: "covered"}])
+@pytest.mark.parametrize("texts, want", [
+    ([PUSH], f"script click {PUSH}"),
+    ([], "click #INAPP"),
+])
+def test_a_row_the_role_click_misses_is_picked_once_by_a_fallback(
+        one_look, links, texts, want):
+    frame = _ChallengeFrame(items={"INAPP": PUSH}, links=links, boxed=True,
+                            texts=texts)
+    assert login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
+    assert frame.gestures == [want]
+
+
+def test_a_method_that_is_not_on_the_page_is_not_replaced(one_look):
+    other = "Open our mobile app"
+    frame = _ChallengeFrame(items={"INAPP_PULL": other}, links={other: "ok"},
+                            boxed=True, texts=[other])
+    assert not login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
+    assert frame.gestures == []
+
+
+NEXT_MISSING = "no Next button found"
+
+
+@pytest.mark.parametrize("buttons, invoked, refused, gestures, logged", [
+    # Known by its name alone.
+    (["Cancel", "Next"], False, None, ["click Next"], False),
+    (["Cancel"], False, None, [], True),          # no Next on the page
+    (["Cancel", "Next"], True, None, [], False),  # the pick sent it
+    (["Cancel", "Next"], False, 403, [], False),  # Chase refused it
+])
+def test_next_is_clicked_only_while_nothing_went_out(
+        one_look, caplog, buttons, invoked, refused, gestures, logged):
+    frame = _ChallengeFrame(buttons=dict.fromkeys(buttons, "ok"))
+    watch = login._AuthWatch()
+    watch.invoked, watch.invocation_status = invoked, refused
+    with caplog.at_level("WARNING", logger=login.log.name):
+        login._next_if_unsent(_ChallengePage(frame), watch)
+    assert frame.gestures == gestures
+    assert (NEXT_MISSING in caplog.text) is logged
+
+
+def test_next_is_waited_for_on_the_page_after_the_pick(monkeypatch, caplog):
+    frame = _ChallengeFrame()
+
+    def wait_for(pred, _page, _secs):
+        assert not pred()
+        frame.controls["button"]["Next"] = "ok"
+        return pred()
+
+    monkeypatch.setattr(login, "wait_for", wait_for)
+    with caplog.at_level("WARNING", logger=login.log.name):
+        login._next_if_unsent(_ChallengePage(frame), login._AuthWatch())
+    assert frame.gestures == ["click Next"]
+    assert NEXT_MISSING not in caplog.text
+
+
+# The "which number?" step: synthetic masks.
+PHONES = ("xxx-xxx-1111", "xxx-xxx-2222")
+
+
+def _phone_frame(behavior="ok", texts=PHONES):
+    return _ChallengeFrame(links=dict.fromkeys(PHONES, behavior),
+                           buttons={"Next": "ok"}, texts=texts)
+
+
+@pytest.mark.parametrize("behavior, pick", [
+    ("ok", "click xxx-xxx-2222"),
+    # A pick that raised may have gone out: a second one could send a second
+    # code.
+    ("raises", "click xxx-xxx-2222"),
+    ("covered", "script click xxx-xxx-2222"),
+])
+def test_a_phone_is_picked_once_then_next(one_look, behavior, pick):
+    frame = _phone_frame(behavior)
+    assert login._select_phone(_ChallengePage(frame), "2222",
+                               login._AuthWatch()) is True
+    assert frame.gestures == [pick, "click Next"]
+
+
+@pytest.mark.parametrize("last4", [
+    "3333",  # on no row
+    "",      # a label without digits: every row holds an empty string
+])
+def test_a_phone_that_matches_no_row_clicks_nothing(one_look, last4):
+    frame = _phone_frame()
+    assert login._select_phone(_ChallengePage(frame), last4,
+                               login._AuthWatch()) is False
+    assert frame.gestures == []
+
+
+def test_reuses_explore_prefill():
+    # login.py must not fork a second copy of the prefill; the origin gate is
+    # centralized in mdsui.chase_frames (itself built on explore.HOST_RE).
+    import explore
+    import mdsui
+    assert login._maybe_prefill_login is explore._maybe_prefill_login
+    assert mdsui.HOST_RE is explore.HOST_RE
+
+
+# A host that can be clicked by its id, and a text the script finds: what a
+# fallback would click.
+NEXT_FALLBACKS = {"items": {"next-content": "Next"}, "boxed": True,
+                  "texts": ["Next"]}
+
+
 def test_a_next_click_that_raised_is_not_followed_by_another_gesture():
     # Next sends the push or the code: a fallback click would send a second.
-    frame = _ChallengeFrame({"Next": "raises"}, fallbacks=True)
+    frame = _ChallengeFrame(buttons={"Next": "raises"}, **NEXT_FALLBACKS)
     assert login._click_next(_ChallengePage(frame)) is True
     assert frame.gestures == ["click Next"]
 
 
 def test_a_code_submit_that_raised_is_not_followed_by_another_gesture():
-    frame = _ChallengeFrame({"Next": "raises", "Submit": "ok", "Verify": "ok"},
-                            fallbacks=True)
+    frame = _ChallengeFrame(
+        buttons={"Next": "raises", "Submit": "ok", "Verify": "ok"},
+        **NEXT_FALLBACKS)
     assert login._submit_otp(_ChallengePage(frame)) is True
     assert frame.gestures == ["click Next"]
 
 
 def test_the_code_submit_falls_back_only_when_no_next_button_is_found():
-    frame = _ChallengeFrame({"Submit": "raises", "Verify": "ok"})
+    frame = _ChallengeFrame(buttons={"Submit": "raises", "Verify": "ok"})
     assert login._submit_otp(_ChallengePage(frame)) is True
     assert frame.gestures == ["click Submit"]
 
 
 def test_a_missing_next_button_falls_back_to_the_host():
-    frame = _ChallengeFrame({}, fallbacks=True)
+    frame = _ChallengeFrame(**NEXT_FALLBACKS)
     assert login._click_next(_ChallengePage(frame)) is True
     assert frame.gestures == ["click #next-content"]
 
@@ -498,13 +527,13 @@ def test_a_missing_next_button_falls_back_to_the_host():
 def test_a_next_button_that_fails_its_trial_gives_way_to_the_host():
     # Nothing went out on the covered button, so the host gets the only
     # click.
-    frame = _ChallengeFrame({"Next": "covered"}, fallbacks=True)
+    frame = _ChallengeFrame(buttons={"Next": "covered"}, **NEXT_FALLBACKS)
     assert login._click_next(_ChallengePage(frame)) is True
     assert frame.gestures == ["click #next-content"]
 
 
 def test_a_submit_button_that_fails_its_trial_gives_way_to_verify():
-    frame = _ChallengeFrame({"Submit": "covered", "Verify": "ok"})
+    frame = _ChallengeFrame(buttons={"Submit": "covered", "Verify": "ok"})
     assert login._submit_otp(_ChallengePage(frame)) is True
     assert frame.gestures == ["click Verify"]
 
@@ -542,13 +571,8 @@ class _CheckContext:
 
 
 @pytest.fixture
-def check(monkeypatch):
-    """Run login.run_check on a stub browser. A wait evaluates its
-    predicate once, as a wait whose condition already holds (or never
-    will) ends."""
-    monkeypatch.setattr(login, "wait_for",
-                        lambda pred, _page, _timeout: bool(pred()))
-
+def check(monkeypatch, one_look):
+    """Run login.run_check on a stub browser."""
     def run(page=None, launch_error=None):
         @contextlib.contextmanager
         def browser(_profile_dir):

@@ -76,7 +76,7 @@ AUTHED_SVC_MARKERS = ("/user/router/list", "/accounts/secure/")
 PUSH_AUTODETECT_S = 90
 
 # Challenge-UI controls, from the captured DOM (§A/§5). The step-up page
-# ("Confirm Your Identity") is Chase's MDS design system: a list of methods
+# ("Confirm your identity") is Chase's MDS design system: a list of methods
 # `<mds-list-item id=… label=…>`, then a code field. Each factor maps to the
 # selector of its list item and the labels it is known by. One build of the
 # page ids an item by Chase's own factor code, another by a name (§A). The
@@ -361,15 +361,14 @@ def _factor_labels(page, factor: str) -> list[str]:
 
 
 def _click_factor(page, factor: str) -> bool:
-    """Select a 2FA method in the "Confirm Your Identity" MDS list.
+    """Select a 2FA method in the "Confirm your identity" MDS list.
 
     The mds-list-item is a data element with an EMPTY shadow root; the visible
     row is rendered as an `<a href>` (role=link) deeper in the mds-list's OPEN
     shadow, with the handler on that anchor. A real Playwright click on it by
-    role+name is the PROVEN path (verified live); the deep-shadow and host-id
-    clicks are fallbacks, tried only when no earlier one found the row. The
-    pick itself may send the challenge (DESIGN.md §A), so a click that raised
-    counts as made (mdsui `once`)."""
+    role+name fires it; the deep-shadow and host-id clicks are fallbacks, tried
+    only when no earlier one found the row. A pick may open the next page, so a
+    click that raised counts as made (mdsui `once`)."""
     # The list draws its rows after the items are there.
     wait_for(lambda: any(mdsui.role_shown(page, "link", name)
                          for name in _factor_labels(page, factor)),
@@ -383,9 +382,9 @@ def _click_factor(page, factor: str) -> bool:
 
 def _click_next(page) -> bool:
     """Click the challenge "Next" button once. It renders as role=button
-    "Next" in the mds-button's open shadow (a real Playwright click by role is
-    the proven path); the host id / shadow-text clicks are fallbacks, tried
-    only when no earlier one found the button. Next sends the push or the
+    "Next" in the mds-button's open shadow, which a real Playwright click by
+    role fires; the host id / shadow-text clicks are fallbacks, tried only
+    when no earlier one found the button. Next sends the push or the
     code, or submits the code, so a click that raised counts as made (mdsui
     `once`)."""
     return (_click_role(page, "button", "Next", once=True)
@@ -397,7 +396,8 @@ def _next_if_unsent(page, watch: _AuthWatch) -> None:
     """After a method or a phone is picked: click the "Next" that sends the
     challenge. It may be on the same page or on one that follows, and its id
     differs between builds, so the button is known by its role and name. A
-    challenge that has gone out already is not sent again."""
+    challenge that has gone out already is not sent again. A button that
+    never shows is logged, and the caller's own wait decides."""
     def answered() -> bool:
         return watch.invoked or watch.invocation_status is not None
 
@@ -406,8 +406,9 @@ def _next_if_unsent(page, watch: _AuthWatch) -> None:
                 or _first_in_frames(page, "#next-content") is not None)
 
     wait_for(lambda: answered() or shown(), page, NEXT_RENDER_S)
-    if not answered():
-        _click_next(page)
+    if not answered() and not _click_next(page):
+        log.warning("no Next button found on the page; the challenge may not "
+                    "have been sent")
 
 
 def _enter_otp(page, code: str) -> bool:
@@ -480,9 +481,9 @@ def _cli_two_factor(page, watch: _AuthWatch, args) -> int:
         log.error("%s — retry with vnc-login.", exc)
         return 1
 
-    # Pick the method in the "Confirm Your Identity" mds-list — the menu was
+    # Pick the method in the "Confirm your identity" mds-list — the menu was
     # read off the network response, but the browser only sends a code once
-    # the method is clicked.
+    # Next is clicked.
     if factor not in FACTOR_CONTROL or not _click_factor(page, factor):
         _capture(page, args, "factor-click-failed")
         log.error("could not select the 2FA method '%s' on the page. "
@@ -525,11 +526,9 @@ def _cli_two_factor(page, watch: _AuthWatch, args) -> int:
                 input()
     else:
         # SMS / voice: a "which number?" step follows when more than one is on
-        # file; picking it, then Next, sends the code. The phone option is
-        # another mds-list-item — select it by its light-DOM `label` attribute
-        # (the masked number), which is reachable even with a closed shadow
-        # root.
-        if len(menu.phones) > 1:
+        # file. Picking one, then Next, sends the code (`_select_phone`). With
+        # a code out already, an answer would change nothing.
+        if len(menu.phones) > 1 and not watch.invoked:
             phone = auth_dialog.choose_phone(menu)
             last4 = "".join(ch for ch in phone.label if ch.isdigit())[-4:]
             if not _select_phone(page, last4, watch):
@@ -573,10 +572,14 @@ def _cli_two_factor(page, watch: _AuthWatch, args) -> int:
 def _select_phone(page, last4: str, watch: _AuthWatch) -> bool:
     """Pick the phone whose masked number ends in `last4` from the "which
     number?" MDS list, then advance. The rendered row (role=link) carries the
-    number; the light-DOM `label` attribute backs the selector fallback."""
-    if not (_click_role(page, "link", last4)
-            or _deep_click_text(page, last4, exact=False)
-            or _activate(page, f"mds-list-item[label*='{last4}']")):
+    number; the light-DOM `label` attribute backs the selector fallback. A
+    click that raised counts as made (mdsui `once`). An empty `last4` would
+    match any row, so nothing is clicked for it."""
+    if not last4:
+        return False
+    if not (_click_role(page, "link", last4, once=True)
+            or _deep_click_text(page, last4, exact=False, once=True)
+            or _activate(page, f"mds-list-item[label*='{last4}']", once=True)):
         return False
     _next_if_unsent(page, watch)
     return True

@@ -317,6 +317,13 @@ def fake_plaids(monkeypatch, *modules):
     return make
 
 
+@pytest.fixture(autouse=True)
+def default_setup(monkeypatch):
+    """The default config: the launcher hands no words of a setup of its
+    own, so a command is printed as `wealthdb collect`."""
+    monkeypatch.delenv("WEALTHDB_COLLECT", raising=False)
+
+
 @pytest.fixture
 def plaid(monkeypatch):
     """`link` and `login` wired to a FakePlaid and a clock that needs no

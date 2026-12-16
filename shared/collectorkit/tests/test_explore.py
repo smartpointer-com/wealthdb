@@ -167,6 +167,19 @@ class HelpersTest(_Tmp):
         self.assertTrue(explore.safe_download_name("", 8).startswith("08-"))
         self.assertLess(len(explore.safe_download_name("x" * 500, 1)), 140)
 
+    def test_a_long_download_name_keeps_its_suffix(self):
+        for suggested, suffix in (("x" * 500 + ".pdf", "x.pdf"),
+                                  # The cut falls behind a dot.
+                                  ("x" * 115 + "." + "y" * 50 + ".pdf",
+                                   "x.pdf"),
+                                  # A dot inside the name is no file type.
+                                  ("a." + "x" * 500, "x")):
+            with self.subTest(suffix=suffix):
+                name = explore.safe_download_name(suggested, 1)
+                self.assertTrue(name.endswith(suffix), name)
+                self.assertNotIn("..", name)
+                self.assertLess(len(name), 140)
+
 
 class ArgsTest(unittest.TestCase):
     def _parse(self, argv, **kwargs):
@@ -269,6 +282,9 @@ class SessionTest(_Tmp):
 
     def _network(self):
         return (self.root / "debug" / "network.jsonl").read_text()
+
+    def _records(self):
+        return [json.loads(line) for line in self._network().splitlines()]
 
     def _events(self):
         text = (self.root / "debug" / "clicks.jsonl").read_text()
@@ -407,6 +423,19 @@ class SessionTest(_Tmp):
         self.assertEqual([e["kind"] for e in self._events()],
                          ["download", "download"])
 
+    def test_a_failed_download_is_not_logged_as_saved(self):
+        download = _Download("statement.pdf")
+        download.save_as = mock.Mock(side_effect=RuntimeError("canceled"))
+        with contextlib.ExitStack() as stack:
+            s = self._session(stack)
+            with self.assertLogs(log, "INFO") as caught:
+                s._save_download(download)
+        (event,) = self._events()
+        self.assertIn("canceled", event["save_error"])
+        (record,) = caught.records
+        self.assertEqual(record.levelname, "WARNING")
+        self.assertIn("01-statement.pdf not saved", record.getMessage())
+
     def test_a_pdf_opened_in_the_viewer_is_saved(self):
         pdf = b"%PDF-1.4 synthetic"
         with contextlib.ExitStack() as stack:
@@ -423,6 +452,8 @@ class SessionTest(_Tmp):
         self.assertNotIn("one-time-tok",
                          (self.root / "debug" / "clicks.jsonl").read_text())
         self.assertNotIn("%PDF", self._network())
+        self.assertEqual([r["saved_to"] for r in self._records()],
+                         [str(p) for p in saved])
 
     def test_a_pdf_without_its_bytes_is_not_saved(self):
         # An attachment's body cannot be read (the download hook saves the
@@ -435,7 +466,22 @@ class SessionTest(_Tmp):
             s._on_response(_Response(b"<html>", ctype="application/pdf"))
         self.assertEqual(
             list((self.root / "debug" / "downloads").iterdir()), [])
-        self.assertEqual(len(self._network().splitlines()), 2)
+        unread, error_page = self._records()
+        self.assertIn("no body", unread["body_error"])
+        self.assertNotIn("body_error", error_page)
+        self.assertEqual(self._events(), [])
+
+    def test_a_pdf_that_cannot_be_written_keeps_its_network_line(self):
+        with contextlib.ExitStack() as stack:
+            s = self._session(stack)
+            s.downloads_dir = self.root / "absent"
+            with self.assertLogs(log, "WARNING"):
+                s._on_response(_Response(b"%PDF-1.4 synthetic",
+                                         ctype="application/pdf"))
+        (record,) = self._records()
+        self.assertIn("save_error", record)
+        self.assertNotIn("saved_to", record)
+        self.assertEqual(self._events(), [])
 
     def test_event_urls_mask_credential_query_parameters(self):
         # A download link or a sign-in hop can carry a one-time token in its

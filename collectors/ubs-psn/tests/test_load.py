@@ -688,6 +688,21 @@ def test_mt940_statement_delete_stays_within_its_own_account(tmp_path):
         (f"mt940:{IBAN_2}:TESTBANKREF001", 100.00, "NTRF")]
 
 
+def test_mt940_entry_that_does_not_parse_is_dropped_and_logged_by_its_shape(
+        tmp_path, caplog):
+    """The warning shows the line's shape, which is what a parser fix needs,
+    and none of its dates, amount or reference."""
+    conn = _mt940_db(tmp_path)
+    text = _mt940("00001", "981112", "981113", [
+        ("9811131113X100,00NTRFNONREF//TESTBANKREF001", "dropped"),
+        (CHARGE_61, "kept")])
+    with caplog.at_level("WARNING"), conn:
+        loader.load_mt940(conn, 1700000000, REL, text)
+    (record,) = caplog.records
+    assert "##########X###,##NTRFNONREF//TESTBANKREF###" in record.getMessage()
+    assert [m[2] for m in _movements(conn)] == ["NCHG"]
+
+
 def test_mt940_statement_without_a_number_says_so(tmp_path, caplog):
     """The statement mark is the period plus the :28C: number, and UBS
     closes a Z40 every day — so without :28C: two statements it issued

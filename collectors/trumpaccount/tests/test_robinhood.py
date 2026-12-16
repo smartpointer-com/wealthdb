@@ -181,6 +181,7 @@ def test_every_data_endpoint_is_on_an_api_host():
                 rh.performance_url(ACCOUNT),
                 rh.documents_url(ACCOUNT, edoc_type=rh.TRADE_CONFIRM,
                                  day="2026-01-02"),
+                rh.statements_url(),
                 rh.gift_history_url(ACCOUNT), rh.gifting_url()):
         assert rh.is_api_url(url), url
 
@@ -193,6 +194,9 @@ def test_the_queries_are_the_apps_own():
         "transferId": "t1", "accountType": "PLAN_530A_TRUMP"}
     assert _query(rh.performance_url(ACCOUNT))["display_span"] == "all"
     assert urlsplit(rh.performance_url(ACCOUNT)).path.endswith(f"/{ACCOUNT}")
+    assert _query(rh.statements_url()) == {
+        "accountTypeSelector.plan530aTrump.documentCategory.statement"
+        ".selected": "true"}
 
 
 def test_documents_url_asks_for_one_type_and_date():
@@ -208,6 +212,15 @@ def test_results_needs_a_list():
     assert rh.results({"results": [{"a": 1}, "junk"]}) == [{"a": 1}]
     assert rh.results({"results": None}) is None
     assert rh.results([]) is None
+
+
+def test_statement_rows_needs_a_list():
+    row = {"id": "stmt-1"}
+    assert rh.statement_rows({"statements": [row, "junk", None]}) == [row]
+    assert rh.statement_rows({"statements": []}) == []
+    assert rh.statement_rows({"statements": {"id": "stmt-1"}}) is None
+    assert rh.statement_rows({"config": {}}) is None
+    assert rh.statement_rows([row]) is None
 
 
 def test_only_the_530a_accounts_are_kept():

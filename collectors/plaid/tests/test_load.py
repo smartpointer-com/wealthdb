@@ -610,7 +610,8 @@ def test_an_older_run_found_later_stops_its_item(tree, caplog):
     assert (f"{tree / 'bank.db'}: run 20260130T070000Z is older than the "
             "newest loaded run, so it cannot be loaded on top of the newer "
             "ones. The load stopped and left the silver as it was. "
-            "`load --force --item bank` rebuilds it from bronze."
+            "`wealthdb collect plaid load --force --item bank` rebuilds it "
+            "from bronze."
             in caplog.text)
     # It stops at every load until the rebuild, which loads every run.
     assert load_tree(tree) == 1
@@ -763,8 +764,8 @@ def test_the_rebuild_advice_names_the_database_it_is_about(tree, tmp_path,
     write_run(other, "20260131T070000Z", item_id="item-synthetic-2")
     assert load.main(["--bronze-dir", str(other.parent), "--item", "bank",
                       "--silver-db", str(target)]) == 1
-    assert (f"`load --force --item bank --silver-db {target}` rebuilds it"
-            in caplog.text)
+    assert (f"`wealthdb collect plaid load --force --item bank --silver-db "
+            f"{target}` rebuilds it" in caplog.text)
 
 
 def test_one_refused_tree_does_not_stop_the_others(tmp_path):

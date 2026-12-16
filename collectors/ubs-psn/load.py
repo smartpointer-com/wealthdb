@@ -896,10 +896,12 @@ def load_mt940(conn, snapshot_at, relationship_id, mt_text):
         elif tag == "61":
             parsed = _parse_mt940_61(val)
             if parsed is None:
+                # Digits masked: the line carries dates, an amount and the
+                # bank's reference.
                 log.warning(
                     "MT940 :61: did not match expected shape; "
                     "dropping this movement and any following :86: narrative: %r",
-                    val.split("\n", 1)[0],
+                    re.sub(r"\d", "#", val.split("\n", 1)[0]),
                 )
             movements.append((parsed, []))
         elif tag == "86" and movements:

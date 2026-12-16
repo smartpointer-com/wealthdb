@@ -54,7 +54,8 @@ Subcommands:
                       by hand, then fetch.
   load [args...]      Ingest bronze into the SQLite silver (accounts,
                       positions, the value series, orders, dividends,
-                      transfers, documents). --force rebuilds from all
+                      transfers, documents, and the figures of each
+                      monthly statement). --force rebuilds from all
                       bronze.
   explore [args...]   Discovery harness: Camoufox over VNC + HAR / network
                       log / click log / DOM snapshots / response bodies
