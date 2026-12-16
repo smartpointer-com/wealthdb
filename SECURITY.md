@@ -15,6 +15,7 @@ repository. A report says what was found and how to see it.
 
 For a problem in the Homebrew formula, use the same button in the
 [tap's repository](https://github.com/smartpointer-com/homebrew-tap/security).
+A problem in the apt repository is reported in this one.
 
 ## What counts
 

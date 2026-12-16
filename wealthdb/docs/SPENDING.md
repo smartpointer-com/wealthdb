@@ -312,7 +312,7 @@ a movement; a rule that knows which accounts the product itself
 tracks and which card legs it holds; a provider whose own booking type
 names the movement; a pin the holder wrote) or from the absence of a
 decision. `card_spend` and `gift` are the two a model
-might be tempted towards, being in the base — but the first is decided
+might be tempted toward, being in the base — but the first is decided
 by the *absence* of a counter-leg, which is exactly what a
 merchant-keyed verdict cannot know, and the second by who the
 counterparty is to the holder, which the narrative does not say and
@@ -1607,7 +1607,7 @@ that is the population only the model can place.
 It is a **fence, not a classifier**. The rule tier decides what such a
 row *is*; this decides what may be shown to a model at all. A P2P
 narrative carries a counterparty's NAME where a merchant would be and
-an IBAN carries an account number, so the fence errs towards firing —
+an IBAN carries an account number, so the fence errs toward firing —
 a false positive costs nothing worse than one uncategorized row.
 
 The fence gates **candidacy, at every context level**. A wire never
@@ -1695,7 +1695,7 @@ this machine turns the arm off and gets them named.
 
 A person whose name happens to contain a marker is NOT fenced, which is
 why this is an arm on top of the rail fence rather than instead of it —
-and why the marker table errs towards listing fewer tokens rather than
+and why the marker table errs toward listing fewer tokens rather than
 more.
 
 One residue: a verdict already bought at a person-shaped signature stays
@@ -1784,7 +1784,7 @@ for any of these reasons is accounted for:
   refusals above.
 
 **Anchors** are verdicts already in the store, newest first, shown as
-in-context examples. They exist to steer the model towards its own
+in-context examples. They exist to steer the model toward its own
 prior vocabulary: left to itself it will place one coffee chain under
 `FOOD_AND_DRINK_COFFEE` and the next under
 `FOOD_AND_DRINK_RESTAURANT`, and a report that splits one habit across

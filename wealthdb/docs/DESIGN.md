@@ -706,11 +706,11 @@ the setup names that one command and no list of steps:
   do now", the commands numbered in the order to run them, each on a
   line of its own with a line or two on what it does, and a closing
   rule. The commands are `wealthdb init` when no gold file exists and
-  `wealthdb load -a` while a source is not loaded, both only when no
-  source waits for data; `wealthdb config banks` while the line on
-  exchange rates applies (see Banks and brokers below); the start
-  command of a server turned on and not started; and the commands that
-  use a model the run saved. While a wizard step has no answer, the
+  `wealthdb load -a` while a source with a data file is not loaded, both
+  only when no source waits for data; `wealthdb config banks` while the
+  line on exchange rates applies (see Banks and brokers below); the
+  start command of a server turned on and not started; and the commands
+  that use a model the run saved. While a wizard step has no answer, the
   block names the setup command first, in place of the database and the
   data. With nothing to run there is no block.
 
@@ -877,8 +877,9 @@ Before a setup, every other command answers with a pointer and exits
 2: `Not set up yet. Run: wealthdb config` for an absent or empty file,
 `Setup is not finished. Run: wealthdb config` for a file without
 `default_currency` or `gold_db`. `wealthdb` with no arguments prints
-the first steps instead of the listing. `help`, `version` and
-`config-env collectors` answer whatever the config holds.
+the first two steps instead of the listing: `wealthdb config`, then
+`wealthdb refresh`. `help`, `version` and `config-env collectors` answer
+whatever the config holds.
 
 #### Without a terminal
 
@@ -2350,7 +2351,7 @@ CREATE TABLE instruments (
     instrument_external_id  TEXT    NOT NULL,
     asset_class             TEXT    NOT NULL,       -- exposure (see above)
     vehicle                 TEXT,                   -- wrapper; writer-required
-    isin                    TEXT,               -- ISO 6166; NULL where source doesn't supply
+    isin                    TEXT,               -- ISO 6166; NULL where source does not supply
     cusip                   TEXT,
     symbol                  TEXT,
     name                    TEXT,

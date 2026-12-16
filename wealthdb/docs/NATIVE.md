@@ -321,6 +321,8 @@ one and does not require it.
 native engine it first stops both servers, when the command in the bin
 directory is this tree's.
 
+## Building a release's packages
+
 A package installs from a staged copy:
 
 - `./configure --libexecdir=DIR` moves the copy to `DIR/wealthdb`. A
@@ -394,13 +396,20 @@ repository `smartpointer-com/apt`, which GitHub Pages serves at
 - The packages are not in git. The repository's Pages workflow
   downloads each one from its release. It refuses a package whose size
   or sha256 differs from the signed index (`apt.py site`).
-- `apt.py sources` prints the file a computer puts in
+- A release that the index lists must keep its package on GitHub. While
+  one is missing, the workflow publishes nothing.
+- `apt.py sources` prints `wealthdb.sources`, the file for
   `/etc/apt/sources.list.d`: the address and the key.
+- Each computer holds the key in its own `wealthdb.sources`. A new key
+  reaches a computer only when that file is downloaded again, so the key
+  is not changed without need.
+- The index carries no end date (`Valid-Until`). It is signed only at a
+  release, and would lapse between two.
 
 The last step of `shared/release/release.sh` does this for a release.
 It signs the index with gpg, through the gpg-agent that holds the
-secret key, and commits it signed. Then it waits until the site serves
-the new index.
+secret key, and commits it signed. Then it checks that the site serves
+the new index. With `--wait` it waits for that.
 
 A release's Homebrew bottle is the built engine for a Mac, so that
 `brew install` compiles nothing and needs no Go:

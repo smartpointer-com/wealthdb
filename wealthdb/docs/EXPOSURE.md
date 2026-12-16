@@ -678,8 +678,8 @@ one account and date where it states a rate:
   number, usually the middle, and the range goes into `note`.
 - `source` and `note` are free. `source` may be any JSON value, such as
   the document and its page.
-- Any other key is refused, so a misspelt dimension cannot drop a split.
-  So is a key stated twice.
+- Any other key is refused, so a misspelled dimension cannot drop a
+  split. So is a key stated twice.
 - A holding has one record per date that states its dimensions, and one
   per date that states its situs. A record may state both. So a
   situs-only line sits beside the record of a split of the same date.
@@ -723,7 +723,7 @@ taken out. A holding its source names by no instrument has an empty
 
 A load warns of a record whose holding, or whose account for a rate, no
 source states, with its line: such a record declares nothing, and a
-misspelt instrument would otherwise show only as a holding still
+misspelled instrument would otherwise show only as a holding still
 undeclared.
 
 ### Parsed records
@@ -1019,7 +1019,7 @@ wanted like reference funds. They need not be held.
 
 Their lines widen the security master as a reference fund's do. A newer
 filing can update a held security's name, sector or country, so a
-benchmark's fund can move the household's figures a little, towards
+benchmark's fund can move the household's figures a little, toward
 fresher data.
 
 `web refresh` writes the look-through to `benchmark_exposure`, at the

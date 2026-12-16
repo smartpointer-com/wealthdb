@@ -66,11 +66,12 @@ sudo apt install wealthdb
 ```
 
 The first command saves one small file, `wealthdb.sources`. It names
-the repository and holds the key that signs the repository's index.
-apt installs a package from the repository only when that key signs
-it. apt also installs what the package depends on: Python 3 with
-`venv`, Java 21 and curl. From then on, `sudo apt upgrade` brings each
-new release of wealthdb with the rest of the system.
+the repository and holds the key that signs the repository's index, the
+list of its packages. apt reads the index only when that key signs it,
+and installs only a package whose checksum the index names. apt also
+installs what the package depends on: Python 3 with `venv`, Java 21 and
+curl. From then on, `sudo apt upgrade` brings each new release of
+wealthdb with the rest of the system.
 
 You can also install the package without the repository. Download
 `wealthdb_<version>_amd64.deb` from the
@@ -193,10 +194,19 @@ is left to do, so you never have to keep track of it yourself:
 - The banks that need you come first, one at a time. You type what is
   missing, such as a username and a password, then answer the bank's
   sign-in. Press `s` to leave a bank for another time.
-- The rest runs on its own. Each bank's whole history is fetched and
-  loaded, and the run shows you your accounts.
+- The rest runs on its own. Each bank's data is fetched and loaded, and
+  the run shows you your accounts.
 - It ends with what is still missing, if anything. Run it again at any
   time, even after you stopped it halfway: it goes on from there.
+
+How far back the first run goes depends on the bank. For some it
+fetches everything the bank offers, for others the last 90 days. You can
+fetch the older data whenever you like. `wealthdb collect list` shows
+the name to use for each bank:
+
+```sh
+wealthdb refresh schwab-web --lookback all    # everything Schwab still offers
+```
 
 If you turned on the dashboards or the MCP server in the setup, the
 first refresh starts them too. Then have a look around:
@@ -288,9 +298,8 @@ dashboards' program (Metabase), the collectors' Python environments,
 and debug captures.
 
 You do not have to create any of these folders. `wealthdb config`
-writes the config, a collector's `login` tells you the variable names
-its credentials file needs, and the setup asks you for any that are
-missing.
+writes the config. `wealthdb refresh` asks you for the credentials a
+bank needs, and saves them in that bank's credentials file.
 
 You can also move a single collector, with its `--data-dir`,
 `--silver-db` and `--secrets-dir` flags or the matching variables.

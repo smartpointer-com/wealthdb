@@ -351,12 +351,14 @@ and move on.
      nowhere and fires no challenge. For such a collector, `wealthdb
      refresh` reads a `login --check` of 0 as leave to download with
      no one there.
+   - collector.py says `trusted_device=True` when a download signs in on
+     a trusted device and, with no terminal, exits 6 at a challenge
+     instead of waiting. `wealthdb refresh --unattended` then runs it.
    - The `then` line of setup.txt is the first download. It fetches the
      whole history where the source offers it (`then download --lookback
      all`). `wealthdb refresh` runs it for a source with no data yet.
-   - It says `trusted_device=True` when a download signs in on a
-     trusted device and, with no terminal, exits 6 at a challenge
-     instead of waiting. `wealthdb refresh --unattended` then runs it.
+     With no such line, the first download reads the default window, the
+     last 90 days.
 
    Errors and logs:
    - A Playwright error repeats the request headers.
@@ -416,7 +418,7 @@ and move on.
    collectorkit.extract extracts (`extract.cached(extract.pdftotext_layout,
    …)`); the parser imports collectorkit.words, never extract. Gate
    every import on beginning + Σ == ending reconciliation with
-   collectorkit.statement's checks (skip and log what doesn't
+   collectorkit.statement's checks (skip and log what does not
    reconcile — never import a mis-parse); import only rows strictly
    older than the export seam (the oldest row the transaction export
    reaches, collectorkit.channels; the chase collector's DESIGN.md
@@ -549,7 +551,7 @@ and move on.
   bind-mounted code against the live page) instead of paying a 2FA
   per probe. The holder must exercise the production code paths, not
   re-implementations.
-- When a control won't click or a wait hangs, capture ground truth
+- When a control will not click or a wait hangs, capture ground truth
   (frame DOM + shadow-skeleton dumps) before the second guess.
 - No PII in tracked files — including the account roster/composition
   prose trap (root AGENTS.md §4): scope is stated as account kinds,

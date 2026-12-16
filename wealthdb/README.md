@@ -137,8 +137,8 @@ wealthdb status --marks 2025           # how fresh the marks were at each month 
 2. the banks and brokers to read, picked by number from a list;
 3. whether the dashboards and the MCP server are on.
 
-Each answer is saved at once in the config file, and each pick names
-the command that collects its data. The config file is the `-c <path>`
+Each answer is saved at once in the config file. `wealthdb refresh` then
+collects the data of each pick. The config file is the `-c <path>`
 flag's, else `$WEALTHDB_CONFIG`, else
 `${XDG_CONFIG_HOME:-~/.config}/wealthdb.cfg`. Once every step holds an
 answer, a run again is a menu of the config's sections. The AI model,
