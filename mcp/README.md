@@ -55,9 +55,10 @@ wealthdb mcp start     # runs the server; generates a token on first start
 wealthdb mcp url       # prints the URL and the header to paste
 ```
 
-`wealthdb refresh` starts a server that is on and never ran
-(`wealthdb mcp start --if-new`). A server that was stopped stays
-stopped.
+At a terminal, once something loaded, `wealthdb refresh` starts the
+server when it is on and never ran (`wealthdb mcp start --if-new`). It
+does so only with token authentication, the default. A server that was
+stopped stays stopped.
 
 A client that speaks HTTP takes the URL and the header:
 

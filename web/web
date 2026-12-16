@@ -745,13 +745,12 @@ PROV_UNVERIFIED=4
 # (WEALTHDB_WEB_ADMIN_EMAIL/PASSWORD, e.g. from
 # ~/.secrets/wealthdb-web.env); an unset password is generated once and
 # saved (chmod 600). Sets PROV_LOGIN for the start banner and refresh's
-# login line, PROV_RC to
-# provision.py's exit status (0 when it does not run, and for a login it
-# could not verify), PROV_LINKED to 1 once the serving name links the
-# snapshot, and PROV_SERVED to 1 when provision.py confirmed the server
-# reads the serving name. Start and refresh run it under
-# _timed, with errexit off, so a password it cannot read, generate or
-# save, or a link it cannot make, stops it here.
+# login line, PROV_RC to provision.py's exit status (0 when it does not
+# run, and for a login it could not verify), PROV_LINKED to 1 once the
+# serving name links the snapshot, and PROV_SERVED to 1 when provision.py
+# confirmed the server reads the serving name. Start and refresh run it
+# under _timed, with errexit off, so a password it cannot read, generate
+# or save, or a link it cannot make, stops it here.
 _provision() {
     PROV_RC=0 PROV_SERVED=0 PROV_LINKED=0 PROV_LOGIN=
     if [ "${WEALTHDB_WEB_NO_PROVISION:-0}" = 1 ]; then

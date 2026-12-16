@@ -69,7 +69,9 @@ _resolve_knobs() {
 # _load_config reads the resolved `mcp` settings and the gold path via
 # the engine's hidden `config-env mcp`, the one component that
 # parses and validates wealthdb.cfg. WEALTHDB_MCP_AUTH and
-# WEALTHDB_MCP_INSECURE in the environment win over the config.
+# WEALTHDB_MCP_INSECURE in the environment win over the config. With
+# CONFIG_LOADED set, a start later in the same run does not run the
+# engine again.
 _load_config() {
     _config_env || return 1
     ENABLED="${WEALTHDB_MCP_ENABLED:-0}"
@@ -77,6 +79,7 @@ _load_config() {
     GOLD_DB="${WEALTHDB_GOLD_DB:-}"
     AUTH="${WEALTHDB_MCP_AUTH:-${WEALTHDB_MCP_CONFIG_AUTH:-token}}"
     INSECURE="${WEALTHDB_MCP_INSECURE:-${WEALTHDB_MCP_CONFIG_INSECURE:-0}}"
+    CONFIG_LOADED=1
 }
 
 # ---- pure helpers (unit-tested) ---------------------------------------
@@ -285,7 +288,7 @@ _ready() {
 # ---- subcommands ------------------------------------------------------
 
 mcp_start() {
-    _load_config || return 1
+    if [ "${CONFIG_LOADED:-0}" != 1 ]; then _load_config || return 1; fi
     _require_enabled || return 1
     _start_guard || return 1
     _ready || return 1
@@ -316,13 +319,19 @@ mcp_start() {
 # has run here yet, so there is no token. A server that a person stopped
 # stays stopped. One without a token leaves no such trace, so it is never
 # started this way. Otherwise nothing is done, and nothing is printed.
+# A start that fails takes back the token it made, so the next refresh
+# tries again.
 mcp_start_new() {
     _load_config || return 1
-    if [ "$ENABLED" = 1 ] && [ "$AUTH" = token ] && [ ! -s "$TOKEN_FILE" ]; then mcp_start; fi
+    if [ "$ENABLED" = 1 ] && [ "$AUTH" = token ] && [ ! -s "$TOKEN_FILE" ]; then
+        mcp_start || { rm -f "$TOKEN_FILE"; return 1; }
+    fi
 }
 
+# Without docker the one server a stop can end is a native one, left by
+# the native engine: its pid file tells (_stop_other_kind).
 mcp_stop() {
-    _require_docker || return 1
+    [ -f "$(_service_pidfile)" ] || _require_docker || return 1
     _service_stop "the token is kept in $TOKEN_FILE"
 }
 
@@ -568,7 +577,8 @@ mcp_main() {
         status)           mcp_status ;;
         restart)
             case "$*" in
-                '') _start_guard || return 1; mcp_stop; mcp_start ;;
+                # Without docker the start would fail, so nothing is stopped.
+                '') _require_docker && _start_guard || return 1; mcp_stop; mcp_start ;;
                 --if-outdated) mcp_restart_outdated ;;
                 *) printf 'mcp: restart takes only --if-outdated, not %s\n' "$*" >&2; return 2 ;;
             esac ;;

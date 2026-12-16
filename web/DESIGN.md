@@ -775,7 +775,7 @@ make it, both full width:
 The investment income is what the Income cards expect on the pool's
 accounts, read from `web_yield_parts` under the four projection
 pickers. The principal returned comes from `web_yield_events` under the
-Maturing rule. It counts towards the net unless the rule is `roll`, as
+Maturing rule. It counts toward the net unless the rule is `roll`, as
 in the CLI. `web_cashflow_pool` lists the pool's
 accounts. A projected part on any other account is the vehicles'
 income, and the net leaves it out. The other parts come from
@@ -975,9 +975,9 @@ derived version, so a version the list below leaves out changes nothing
 a card reads. A snapshot older than one of these schema versions falls
 short of the cards:
 
-- 0227: its private-markets rows read no `at_cost` on an AngelList
-  deal that states no valuation basis and is worth exactly its book
-  value;
+- 0230: its cash-flow rows spell the uncategorized nodes another way,
+  and its exposure rows the securitized sector, so the cards show the
+  other spelling;
 - 0226: its private-markets rows derive an unfunded from paid in at
   each call's own rate, so a holding in another currency can read a
   remainder it does not owe;

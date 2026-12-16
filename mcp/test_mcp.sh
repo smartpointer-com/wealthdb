@@ -30,13 +30,14 @@ echo "\$*" >> "$tmp/launchctl-calls"
 EOF
 chmod +x "$tmp/bin/launchctl"
 
-# Engine stub: records its argv (one arg per line) and prints the
-# `config-env mcp` lines in $tmp/config-env-mcp. mcp/mcp resolves
+# Engine stub: records its argv (one arg per line; every call as one
+# line of engine-calls) and prints the `config-env mcp` lines in $tmp/config-env-mcp. mcp/mcp resolves
 # WEALTHDB from WEALTHDB_BIN when it is SOURCED, so the stub is exported
 # before the source line.
 cat > "$tmp/engine-stub" <<EOF
 #!/bin/sh
 printf '%s\n' "\$@" > "$tmp/engine-args"
+echo "\$*" >> "$tmp/engine-calls"
 cat "$tmp/config-env-mcp"
 EOF
 chmod +x "$tmp/engine-stub"
@@ -51,8 +52,9 @@ export WEALTHDB_BUILD_CONFIG=/dev/null
 # does not; STUB_RUNNING_FILE, when it names a file, is a container that
 # runs while the file exists, which a stop removes. It mounts a config
 # (STUB_CFG_MOUNT) and a token (STUB_MOUNT), with a pause between the two
-# under STUB_SLOW_MOUNTS.
-# With STUB_HANG it is a daemon that does not answer.
+# under STUB_SLOW_MOUNTS. With STUB_RUN_RC a container does not start, as
+# where its port is taken. With STUB_HANG it is a daemon that does not
+# answer.
 cat > "$tmp/bin/docker" <<EOF
 #!/bin/sh
 printf '%s\n' "\$@" > "$tmp/docker-args"
@@ -63,6 +65,7 @@ if [ -n "\${STUB_RUNNING_FILE:-}" ]; then
     [ "\$1" != stop ] || rm -f "\$STUB_RUNNING_FILE"
 fi
 case "\$1 \$2" in
+    "run -d")         [ -z "\${STUB_RUN_RC:-}" ] || { echo "docker: the reason of the test" >&2; exit "\$STUB_RUN_RC"; } ;;
     "ps -q")          [ -n "\${STUB_RUNNING:-}" ] && echo abc123 ;;
     "ps -aq")         [ -n "\${STUB_RUNNING:-}\${STUB_EXISTS:-}" ] && echo abc123 ;;
     "container inspect") [ -n "\${STUB_RUNNING:-}\${STUB_EXISTS:-}" ] || exit 1
@@ -96,7 +99,8 @@ check_not() { # desc, unwanted-substring, actual
 check "a long input does not break check" "needle" "needle
 $(seq 1 300000)"
 
-config() { # enabled port auth insecure
+config() { # enabled port auth insecure: what the engine says, for the next start to read
+    CONFIG_LOADED=0
     printf 'WEALTHDB_MCP_ENABLED=%s\nWEALTHDB_MCP_PORT=%s\nWEALTHDB_MCP_CONFIG_AUTH=%s\nWEALTHDB_MCP_CONFIG_INSECURE=%s\nWEALTHDB_GOLD_DB=%s\n' \
         "$1" "$2" "$3" "$4" "'$tmp/gold.db'" > "$tmp/config-env-mcp"
 }
@@ -280,11 +284,24 @@ config 1 3300 none 1
 if_new --if-new
 check     "so is one without a token, which leaves no trace of a start" "0 []" "$rc [$out]"
 config 1 3300 token 0
+export STUB_RUN_RC=125
 if_new --if-new
-check     "one that is on and never ran starts" "is up" "$out"
+check     "a first start that fails fails the command" "1" "$rc"
+check     "...with Docker's words" "docker: the reason of the test" "$out"
+if [ -e "$tmp/new/token" ]; then fail "a first start that failed left its token"; else pass "...and leaves no token"; fi
+unset STUB_RUN_RC
+: > "$tmp/engine-calls"
+if_new --if-new
+check     "so the next one starts it" "is up" "$out"
 if [ -s "$tmp/new/token" ]; then pass "...and has its token"; else fail "no token was made"; fi
+check     "the config is read once" "[config-env mcp]" "[$(cat "$tmp/engine-calls")]"
 if_new --if-new
 check     "one that ran and was stopped stays stopped, quietly" "0 []" "$rc [$out]"
+tok="$(cat "$tmp/new/token")"
+export STUB_RUN_RC=125
+if_new
+unset STUB_RUN_RC
+check     "a plain start that fails keeps the token" "1 $tok" "$rc $(cat "$tmp/new/token" 2>/dev/null)"
 if_new --if-newer
 check     "start takes no other argument" "2 mcp: start takes only --if-new, not --if-newer" "$rc $out"
 
@@ -296,21 +313,38 @@ calls="$(tr '\n' '|' < "$tmp/docker-calls")"
 check     "with docker stop, then rm" "|stop wealthdb-mcp|rm wealthdb-mcp|"       "$calls"
 out="$(mcp_stop 2>&1)"
 check     "no container: says so"  "mcp: no container 'wealthdb-mcp' to stop"     "$out"
-# A stand-in for a native server that ran when ./configure chose the
-# container engine: a process the pid file names.
-standin="$(sleep 30 >/dev/null 2>&1 & echo $!)"
-# A process just started still has its parent's command line for a
-# moment, and a stop ends only the program its pid file should name.
-for _ in $(seq 1 50); do
-    case "$(_pid_command "$standin")" in sleep*) break ;; esac
-    sleep 0.1
-done
-echo "$standin" > "$DATA_DIR/mcp.pid"
+# native_left: a stand-in for a native server that ran when ./configure
+# chose the container engine, a process the pid file names ($standin).
+native_left() {
+    standin="$(sleep 30 >/dev/null 2>&1 & echo $!)"
+    # A process just started still has its parent's command line for a
+    # moment, and a stop ends only the program its pid file should name.
+    for _ in $(seq 1 50); do
+        case "$(_pid_command "$standin")" in sleep*) break ;; esac
+        sleep 0.1
+    done
+    echo "$standin" > "$DATA_DIR/mcp.pid"
+}
+native_left
 out="$(SERVICE_PROC=sleep mcp_stop 2>&1)"
 check     "stop ends a native server too" "mcp: stopped the native engine's server" "$out"
 check_not "and has no line on a container that is not there" "no container"      "$out"
 if _pid_runs "$standin"; then fail "the native server still runs"; kill "$standin"; else pass "the native server is gone"; fi
 if [ -e "$DATA_DIR/mcp.pid" ]; then fail "its pid file is left"; else pass "and so is its pid file"; fi
+# no_docker CMD...: CMD where there is no docker on PATH.
+no_docker() {
+    (
+        command() { [ "$*" != "-v docker" ] && builtin command "$@"; }
+        docker() { echo "docker was run" >&2; return 127; }
+        "$@"
+    ) 2>&1
+}
+native_left
+out="$(SERVICE_PROC=sleep no_docker mcp_stop)"; rc=$?
+check     "a native server is stopped without docker too" "0 mcp: stopped the native engine's server" "$rc $out"
+if _pid_runs "$standin"; then fail "the native server still runs"; kill "$standin"; else pass "...and is gone"; fi
+out="$(no_docker mcp_stop)"; rc=$?
+check     "with no server left, a stop without docker fails" "[1 mcp: docker not found on PATH]" "[$rc $out]"
 
 echo "== mcp_url =="
 config 1 3300 token 0
@@ -485,6 +519,11 @@ restart() {
 out="$(STUB_RUNNING=1 STUB_CFG_MOUNT=/other/wealthdb.cfg restart)"; rc=$?
 check     "a restart is refused before it stops anything" "1 $REFUSAL" "$rc $out"
 check     "...and nothing is changed" "[]" "[$(changed)]"
+native_left
+out="$(SERVICE_PROC=sleep no_docker restart)"; rc=$?
+check     "so is one without docker, which could not start the server" "[1 mcp: docker not found on PATH]" "[$rc $out]"
+if _pid_runs "$standin"; then pass "...so the native server that runs goes on"; kill "$standin"; else fail "the restart stopped the native server"; fi
+rm -f "$DATA_DIR/mcp.pid"
 : > "$tmp/docker-calls"
 out="$(STUB_EXISTS=1 STUB_CFG_MOUNT=/other/wealthdb.cfg STUB_MOUNT="$TOKEN_FILE" mcp_start 2>&1)"; rc=$?
 check     "a container that mounts this setup's token is its own, and is replaced" "0" "$rc"
