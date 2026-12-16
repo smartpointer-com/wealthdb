@@ -31,7 +31,8 @@ workflow downloads and holds to the index (site).
     apt.py fingerprint REPO
         Print the fingerprint of the key in REPO's wealthdb.asc.
     apt.py served REPO
-        Whether the site serves REPO's dists/stable/InRelease as it is.
+        Whether the site serves REPO's index as it is: its
+        dists/stable/InRelease and each Packages file.
 
 WEALTHDB_APT_URL is the site's address (https://apt.smartpointer.com).
 SOURCE_DATE_EPOCH fixes the date that release writes.
@@ -45,6 +46,7 @@ import argparse
 import base64
 import dataclasses
 import hashlib
+import http.client
 import io
 import os
 import pathlib
@@ -312,7 +314,7 @@ def sources(repo, url=None):
     archs = sorted({e.arch for entries in read_packages(repo).values() for e in entries})
     lines = [
         "# wealthdb's releases, from SmartPointer AG's apt repository.",
-        "# apt installs a package from it only when the key below signs it.",
+        "# apt reads it only when the key below signs its index.",
         "Types: deb",
         f"URIs: {url or URL}",
         f"Suites: {SUITE}",
@@ -327,20 +329,27 @@ def sources(repo, url=None):
 
 def fetch(url, dest, size, sha256):
     """Download URL to DEST, refusing a file of another size or sha256.
-    Nothing is left at DEST when it is refused."""
+    Nothing is left at DEST when it is refused. A download that ends
+    before its announced length is Unread: what came says nothing of the
+    file."""
     part = dest.with_name(dest.name + ".part")
     h, n = hashlib.sha256(), 0
     try:
         with urllib.request.urlopen(url, timeout=60) as resp, open(part, "wb") as out:
+            announced = resp.headers.get("Content-Length")
             while chunk := resp.read(1 << 20):
                 h.update(chunk)
                 n += len(chunk)
                 if n > size:
                     break
                 out.write(chunk)
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         part.unlink(missing_ok=True)
         raise Unread(f"{url}: {e}") from None
+    # A read past SIZE stopped by itself, so only a shorter one is cut off.
+    if n <= size and announced and n < int(announced):
+        part.unlink(missing_ok=True)
+        raise Unread(f"{url}: the download ended early")
     if n != size or h.hexdigest() != sha256:
         part.unlink(missing_ok=True)
         raise Refused(f"{url} is not the package the index names (its size or sha256 differs)")
@@ -381,21 +390,25 @@ def fingerprint(repo):
 
 
 def served(repo):
-    """Whether the site serves REPO's InRelease, byte for byte."""
-    try:
-        mine = (pathlib.Path(repo) / INRELEASE).read_bytes()
-    except FileNotFoundError:
-        raise Refused(f"{repo} has no {INRELEASE}") from None
-    try:
-        with urllib.request.urlopen(f"{URL}/{INRELEASE}", timeout=30) as resp:
-            theirs = resp.read()
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
+    """Whether the site serves REPO's index, byte for byte: InRelease and
+    each Packages file. Its cache holds each file by itself, so one can be
+    new while another is still the one before it."""
+    repo = pathlib.Path(repo)
+    if not (repo / INRELEASE).is_file():
+        raise Refused(f"{repo} has no {INRELEASE}")
+    for path in (INRELEASE, *read_packages(repo)):
+        try:
+            with urllib.request.urlopen(f"{URL}/{path}", timeout=30) as resp:
+                theirs = resp.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return False
+            raise Unread(f"{URL}/{path}: {e}") from None
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+            raise Unread(f"{URL}/{path}: {e}") from None
+        if theirs != (repo / path).read_bytes():
             return False
-        raise Unread(f"{URL}/{INRELEASE}: {e}") from None
-    except (urllib.error.URLError, OSError) as e:
-        raise Unread(f"{URL}/{INRELEASE}: {e}") from None
-    return theirs == mine
+    return True
 
 
 def main(argv=None):
@@ -430,7 +443,7 @@ def main(argv=None):
             print(fingerprint(a.repo))
         elif a.cmd == "served":
             if not served(a.repo):
-                print(f"apt.py: {URL} does not serve this {INRELEASE} yet", file=sys.stderr)
+                print(f"apt.py: {URL} does not serve this index yet", file=sys.stderr)
                 return 1
     except Refused as e:
         print(f"apt.py: {e}", file=sys.stderr)

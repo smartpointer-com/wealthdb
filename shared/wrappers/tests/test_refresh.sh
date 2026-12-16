@@ -17,15 +17,18 @@
 #   - a collector of several logins downloads the ready ones and names
 #     the others;
 #   - a check with no verdict, a collector not set up, and a check that
-#     does not answer are skipped and named; any other check status fails;
+#     does not answer are skipped and named; any other check status fails,
+#     with all the check printed, and its cause in the summary;
 #   - each collector that downloaded and loaded is deduplicated at the end;
 #   - a sign-in that needs a person again, with no one there, is named in
 #     a last list, and makes the run 4;
 #   - a failed step fails the run (1), a short download or a skip that is
 #     no one's choice makes it 4, a usage error 2, Ctrl-C 130;
 #   - a source with no data yet is listed, collected with its first run's
-#     commands and loaded at once; the accounts show after the first one;
-#     with no terminal it is only named;
+#     commands and loaded at once; the accounts show before the next
+#     sign-in; with no terminal it is only named;
+#   - a step of a first run that fails ends that source's run, which stays
+#     on the last list; one that came back short says what reads the rest;
 #   - --dry-run, --lookback, --no-web, --start and named collectors.
 set -uo pipefail
 
@@ -58,6 +61,7 @@ case "$1 $2" in
     "collect describe")
         if [ -n "${STUB_DESCRIBE_RC:-}" ]; then echo "describe: no declaration" >&2; exit "$STUB_DESCRIBE_RC"; fi
         shift 2
+        if [ -n "${STUB_SLEEP_DESCRIBE:-}" ]; then sleep "$STUB_SLEEP_DESCRIBE" & echo "$!" > "$STUB_LOG.pid"; wait; fi
         for n in "$@"; do
             awk -v n="$n" '$1 == n { printf "{\"name\": \"%s\", \"unattended\": %s, \"window\": %s, \"reads_gold\": %s, \"trusted_device\": %s, \"first_run\": %s, \"files\": %s}\n", $1, $2, $3, $4, $5, ($6 ? "[" $6 "]" : "[]"), ($7 ? "[" $7 "]" : "[]") }' FS='|' "$STUB_SPECS"
         done
@@ -70,7 +74,10 @@ case "$1 $2" in
         echo "$name $verb next=${WEALTHDB_SETUP_NEXT:-} probe=${WEALTHDB_SETUP_PROBE:-}" >> "$STUB_LOG.env"
         nap="STUB_SLEEP_$key"
         if [ -n "${!nap:-}" ]; then sleep "${!nap}" & echo "$!" > "$STUB_LOG.pid"; wait; fi
-        if [ -n "${STUB_LOGLINES:-}" ]; then
+        says="STUB_SAYS_$key"
+        if [ -n "${!says:-}" ]; then
+            echo "${!says}"
+        elif [ -n "${STUB_LOGLINES:-}" ]; then
             echo "2026-01-02 03:04:05,678 ERROR $name.login: the token was refused."
             echo "2026-01-02 03:04:05,999 INFO $name.login: probe done"
         else
@@ -188,8 +195,8 @@ has "the one with no download has no dry run" "paper dry run it has no download"
 echo "at a terminal:"
 # attended ANSWERS [INTERRUPT] ARGS...: the run under a pseudo-terminal,
 # ANSWERS (comma-separated) typed at each prompt in turn, and Ctrl-C sent
-# once the output holds INTERRUPT (empty: none). A run that asks more
-# than it is answered fails after 30 s instead of hanging.
+# once the output or the stub's log holds INTERRUPT (empty: none). A run
+# that asks more than it is answered fails after 30 s instead of hanging.
 attended() {
     reset_log
     out="$(python3 - "$R" "$@" <<'PY'
@@ -198,13 +205,22 @@ r, answers, stop_at, args = sys.argv[1], sys.argv[2].split(","), sys.argv[3].enc
 pid, fd = pty.fork()
 if pid == 0:
     os.execvp(sys.executable, [sys.executable, r, *args])
-out, i, stopped = b"", 0, False
+out, i, stopped, quiet = b"", 0, False, 0
 while True:
-    ready, _, _ = select.select([fd], [], [], 30)
+    ready, _, _ = select.select([fd], [], [], 0.2)
+    if stop_at and not stopped:
+        with open(os.environ["STUB_LOG"], "rb") as log:
+            if stop_at in out + log.read():
+                os.write(fd, b"\x03")
+                stopped = True
     if not ready:
+        quiet += 1
+        if quiet < 150:
+            continue
         os.kill(pid, signal.SIGKILL)
         sys.stdout.write(out.decode(errors="replace") + "\n[no output for 30 s]")
         sys.exit(99)
+    quiet = 0
     try:
         chunk = os.read(fd, 4096)
     except OSError:
@@ -215,9 +231,6 @@ while True:
     if out.count(b"s to skip: ") > i and i < len(answers):
         os.write(fd, (answers[i] + "\n").encode())
         i += 1
-    if stop_at and not stopped and stop_at in out:
-        os.write(fd, b"\x03")
-        stopped = True
 _, status = os.waitpid(pid, 0)
 sys.stdout.write(out.decode(errors="replace"))
 sys.exit(os.waitstatus_to_exitcode(status))
@@ -257,11 +270,23 @@ STUB_LOGIN_PERSON=78 attended "" "" person
 check_rc "a sign-in of a collector not set up makes it 4" 4
 has "...and names the setup" "person skipped not set up. At a terminal, run: wealthdb refresh person" "$out"
 lacks "...and it is not loaded" "collect person load" "$(calls)"
+# ended DESC: the process that the stub left waiting has ended.
+ended() {
+    local pid
+    pid="$(cat "$STUB_LOG.pid" 2>/dev/null)"
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then ok "$1"; else bad "$1 (pid '$pid')"; fi
+}
 STUB_SLEEP_DOWNLOAD_READY=30 attended "" "refresh: ready download" ready
 check_rc "Ctrl-C stops the run with 130" 130
 has "...and says so" "refresh: stopped" "$out"
 has "...and still prints the summary" "refresh: summary" "$out"
 lacks "...with no traceback" "Traceback" "$out"
+STUB_SLEEP_DESCRIBE=30 attended "" "collect describe" ready
+check_rc "Ctrl-C while the declarations are read stops it with 130 too" 130
+has "...and says so" "refresh: stopped" "$out"
+lacks "...with no traceback" "Traceback" "$out"
+lacks "...and no summary, as nothing ran" "refresh: summary" "$out"
+ended "...and what was read is stopped"
 
 echo "checks:"
 STUB_CHECK_READY=2 refresh ready
@@ -269,6 +294,26 @@ check_rc "a check that fails otherwise (Docker down) fails the run" 1
 has "...with what it said" "ready failed check exit 2: ready: login said its last line" "$out"
 lacks "...and nothing downloads" "download" "$(calls)"
 has "...and what it has is loaded" "collect ready load|load -a|" "$(calls)"
+DOWN=$'ready: Docker does not answer. Start it, then run this again: start-it\n    no socket\n    a hint'
+STUB_CHECK_READY=2 STUB_SAYS_CHECK_READY="$DOWN" refresh ready
+has "...the first line of its message, which names the cause" \
+    "ready failed check exit 2: ready: Docker does not answer. Start it, then run this again: start-it" "$out"
+has "...and all of it prints" "refresh: ready's check failed
+$(tr -s ' ' <<<"$DOWN")
+" "$out"
+STUB_CHECK_READY=2 STUB_SAYS_CHECK_READY=$'ready: a note\n'"$DOWN" refresh ready
+has "...of the last message, when a note comes before it" "ready failed check exit 2: ready: Docker does not answer." "$out"
+STUB_CHECK_READY=2 STUB_LOGLINES=1 refresh ready
+has "...or its last error, where it logs" "ready failed check exit 2: the token was refused" "$out"
+STUB_CHECK_PLAID_SECOND=2 STUB_SAYS_CHECK_PLAID_SECOND=$'plaid: no image\n    build it' refresh plaid
+check_rc "a failed check of one login fails the run" 1
+has "...and names the login with the cause" "plaid loaded the login second failed: check exit 2: plaid: no image" "$out"
+has "...and its whole message prints" "refresh: plaid's check of second failed
+plaid: no image
+ build it
+" "$out"
+refresh ready person
+lacks "a check that did not fail prints nothing of its own" "check failed" "$out"
 STUB_CHECK_READY=6 refresh ready
 check_rc "a check that says a person has to sign in makes it 4" 4
 has "...named in the last list" "ready the sign-in needs you: ready: login said its last line. At a terminal, run: wealthdb refresh ready" "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
@@ -300,8 +345,7 @@ out="$(printf '%s' "$out" | tr -s ' ')"
 check_rc "a check that does not answer makes it 4" 4
 [ "$took" -lt 15 ] && ok "...and the run goes on at once" || bad "the run waited ${took} s for the check"
 has "...and is named" "ready skipped no verdict: its check did not answer within 1 s" "$out"
-pid="$(cat "$STUB_LOG.pid" 2>/dev/null)"
-[ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && ok "...and what it started is stopped" || bad "the check's child still runs ($pid)"
+ended "...and what it started is stopped"
 
 echo "downloads and loads:"
 STUB_DOWNLOAD_READY=1 refresh ready
@@ -425,7 +469,11 @@ has "the last lines name what is left, and the one command" \
     "One source has no data yet: 1 Paper needs you: put two files in its folder To go on with it, run this again at any time: wealthdb refresh" "$(tr -s '\n ' ' ' <<<"$out")"
 
 first_setup
-mkdir -p "$FIRST/paper/pdfs"; : > "$FIRST/paper/positions.csv"; : > "$FIRST/paper/pdfs/one.pdf"
+mkdir -p "$FIRST/paper/pdfs"; : > "$FIRST/paper/positions.csv"; : > "$FIRST/paper/pdfs/.DS_Store"
+refresh paper
+lacks "a folder with nothing but a hidden file is empty still" "collect paper load" "$(calls)"
+has "..." "paper waiting its files are not in $FIRST/paper yet" "$out"
+: > "$FIRST/paper/pdfs/one.pdf"
 attended "," ""
 check_rc "with every file there it is 0" 0
 has "...the files are loaded" "collect paper load|" "$(calls)"
@@ -459,6 +507,63 @@ has "...in place of the declared one" "collect rates download --lookback 1y|" "$
 has "a run of public sources asks nobody, and loads them" "collect rates load|collect curves download --lookback 1y|collect curves load|init|load -a|" "$(calls)"
 lacks "...and shows no accounts, which they do not hold" "holdings accounts" "$(calls)"
 lacks "--no-web starts no dashboards" "web start" "$(calls)"
+
+echo "a first run that fails or comes back short:"
+# person_ran: a folder where a download of person left a complete run.
+person_ran() {
+    mkdir -p "$FIRST/person/20260102T030405Z"
+    echo '{"status": "complete"}' > "$FIRST/person/20260102T030405Z/run.json"
+}
+left_on_list() { has "...and it stays on the last list" "One source has no data yet: 1 $1 needs you: sign in" "$(tr -s '\n ' ' ' <<<"$out")"; }
+first_setup
+sed -E -i.bak "/'(rates|curves|paper|plaid)'/d" "$STUB_LIST"
+STUB_DOWNLOAD_PERSON=1 attended "" ""
+check_rc "a download that fails fails the run" 1
+has "...and is named" "person failed download exit 1" "$out"
+lacks "...and nothing is loaded" " load" "$(calls)"
+left_on_list "The Bank"
+person_ran
+STUB_LOAD_PERSON=1 attended "" ""
+check_rc "a load that fails fails the run" 1
+[ "$(grep -c '^collect person load$' "$STUB_LOG")" = 1 ] && ok "...and runs once" || bad "the loads: $(calls)"
+has "...and is named, once" "person failed load exit 1
+" "$out"
+left_on_list "The Bank"
+STUB_DOWNLOAD_PERSON=4 attended "" ""
+check_rc "a short download makes it 4" 4
+has "...and is loaded, with no window to ask for again" "person loaded the download came back short
+" "$out"
+STUB_DOWNLOAD_PERSON=4 attended "" "" person --lookback 1y
+has "...of a window, it names the command that asks for it again" \
+    "person loaded the download came back short; to ask for its history again, run: wealthdb refresh person --lookback 1y
+" "$out"
+first_setup
+STUB_DOWNLOAD_RATES=4 refresh --unattended rates
+check_rc "a short whole history makes it 4" 4
+has "...and names it as the window" "rates loaded the download came back short; to ask for its history again, run: wealthdb refresh rates --lookback all
+" "$out"
+STUB_DOWNLOAD_RATES=4 refresh --dry-run rates
+lacks "...but not in a dry run" "to ask for its history again" "$out"
+
+# A new login of several: the last case leaves it alone on the list.
+first_setup
+sed -E -i.bak "/'(rates|curves|paper|person)'/d" "$STUB_LIST"
+STUB_SETUP_PLAID=1 attended "" ""
+check_rc "a setup of a login that fails fails the run" 1
+has "...and is named" "sand failed setup exit 1" "$out"
+has "...and the logins with data are read" "collect plaid setup --item sand|collect plaid download --item first|collect plaid load|init|load -a|" "$(calls)"
+lacks "...and the failed one is not loaded" "collect plaid load --item sand" "$(calls)"
+STUB_SETUP_PLAID=78 attended "" ""
+check_rc "one that was not set up makes it 4" 4
+has "...and is named" "sand skipped not set up" "$out"
+STUB_SETUP_PLAID=6 attended "" ""
+check_rc "one whose sign-in needs a person again makes it 4" 4
+has "...and is named in the last list" "sand its sign-in needs a person again" "$(sed -n '/need a person to sign in again/,$p' <<<"$out")"
+STUB_SETUP_PLAID=4 attended "" ""
+check_rc "one whose download came back short makes it 4" 4
+has "...is loaded, and says what reads the rest" "sand loaded its older rows are still to come; the next run reads them" "$out"
+has "...and has data" "Every source has data." "$out"
+
 first_setup
 STUB_WEB_START=1 attended "" "" person
 check_rc "a server that does not start fails the run" 1
@@ -491,6 +596,11 @@ sed -i.bak "s/'curves'/'trust'/; s/WEALTHDB_ASKS='' WEALTHDB_SETUP='' WEALTHDB_F
 attended "" "" trust
 has "a first run's other commands come before the download" "collect trust login|collect trust vnc-login --mode none|collect trust download|collect trust load|" "$(calls)"
 rm "$STUB_GOLD_DB"
+STUB_VNC_LOGIN_TRUST=1 attended "" "" trust
+check_rc "one of them that fails fails the run" 1
+has "...and is named" "trust failed vnc-login exit 1" "$out"
+lacks "...and no download follows" "collect trust download" "$(calls)"
+lacks "...nor a load" " load" "$(calls)"
 refresh --unattended
 check_rc "with no one there, a first sign-in to do makes it 4" 4
 lacks "...and no sign-in runs" "person login|" "$(calls)"

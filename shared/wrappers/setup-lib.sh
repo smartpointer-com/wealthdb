@@ -389,9 +389,7 @@ _setup_ask() {
                 _setup_text "$l"
                 echo "   $_S_LINE"
             done
-            if [[ -n "$_S_DOCS" ]]; then
-                echo "   More: $(wealthdb_shell_word "$HERE/README.md"), section \"$_S_DOCS\"."
-            fi
+            _setup_print_docs
             step=2
         fi
         echo
@@ -444,14 +442,7 @@ _setup_ask() {
     {
         echo
         echo "Saved in $(wealthdb_shell_word "$f")."
-        if [[ ${#_S_SIGNIN[@]} -gt 0 ]]; then
-            echo
-            echo "How the sign-in runs:"
-            for l in "${_S_SIGNIN[@]}"; do
-                _setup_text "$l"
-                echo "   $_S_LINE"
-            done
-        fi
+        _setup_print_signin
         echo
     } >&2
     return 0
@@ -510,9 +501,7 @@ setup_print_instructions() {
                 _setup_text "$l"
                 echo "   $_S_LINE"
             done
-            if [[ -n "$_S_DOCS" ]]; then
-                echo "   More: $(wealthdb_shell_word "$HERE/README.md"), section \"$_S_DOCS\"."
-            fi
+            _setup_print_docs
         fi
         if [[ ! -d "$secrets" || ( -n "$f" && ! -f "$f" ) ]]; then
             step=$((step + 1))
@@ -566,17 +555,30 @@ setup_print_instructions() {
                 echo "     $(wealthdb_shell_word "$secrets/${_S_KEYS[$i]}")  ${_S_KEYLABEL[$i]}"
             done
         fi
-        if [[ ${#_S_SIGNIN[@]} -gt 0 ]]; then
-            echo
-            echo "How the sign-in runs:"
-            for l in "${_S_SIGNIN[@]}"; do
-                _setup_text "$l"
-                echo "   $_S_LINE"
-            done
-        fi
+        _setup_print_signin
         echo
         echo "Then run: $(_setup_paint 36 "$(_setup_verb_command "$verb")")"
     } >&2
+}
+
+# _setup_print_signin — how the sign-in runs, with the README section
+# when no provider step named it.
+_setup_print_signin() {
+    local l
+    [[ ${#_S_SIGNIN[@]} -gt 0 ]] || return 0
+    echo
+    echo "How the sign-in runs:"
+    for l in "${_S_SIGNIN[@]}"; do
+        _setup_text "$l"
+        echo "   $_S_LINE"
+    done
+    [[ ${#_S_PROVIDER[@]} -gt 0 ]] || _setup_print_docs
+}
+
+# _setup_print_docs — the section of the collector's README with more.
+_setup_print_docs() {
+    [[ -z "$_S_DOCS" ]] ||
+        echo "   More: $(wealthdb_shell_word "$HERE/README.md"), section \"$_S_DOCS\"."
 }
 
 # _setup_colors — set _S_COLOR to 1 when what goes to stderr is

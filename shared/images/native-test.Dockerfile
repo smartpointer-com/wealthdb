@@ -21,7 +21,7 @@ FROM ${PYTHON_IMAGE} AS python
 FROM ${GO_IMAGE}
 # The commands the tests call, and the libraries Python loads.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl fontconfig fonts-dejavu-core git lsof make openssl procps \
+      ca-certificates curl fontconfig fonts-dejavu-core git gnupg gpgv lsof make openssl procps \
       libbz2-1.0 libexpat1 libffi8 liblzma5 libncursesw6 libreadline8 libsqlite3-0 libssl3 \
       libuuid1 zlib1g && \
     rm -rf /var/lib/apt/lists/*

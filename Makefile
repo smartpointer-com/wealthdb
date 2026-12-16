@@ -479,7 +479,7 @@ camoufox-archive:
 #            hand.
 clean:    clean-wealthdb clean-web clean-collectors clean-collectorkit clean-demo \
           clean-site clean-build-locks
-	@$(call CLEAN_PYCACHE,shared/update shared/pii)
+	@$(call CLEAN_PYCACHE,shared/update shared/pii shared/apt shared/release)
 	@rm -rf .pytest_cache .ruff_cache
 cleanall: clean cleanall-wealthdb cleanall-web cleanall-collectors cleanall-bases \
           cleanall-collectorkit cleanall-lint cleanall-site cleanall-native
@@ -886,7 +886,7 @@ cleanall-site: clean-site
 # so a run can be interrupted.
 NATIVE_TEST_IMAGE := wealthdb/native-test:$(TAG)
 NATIVE_CACHE := $(CACHE_ROOT)/native-test
-NATIVE_SUITES = wealthdb demo web mcp wrappers collectorkit pii
+NATIVE_SUITES = wealthdb demo web mcp site collectorkit wrappers pii apt
 
 # native-test-image is the image test-native runs in, alone: it
 # downloads, so the release check builds it under .github/retry.sh.

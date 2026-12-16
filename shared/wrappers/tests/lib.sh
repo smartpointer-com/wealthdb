@@ -24,14 +24,10 @@ export WEALTHDB_CONTAINER_ENGINE=existing
 ok()  { PASS=$((PASS+1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "  FAIL $1"; }
 
-# has DESC NEEDLE TEXT: some line of TEXT contains NEEDLE.
-has()   { if grep -qF -- "$2" <<<"$3"; then ok "$1"; else bad "$1 (no '$2' in: $3)"; fi; }
-lacks() { if grep -qF -- "$2" <<<"$3"; then bad "$1 ('$2' in: $3)"; else ok "$1"; fi; }
-
-# has_text DESC WANT TEXT: TEXT holds the lines of WANT, as one piece.
-has_text() {
-    if [[ "$3" == *"$2"* ]]; then ok "$1"; else bad "$1 (no such text in: $3)"; fi
-}
+# has DESC NEEDLE TEXT: TEXT contains NEEDLE, which may be several lines.
+# lacks is the opposite.
+has()   { if [[ "$3" == *"$2"* ]]; then ok "$1"; else bad "$1 (no '$2' in: $3)"; fi; }
+lacks() { if [[ "$3" == *"$2"* ]]; then bad "$1 ('$2' in: $3)"; else ok "$1"; fi; }
 
 # has_item DESC ITEM ARGV: ARGV, one item per line, holds ITEM as a whole
 # item. The failure message prints ARGV on one line.
@@ -40,6 +36,19 @@ has_item() {
 }
 lacks_item() {
     if grep -qxF -- "$2" <<<"$3"; then bad "$1 ('$2' in: $(printf '%s ' $3))"; else ok "$1"; fi
+}
+
+# The verbs every collector answers, named in its help or not.
+FLEET_VERBS="login download load prune"
+
+# verbs: the verbs a help text names, then the fleet's, one per line.
+# A verb line is indented by two spaces and holds one verb or several
+# joined by `|`. Then comes the end of the line, or a description after
+# two spaces or one before a capital, or an `[args]` or a flag before
+# it.
+verbs() {
+    { sed -nE 's/^  ([a-z][a-z0-9_-]*( ?\| ?[a-z][a-z0-9_-]*)*)( {2,}[^ ].*| [A-Z].*| \[[^]]*\]( +[^ ].*)?| --?[a-z][a-z-]*( [A-Z]+)?( {2,}[^ ].*)?)?$/\1/p' |
+        tr '|' '\n' | tr -d ' '; printf '%s\n' $FLEET_VERBS; } | awk 'NF && $0 != "help" && !seen[$0]++'
 }
 
 # summary LABEL: prints the tally and fails when any case failed. It is

@@ -11,6 +11,7 @@ import io
 import os
 import pathlib
 import shutil
+import socketserver
 import subprocess
 import sys
 import tarfile
@@ -116,6 +117,16 @@ class Case(unittest.TestCase):
         g = Gpg(self.tmp, name)
         self.addCleanup(g.close)
         return g
+
+    def listen(self, handler):
+        """The address of a loopback server that answers with HANDLER."""
+        # socketserver's server: http.server's looks up the host's name
+        # first, which takes seconds on some Macs.
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}"
 
     def packages(self):
         return (self.repo / apt.packages_file("amd64")).read_text()
@@ -359,27 +370,70 @@ class TestSite(Case):
             apt.site(self.repo, out, self.releases())
 
 
+class TestFetch(Case):
+    DATA = b"the package of the test"
+
+    def fetch(self, handler, size):
+        """What fetch downloads from HANDLER, for an index that names SIZE
+        bytes of DATA. It leaves no .part file behind."""
+        dest = self.tmp / "x.deb"
+        try:
+            apt.fetch(self.listen(handler) + "/x.deb", dest, size, hashlib.sha256(self.DATA[:size]).hexdigest())
+        finally:
+            self.assertEqual(list(self.tmp.glob("*.part")), [])
+        return dest.read_bytes()
+
+    def answering(self, body, announced):
+        """A server that announces a body of ANNOUNCED bytes, sends BODY
+        and closes the connection."""
+        class Handler(Quiet):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", str(announced))
+                self.end_headers()
+                self.wfile.write(body)
+        return Handler
+
+    def test_a_whole_download_is_kept(self):
+        self.assertEqual(self.fetch(self.answering(self.DATA, len(self.DATA)), len(self.DATA)), self.DATA)
+
+    def test_a_download_that_ends_early_is_unread(self):
+        with self.assertRaisesRegex(apt.Unread, "ended early"):
+            self.fetch(self.answering(self.DATA[:5], len(self.DATA)), len(self.DATA))
+
+    def test_a_whole_file_of_another_size_is_refused(self):
+        for size in (len(self.DATA) - 1, len(self.DATA) + 1):
+            with self.subTest(size=size), self.assertRaisesRegex(apt.Refused, "not the package"):
+                self.fetch(self.answering(self.DATA, len(self.DATA)), size)
+
+
 class TestServed(Case):
     def serve(self, folder):
-        handler = functools.partial(Quiet, directory=str(folder))
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        return f"http://127.0.0.1:{server.server_address[1]}"
+        return self.listen(functools.partial(Quiet, directory=str(folder)))
 
     def test_compares_the_index_the_site_serves(self):
-        (self.repo / apt.DIST).mkdir(parents=True)
+        packages = apt.packages_file("amd64")
+        apt.write(make_deb(self.debs), self.repo)
         (self.repo / apt.INRELEASE).write_text("signed index\n")
         site = self.tmp / "site"
-        (site / apt.DIST).mkdir(parents=True)
+        (site / packages).parent.mkdir(parents=True)
         url = self.serve(site)
         with mock_attr(apt, "URL", url):
             self.assertFalse(apt.served(self.repo))
             (site / apt.INRELEASE).write_text("an older index\n")
             self.assertFalse(apt.served(self.repo))
+            # The new InRelease, while the cache has no Packages file, or
+            # the one before it.
             (site / apt.INRELEASE).write_text("signed index\n")
+            self.assertFalse(apt.served(self.repo))
+            (site / packages).write_text("an older list\n")
+            self.assertFalse(apt.served(self.repo))
+            shutil.copyfile(self.repo / packages, site / packages)
             self.assertTrue(apt.served(self.repo))
+
+    def test_refuses_a_repository_without_a_signed_index(self):
+        with self.assertRaisesRegex(apt.Refused, "no dists/stable/InRelease"):
+            apt.served(self.repo)
 
     def test_a_site_that_does_not_answer_is_unread(self):
         (self.repo / apt.DIST).mkdir(parents=True)

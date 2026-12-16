@@ -61,10 +61,11 @@
 # rejected rather than ignored. --lookback is the exception: every source
 # accepts it, and one that cannot narrow its fetch says so instead of failing.
 #
-# Run login -> download -> load in order the first time, then download + load
-# to refresh. Widen a download with --lookback (a preset: 1w 4w 3m 6m 1y 2y 5y
-# all; or an ISO date; default ~90 days); reclaim disk afterward with prune
-# (--dry-run first). For a source's own options, run
+# `wealthdb refresh` does all of this for every source of the config, the
+# first time too. By hand, the order is login, download, load, then
+# `wealthdb load -a`. Widen a download with --lookback (a preset: 1w 4w 3m
+# 6m 1y 2y 5y all; or an ISO date; default ~90 days); reclaim disk afterward
+# with prune (--dry-run first). For a source's own options, run
 # `wealthdb collect <source> --help`. `wealthdb-collect` is the same
 # command for the default config.
 set -euo pipefail

@@ -32,14 +32,17 @@
 #     two bottles of the release fail it, and RELEASE_BOTTLE=no builds
 #     none;
 #   - the tag and the tap's commit are signed, and each push waits for
-#     a yes;
+#     a yes; a tap's commit that cannot be signed leaves the tap clean;
 #   - the apt repository's index lists the package, signed with gpg by
 #     the key of its wealthdb.asc (a throwaway key here), in a signed
 #     commit whose push waits for a yes; the walk then waits for a
-#     loopback stand-in of its site to serve the index; an apt
-#     repository with changes or behind its main, without the key, or
-#     with no secret key for it fails the run;
+#     loopback stand-in of its site to serve the index; an index that
+#     cannot be signed, and one that keeps only newer versions, leave the
+#     checkout clean; an apt repository with changes, not at its main,
+#     without the key, or with no secret key for it fails the run;
 #   - a run over a release that is out changes nothing.
+# The cases of the apt repository and of a release that is out need gpg
+# and gpgv. Without them they are skipped, and under CI they fail.
 # Nothing leaves the host.
 set -uo pipefail
 
@@ -79,6 +82,8 @@ cat > "$TMP/gitconfig" <<EOF
     defaultBranch = main
 EOF
 export GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_CONFIG_NOSYSTEM=1
+# No walk here reaches the account's own keys.
+export GNUPGHOME="$TMP/gnupg"
 
 # The tree: the walk and its helpers as they are, stand-ins for the rest.
 T="$TMP/tree"
@@ -144,8 +149,8 @@ git -C "$T" init -q --object-format=sha1 && git -C "$T" add -A && git -C "$T" co
 C="$(git -C "$T" rev-parse HEAD)"
 
 # The tap, with a formula of the release before. It and the apt
-# repository are SHA-256 git repositories here, and the tree above is
-# SHA-1: the walk works with a repository of either format.
+# repository (below) are SHA-256 git repositories here, and the tree
+# above is SHA-1: the walk works with a repository of either format.
 git init -q --bare --object-format=sha256 "$TMP/tap.git"
 TAP="$TMP/tap"
 mkdir -p "$TAP/Formula" && echo "formula of 1.2.2" > "$TAP/Formula/wealthdb.rb"
@@ -173,20 +178,9 @@ open(sys.argv[1], "wb").write(b"!<arch>\n" + member("debian-binary", b"2.0\n")
                               + member("control.tar.gz", tar({"./control": control})) + member("data.tar.gz", tar({})))
 PY
 
-# The apt repository, with the public half of a throwaway key that gpg
-# holds without a passphrase, as the forwarded agent holds the real one.
-export GNUPGHOME="$TMP/gnupg"
-mkdir -m 700 "$GNUPGHOME"
-gpg --batch -q --passphrase '' --quick-gen-key 'test <test@example.invalid>' ed25519 sign never ||
-    { bad "a gpg key"; summary "release walk tests"; exit 1; }
-git init -q --bare --object-format=sha256 "$TMP/apt.git"
-APT="$TMP/apt"
-mkdir -p "$APT" && gpg --batch --armor --export > "$APT/wealthdb.asc"
-git -C "$APT" init -q --object-format=sha256 && git -C "$APT" add -A && git -C "$APT" commit -q -m one &&
-    git -C "$APT" remote add origin "$TMP/apt.git" && git -C "$APT" push -q origin main
-
 mkdir -p "$TMP/notes" "$TMP/api"
 printf 'The notes of v1.2.3.\n' > "$TMP/notes/v1.2.3.md"
+APT="$TMP/apt"
 # Most of the walk is tested with no bottle; "the bottle:" below has one.
 printf 'RELEASE_NOTES=%s\nRELEASE_OUT=%s\nRELEASE_TAP=%s\nRELEASE_APT=%s\nRELEASE_BOTTLE=no\n' \
     "$TMP/notes" "$TMP/out" "$TAP" "$APT" > "$TMP/release.cfg"
@@ -202,11 +196,11 @@ export WEALTHDB_RELEASE_CFG="$TMP/release.cfg" WEALTHDB_RELEASE_POLL_S=0
 # jobs-ID.json, a release from release-TAG.json, main from main.json, a
 # job's log by a redirect to /blob/ID, which is log-ID.txt, an asset's
 # download /download/NAME from download-NAME, and the apt site's
-# /apt/dists/stable/InRelease from served-InRelease; else 404. A request to
-# start the check or to run failed jobs again does what the test wrote
-# as FILE.next: each becomes FILE. With a file "refuse" it is refused
-# with HTTP 403 and that file's words as GitHub's message. Every request
-# is noted in "requests", with its token.
+# /apt/PATH from apt/PATH; else 404. A request to start the check or to
+# run failed jobs again does what the test wrote as FILE.next: each
+# becomes FILE. With a file "refuse" it is refused with HTTP 403 and that
+# file's words as GitHub's message. Every request is noted in "requests",
+# with its token.
 python3 -I - "$TMP/api" > "$TMP/port" <<'PY' &
 import http.server, json, os, re, socketserver, sys
 api = sys.argv[1]
@@ -238,8 +232,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             name = f"log-{m.group(1)}.txt"
         elif m := re.fullmatch(r"/download/([A-Za-z0-9._-]+)", path):
             name = f"download-{m.group(1)}"
-        elif path == "/apt/dists/stable/InRelease":
-            name = "served-InRelease"
+        elif path.startswith("/apt/dists/"):
+            name = path[1:]
         f = os.path.join(api, name)
         if not name or not os.path.exists(f):
             self.send_error(404)
@@ -276,10 +270,7 @@ disown "$srv"
 for _ in $(seq 300); do [ -s "$TMP/port" ] && break; sleep 0.1; done
 [ -s "$TMP/port" ] || { echo "the fake API did not start" >&2; exit 1; }
 export WEALTHDB_GITHUB_API="http://127.0.0.1:$(cat "$TMP/port")"
-# The apt site serves what the apt repository holds, as Pages does once
-# it has published a push.
 export WEALTHDB_APT_URL="$WEALTHDB_GITHUB_API/apt"
-ln -s "$APT/dists/stable/InRelease" "$TMP/api/served-InRelease"
 
 # The API lists every run of the check, newest first, whatever the
 # query: run 7 on this commit, and a newer run 9 on another commit. Run
@@ -703,8 +694,13 @@ out="$(walk 1.2.3 </dev/null)"; rc=$?
     bad "exit $rc: $out"
 lacks "...not as a release to publish" "Publish it" "$out"
 published "$STUB_PACKAGE"
-out="$(printf 'y\ny\n' | walk 1.2.3)"; rc=$?
-[ "$rc" = 0 ] && ok "a release with the notes and both files: the walk goes on" || bad "exit $rc: $out"
+out="$(STUB_SIGN_RC=1 walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a tap's commit that cannot be signed fails the walk" \
+    "the tap's commit could not be signed" "$out" || bad "exit $rc: $out"
+[ -z "$(git -C "$TAP" status --porcelain)" ] && ok "...and leaves the tap as it was" ||
+    bad "the tap holds: $(git -C "$TAP" status --porcelain)"
+out="$(walk 1.2.3 <<<"y")"
+has "a release with the notes and both files: the walk goes on" "published with the notes and its 2 files" "$out"
 has "...with no bottle for the formula" "release-formula 1.2.3" "$(tail -n 1 "$STUB_CALLS")"
 lacks "...so none is named" "bottle.tar.gz" "$(tail -n 1 "$STUB_CALLS")"
 [ "$(cat "$TAP/Formula/wealthdb.rb")" = "formula of 1.2.3" ] && ok "the tap gets the release's formula" ||
@@ -714,6 +710,103 @@ git -C "$TAP" cat-file commit HEAD | grep -q 'BEGIN SSH SIGNATURE' && ok "...in 
     ok "...named as the tap's commits are" || bad "the tap's commit: $(git -C "$TAP" log -1 --format=%s)"
 [ "$(git -C "$TAP" rev-parse HEAD)" = "$(git --git-dir="$TMP/tap.git" rev-parse main)" ] &&
     ok "...pushed on a yes" || bad "the tap's commit is not pushed"
+
+echo "the tap:"
+mkdir -p "$TMP/notap"
+sed "s|^RELEASE_TAP=.*|RELEASE_TAP=$TMP/notap|" "$TMP/release.cfg" > "$TMP/notap.cfg"
+out="$(WEALTHDB_RELEASE_CFG="$TMP/notap.cfg" walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a tap without the formula fails the walk" "holds no Formula/wealthdb.rb" "$out" ||
+    bad "exit $rc: $out"
+echo "an edit" >> "$TAP/Formula/wealthdb.rb"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a tap with changes fails the walk" "the tap has changes" "$out" || bad "exit $rc: $out"
+git -C "$TAP" checkout -q -- Formula/wealthdb.rb
+git -C "$TAP" reset -q --hard HEAD~1
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a tap behind its main fails the walk" "the tap is not at main as GitHub has it" "$out" ||
+    bad "exit $rc: $out"
+git -C "$TAP" reset -q --hard origin/main
+
+echo "the tag on GitHub:"
+pushed="$(git -C "$T" rev-parse refs/tags/v1.2.3)"
+git -C "$T" tag -d v1.2.3 >/dev/null && git -C "$T" tag -a -m "another v1.2.3" v1.2.3 "$C"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a tag on GitHub that is not this one fails the walk" \
+    "GitHub's v1.2.3 is another tag object than this checkout's" "$out" || bad "exit $rc: $out"
+git -C "$T" update-ref refs/tags/v1.2.3 "$pushed"
+
+echo "refusals:"
+refused() {  # refused DESC NEEDLE STATUS ARGS...
+    local desc="$1" needle="$2" want="$3" out rc
+    shift 3
+    out="$(walk "$@" </dev/null)"; rc=$?
+    [ "$rc" = "$want" ] && ok "$desc: exit $want" || bad "$desc: exit $rc: $out"
+    has "$desc: says why" "$needle" "$out"
+}
+refused "a version not past the last tag" "is not past the last tag, v1.2.3" 1 1.2.1
+refused "a version with its v" "without its v" 2 v1.2.4
+refused "no version" "usage: release.sh" 2
+out="$(walk --help </dev/null)"; rc=$?
+[ "$rc" = 0 ] && has "--help says what it does" "walk the release of vVERSION" "$out" || bad "--help exits $rc"
+echo changed > "$T/two"
+refused "a checkout with changes" "this checkout has changes" 1 1.2.4
+git -C "$T" checkout -q -- two
+echo three > "$T/three" && git -C "$T" add three && git -C "$T" commit -q -m three
+refused "a checkout off main as GitHub has it" "not at main as GitHub has it" 1 1.2.4
+git -C "$T" push -q origin main
+refused "no notes" "no notes at $TMP/notes/v1.2.4.md" 1 1.2.4
+out="$(WEALTHDB_RELEASE_CFG="$TMP/none.cfg" walk 1.2.4 </dev/null)"
+has "no config" "it names RELEASE_NOTES, RELEASE_OUT, RELEASE_TAP and RELEASE_APT" "$out"
+printf 'RELEASE_NOTES=%s\n' "$TMP/notes" > "$TMP/half.cfg"
+out="$(WEALTHDB_RELEASE_CFG="$TMP/half.cfg" walk 1.2.4 </dev/null)"
+has "a config without a folder" "sets no RELEASE_OUT" "$out"
+
+echo "the apt repository:"
+if ! command -v gpg >/dev/null || ! command -v gpgv >/dev/null; then
+    if [ -n "${CI:-}" ]; then
+        bad "the cases of the apt repository need gpg and gpgv, which are missing here"
+    else
+        echo "  skipped: gpg or gpgv is missing here"
+    fi
+    echo
+    summary "release walk tests"
+    exit
+fi
+# The apt repository, with the public half of a throwaway key that gpg
+# holds without a passphrase, as the forwarded agent holds the real one.
+mkdir -m 700 "$GNUPGHOME"
+gpg --batch -q --passphrase '' --quick-gen-key 'test <test@example.invalid>' ed25519 sign never ||
+    { bad "a gpg key"; summary "release walk tests"; exit 1; }
+git init -q --bare --object-format=sha256 "$TMP/apt.git"
+mkdir -p "$APT" && gpg --batch --armor --export > "$APT/wealthdb.asc"
+git -C "$APT" init -q --object-format=sha256 && git -C "$APT" add -A && git -C "$APT" commit -q -m one &&
+    git -C "$APT" remote add origin "$TMP/apt.git" && git -C "$APT" push -q origin main
+# The site serves what the apt repository holds, as Pages does once it
+# has published a push.
+site_serves_apt() { rm -rf "$TMP/api/apt"; ln -s "$APT" "$TMP/api/apt"; }
+site_serves_apt
+# tidy DESC: the apt checkout holds no change.
+tidy() {
+    local left
+    left="$(git -C "$APT" status --porcelain)"
+    [ -z "$left" ] && ok "$1" || bad "$1 (the checkout holds: $left)"
+}
+before="$(git -C "$APT" rev-parse HEAD)"
+# A gpg whose signing fails, as it does after a canceled passphrase.
+mkdir "$TMP/badgpg"
+cat > "$TMP/badgpg/gpg" <<STUB
+#!/bin/sh
+case " \$* " in *" --clearsign "*) echo "gpg: signing failed: the reason of the test" >&2; exit 2 ;; esac
+exec "$(command -v gpg)" "\$@"
+STUB
+chmod +x "$TMP/badgpg/gpg"
+out="$(PATH="$TMP/badgpg:$PATH" walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "an index that cannot be signed fails the walk" "the apt index could not be signed" "$out" ||
+    bad "exit $rc: $out"
+tidy "...and leaves the checkout as it was"
+[ "$(git -C "$APT" rev-parse HEAD)" = "$before" ] && ok "...with no commit" || bad "a commit was made"
+out="$(walk 1.2.3 <<<"y")"; rc=$?
+[ "$rc" = 0 ] && ok "the next walk signs it, and goes on to the end" || bad "exit $rc: $out"
 grep -qx "SHA256: $STUB_PACKAGE" "$APT/dists/stable/main/binary-amd64/Packages" &&
     ok "the apt index lists the release's package" || bad "the apt index: $(ls -R "$APT")"
 python3 -I "$T/shared/apt/apt.py" verify "$APT" "$APT/dists/stable/InRelease" &&
@@ -735,37 +828,31 @@ has "...saying how apt gets it" "apt offers it after: sudo apt update" "$out"
 out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 0 ] && ok "a walk over a release that is out passes" || bad "exit $rc: $out"
 lacks "...asking nothing" "[y/N]" "$out"
-
-echo "the tap:"
-mkdir -p "$TMP/notap"
-sed "s|^RELEASE_TAP=.*|RELEASE_TAP=$TMP/notap|" "$TMP/release.cfg" > "$TMP/notap.cfg"
-out="$(WEALTHDB_RELEASE_CFG="$TMP/notap.cfg" walk 1.2.3 </dev/null)"; rc=$?
-[ "$rc" = 1 ] && has "a tap without the formula fails the walk" "holds no Formula/wealthdb.rb" "$out" ||
-    bad "exit $rc: $out"
-echo "an edit" >> "$TAP/Formula/wealthdb.rb"
-out="$(walk 1.2.3 </dev/null)"; rc=$?
-[ "$rc" = 1 ] && has "a tap with changes fails the walk" "the tap has changes" "$out" || bad "exit $rc: $out"
-git -C "$TAP" checkout -q -- Formula/wealthdb.rb
-git -C "$TAP" reset -q --hard HEAD~1
-out="$(walk 1.2.3 </dev/null)"; rc=$?
-[ "$rc" = 1 ] && has "a tap behind its main fails the walk" "the tap is not at main as GitHub has it" "$out" ||
-    bad "exit $rc: $out"
-git -C "$TAP" reset -q --hard origin/main
-
-echo "the apt repository:"
-rm "$TMP/api/served-InRelease" && echo "an older index" > "$TMP/api/served-InRelease"
+# The site holds an older index.
+rm "$TMP/api/apt" && mkdir -p "$TMP/api/apt/dists/stable" && echo "an older index" > "$TMP/api/apt/dists/stable/InRelease"
 out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 0 ] && has "a site that does not serve the index yet stops the walk" \
     "GitHub Pages publishes the index: https://github.com/smartpointer-com/apt/actions" "$out" || bad "exit $rc: $out"
 lacks "...which is not out yet" "is out." "$out"
-waiting "the apt site does not serve the index yet" \
-    'cp "$APT/dists/stable/InRelease" "$TMP/api/served-InRelease"' 1.2.3
-has "--wait asks again until the site serves it" "the apt site does not serve the index yet; asking again in 0.2 s" "$out"
+waiting "$WEALTHDB_APT_URL does not serve this index yet" site_serves_apt 1.2.3
+has "--wait asks again until the site serves it" "$WEALTHDB_APT_URL does not serve this index yet; asking again in 0.2 s" "$out"
+[ "$(grep -c "https://github.com/smartpointer-com/apt/actions" <<<"$out")" = 1 ] &&
+    ok "...naming once where Pages publishes it" || bad "the page of the publish: $out"
 [ "$rc" = 0 ] && has "...then the release is out" "v1.2.3 is out." "$out" || bad "exit $rc: $out"
 out="$(WEALTHDB_APT_URL=http://127.0.0.1:9 walk 1.2.3 </dev/null)"; rc=$?
-[ "$rc" = 1 ] && has "a site that cannot be read fails the walk" "the apt site could not be read" "$out" ||
-    bad "exit $rc: $out"
-rm "$TMP/api/served-InRelease" && ln -s "$APT/dists/stable/InRelease" "$TMP/api/served-InRelease"
+[ "$rc" = 1 ] && has "a site that cannot be read fails the walk, with the reason" \
+    "the apt site could not be read: http://127.0.0.1:9/dists/stable/InRelease: " "$out" || bad "exit $rc: $out"
+# A checkout that is not at main holds another index than the one the
+# site is to serve.
+git -C "$APT" reset -q --hard HEAD~1
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a listed release with a checkout behind main fails the walk" \
+    "the apt repository is not at main as GitHub has it" "$out" || bad "exit $rc: $out"
+git -C "$APT" reset -q --hard origin/main && git -C "$APT" commit -q --allow-empty -m "a commit GitHub has not"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "...and so does one with a checkout ahead of it" \
+    "the apt repository is not at main as GitHub has it" "$out" || bad "exit $rc: $out"
+git -C "$APT" reset -q --hard origin/main
 # The apt repository as it was before the release.
 listed="$(git -C "$APT" rev-parse HEAD)"
 git -C "$APT" reset -q --hard HEAD~1 && git -C "$APT" push -q -f origin main
@@ -824,42 +911,22 @@ out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 1 ] && has "an apt repository without the key fails the walk" "no key in $APT/wealthdb.asc" "$out" ||
     bad "exit $rc: $out"
 lacks "...signing nothing" "Signing the apt index" "$out"
-# The apt repository as the release left it.
-git -C "$APT" reset -q --hard "$listed" && git -C "$APT" push -q -f origin main
-
-echo "the tag on GitHub:"
-pushed="$(git -C "$T" rev-parse refs/tags/v1.2.3)"
-git -C "$T" tag -d v1.2.3 >/dev/null && git -C "$T" tag -a -m "another v1.2.3" v1.2.3 "$C"
+# An index of three newer versions, with no apt.py beside it: the write
+# adds files, and the index stays as it is.
+git -C "$APT" reset -q --hard "$before" && mkdir -p "$APT/dists/stable/main/binary-amd64"
+for v in 2.2.0 2.1.0 2.0.0; do
+    git -C "$APT" show "$listed:dists/stable/main/binary-amd64/Packages" |
+        sed -e "s/1\.2\.3/$v/g" -e "s/^SHA256: .*/SHA256: $(sum_of "$v")/"
+    echo
+done | sed '$d' > "$APT/dists/stable/main/binary-amd64/Packages"
+echo "the index of newer versions" > "$APT/dists/stable/InRelease"
+git -C "$APT" add dists && git -C "$APT" commit -q -m "newer versions" && git -C "$APT" push -q -f origin main
 out="$(walk 1.2.3 </dev/null)"; rc=$?
-[ "$rc" = 1 ] && has "a tag on GitHub that is not this one fails the walk" \
-    "GitHub's v1.2.3 is another tag object than this checkout's" "$out" || bad "exit $rc: $out"
-git -C "$T" update-ref refs/tags/v1.2.3 "$pushed"
-
-echo "refusals:"
-refused() {  # refused DESC NEEDLE STATUS ARGS...
-    local desc="$1" needle="$2" want="$3" out rc
-    shift 3
-    out="$(walk "$@" </dev/null)"; rc=$?
-    [ "$rc" = "$want" ] && ok "$desc: exit $want" || bad "$desc: exit $rc: $out"
-    has "$desc: says why" "$needle" "$out"
-}
-refused "a version not past the last tag" "is not past the last tag, v1.2.3" 1 1.2.1
-refused "a version with its v" "without its v" 2 v1.2.4
-refused "no version" "usage: release.sh" 2
-out="$(walk --help </dev/null)"; rc=$?
-[ "$rc" = 0 ] && has "--help says what it does" "walk the release of vVERSION" "$out" || bad "--help exits $rc"
-echo changed > "$T/two"
-refused "a checkout with changes" "this checkout has changes" 1 1.2.4
-git -C "$T" checkout -q -- two
-echo three > "$T/three" && git -C "$T" add three && git -C "$T" commit -q -m three
-refused "a checkout off main as GitHub has it" "not at main as GitHub has it" 1 1.2.4
-git -C "$T" push -q origin main
-refused "no notes" "no notes at $TMP/notes/v1.2.4.md" 1 1.2.4
-out="$(WEALTHDB_RELEASE_CFG="$TMP/none.cfg" walk 1.2.4 </dev/null)"
-has "no config" "it names RELEASE_NOTES, RELEASE_OUT, RELEASE_TAP and RELEASE_APT" "$out"
-printf 'RELEASE_NOTES=%s\n' "$TMP/notes" > "$TMP/half.cfg"
-out="$(WEALTHDB_RELEASE_CFG="$TMP/half.cfg" walk 1.2.4 </dev/null)"
-has "a config without a folder" "sets no RELEASE_OUT" "$out"
+[ "$rc" = 0 ] && has "a version older than those the index keeps is not added" \
+    "v1.2.3 is older than every version the apt index keeps" "$out" || bad "exit $rc: $out"
+has "...and the walk ends" "v1.2.3 is out." "$out"
+lacks "...signing nothing" "Signing the apt" "$out"
+tidy "...and leaves the checkout as it was"
 
 echo
 summary "release walk tests"

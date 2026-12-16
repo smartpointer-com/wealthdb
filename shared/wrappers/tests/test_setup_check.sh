@@ -24,7 +24,9 @@
 # Fleet: every collector's `login` with an empty secrets folder prints
 # its instructions and starts nothing; plaid, manual, svb and curves
 # print the first step their declaration states and exit 0, and the
-# last three end with the command that follows.
+# last three end with the command that follows. A `login` with nothing
+# to do names the verb that does it, but not in a run of several, which
+# runs that verb itself.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -152,6 +154,12 @@ has "no folder: how the sign-in runs" "A code arrives by SMS." "$out"
 has "no folder: run login again" "Then run: wealthdb collect testcol login" "$out"
 lacks "no folder: ...and no other command to remember" "testcol download" "$out"
 lacks "no folder: the old error is gone" "secrets dir does not exist" "$out"
+is "no folder: the README is named once" 1 "$(grep -c "More: " <<<"$out")"
+
+# With no provider step, the README section follows how the sign-in runs.
+grep -v '^provider ' "$DECL" > "$TMP/no-provider.txt"
+out="$(docker_run docker "$TMP/no-provider.txt" login)"
+has "no provider step: the README section" $'A code arrives by SMS.\n   More: '"$TMP/run-" "$out"
 
 mkdir -p "$SECRETS"
 out="$(docker_run docker "$DECL" login)"
@@ -417,6 +425,10 @@ out="$(FOLD=1 next_run docker "$DECL" login)"
 has "a folded login: its notice, then the line" "folded notice
 
 Next: wealthdb refresh" "$out"
+out="$(FOLD=1 NEXT=0 next_run docker "$DECL" login)"
+has "a folded login as a step of a run of several: exit 0" "rc=0" "$out"
+lacks "...and no notice, as the download comes next by itself" "folded notice" "$out"
+lacks "...and no container" "docker=yes" "$out"
 out="$(next_run host "$DECL" login)"
 has "host family: the verb, then the line" "host verb ran
 
@@ -728,7 +740,9 @@ KEYWORDS=" var alias flag envfile keyfile session checks skip provider signin fi
 
 # validate NAME DECL: print one line per fault of the declaration.
 validate() {
-    local name="$1" decl="$2" kw rest n need kind shape label a b vars=" " f last_then=download
+    local name="$1" decl="$2" kw rest n need kind shape label a b vars=" " f last_then=download has_verbs
+    # The verbs the collector answers, by its wrapper's help.
+    has_verbs=" $(HOME="$TMP/home" "$REPO/collectors/$name/$name" help < /dev/null 2>/dev/null | verbs | tr '\n' ' ')"
     while IFS= read -r line || [[ -n "$line" ]]; do
         [[ -z "$line" || "$line" == \#* ]] && continue
         kw="${line%% *}"
@@ -757,7 +771,13 @@ validate() {
                 # downloads: what it fetched is loaded next.
                 [[ "$rest" =~ ^[a-z][a-z-]*(\ --[a-z-]+(\ [a-z0-9-]+)?)*$ ]] ||
                     echo "then '$rest' is no verb with its flags"
+                [[ "$has_verbs" == *" ${rest%% *} "* ]] || echo "then: the wrapper has no verb '${rest%% *}'"
                 last_then="$rest"
+                ;;
+            checks)
+                for a in $rest; do
+                    [[ "$has_verbs" == *" $a "* ]] || echo "checks: the wrapper has no verb '$a'"
+                done
                 ;;
             files)
                 [[ "$rest" =~ ^[A-Za-z0-9._-]+$ ]] || echo "files '$rest' is no name in the data folder"
@@ -792,6 +812,10 @@ NOT_CREDENTIALS=" ANGELLIST_USERNAME ANGELLIST_PASSWORD BINANCE_API_KEY COINTRAC
 # A credential-shaped name in a collector's code.
 CRED_RE='"[A-Z][A-Z0-9_]*_(USERNAME|EMAIL|LOGIN|LOGIN_ID|PASSWORD|SECRET|CLIENT_ID|CLIENT_SECRET|API_KEY|CONTRACT_NUMBER|REGION)"'
 
+printf '%s\n' "checks login dowload" "then vnc-logn --mode none" "then download" > "$TMP/misspelled.txt"
+is "a verb the wrapper does not have is a fault" \
+    "checks: the wrapper has no verb 'dowload'
+then: the wrapper has no verb 'vnc-logn'" "$(validate fidelity-web "$TMP/misspelled.txt")"
 for d in "$REPO"/collectors/*/; do
     name="$(basename "$d")"
     w="$d$name"
@@ -934,6 +958,29 @@ for name in manual svb; do
     has "$name: download prints the first step too" \
         "$name: $(sed -n 's/^first //p' "$REPO/collectors/$name/setup.txt" | sed -n '1p')" "$out"
     lacks "$name: download ends with no next command" "Next:" "$out"
+done
+
+# A collector whose sign-in folds into its download, and one whose key is
+# the credential: `login` has nothing to do, and says what does it. As a
+# step of a run of several, which does it, it names no command.
+for d in "$REPO"/collectors/*/; do
+    name="$(basename "$d")"
+    case "$name" in
+        fred|ubs-psn) ;;
+        *) grep -q '^if wrapper_login_folds' "$d$name" 2>/dev/null || continue ;;
+    esac
+    root="$TMP/run-$name"
+    mkdir -p "$root/home/.secrets"
+    awk '$1 == "var" {print $2 "=complete"}' "${d}setup.txt" > "$root/home/.secrets/$name.env"
+    for k in $(awk '$1 == "keyfile" {print $2}' "${d}setup.txt"); do : > "$root/home/.secrets/$k"; done
+    out="$(fleet_run "$name" "$root" login)"
+    has "$name: a login with nothing to do exits 0" "rc=0" "$out"
+    has "$name: ...and says so" "$name: " "$out"
+    out="$(FLEET_NEXT=0 fleet_run "$name" "$root" login)"
+    has "$name: as a step of a run of several it exits 0" "rc=0" "$out"
+    lacks "$name: ...and names no verb to run" "download" "$out"
+    lacks "$name: ...nor a command" "wealthdb " "$out"
+    case "$name" in fred|ubs-psn) has "$name: ...but says where its key is read" "secrets folder." "$(tr '\n' ' ' <<<"$out")" ;; esac
 done
 
 # A setup of its own: a wrapper's own text names the config in the

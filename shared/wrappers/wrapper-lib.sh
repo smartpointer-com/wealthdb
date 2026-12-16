@@ -675,7 +675,9 @@ wrapper_safety_guard() {
 # saves a container start. A PASS_FLAG, such as a session probe's
 # `--check` or a help flag, takes `login` to the container. Before it
 # returns true, the setup check runs (setup_check): a missing credential
-# prints what to do and exits SETUP_EXIT in place of the notice.
+# prints what to do and exits SETUP_EXIT in place of the notice. In a run
+# of several (setup_in_a_run) the download comes next by itself, so this
+# exits 0 with no notice.
 # A `--check` that is no PASS_FLAG exits 6, a person has to sign in
 # (collectorkit.cli). The collector keeps no session to probe, and every
 # download signs in. A 0 would let an orchestrator (wealthdb refresh) run
@@ -701,6 +703,7 @@ wrapper_login_folds() {
             exit 6
         fi
     done
+    if setup_in_a_run; then exit 0; fi
     setup_arm_next "$@"
     return 0
 }

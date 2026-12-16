@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # release.sh VERSION [--wait] — walk the release of vVERSION, from the
 # release check to the Homebrew formula and the apt repository. Each run
-# checks every step in
-# order and goes on from the first one not done. A step that needs a
-# person stops the run with what to do; the next run goes on from there.
-# It asks before each push, and pushes nothing else.
+# checks every step in order and goes on from the first one not done. A
+# step that needs a person stops the run with what to do; the next run
+# goes on from there. It asks before each push, and pushes nothing else.
 #
 # The steps:
 #   1. the commit: main as GitHub has it, nothing changed here, the notes
@@ -32,11 +31,11 @@
 #
 # --wait waits for a release check that is running, instead of stopping,
 # for GitHub's API when it cannot be read, and for the apt repository's
-# site to serve the new index. With a token it also runs
-# the failed jobs of a run's first attempt again by itself, once, when
-# each failed outside its tests (github.py check): a runner that never
-# came, a mirror or a registry that did not answer. A job that failed in
-# a test is asked about, as without --wait.
+# site to serve the new index. With a token it also runs the failed jobs
+# of a run's first attempt again by itself, once, when each failed
+# outside its tests (github.py check): a runner that never came, a mirror
+# or a registry that did not answer. A job that failed in a test is asked
+# about, as without --wait.
 #
 # With a token the walk offers to start the release check itself and to
 # run its failed jobs again, and saves the log of each job that failed
@@ -293,7 +292,8 @@ step "7. the Homebrew bottle"
 # source is GitHub's archive of the tag: so after the tag's push. It is
 # a file of the release, so before the publish.
 tmp="$(mktemp)"
-trap 'rm -f "$tmp" "$tmp".*' EXIT
+drop_tmp() { rm -f "$tmp" "$tmp".*; }
+trap drop_tmp EXIT
 BOTTLE=
 bottles=("$OUT"/wealthdb-"$VERSION".*.bottle.tar.gz)
 if [[ "${RELEASE_BOTTLE:-}" == no ]]; then
@@ -352,10 +352,14 @@ formula_args=("$VERSION")
 if ! cmp -s "$tmp" "$RELEASE_TAP/Formula/wealthdb.rb"; then
     [[ "$(tap rev-parse HEAD)" == "$(tap rev-parse origin/main)" ]] ||
         fail "the tap is not at main as GitHub has it"
+    # An exit before the commit takes the formula back: the next run
+    # finds the tap clean, and writes it again.
+    trap 'tap checkout -q HEAD -- Formula/wealthdb.rb || true; drop_tmp' EXIT
     cp "$tmp" "$RELEASE_TAP/Formula/wealthdb.rb"
     tap add Formula/wealthdb.rb
     echo "    Signing the tap's commit: touch your key when it asks."
     tap commit -q -S -m "wealthdb $VERSION: the formula of the release" || fail "the tap's commit could not be signed"
+    trap drop_tmp EXIT
 fi
 if [[ "$(tap rev-parse HEAD)" == "$(tap rev-parse origin/main)" ]]; then
     done_ "the tap has the formula of $TAG"
@@ -385,6 +389,9 @@ kept() {
             grep -vx -e "$PACKAGES" -e "$INRELEASE" -e .github/workflows/pages.yml -e apt.py)" ]] &&
         aptpy verify "$RELEASE_APT" "$RELEASE_APT/$INRELEASE" >/dev/null 2>&1
 }
+# take_back drops what a write changed. The checkout was clean before it,
+# so nothing else is lost.
+take_back() { repo reset -q --hard && repo clean -fdq; }
 commit_index() {
     echo "    Signing the apt repository's commit: touch your key when it asks."
     repo commit -q -S -m "wealthdb $VERSION: the index of the release" ||
@@ -392,6 +399,9 @@ commit_index() {
 }
 repo fetch -q origin main || fail "git could not fetch the apt repository"
 if listed origin/main; then
+    # The site is compared with this checkout's index below.
+    [[ "$(repo rev-parse HEAD)" == "$(repo rev-parse origin/main)" ]] ||
+        fail "the apt repository is not at main as GitHub has it"
     done_ "the apt index on GitHub lists $TAG"
 else
     if listed HEAD; then
@@ -409,6 +419,10 @@ else
         gpg --list-secret-keys "$fpr" >/dev/null 2>&1 ||
             fail "gpg here has no secret key of $fpr. Import $RELEASE_APT/wealthdb.asc (gpg --import)," \
                 "and forward the gpg-agent that holds the secret key"
+        # An exit before the index is signed and added, such as a
+        # passphrase canceled, takes the write back: the next run finds
+        # the checkout clean.
+        trap 'take_back || true; drop_tmp' EXIT
         aptpy write "$DEB" "$RELEASE_APT" || fail "the apt index could not be written"
         if [[ -n "$(repo status --porcelain --untracked-files=all -- "$PACKAGES")" ]]; then
             aptpy release "$RELEASE_APT" > "$tmp.release" || fail "the apt index has no Release file"
@@ -418,10 +432,12 @@ else
             aptpy verify "$RELEASE_APT" "$tmp.signed" || fail "the signature is not one wealthdb.asc checks"
             mv "$tmp.signed" "$RELEASE_APT/$INRELEASE"
             repo add -- dists .github/workflows/pages.yml apt.py
+            trap drop_tmp EXIT
             commit_index
         else
             # The index keeps the newest versions alone: this one is older.
-            repo checkout -q -- . && repo clean -fdq
+            take_back
+            trap drop_tmp EXIT
             done_ "$TAG is older than every version the apt index keeps"
         fi
     fi
@@ -435,19 +451,25 @@ else
     fi
 fi
 # GitHub Pages publishes a push within minutes, and its cache holds the
-# index it served before for a few more.
+# index it served before for a few more. A publish that failed shows on
+# the page named here alone.
+pages="GitHub Pages publishes the index: https://github.com/$OWNER/apt/actions"
 while :; do
     rc=0
-    aptpy served "$RELEASE_APT" 2>/dev/null || rc=$?
-    case "$rc" in
-        0) done_ "the apt site serves the index"; break ;;
-        1) [[ -n "$WAIT" ]] || stop "GitHub Pages publishes the index: https://github.com/$OWNER/apt/actions" \
-                "Or run this with --wait." ;;
-        *) [[ -n "$WAIT" ]] || fail "the apt site could not be read" ;;
-    esac
-    echo "    the apt site does not serve the index yet; asking again in ${POLL_S} s"
+    aptpy served "$RELEASE_APT" 2>"$tmp.err" || rc=$?
+    [[ "$rc" != 0 ]] || break
+    why="$(tail -n 1 "$tmp.err")"
+    why="${why#apt.py: }"
+    if [[ -z "$WAIT" ]]; then
+        [[ "$rc" == 1 ]] || fail "the apt site could not be read: $why"
+        stop "$why" "$pages" "Or run this with --wait."
+    fi
+    [[ -z "$pages" ]] || echo "    $pages"
+    pages=
+    echo "    $why; asking again in ${POLL_S} s"
     sleep "$POLL_S"
 done
+done_ "the apt site serves the index"
 
 echo
 echo "$TAG is out. Homebrew offers it after: brew update"

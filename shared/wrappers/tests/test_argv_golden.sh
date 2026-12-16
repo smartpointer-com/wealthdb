@@ -94,19 +94,6 @@ mask() {
         -e 's/: line [0-9][0-9]*: /: line N: /' "$1"
 }
 
-# The verbs every collector answers, named in its help or not.
-FLEET_VERBS="login download load prune"
-
-# verbs: the verbs a help text names, then the fleet's, one per line.
-# A verb line is indented by two spaces and holds one verb or several
-# joined by `|`. Then comes the end of the line, or a description after
-# two spaces or one before a capital, or an `[args]` or a flag before
-# it.
-verbs() {
-    { sed -nE 's/^  ([a-z][a-z0-9_-]*( ?\| ?[a-z][a-z0-9_-]*)*)( {2,}[^ ].*| [A-Z].*| \[[^]]*\]( +[^ ].*)?| --?[a-z][a-z-]*( [A-Z]+)?( {2,}[^ ].*)?)?$/\1/p' |
-        tr '|' '\n' | tr -d ' '; printf '%s\n' $FLEET_VERBS; } | awk 'NF && $0 != "help" && !seen[$0]++'
-}
-
 # case_run ROOT DESC CMD...: run CMD in the sandbox of ROOT with stdin
 # closed, and append its record to ROOT/record, unmasked. The stubs
 # append the calls to the record as they run.
