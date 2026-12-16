@@ -138,6 +138,10 @@ PICKER_UNREADABLE = "unreadable"
 # 24 months); its option data-testid begins with this, label as shown.
 OPT_ACTIVITY_ALL = "showing-activity-select-all transactions"
 OPT_ACTIVITY_ALL_LABEL = "All transactions"
+# A dropdown's options may render some time after the form does. How often to
+# open one for an option that is not there, and how long to look each time.
+OPTION_TRIES = 3
+OPTION_WAIT_SECS = 4
 # The download-transactions page's trigger is <button id="downloadButton">
 # (data-testid "downloadButton"); it is enabled with the default selection.
 SEL_DOWNLOAD_BUTTON = "#downloadButton"
@@ -1300,12 +1304,22 @@ def _select_option(page, select_sel: str, option_testid_prefix: str,
     render in an OPEN shadow tree (like the 2FA list), so a real Playwright
     click is the reliable activation — a synthesized dispatch does not fire the
     component handler. Falls back to the option's accessible name, then to the
-    synthetic path, for resilience."""
-    if not mdsui.click(page, select_sel):         # open the dropdown
-        mdsui.activate(page, select_sel)
-    _settle(page, 400)
+    synthetic path, for resilience. An option that is not there yet is waited
+    for, and the dropdown is closed and opened again between the tries: a click
+    on a form still rendering may not have opened it, or may have closed one
+    that was left open."""
     testid_sel = f"[data-testid^={_css_attr_value(option_testid_prefix)}]"
-    return (mdsui.click(page, testid_sel)
-            or (option_label is not None
-                and mdsui.click_role(page, "option", option_label))
-            or mdsui.activate(page, testid_sel))
+    for attempt in range(OPTION_TRIES):
+        if attempt:
+            _dismiss_dropdown(page)
+        if not mdsui.click(page, select_sel):     # open the dropdown
+            mdsui.activate(page, select_sel)
+        _settle(page, 400)
+        for _ in range(OPTION_WAIT_SECS * 2):
+            if (mdsui.click(page, testid_sel)
+                    or (option_label is not None
+                        and mdsui.click_role(page, "option", option_label))
+                    or mdsui.activate(page, testid_sel)):
+                return True
+            page.wait_for_timeout(500)
+    return False

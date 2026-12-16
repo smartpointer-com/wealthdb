@@ -242,12 +242,154 @@ def test_locate_none_when_absent_or_all_hidden():
 
 
 def test_factor_control_covers_drivable_factors():
-    # Each automatable factor maps to (id, visible label) — ids/labels from
-    # the captured "Confirm Your Identity" DOM.
+    # Each automatable factor is found by Chase's own code for it, and by
+    # the id an earlier build of the page gives it.
     import auth_dialog
     assert set(login.FACTOR_CONTROL) == set(auth_dialog.SUPPORTED_FACTORS)
-    assert login.FACTOR_CONTROL[auth_dialog.FACTOR_OTP_SMS] == ("#sms", "Get a text")
-    assert login.FACTOR_CONTROL[auth_dialog.FACTOR_INAPP][0] == "#inAppSend"
+    named = {auth_dialog.FACTOR_INAPP: "#inAppSend",
+             auth_dialog.FACTOR_OTP_SMS: "#sms",
+             auth_dialog.FACTOR_OTP_VOICE: "#voice"}
+    for factor, (selector, labels) in login.FACTOR_CONTROL.items():
+        assert selector.split(", ") == [f"#{factor}", named[factor]]
+        assert labels
+
+
+class _MenuFrame:
+    """A chase frame on the method picker: `items` maps a list item's id to
+    its label, `rows` holds the labels whose row can be clicked, and
+    `buttons` the names of the buttons. With `raises`, a click goes out and
+    then raises. Records each click."""
+
+    url = "https://secure.chase.com/web/auth/"
+
+    def __init__(self, items, rows=None, raises=False, buttons=()):
+        self.items = items
+        self.rows = list(items.values()) if rows is None else rows
+        self.raises = raises
+        self.buttons = list(buttons)
+        self.clicks = []
+
+    def locator(self, selector):
+        ids = [s.strip().lstrip("#") for s in selector.split(",")]
+        return _MenuItem(self, next((self.items[i] for i in ids
+                                     if i in self.items), None))
+
+    def get_by_role(self, role, name=None, exact=False):
+        shown = {"link": self.rows, "button": self.buttons}[role]
+        return _MenuItem(self, next((r for r in shown if name in r), None))
+
+    def evaluate(self, _js, _arg=None):
+        return None
+
+
+class _MenuItem:
+    def __init__(self, frame, label):
+        self.frame, self.label = frame, label
+
+    @property
+    def first(self):
+        return self
+
+    def nth(self, _i):
+        return self
+
+    def count(self):
+        return 0 if self.label is None else 1
+
+    def is_visible(self):
+        return False
+
+    def get_attribute(self, _name):
+        return self.label
+
+    def scroll_into_view_if_needed(self, timeout=None):
+        pass
+
+    def evaluate(self, _js):
+        return None
+
+    def click(self, timeout=None, trial=False):
+        if trial:
+            return
+        self.frame.clicks.append(self.label)
+        if self.frame.raises:
+            raise TimeoutError("Timeout 5000ms exceeded.")
+
+
+@pytest.mark.parametrize("items, want", [
+    ({"INAPP": "Get a notification", "INAPP_PULL": "Open our mobile app"},
+     "Get a notification"),
+    ({"inAppSend": "Confirm using our mobile app"},
+     "Confirm using our mobile app"),
+    # A label no build is known by: it is read off the item.
+    ({"INAPP_PULL": "Open our mobile app", "INAPP": "Send me a push"},
+     "Send me a push"),
+])
+def test_the_push_is_picked_on_each_build_of_the_page(items, want):
+    import auth_dialog
+    frame = _MenuFrame(items)
+    assert login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
+    assert frame.clicks == [want]
+
+
+def test_the_pick_waits_for_the_row_of_its_item(monkeypatch):
+    # The item is there before the list has drawn its row.
+    import auth_dialog
+    frame = _MenuFrame({"INAPP": "Get a notification"}, rows=[])
+
+    def wait_for(pred, _page, _secs):
+        assert not pred()
+        frame.rows.append("Get a notification")
+        return pred()
+
+    monkeypatch.setattr(login, "wait_for", wait_for)
+    assert login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
+    assert frame.clicks == ["Get a notification"]
+
+
+def test_a_pick_that_raised_is_not_made_again():
+    # The pick may send the push: another click would send a second.
+    import auth_dialog
+    frame = _MenuFrame({"INAPP": "Get a notification"}, raises=True)
+    assert login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
+    assert frame.clicks == ["Get a notification"]
+
+
+def test_a_method_that_is_not_on_the_page_is_not_replaced(monkeypatch):
+    import auth_dialog
+    monkeypatch.setattr(login, "wait_for", lambda pred, _page, _secs: bool(pred()))
+    frame = _MenuFrame({"INAPP_PULL": "Open our mobile app"})
+    assert not login._click_factor(_ChallengePage(frame), auth_dialog.FACTOR_INAPP)
+    assert frame.clicks == []
+
+
+@pytest.mark.parametrize("buttons, invoked, refused, clicks", [
+    (["Cancel", "Next"], False, None, ["Next"]),  # known by its name alone
+    (["Cancel"], False, None, []),                # no Next on the page
+    (["Cancel", "Next"], True, None, []),         # the pick sent it
+    (["Cancel", "Next"], False, 403, []),         # Chase refused it
+])
+def test_next_is_clicked_only_while_nothing_went_out(
+        monkeypatch, buttons, invoked, refused, clicks):
+    monkeypatch.setattr(login, "wait_for", lambda pred, _page, _secs: bool(pred()))
+    frame = _MenuFrame({}, buttons=buttons)
+    watch = login._AuthWatch()
+    watch.invoked, watch.invocation_status = invoked, refused
+    login._next_if_unsent(_ChallengePage(frame), watch)
+    assert frame.clicks == clicks
+
+
+def test_next_is_waited_for_on_the_page_after_the_pick(monkeypatch):
+    frame = _MenuFrame({})
+
+    def wait_for(pred, _page, _secs):
+        assert not pred()
+        frame.buttons.append("Next")
+        return pred()
+
+    monkeypatch.setattr(login, "wait_for", wait_for)
+    login._next_if_unsent(_ChallengePage(frame), login._AuthWatch())
+    assert frame.clicks == ["Next"]
 
 
 def test_reuses_explore_prefill():

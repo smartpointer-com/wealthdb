@@ -41,8 +41,8 @@ from collectorkit import debugcap
 from explore import HOST_RE
 
 __all__ = ["HOST_RE", "chase_frames", "visible_in_frames", "locate",
-           "first_in_frames", "click", "click_text", "click_role",
-           "deep_click_text", "activate"]
+           "first_in_frames", "click", "role_shown",
+           "click_role", "deep_click_text", "activate"]
 
 log = logging.getLogger("chase.mdsui")
 
@@ -127,6 +127,16 @@ def click(page, selector: str, timeout: int = 5000, *,
     return _click(loc, timeout, once)
 
 
+def role_shown(page, role: str, name: str) -> bool:
+    """Is there a `get_by_role(role, name=…)` match in a chase frame, for
+    click_role to click?"""
+    for frame in chase_frames(page):
+        with contextlib.suppress(Exception):
+            if frame.get_by_role(role, name=name).count():
+                return True
+    return False
+
+
 def click_role(page, role: str, name: str, *, exact: bool = False,
                once: bool = False) -> bool:
     """Real Playwright click of `get_by_role(role, name=…)` across the chase
@@ -144,18 +154,6 @@ def click_role(page, role: str, name: str, *, exact: bool = False,
             continue
         if _click(loc, 5000, once):
             return True
-    return False
-
-
-def click_text(page, text: str, *, exact: bool = False) -> bool:
-    """Click the first visible element rendering `text`; `get_by_text` pierces
-    the open shadow to reach the label the zero-box host does not expose."""
-    loc = visible_in_frames(page, lambda f: f.get_by_text(text, exact=exact))
-    if loc is None:
-        return False
-    with contextlib.suppress(Exception):
-        loc.click(timeout=5000)
-        return True
     return False
 
 

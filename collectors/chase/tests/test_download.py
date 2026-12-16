@@ -897,6 +897,55 @@ def test_ensure_export_account_refuses_when_the_switch_does_not_take(monkeypatch
     assert option in page.clicks
 
 
+class _Dropdown:
+    """A select that draws its option only once `ready_after` polls have
+    passed, and only while it is open. A click on it toggles it."""
+
+    def __init__(self, monkeypatch, *, ready_after, is_open=False):
+        self.is_open, self.ready_after = is_open, ready_after
+        self.polls, self.picks = 0, 0
+        monkeypatch.setattr(download, "_settle", lambda *_a: None)
+        monkeypatch.setattr(download, "_dismiss_dropdown",
+                            lambda _page: setattr(self, "is_open", False))
+        monkeypatch.setattr(download.mdsui, "click", self.click)
+        monkeypatch.setattr(download.mdsui, "click_role", lambda *_a: False)
+        monkeypatch.setattr(download.mdsui, "activate", lambda *_a: False)
+
+    def click(self, _page, selector):
+        if selector == "#select":
+            self.is_open = not self.is_open
+            return True
+        if self.is_open and self.polls >= self.ready_after:
+            self.picks += 1
+            return True
+        return False
+
+    def wait_for_timeout(self, _ms):
+        self.polls += 1
+
+
+TRY_POLLS = download.OPTION_WAIT_SECS * 2
+
+
+@pytest.mark.parametrize("ready_after, is_open, polls", [
+    (0, False, 0),                   # the option is there: no wait
+    (3, False, 3),                   # drawn late
+    (0, True, TRY_POLLS),            # the click closed it: opened again
+    (TRY_POLLS + 2, False, TRY_POLLS + 2),
+])
+def test_select_option_waits_for_the_option(monkeypatch, ready_after, is_open,
+                                            polls):
+    page = _Dropdown(monkeypatch, ready_after=ready_after, is_open=is_open)
+    assert download._select_option(page, "#select", "opt", "Option") is True
+    assert (page.picks, page.polls) == (1, polls)
+
+
+def test_select_option_gives_up_on_an_option_that_never_comes(monkeypatch):
+    page = _Dropdown(monkeypatch, ready_after=10_000)
+    assert download._select_option(page, "#select", "opt", "Option") is False
+    assert page.polls == download.OPTION_TRIES * TRY_POLLS
+
+
 def _export_page(monkeypatch, *, failing_options):
     """A stub export form whose account guard holds and whose option picks
     succeed except for the option-testid prefixes in `failing_options`."""

@@ -216,10 +216,22 @@ DOM, not the click log):
 - **Sign-in** (a chase.com iframe): `#userId-input-field-input`,
   `#password-input-field-input`, a `#rememberMe` device-trust checkbox;
   submit via Enter in the password field.
-- **Method picker** ("Confirm Your Identity"): `<mds-list id="optionsList">`
-  with `<mds-list-item id="inAppSend|sms|voice">`, then a `<mds-button
-  id="next-content">` **Next** — the code/push is sent only when Next is
-  clicked. Phone picker (SMS, >1 number): `mds-list-item[label*=<last4>]`.
+- **Method picker** ("Confirm your identity"): an `<mds-list>` with one
+  `<mds-list-item id=… label=…>` per method. Chase serves two builds.
+  - One ids an item by its factor code (`INAPP`, `INAPP_PULL`; `OTP_SMS`
+    and `OTP_VOICE` by the same rule) and labels the push "Get a
+    notification". The rows are navigational: a pick opens a second page
+    that names the device, with a **Next** button. The notification goes out
+    when Next is clicked. login.py knows that button by its name.
+  - The other ids them `inAppSend|sms|voice`, labels the push "Confirm
+    using our mobile app", and shows a `<mds-button id="next-content">`
+    **Next**. The challenge goes out when Next is clicked.
+
+  login.py finds the item by either id and reads its label off the page. It
+  picks with one click, then clicks the button named Next once, unless an
+  invocation has already gone out. `INAPP_PULL` ("Open our
+  mobile app": sign in to the app, with no push) is not driven.
+  Phone picker (SMS, >1 number): `mds-list-item[label*=<last4>]`.
 - **Code entry**: `<mds-text-input-secure id="otpInput">` — its real input is
   `#otpInput-input` in the open shadow root, reached by a real locator and
   typed into with key events; the zero-box host does not delegate

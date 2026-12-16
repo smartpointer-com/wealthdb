@@ -57,8 +57,8 @@ import mdsui
 # Frame-aware helpers for Chase's iframed, open-shadow MDS UI, shared with
 # download.py, imported under module-private aliases.
 from mdsui import (locate as _locate, first_in_frames as _first_in_frames,
-                   activate as _activate, click_text as _click_text,
-                   click_role as _click_role, deep_click_text as _deep_click_text)
+                   activate as _activate, click_role as _click_role,
+                   deep_click_text as _deep_click_text)
 # Reuse explore's validated, frame-aware login pre-fill and its paths rather
 # than a second copy — same collector, same selectors, and the one profile.
 from explore import (DEFAULT_ENV_FILE, DEFAULT_PROFILE_DIR, PASS_ENV,
@@ -77,17 +77,23 @@ PUSH_AUTODETECT_S = 90
 
 # Challenge-UI controls, from the captured DOM (§A/§5). The step-up page
 # ("Confirm Your Identity") is Chase's MDS design system: a list of methods
-# `<mds-list-item id=…>` picked by id, then a code field. Each factor maps to
-# (id, visible label): the id is duplicated on the page (a hidden template
-# alongside the live one), so selection prefers the first *visible* match and
-# falls back to the accessible label, which Playwright reaches through the MDS
-# open shadow roots. The OTP input follows the standard one-time-code
-# descriptors; submit is via Enter, so no button selector is needed.
+# `<mds-list-item id=… label=…>`, then a code field. Each factor maps to the
+# selector of its list item and the labels it is known by. One build of the
+# page ids an item by Chase's own factor code, another by a name (§A). The
+# label is read off the item first (_factor_labels), so a reworded one is
+# still found. The OTP input follows the standard one-time-code descriptors;
+# submit is via Enter, so no button selector is needed.
 FACTOR_CONTROL = {
-    auth_dialog.FACTOR_INAPP: ("#inAppSend", "Confirm using our mobile app"),
-    auth_dialog.FACTOR_OTP_SMS: ("#sms", "Get a text"),
-    auth_dialog.FACTOR_OTP_VOICE: ("#voice", "Get a call"),
+    auth_dialog.FACTOR_INAPP: (
+        "#INAPP, #inAppSend",
+        ("Get a notification", "Confirm using our mobile app")),
+    auth_dialog.FACTOR_OTP_SMS: ("#OTP_SMS, #sms", ("Get a text",)),
+    auth_dialog.FACTOR_OTP_VOICE: ("#OTP_VOICE, #voice", ("Get a call",)),
 }
+# How long a method's row may take to render once the menu has arrived,
+# and the "Next" button once a method or a phone is picked.
+FACTOR_RENDER_S = 10
+NEXT_RENDER_S = 20
 # The visible code field is the inner `#otpInput-input` (a password input with
 # autocomplete=one-time-code) inside the `mds-text-input-secure`'s open shadow —
 # NOT the host `#otpInput`, and NOT the hidden disabled `[name=otp-input]`
@@ -342,20 +348,37 @@ def _submit_signin(page) -> bool:
                                  timeout_ms=3000) is not None
 
 
+def _factor_labels(page, factor: str) -> list[str]:
+    """What the method's row may be labeled: the `label` its list item
+    carries on this page, then the known ones."""
+    sel, known = FACTOR_CONTROL[factor]
+    shown = None
+    item = _first_in_frames(page, sel)
+    if item is not None:
+        with contextlib.suppress(Exception):
+            shown = (item.get_attribute("label") or "").strip()
+    return list(dict.fromkeys([*([shown] if shown else []), *known]))
+
+
 def _click_factor(page, factor: str) -> bool:
     """Select a 2FA method in the "Confirm Your Identity" MDS list.
 
     The mds-list-item is a data element with an EMPTY shadow root; the visible
     row is rendered as an `<a href>` (role=link) deeper in the mds-list's OPEN
     shadow, with the handler on that anchor. A real Playwright click on it by
-    role+name is the PROVEN path (verified live); the deep-shadow / text /
-    host-id clicks are fallbacks. The pick only selects: the challenge goes
-    out on the Next that follows (DESIGN.md §A)."""
-    sel, label = FACTOR_CONTROL[factor]
-    return (_click_role(page, "link", label)
-            or _deep_click_text(page, label)
-            or _click_text(page, label)
-            or _activate(page, sel))
+    role+name is the PROVEN path (verified live); the deep-shadow and host-id
+    clicks are fallbacks, tried only when no earlier one found the row. The
+    pick itself may send the challenge (DESIGN.md §A), so a click that raised
+    counts as made (mdsui `once`)."""
+    # The list draws its rows after the items are there.
+    wait_for(lambda: any(mdsui.role_shown(page, "link", name)
+                         for name in _factor_labels(page, factor)),
+             page, FACTOR_RENDER_S)
+    sel, _ = FACTOR_CONTROL[factor]
+    labels = _factor_labels(page, factor)
+    return (any(_click_role(page, "link", name, once=True) for name in labels)
+            or any(_deep_click_text(page, name, once=True) for name in labels)
+            or _activate(page, sel, once=True))
 
 
 def _click_next(page) -> bool:
@@ -368,6 +391,23 @@ def _click_next(page) -> bool:
     return (_click_role(page, "button", "Next", once=True)
             or _activate(page, "#next-content", once=True)
             or _deep_click_text(page, "Next", once=True))
+
+
+def _next_if_unsent(page, watch: _AuthWatch) -> None:
+    """After a method or a phone is picked: click the "Next" that sends the
+    challenge. It may be on the same page or on one that follows, and its id
+    differs between builds, so the button is known by its role and name. A
+    challenge that has gone out already is not sent again."""
+    def answered() -> bool:
+        return watch.invoked or watch.invocation_status is not None
+
+    def shown() -> bool:
+        return (mdsui.role_shown(page, "button", "Next")
+                or _first_in_frames(page, "#next-content") is not None)
+
+    wait_for(lambda: answered() or shown(), page, NEXT_RENDER_S)
+    if not answered():
+        _click_next(page)
 
 
 def _enter_otp(page, code: str) -> bool:
@@ -450,26 +490,21 @@ def _cli_two_factor(page, watch: _AuthWatch, args) -> int:
         return 1
     _capture(page, args, "after-factor")
 
-    # Selecting a method reveals a "Next" button; the challenge is only sent
-    # once it is clicked (#next-content, from the captured DOM). No-op if a
-    # build sends on selection.
-    wait_for(lambda: _first_in_frames(page, "#next-content") is not None,
-             page, 8)
-    _click_next(page)
+    _next_if_unsent(page, watch)
     _capture(page, args, "after-next")
 
     if factor == auth_dialog.FACTOR_INAPP:
-        # The push is sent once Next is clicked. Confirm the invocation fired
-        # (so a click that did not register is not mistaken for a sent push)
-        # before waiting on the approval.
+        # The push is out once the invocation fired. Without that signal the
+        # click may not have registered, or Chase sent the push by a call the
+        # watcher does not know: the phone tells, so say so and wait.
         if not wait_for(lambda: watch.invoked or watch.ok
                         or watch.invocation_status is not None, page, 20):
-            _capture(page, args, "push-not-sent")
-            log.error("selected the app-approval method but Chase sent no "
-                      "push — the control didn't register the click. Retry "
-                      "with vnc-login. (DOM captured with --debug.)")
-            return 1
-        if not (watch.invoked or watch.ok):
+            _capture(page, args, "push-not-seen")
+            log.warning("no sign that Chase sent the notification. If it is "
+                        "on your phone, approve it. If not, stop with Ctrl-C "
+                        "and retry with vnc-login. (DOM captured with "
+                        "--debug.)")
+        elif not (watch.invoked or watch.ok):
             _capture(page, args, "push-refused")
             log.error("Chase refused to send the push (HTTP %s), so no "
                       "notification will arrive. Retry with vnc-login to see "
@@ -497,7 +532,7 @@ def _cli_two_factor(page, watch: _AuthWatch, args) -> int:
         if len(menu.phones) > 1:
             phone = auth_dialog.choose_phone(menu)
             last4 = "".join(ch for ch in phone.label if ch.isdigit())[-4:]
-            if not _select_phone(page, last4):
+            if not _select_phone(page, last4, watch):
                 log.warning("couldn't match the phone option on the page; "
                             "the code may go to Chase's default number.")
             _capture(page, args, "after-phone")
@@ -535,7 +570,7 @@ def _cli_two_factor(page, watch: _AuthWatch, args) -> int:
     return 0
 
 
-def _select_phone(page, last4: str) -> bool:
+def _select_phone(page, last4: str, watch: _AuthWatch) -> bool:
     """Pick the phone whose masked number ends in `last4` from the "which
     number?" MDS list, then advance. The rendered row (role=link) carries the
     number; the light-DOM `label` attribute backs the selector fallback."""
@@ -543,9 +578,7 @@ def _select_phone(page, last4: str) -> bool:
             or _deep_click_text(page, last4, exact=False)
             or _activate(page, f"mds-list-item[label*='{last4}']")):
         return False
-    wait_for(lambda: _first_in_frames(page, "#next-content") is not None,
-             page, 8)
-    _click_next(page)
+    _next_if_unsent(page, watch)
     return True
 
 

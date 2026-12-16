@@ -1,11 +1,13 @@
-"""Unit tests for the refusal exits of login._cli_two_factor: Chase answers
-the challenge invocation with an error status, so no push or code is on its
-way and the run ends at once. The page, the menu and the waits are stubs;
+"""Unit tests for login._cli_two_factor around the challenge invocation.
+Chase refuses it: no push or code is on its way, and the run ends at once.
+No sign of it shows: the push may be out all the same, and the run waits for
+the approval. The page, the menu and the waits are stubs;
 no browser, credentials or live navigation.
 """
 from __future__ import annotations
 
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -37,12 +39,17 @@ def flow(monkeypatch):
     monkeypatch.setattr(auth_dialog, "parse_challenge_options",
                         lambda _body: auth_dialog.ChallengeMenu(token="t", factors=()))
 
-    def run(factor):
+    def run(factor, refused=403, approved=False):
         monkeypatch.setattr(auth_dialog, "choose_factor", lambda _menu: factor)
         watch = login._AuthWatch()
         watch.challenge_options = {}
-        watch.invocation_status = 403
-        return login._cli_two_factor(object(), watch, object()), captures
+        watch.invocation_status = refused
+        if approved:
+            # The session shows once the push wait has begun.
+            monkeypatch.setattr(login, "_session_authed",
+                                lambda _page, _watch: "push-not-seen" in captures)
+        return login._cli_two_factor(
+            object(), watch, types.SimpleNamespace(mfa_timeout=300)), captures
 
     return run
 
@@ -59,3 +66,9 @@ def test_a_refused_code_ends_the_run_before_the_prompt(flow, factor):
     assert rc == 1
     assert captures[-1] == "code-refused"
     assert "before-otp" not in captures
+
+
+def test_a_push_with_no_sign_of_it_is_waited_for(flow):
+    rc, captures = flow(auth_dialog.FACTOR_INAPP, refused=None, approved=True)
+    assert rc == 0
+    assert captures[-1] == "push-not-seen"
