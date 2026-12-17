@@ -411,7 +411,7 @@ out="$( (SERVICE_MODE=native; _require_native_web() { return 1; }; outdated_refr
 check     "...and keeps running when the download fails" "1 web: the server keeps running the older Metabase." "$rc $(grep keeps <<<"$out")"
 check_not "...unstopped" "STOPPED" "$out"
 out="$( (_restartable() { return 1; }; outdated_refresh) 2>&1)"
-check     "one that a system service runs is named" "web: the server runs an older Metabase; restart it where it was started" "$out"
+check     "one that a system service runs is named" "web: warning: the server runs an older Metabase; restart it where it was started" "$out"
 check_not "...and left to it" "STOPPED" "$out"
 
 echo "== a native server is held to the pins it started with =="
@@ -1130,10 +1130,25 @@ check    "...ones that are on and never ran start" "rc=0" "$out"
 check_eq "...as start does" "rm run" "$(changed)"
 : > "$tmp/guard/metabase/metabase.db.mv.db"
 out="$(guarded "$tmp/guard/metabase" 0 web_main start --if-new)"
-check_eq "...and a server that ran and was stopped stays stopped, quietly" "rc=0" "$out"
+check_eq "...and a server that ran and was stopped stays stopped, with the command that starts it" \
+    "web: the dashboards are on, but not running. To start them: wealthdb web start
+rc=0" "$out"
 check_eq "......nothing is started" "" "$(changed)"
+out="$(GUARD_ENABLED=0 guarded "$tmp/guard/metabase" 0 web_main start --if-new)"
+check_eq "......one that is off since gets no line" "rc=0" "$out"
+out="$(guarded "$tmp/guard/metabase" 1 web_main start --if-new)"
+check_eq "......nor does one that runs" "rc=0" "$out"
+out="$(guarded "$tmp/guard/metabase" 1 web_main start --if-down)"
+check_eq "start --if-down: a server that runs is left as it is, quietly" "rc=0" "$out"
+check_eq "......nothing is changed" "" "$(changed)"
+out="$(guarded "$tmp/guard/metabase" 0 web_main start --if-down)"
+check    "...one that was stopped starts" "rc=0" "$out"
+check_eq "......as start does" "rm run" "$(changed)"
+out="$(GUARD_ENABLED=0 guarded "$tmp/guard/metabase" 0 web_main start --if-down)"
+check    "...and one that is off is refused" "web: the dashboards are off. Run: wealthdb config dashboards
+rc=1" "$out"
 out="$(guarded "$tmp/guard/metabase" 0 web_main start --if-new now)"
-check    "start takes no other argument" "web: start takes only --if-new, not --if-new now
+check    "start takes no other argument" "web: start takes only --if-new or --if-down, not --if-new now
 rc=2" "$out"
 rm -rf "$tmp/guard/metabase"
 # refresh with another setup's server under the name: the snapshot is
@@ -1159,7 +1174,7 @@ check_eq "turning the dashboards on" "web: the dashboards are off. Run: $OWNCMD 
 out="$(own_run eval '_snapshot "$tmp/no-gold.db" "$tmp/x/s.db"')"
 check    "a database that is not there" "(run '$OWNCMD init' / '$OWNCMD load' first)" "$out"
 out="$(own_run eval 'PORT=3000 BIND=v4 PROV_LOGIN=x; _start_banner')"
-check    "the banner's refresh" "Run '$OWNCMD web refresh' after each '$OWNCMD load' to update." "$out"
+check    "the banner's refresh" "'$OWNCMD refresh' brings the dashboards up to date too." "$out"
 check    "the banner names the setup's container" "web: wealthdb-metabase-own-setup is up" "$out"
 out="$(own_run eval '_is_running() { return 0; }; _load_config() { ENABLED=1; PORT=3000; GOLD_DB=x; CONFIG_LOADED=1; }; _start_guard() { return 0; }; web_start')"
 check    "a server that runs" "Use '$OWNCMD web restart'." "$out"

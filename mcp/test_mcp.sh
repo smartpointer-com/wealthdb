@@ -282,7 +282,10 @@ if_new --if-new
 check     "a server that is off is left alone, quietly" "0 []" "$rc [$out]"
 config 1 3300 none 1
 if_new --if-new
-check     "so is one without a token, which leaves no trace of a start" "0 []" "$rc [$out]"
+check     "one without a token is not started: nothing tells whether a person stopped it" \
+    "0 [mcp: the server is on, but not running. To start it: wealthdb mcp start]" "$rc [$out]"
+STUB_RUNNING=1 if_new --if-new
+check     "...and one that runs gets no line" "0 []" "$rc [$out]"
 config 1 3300 token 0
 export STUB_RUN_RC=125
 if_new --if-new
@@ -296,14 +299,21 @@ check     "so the next one starts it" "is up" "$out"
 if [ -s "$tmp/new/token" ]; then pass "...and has its token"; else fail "no token was made"; fi
 check     "the config is read once" "[config-env mcp]" "[$(cat "$tmp/engine-calls")]"
 if_new --if-new
-check     "one that ran and was stopped stays stopped, quietly" "0 []" "$rc [$out]"
+check     "one that ran and was stopped stays stopped, with the command that starts it" \
+    "0 [mcp: the server is on, but not running. To start it: wealthdb mcp start]" "$rc [$out]"
+STUB_RUNNING=1 if_new --if-new
+check     "...and one that runs gets no line" "0 []" "$rc [$out]"
+STUB_RUNNING=1 if_new --if-down
+check     "start --if-down leaves a server that runs as it is, quietly" "0 []" "$rc [$out]"
+if_new --if-down
+check     "...and starts one that was stopped" "0 is up" "$rc $(grep -o 'is up' <<<"$out" | head -n 1)"
 tok="$(cat "$tmp/new/token")"
 export STUB_RUN_RC=125
 if_new
 unset STUB_RUN_RC
 check     "a plain start that fails keeps the token" "1 $tok" "$rc $(cat "$tmp/new/token" 2>/dev/null)"
 if_new --if-newer
-check     "start takes no other argument" "2 mcp: start takes only --if-new, not --if-newer" "$rc $out"
+check     "start takes no other argument" "2 mcp: start takes only --if-new or --if-down, not --if-newer" "$rc $out"
 
 echo "== mcp_stop (the container, and a server the native engine left) =="
 : > "$tmp/docker-calls"

@@ -130,7 +130,8 @@ def main(client=None):
     sid = body.get("id")
     if not sid:
         if setup_done:
-            print("provision: couldn't verify admin login (password changed?) — leaving as-is")
+            print("provision: warning: couldn't verify admin login (password changed?) — leaving as-is",
+                  file=sys.stderr)
             return EXIT_UNVERIFIED
         print(f"provision: login failed: {body.get('message')}", file=sys.stderr)
         return 1
@@ -327,7 +328,7 @@ def unfingerprint_lists(client, tables):
         if st == 200:
             marked += 1
         else:
-            print(f"provision: could not keep {name} from fingerprinting ({st}): {body.get('message')}",
+            print(f"provision: warning: could not keep {name} from fingerprinting ({st}): {body.get('message')}",
                   file=sys.stderr)
     if marked:
         print(f"provision: {marked} list column(s) kept from fingerprinting")
@@ -657,7 +658,8 @@ def remove_examples(client):
     for listing in ("/api/card", "/api/card?f=archived", "/api/dashboard", "/api/dashboard?f=archived"):
         st, items = client.get(listing)
         if st != 200 or not isinstance(items, list):
-            print(f"provision: could not list {listing} ({st}); Metabase's examples stay", file=sys.stderr)
+            print(f"provision: warning: could not list {listing} ({st}); Metabase's examples stay",
+                  file=sys.stderr)
             return
         used += sum(1 for i in items if i.get("creator_id") != METABASE_USER
                     and (i.get("collection_id") in coll_ids or i.get("database_id") in dbs))
@@ -675,7 +677,7 @@ def remove_examples(client):
     for db in dbs:
         failed += client.delete(f"/api/database/{db}")[0] not in (200, 204)
     if failed:
-        print(f"provision: could not remove {failed} of Metabase's examples", file=sys.stderr)
+        print(f"provision: warning: could not remove {failed} of Metabase's examples", file=sys.stderr)
     else:
         print("provision: removed Metabase's examples (its Sample Database and example collections)")
 

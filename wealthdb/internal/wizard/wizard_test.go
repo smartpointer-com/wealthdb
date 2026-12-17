@@ -1050,6 +1050,36 @@ func TestTheRunEndsByStartingServers(t *testing.T) {
 	}
 }
 
+// refresh starts a server that never ran by itself, so on a first setup
+// its command stays the plain one. A server that was off before may have
+// run, and refresh leaves one that was stopped alone, so the command names
+// it. Both hold for an answer of no, and where the run cannot ask.
+func TestTheRefreshCommandNamesAServerThatWasOff(t *testing.T) {
+	for _, canRun := range []bool{true, false} {
+		h := newHarness(t)
+		h.canRun = canRun
+		out, err := h.run("usd", num(t, "chase"), "", "on", "on", "n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "\n      wealthdb refresh\n") || strings.Contains(out, "--start") {
+			t.Errorf("can run %v: a first setup:\n%s", canRun, out)
+		}
+
+		h = newHarness(t)
+		h.canRun, h.wizard = canRun, true
+		h.write(strings.NewReplacer(`"CHF"`, `"USD"`, `, "mcp": {"enabled": false}`, "").
+			Replace(fxConfig(h, "chase")), 0o600)
+		out, err = h.run("", "", "on", "on", "n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "\n      wealthdb refresh --start web\n") {
+			t.Errorf("can run %v: dashboards that were off:\n%s", canRun, out)
+		}
+	}
+}
+
 // The currency step says that an account in another currency needs the
 // exchange-rate source, in the first walk and when the currency is
 // edited later, and not once a source that states exchange rates is

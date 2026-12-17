@@ -80,9 +80,14 @@ old binary until something restarts it:
   restarted from here: its service would start a second one.
 - `wealthdb refresh` at a terminal runs `wealthdb mcp start --if-new`
   once something loaded. It starts a server that the config turns on and
-  that never ran: one with token authentication and no token yet. It
-  says nothing in any other case. Without a token (`"auth": "none"`)
-  nothing tells a new server from a stopped one, so it starts none.
+  that never ran: one with token authentication and no token yet. For
+  one that ran before and does not run, it prints the command that
+  starts it. Without a token (`"auth": "none"`) nothing tells a new
+  server from a stopped one, so it prints that line too. It says nothing
+  for a server that runs, or that is off.
+- `wealthdb refresh --start mcp` runs `wealthdb mcp start --if-down`,
+  which starts a server whether or not it ran before, and leaves one
+  that runs alone.
 - `wealthdb mcp status` compares the running engine with the current
   one at any time.
 

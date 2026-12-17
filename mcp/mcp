@@ -317,16 +317,23 @@ mcp_start() {
 # mcp_start_new is `start --if-new`, with which `wealthdb refresh` ends a
 # first run: start the server only when the config turns it on and none
 # has run here yet, so there is no token. A server that a person stopped
-# stays stopped. One without a token leaves no such trace, so it is never
-# started this way. Otherwise nothing is done, and nothing is printed.
-# A start that fails takes back the token it made, so the next refresh
-# tries again.
+# stays stopped, and one line says how to start it. One without a token
+# leaves no trace of a run, so it gets that line too. Nothing is printed
+# for a server that runs, or that is off. A start that fails takes back
+# the token it made, so the next refresh tries again.
 mcp_start_new() {
     _load_config || return 1
-    if [ "$ENABLED" = 1 ] && [ "$AUTH" = token ] && [ ! -s "$TOKEN_FILE" ]; then
+    [ "$ENABLED" = 1 ] || return 0
+    if [ "$AUTH" = token ] && [ ! -s "$TOKEN_FILE" ]; then
         mcp_start || { rm -f "$TOKEN_FILE"; return 1; }
+    elif ! _is_running; then
+        echo "mcp: the server is on, but not running. To start it: $PROGRAM mcp start"
     fi
 }
+
+# mcp_start_down is `start --if-down`, for `wealthdb refresh --start mcp`:
+# start, but a server that runs already is no error.
+mcp_start_down() { _is_running || mcp_start; }
 
 # Without docker the one server a stop can end is a native one, left by
 # the native engine: its pid file tells (_stop_other_kind).
@@ -505,7 +512,8 @@ usage:
 subcommands:
   start      run the server in the background; with --if-new, only a
              server that the config turns on and that never ran
-             ('wealthdb refresh' does this at its end)
+             ('wealthdb refresh' does this at its end); with --if-down,
+             unless it runs already
   stop       stop the server (the token is kept)
   status     running state, URL, auth, whether the engine is outdated
   restart    stop, then start (after rebuilding or upgrading the engine);
@@ -571,7 +579,8 @@ mcp_main() {
             case "$*" in
                 '') mcp_start ;;
                 --if-new) mcp_start_new ;;
-                *) printf 'mcp: start takes only --if-new, not %s\n' "$*" >&2; return 2 ;;
+                --if-down) mcp_start_down ;;
+                *) printf 'mcp: start takes only --if-new or --if-down, not %s\n' "$*" >&2; return 2 ;;
             esac ;;
         stop)             mcp_stop ;;
         status)           mcp_status ;;

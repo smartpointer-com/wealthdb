@@ -276,7 +276,8 @@ func (w *setup) closing(quit bool) error {
 // offers to collect them now: yes runs `wealthdb refresh` for them, which
 // ends with what is left after it. No, or no ask, names that command. The
 // servers this run turned on are in the list: refresh starts them once
-// there is data.
+// there is data. It starts one that never ran by itself, so the command
+// names only a server that was off before and may have run.
 func (w *setup) collectWaiting(waiting []config.Feed, ask bool) error {
 	w.out.gap()
 	title, them := waitingTitle(len(waiting))
@@ -298,9 +299,13 @@ func (w *setup) collectWaiting(waiting []config.Feed, ask bool) error {
 	slices.SortStableFunc(rows, func(a, b [2]string) int {
 		return cmp.Compare(btoi(a[1] == "runs by itself"), btoi(b[1] == "runs by itself"))
 	})
+	refresh := "refresh"
 	for _, s := range w.turnedOn {
 		rows = append(rows, [2]string{s.name, "starts at the end"})
 		args = append(args, "--start", s.command)
+		if s.wasOff {
+			refresh += " --start " + s.command
+		}
 	}
 	w.turnedOn = nil
 	wide := 0
@@ -311,7 +316,7 @@ func (w *setup) collectWaiting(waiting []config.Feed, ask bool) error {
 		fmt.Fprintf(w.out, "  %2d  %-*s  %s\n", i+1, wide, r[0], w.out.Help(r[1]))
 	}
 	w.out.gap()
-	again := w.cmd("refresh")
+	again := w.cmd(refresh)
 	if ask {
 		w.out.say("This takes one command. If you stop it, run it again: it goes on from there.")
 		w.out.command(again)
@@ -365,8 +370,12 @@ func btoi(b bool) int {
 }
 
 // server is the dashboards or the MCP server: how a sentence names it,
-// and the command that runs it (`wealthdb <command> start`).
-type server struct{ name, command string }
+// the command that runs it (`wealthdb <command> start`), and whether the
+// config had it turned off before this run turned it on.
+type server struct {
+	name, command string
+	wasOff        bool
+}
 
 // startServers offers to start each server this run turned on. One that
 // is not started, or whose start failed, stays for the to-do block.

@@ -11,8 +11,9 @@ Then the other downloads, with no terminal, and every load. Then `load
 -a`, the collectors whose download reads gold with a second `load -a`,
 and the steps after a load: dedup, the dashboards' refresh, the servers.
 A new source is loaded right after its download. The accounts show after
-each new bank when another sign-in follows, and at the end. One
-collector's failure never stops the others.
+each new bank when another sign-in follows, and at the end. While a
+source is new, the steps that need no one print one line each (quietly).
+One collector's failure never stops the others.
 
 collectors/README.md, "Every collector at once", has the rules: which
 collector is checked, who needs a person, what a first run does, and
@@ -53,6 +54,8 @@ EXIT_NOT_SET_UP = 78
 CHECK_TIMEOUT_S = 180
 # How long a check that did not answer gets to end on SIGTERM.
 STOP_GRACE_S = 10
+# How often the line of a quiet step that still runs gets one more dot.
+BEAT_S = 5
 
 EPILOG = """\
 exit status:
@@ -122,6 +125,28 @@ def run(args: list[str], *, terminal: bool = False) -> int:
     ).returncode
 
 
+def run_captured(args: list[str]) -> tuple[int, str, str]:
+    """Run the launcher with args, its stdout and stderr kept, and print
+    a dot every BEAT_S until it ends."""
+    with subprocess.Popen(
+        entry() + args,
+        text=True,
+        errors="replace",
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as proc:
+        while True:
+            try:
+                out, err = proc.communicate(timeout=BEAT_S)
+                return proc.returncode, out, err
+            except subprocess.TimeoutExpired:
+                print(".", end="", flush=True)
+            except BaseException:
+                proc.kill()
+                raise
+
+
 def ask_launcher(
     args: list[str], *, timeout: float | None = None, env: dict | None = None
 ) -> tuple[int | None, str]:
@@ -164,6 +189,19 @@ def last_line(text: str) -> str:
 # A collector's log line (collectorkit.cli.LOG_FORMAT): time, level,
 # logger, message.
 _LOG_LINE = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ ([A-Z]+) \S+: (.*)")
+_LOUD = ("ERROR", "WARNING", "CRITICAL")
+# A warning of the engine or of a server: `web: warning: …`.
+_WARNING = re.compile(r"[\w-]+: warning: ")
+
+
+def loud_lines(text: str) -> str:
+    """The lines of text that say they are a warning or an error."""
+
+    def loud(line: str) -> bool:
+        logged = _LOG_LINE.fullmatch(line.strip())
+        return logged.group(1) in _LOUD if logged else bool(_WARNING.match(line))
+
+    return "".join(f"{ln}\n" for ln in text.splitlines() if loud(ln))
 
 
 def verdict(text: str) -> str:
@@ -176,9 +214,7 @@ def verdict(text: str) -> str:
     said = lines[-1]
     logged = [_LOG_LINE.fullmatch(ln) for ln in lines]
     if logged[-1]:
-        loud = [
-            m for m in logged if m and m.group(1) in ("ERROR", "WARNING", "CRITICAL")
-        ]
+        loud = [m for m in logged if m and m.group(1) in _LOUD]
         said = (loud or logged)[-1].group(2)
     return said.rstrip(".")
 
@@ -521,9 +557,55 @@ class Refresh:
             and sys.stdin.isatty()
             and sys.stdout.isatty()
         )
+        # A run at a terminal with a source that has no data yet is for a
+        # person who waits for their accounts: the steps that need no one
+        # print one line each (quietly). in_list: the last thing printed is
+        # such a line.
+        self.quiet = self.attended and any(c.new for c in every)
+        self.in_list = False
+
+    def say(self, text: str) -> None:
+        self.in_list = False
+        print(f"\n{text}", flush=True)
 
     def step(self, what: str) -> None:
-        print(f"\nrefresh: {what}", flush=True)
+        self.say(f"refresh: {what}")
+
+    def by_itself(
+        self, what: str, *commands: list[str], engine: bool = False
+    ) -> list[int]:
+        """Run the commands of the step what, which needs no one, and
+        return their statuses. engine: they are the engine's own, not a
+        collector's."""
+        if self.quiet:
+            return self.quietly(what, commands, engine)
+        self.step(what)
+        return [run(args) for args in commands]
+
+    def quietly(
+        self, what: str, commands: tuple[list[str], ...], engine: bool
+    ) -> list[int]:
+        """by_itself on one line, which says how the step ended. A command
+        that fails prints all it said. One that ends well prints its
+        warnings only: the engine's stderr, and the lines a collector or
+        a server marks as one (loud_lines)."""
+        if not self.in_list:
+            print()
+        print(f"refresh: {what} …", end="", flush=True)
+        statuses, shown = [], ""
+        for args in commands:
+            rc, out, err = run_captured(args)
+            statuses.append(rc)
+            if rc != 0:
+                shown += out + err
+            else:
+                shown += err if engine else loud_lines(err)
+        failed = next((rc for rc in statuses if rc != 0), None)
+        print(" done" if failed is None else f" exit {failed}", flush=True)
+        if shown.strip():
+            print(shown.rstrip(), flush=True)
+        self.in_list = not shown.strip()
+        return statuses
 
     def later(self, c: Collector, why: str) -> str:
         """why, and the command that goes on with c at a terminal. A new
@@ -563,9 +645,7 @@ class Refresh:
             if i + 1 < len(people):
                 self.show_accounts()
         if signed_in:
-            print(
-                "\nrefresh: every sign-in is done; the rest needs no one.", flush=True
-            )
+            self.say("refresh: every sign-in is done; the rest needs no one.")
 
         # With no one there, a sign-in on a trusted device runs with the
         # rest: no terminal, and a lapsed trust ends it at once.
@@ -585,14 +665,15 @@ class Refresh:
         # that match an earlier run's are shared (collectorkit.dedup). Any
         # other collector may be in the middle of a download by hand.
         if self.loaded:
-            self.step("dedup")
-        for name in self.loaded:
-            rc = run(["collect", "dedup", "--source", name, "--min-age-hours", "0"])
-            self.dedup.append((name, rc))
+            commands = [
+                ["collect", "dedup", "--source", name, "--min-age-hours", "0"]
+                for name in self.loaded
+            ]
+            rcs = self.by_itself("dedup", *commands)
+            self.dedup = list(zip(self.loaded, rcs, strict=True))
 
         if self.merged() and not self.args.no_web and web_on():
-            self.step("the dashboards' refresh")
-            self.web = run(["web", "refresh"])
+            [self.web] = self.by_itself("the dashboards' refresh", ["web", "refresh"])
         self.show_accounts()
         if self.attended and self.merged():
             self.start_servers()
@@ -704,6 +785,7 @@ class Refresh:
                     "skipped", self.later(c, why), needs_you=c.kind == "check"
                 )
             return False
+        self.in_list = False
         if not ask(f"\n{what} {question}.\n{prompt}"):
             c.outcome = Outcome("skipped", self.later(c, "skipped at the prompt"))
             return False
@@ -765,8 +847,13 @@ class Refresh:
             extra.append("--dry-run")
         for item in c.download_items:
             extra += ["--item", item]
-        self.step(f"{c.name} download")
-        rc = run(["collect", c.name, "download", *extra], terminal=terminal)
+        command = ["collect", c.name, "download", *extra]
+        if c.kind == "public":
+            [rc] = self.by_itself(f"{c.name} download", command)
+        else:
+            # It may ask for something, or take long: its log shows.
+            self.step(f"{c.name} download")
+            rc = run(command, terminal=terminal)
         others = f"; {c.others}" if c.others else ""
         if rc not in (0, EXIT_SHORT):
             c.outcome = self.stopped(c, "download", rc, others)
@@ -774,13 +861,8 @@ class Refresh:
         why = ""
         if rc == EXIT_SHORT:
             why = "the download came back short"
-            if c.new and not self.args.dry_run and "--lookback" in extra:
-                # Once it has data, its next download reads the default window.
-                window = extra[extra.index("--lookback") + 1]
-                why += (
-                    "; to ask for its history again, run: "
-                    f"{program()} refresh {c.name} --lookback {window}"
-                )
+            if not self.args.dry_run:
+                why += self.again(c)
         c.outcome = Outcome(
             "dry run" if self.args.dry_run else "downloaded",
             (why + others).removeprefix("; "),
@@ -788,6 +870,18 @@ class Refresh:
             short=rc == EXIT_SHORT or c.others_state in ("no-verdict", "not-set-up"),
             failed=c.others_state == "failed",
             needs_you=c.others_state == "person",
+        )
+
+    def again(self, c: Collector) -> str:
+        """The command that asks for the history of c again, after a first
+        download that did not bring all of it. Once c has data, its next
+        download reads the default window. Empty for any other download."""
+        window = self.args.lookback or (c.window[-1] if c.window else "")
+        if not c.new or c.setup or not window:
+            return ""
+        return (
+            "; to ask for its history again, run: "
+            f"{program()} refresh {c.name} --lookback {window}"
         )
 
     def look_for_files(self, c: Collector) -> None:
@@ -820,11 +914,10 @@ class Refresh:
         self.merge()
 
     def load_one(self, c: Collector) -> None:
-        self.step(f"{c.label} load")
         c.tried = True
         before = c.outcome or Outcome("not run")
         item = ["--item", c.item] if c.item else []
-        rc = run(["collect", c.name, "load", *item])
+        [rc] = self.by_itself(f"{c.label} load", ["collect", c.name, "load", *item])
         if rc != 0:
             why = f"load exit {rc}" + (f"; {before.why}" if before.why else "")
             c.outcome = dataclasses.replace(before, state="failed", why=why, failed=True)
@@ -834,8 +927,11 @@ class Refresh:
     def has_loaded(self, c: Collector) -> None:
         before = c.outcome or Outcome("not run")
         c.loaded = self.unmerged = True
-        # The summary still says why a collector was not downloaded.
-        if before.state not in ("skipped", "failed"):
+        # The summary still says why a collector was not downloaded. A
+        # first download that failed can leave a run to load all the same.
+        if before.state == "failed":
+            c.outcome = dataclasses.replace(before, why=before.why + self.again(c))
+        elif before.state != "skipped":
             c.outcome = dataclasses.replace(before, state="loaded")
         if before.state == "downloaded" and c.name not in self.loaded:
             self.loaded.append(c.name)
@@ -849,13 +945,12 @@ class Refresh:
             return
         self.unmerged = False
         if self.attended and self.gold_db and not os.path.exists(self.gold_db):
-            self.step("init")
-            rc = run(["init"])
+            [rc] = self.by_itself("init", ["init"], engine=True)
             if rc != 0:
                 self.gold.append(("init", rc))
                 return
-        self.step("load -a")
-        self.gold.append(("load -a", run(["load", "-a"])))
+        [rc] = self.by_itself("load -a", ["load", "-a"], engine=True)
+        self.gold.append(("load -a", rc))
 
     def merged(self) -> bool:
         """Did this run load gold, and every merge of it end well?"""
@@ -879,13 +974,14 @@ class Refresh:
                 c.shown = True
 
     def start_servers(self) -> None:
-        """Start each server --start names, and each one the config turns
-        on that never ran. The command says nothing of any other."""
+        """Start each server --start names, unless it runs, and each one
+        the config turns on that never ran. For one that is on and was
+        stopped, the command prints how to start it."""
         for server in ("web", "mcp"):
             if server == "web" and self.args.no_web:
                 continue
-            named = server in self.args.start
-            rc = run([server, "start", *([] if named else ["--if-new"])])
+            when = "--if-down" if server in self.args.start else "--if-new"
+            rc = run([server, "start", when])
             if rc != 0:
                 self.not_started.append((server, rc))
 
@@ -898,7 +994,7 @@ class Refresh:
         )
         for c in self.every:
             o = c.outcome or Outcome("not run")
-            print(f"  {c.label:<{width}}  {o.state}{'  ' + o.why if o.why else ''}")
+            print(f"  {c.label:<{width}}  {o.state:<7}  {o.why}".rstrip())
         if self.gold:
             failed = next(((what, rc) for what, rc in self.gold if rc != 0), None)
             state = (

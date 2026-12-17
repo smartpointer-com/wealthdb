@@ -101,7 +101,7 @@ wealthdb load -a && wealthdb web refresh
 `wealthdb refresh` does this by itself. At a terminal, once something
 loaded, it also starts the dashboards when they are on and never ran
 (`wealthdb web start --if-new`). Dashboards that were stopped stay
-stopped.
+stopped, and refresh prints the command that starts them.
 
 After an upgrade or a rebuild, a running server keeps the old Metabase
 until it starts again. `wealthdb web status` says so, and the next

@@ -699,7 +699,9 @@ the setup names that one command and no list of steps:
   `wealthdb refresh` for them with the terminal. The container engine
   cannot run a command on the computer, so the run names `wealthdb
   refresh`. A server the run turned on is in the list too, and starts
-  once there is data (`refresh --start web`).
+  once there is data (`refresh --start web`). The printed command has
+  that flag only for a server that was off before: refresh starts one
+  that never ran by itself.
 - With data for every source, the native engine offers to start a
   server the run turned on.
 - What is left after that stands in the to-do block: a rule, "What to

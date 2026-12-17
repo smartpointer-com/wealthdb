@@ -430,11 +430,21 @@ web_start() {
 # web_start_new is `start --if-new`, with which `wealthdb refresh` ends a
 # first run: start the server only when the config turns it on and no
 # Metabase has run here yet. A server that a person stopped stays
-# stopped. Otherwise nothing is done, and nothing is printed.
+# stopped, and one line says how to start it. Nothing is printed for a
+# server that runs, or that is off.
 web_start_new() {
     _load_config || return 1
-    if [ "$ENABLED" = 1 ] && ! compgen -G "$H2_DIR/metabase.db*" >/dev/null; then web_start; fi
+    [ "$ENABLED" = 1 ] || return 0
+    if ! compgen -G "$H2_DIR/metabase.db*" >/dev/null; then
+        web_start
+    elif ! _is_running; then
+        echo "web: the dashboards are on, but not running. To start them: $PROGRAM web start"
+    fi
 }
+
+# web_start_down is `start --if-down`, for `wealthdb refresh --start web`:
+# start, but a server that runs already is no error.
+web_start_down() { _is_running || web_start; }
 
 web_stop() { _service_stop "Metabase metadata kept in $H2_DIR"; }
 
@@ -607,7 +617,7 @@ web_refresh() {
         if _restartable; then
             outdated=1
         else
-            echo "web: the server runs an older Metabase; $(_restart_advice)" >&2
+            echo "web: warning: the server runs an older Metabase; $(_restart_advice)" >&2
         fi
     fi
     if [ "$stale" -eq 0 ] && [ "$outdated" -eq 0 ] && { [ "$running" -eq 0 ] || _snapshot_served; }; then
@@ -842,7 +852,7 @@ EOF
   Private Markets dashboards, most with a privacy twin that hides
   absolute values (all in the 'wealthdb (pre-defined)' collection;
   duplicate before customizing).
-  Run '$PROGRAM web refresh' after each '$PROGRAM load' to update.
+  '$PROGRAM refresh' brings the dashboards up to date too.
 
   ${PROV_LOGIN:-create the admin account in the browser}
 EOF
@@ -867,7 +877,8 @@ usage:
 subcommands:
   start      snapshot gold (if needed) and run Metabase in the background;
              with --if-new, only a server that the config turns on and
-             that never ran ('wealthdb refresh' does this at its end)
+             that never ran ('wealthdb refresh' does this at its end);
+             with --if-down, unless it runs already
   stop       stop the server (keeps dashboards/users in H2)
   status     running state, port, snapshot freshness, an outdated program
   restart    stop then start
@@ -941,7 +952,8 @@ web_main() {
             case "$*" in
                 '') web_start ;;
                 --if-new) web_start_new ;;
-                *) printf 'web: start takes only --if-new, not %s\n' "$*" >&2; return 2 ;;
+                --if-down) web_start_down ;;
+                *) printf 'web: start takes only --if-new or --if-down, not %s\n' "$*" >&2; return 2 ;;
             esac ;;
         stop)             web_stop ;;
         status)           web_status ;;

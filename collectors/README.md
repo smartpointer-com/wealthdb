@@ -139,9 +139,16 @@ command that goes on: `wealthdb refresh`.
   they go in, and makes it. It is loaded once they are there.
 - The database is made before the first load into it. The accounts show
   after each new bank when another sign-in follows, and at the end.
+- A sign-in and the download of a bank show their log. Each step that
+  needs no one prints one line: the loads, a public source's download,
+  dedup and the dashboards' refresh. Its warnings show too, and all it
+  said when it fails. A run in which every source has data shows the log
+  of every step.
 - Once something loaded, the dashboards and the MCP server start when
   they are on and never ran. The MCP server starts this way only with
-  token authentication. A server that was stopped stays stopped.
+  token authentication. A server that was stopped stays stopped, and a
+  line names the command that starts it. `--start web` and `--start mcp`
+  start that server in any case.
 
 With `--unattended`, only a public source and one that is signed in
 already get a first run. Any other is skipped and named. No database is

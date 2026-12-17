@@ -216,11 +216,13 @@ engine_mark() {
 
 # engine_awake_start, engine_awake_stop — while something long runs with
 # no container (an image fetch), renew the mark every minute, so the
-# idle timer does not take the machine away under it.
+# idle timer does not take the machine away under it. The loop holds
+# neither output: its sleep outlives the stop, and whoever reads this
+# verb's output through a pipe would wait for it.
 engine_awake_start() {
     ENGINE_AWAKE=
     [[ "${ENGINE_KIND:-}" == own ]] || return 0
-    ( while sleep "${WEALTHDB_ENGINE_AWAKE_S:-60}"; do engine_mark; done ) &
+    ( while sleep "${WEALTHDB_ENGINE_AWAKE_S:-60}"; do engine_mark; done ) >/dev/null 2>&1 &
     ENGINE_AWAKE=$!
 }
 engine_awake_stop() {

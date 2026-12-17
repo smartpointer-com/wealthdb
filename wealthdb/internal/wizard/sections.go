@@ -562,7 +562,7 @@ func (w *setup) editMCP(withPort bool) error {
 // is written even when it is off, as {"enabled": false}: a block present
 // is how a re-run knows the step was answered.
 func (w *setup) editService(key, title, name string, defaultPort int, withPort bool) error {
-	saved := w.service(key)
+	saved, answered := w.service(key), w.store.doc.Has(key)
 	on, err := w.p.onOff(title, saved.Enabled)
 	if err != nil {
 		return err
@@ -598,7 +598,7 @@ func (w *setup) editService(key, title, name string, defaultPort int, withPort b
 	w.out.ok("Saved: %s.", onOffWord(on))
 	w.turnedOn = slices.DeleteFunc(w.turnedOn, func(s server) bool { return s.command == key })
 	if on && !saved.Enabled {
-		w.turnedOn = append(w.turnedOn, server{name, key})
+		w.turnedOn = append(w.turnedOn, server{name, key, answered})
 		w.out.help("It starts after this setup.")
 	}
 	return nil

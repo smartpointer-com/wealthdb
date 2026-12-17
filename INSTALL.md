@@ -200,9 +200,9 @@ is left to do, so you never have to keep track of it yourself:
   time, even after you stopped it halfway: it goes on from there.
 
 The first run fetches everything each bank still offers, so it takes
-longer than later ones. Most banks take a few minutes. Schwab can take
-an hour, so it comes last. From then on, a refresh fetches only what is
-new.
+longer than later ones. Most banks take a few minutes. Fidelity can
+take half an hour and Schwab an hour, so they come last. From then on, a
+refresh fetches only what is new.
 
 If you turned on the dashboards or the MCP server in the setup, the
 first refresh starts them too. Then have a look around:

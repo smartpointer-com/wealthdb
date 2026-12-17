@@ -30,7 +30,8 @@
 #     named; one whose first download is long signs in last;
 #   - a public source is downloaded with no check first;
 #   - a step of a first run that fails ends that source's run, which stays
-#     on the last list; one that came back short says what reads the rest;
+#     on the last list; one that came back short, or failed and left a run
+#     to load, says what reads the rest;
 #   - --dry-run, --lookback, --no-web, --start and named collectors.
 set -uo pipefail
 
@@ -52,10 +53,16 @@ case "$1 $2" in
         if [ -n "${STUB_ENV_RC:-}" ]; then echo "wealthdb: Not set up yet. Run: wealthdb config" >&2; exit "$STUB_ENV_RC"; fi
         cat "$STUB_LIST"; exit 0 ;;
     "config-env web") echo "WEALTHDB_WEB_ENABLED=${STUB_WEB:-1}"; exit 0 ;;
-    "init ") : > "$STUB_GOLD_DB"; exit "${STUB_INIT:-0}" ;;
-    "load -a") exit "${STUB_GOLD:-0}" ;;
+    "init ") : > "$STUB_GOLD_DB"; echo "init: made it"; exit "${STUB_INIT:-0}" ;;
+    "load -a")
+        echo "load: the rows"
+        if [ -n "${STUB_GOLD_WARNS:-}" ]; then echo "load: warning: $STUB_GOLD_WARNS" >&2; fi
+        exit "${STUB_GOLD:-0}" ;;
     "holdings accounts") echo "the accounts"; exit 0 ;;
-    "web refresh") exit "${STUB_WEB_REFRESH:-0}" ;;
+    "web refresh")
+        echo "web: refreshed"
+        if [ -n "${STUB_WEB_WARNS:-}" ]; then echo "web: warning: $STUB_WEB_WARNS" >&2; fi
+        exit "${STUB_WEB_REFRESH:-0}" ;;
     "web start") exit "${STUB_WEB_START:-0}" ;;
     "mcp start") exit "${STUB_MCP_START:-0}" ;;
     "mcp restart") exit "${STUB_MCP_RESTART:-0}" ;;
@@ -77,7 +84,11 @@ case "$1 $2" in
         nap="STUB_SLEEP_$key"
         if [ -n "${!nap:-}" ]; then sleep "${!nap}" & echo "$!" > "$STUB_LOG.pid"; wait; fi
         says="STUB_SAYS_$key"
-        if [ -n "${!says:-}" ]; then
+        warns="STUB_WARNS_$key"
+        if [ -n "${!warns:-}" ]; then
+            echo "2026-01-02 03:04:05,678 INFO $name.$verb: begins" >&2
+            echo "2026-01-02 03:04:05,999 WARNING $name.$verb: ${!warns}" >&2
+        elif [ -n "${!says:-}" ]; then
             echo "${!says}"
         elif [ -n "${STUB_LOGLINES:-}" ]; then
             echo "2026-01-02 03:04:05,678 ERROR $name.login: the token was refused."
@@ -365,6 +376,10 @@ check_rc "a failed download fails the run" 1
 has "...and is named" "ready failed download exit 1" "$out"
 has "...and what it has is loaded" "collect ready download|collect ready load|load -a|" "$(calls)"
 lacks "...and not deduplicated" "collect dedup" "$(calls)"
+# The blanks of this one count.
+out="$(STUB_DOWNLOAD_READY=1 python3 "$R" ready person < /dev/null 2>&1)"
+has "...and the summary aligns why each one ended as it did" "  ready       failed   download exit 1
+  person      skipped  the sign-in needs you" "$out"
 STUB_DOWNLOAD_READY=4 refresh ready
 check_rc "a short download makes it 4" 4
 has "...and it is loaded all the same" "collect ready download|collect ready load|load -a|" "$(calls)"
@@ -511,7 +526,7 @@ has "a run that a download by hand left is loaded" "collect person load|init|loa
 
 first_setup
 attended "" "" person --start web --lookback 1y
-has "--start starts a server that ran before too" "web start|mcp start --if-new|" "$(calls)"
+has "--start starts a server that ran before too, unless it runs" "web start --if-down|mcp start --if-new|" "$(calls)"
 has "--lookback replaces the whole history of a first run" "collect person download --lookback 1y|" "$(calls)"
 first_setup
 attended "" "" rates curves --lookback 1y --no-web
@@ -519,6 +534,83 @@ has "...of a public source too" "collect rates download --lookback 1y|" "$(calls
 has "a run of public sources asks nobody, and loads them" "collect rates load|collect curves download --lookback 1y|collect curves load|init|load -a|" "$(calls)"
 lacks "...and shows no accounts, which they do not hold" "holdings accounts" "$(calls)"
 lacks "--no-web starts no dashboards" "web start" "$(calls)"
+
+echo "a first run's steps that need no one print one line each:"
+first_setup
+attended "" "" person rates
+lines="$(tr -d '\r' <<<"$out")"
+has "a load, a new public source's download, the database, the merge and what follows it, with no blank line between" "
+refresh: person load … done
+
+refresh: every sign-in is done; the rest needs no one.
+
+refresh: rates download … done
+refresh: rates load … done
+refresh: init … done
+refresh: load -a … done
+refresh: dedup … done
+refresh: the dashboards' refresh … done
+
+refresh: your accounts
+the accounts" "$lines"
+has "a step that may ask a person something shows its log" "refresh: person download
+person: download said its last line" "$lines"
+lacks "...the others do not" "rates: " "$lines"
+lacks "......its load neither" "person: load" "$lines"
+lacks "...nor the engine's" "load: the rows" "$lines"
+first_setup
+STUB_WARNS_LOAD_PERSON="two rows have no date" STUB_GOLD_WARNS="no rate for XYZ" attended "" "" person
+lines="$(tr -d '\r' <<<"$out")"
+has "a warning shows all the same" "refresh: person load … done
+2026-01-02 03:04:05,999 WARNING person.load: two rows have no date
+
+refresh: every sign-in is done; the rest needs no one.
+
+refresh: init … done
+refresh: load -a … done
+load: warning: no rate for XYZ
+" "$lines"
+lacks "...without the lines around it" "person.load: begins" "$lines"
+first_setup
+STUB_WEB_WARNS="an older Metabase runs" attended "" "" person
+has "...a server's too, and nothing else it said" "refresh: the dashboards' refresh … done
+web: warning: an older Metabase runs
+" "$(tr -d '\r' <<<"$out")"
+first_setup
+sed -E -i.bak "/WAITING='curves'/d" "$STUB_LIST"
+attended "" "" person curves
+has "a public source that has data prints one line too" "refresh: curves download … done
+refresh: curves load … done
+" "$(tr -d '\r' <<<"$out")"
+first_setup
+STUB_GOLD=1 STUB_GOLD_WARNS="the disk is full" attended "" "" person
+has "a step that fails prints all it said" "refresh: load -a … exit 1
+load: the rows
+load: warning: the disk is full
+" "$(tr -d '\r' <<<"$out")"
+check_rc "...and fails the run" 1
+first_setup
+refresh --unattended rates
+has "with no one there, every step shows its log" "refresh: rates load
+rates: load said its last line" "$out"
+first_setup
+sed -E -i.bak "/WAITING|'(person|curves|paper|plaid)'/d" "$STUB_LIST"
+attended "" ""
+has "...as they do at a terminal when every source has data" "refresh: rates load
+rates: load said its last line" "$(tr -d '\r' <<<"$out")"
+# One that takes long shows that it runs. BEAT_S is set for the test.
+beats="$(STUB_SLEEP_LOAD_RATES=0.5 python3 - "$R" <<'PY'
+import importlib.machinery, importlib.util, sys
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("refresh", sys.argv[1])
+refresh = importlib.util.module_from_spec(importlib.util.spec_from_loader("refresh", loader))
+sys.modules["refresh"] = refresh
+loader.exec_module(refresh)
+refresh.BEAT_S = 0.1
+print(refresh.run_captured(["collect", "rates", "load"]))
+PY
+)"
+has "a long step adds dots to its line, and keeps all it prints" "..(0, 'rates: load said its last line\\n', '')" "$beats"
 
 echo "a first run that fails or comes back short:"
 # person_ran: a folder where a download of person left a complete run.
@@ -541,6 +633,12 @@ check_rc "a load that fails fails the run" 1
 has "...and is named, once" "person failed load exit 1
 " "$out"
 left_on_list "The Bank"
+STUB_DOWNLOAD_PERSON=2 attended "" ""
+check_rc "a download that fails and leaves a complete run fails the run" 1
+has "...and the run is loaded, with the command that asks for its history again" \
+    "person failed download exit 2; to ask for its history again, run: wealthdb refresh person --lookback all
+" "$out"
+has "..." "collect person load|init|load -a|" "$(calls)"
 STUB_DOWNLOAD_PERSON=4 attended "" ""
 check_rc "a short download makes it 4" 4
 has "...and is loaded, with the command that asks for its history again" \

@@ -383,6 +383,11 @@ marks="$(awk '/^docker pull/ { p = 1 } /^docker image inspect/ && p { p = 0 } p 
 before="$(grep -c '^docker volume create' "$STUB_LOG")"
 sleep 0.6
 [[ "$(grep -c '^docker volume create' "$STUB_LOG")" == "$before" ]] && ok "...and no more once it ended" || bad "marks go on after the fetch"
+reset tools running made
+began=$SECONDS
+out="$(verb STUB_NO_IMAGE=1 WEALTHDB_ENGINE_AWAKE_S=20 -- login 2>&1)"
+took=$((SECONDS - began))
+[[ "$took" -lt 10 ]] && ok "...and whoever reads the verb's output does not wait for the next mark" || bad "the output stayed open for $took s"
 
 echo "two wrappers at once:"
 reset tools
