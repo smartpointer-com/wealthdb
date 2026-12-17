@@ -61,6 +61,8 @@ declaration ([`collector.py`](#the-declaration--collectorpy)):
   challenge, and a lapsed trust ends its download at once.
 - A collector whose download signs in otherwise (`unattended=False`)
   needs a person every time. It is never checked.
+- A public source (ecb, curves) takes no key and no sign-in, so it is
+  never checked. Its download says whether it answers.
 - Every other collector is asked `login --check`, which signs in nowhere
   for these. A `0` means ready to download. A `1` or `6` means its
   sign-in needs a person. A `3`, or no answer within three minutes, is
@@ -117,14 +119,21 @@ command that goes on: `wealthdb refresh`.
   missing key or password, then the sign-in runs. Enter at a first
   question leaves the source for the next run.
 - It runs the commands of its
-  [`then` lines](#the-setup-declaration--setuptxt). Its data is loaded
-  at once, so a stop loses nothing. A Plaid login runs
-  `setup --item NAME`, which does all of it.
-- The first run fetches the history those lines ask for.
-  `then download --lookback all` asks for all of it. With no such line,
-  a download reads its default window, the last 90 days. A collector
-  that always fetches its full history does so here too.
-  `wealthdb refresh <name> --lookback all` widens the window later.
+  [`then` lines](#the-setup-declaration--setuptxt), then its download.
+  Its data is loaded at once. A Plaid login runs `setup --item NAME`,
+  which does all of it.
+- The download asks for the whole history, as far back as the source
+  serves it (`--lookback all`). `--lookback` on the command line names
+  another window. From then on, each download reads its default window,
+  the last 90 days. `wealthdb refresh <name> --lookback all` asks for
+  the whole history again.
+- A download that was stopped or failed leaves the source without data,
+  so the next run asks for the whole history again. One that came back
+  short is loaded, and the summary names the command that asks for all
+  of it once more.
+- A source whose first download is long declares how long it can take
+  (`first_run_minutes`). Its prompt says so, and it signs in after the
+  other new sources.
 - A public source (ecb, curves, refdata) needs no one.
 - A source whose files a person brings (svb, manual) says which folder
   they go in, and makes it. It is loaded once they are there.
@@ -476,7 +485,7 @@ sourced.
 | `docs` | `SECTION` | The section of the collector's README.md with more. |
 | `signin` | text | How the sign-in runs, in plain words. |
 | `first` | text | The first step of a collector with nothing to sign in to. |
-| `then` | verb and flags | A command of a first run after the start verb, in order: the verb with its flags, such as `download --lookback all`. `wealthdb refresh` runs it, then the load. With none, it is a plain `download`. |
+| `then` | verb and flags | A command of a first run between the start verb and the download, in order: the verb with its flags, such as `vnc-login --mode none`. `wealthdb refresh` runs it. Most collectors have none. |
 | `files` | `PATH` | A file, or a folder with files in it, that a person puts in the data folder. A source with no download is loaded once every one is there. Several lines: several files. |
 
 An example, for a collector that signs in with an email and a password:
@@ -486,7 +495,6 @@ var ACME_BANK_USERNAME required plain <email> The email you sign in with
 var ACME_BANK_PASSWORD required secret <password> Your password
 checks login
 signin Acme Bank sends a code by SMS. Type it in the terminal.
-then download --lookback all
 ```
 
 The check ([`shared/wrappers/setup-lib.sh`](../shared/wrappers/setup-lib.sh))

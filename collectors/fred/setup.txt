@@ -6,4 +6,3 @@ provider Ask FRED for a free API key at
 provider   https://fred.stlouisfed.org/docs/api/api_key.html
 docs Usage
 signin There is no sign-in: the key is the credential.
-then download --lookback all

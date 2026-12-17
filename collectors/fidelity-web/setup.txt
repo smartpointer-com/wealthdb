@@ -12,4 +12,3 @@ signin that, the sign-in is part of every download. Fidelity may send
 signin a 6-digit code. Type it in the terminal when asked. The browser
 signin is then trusted for about 30 days.
 then vnc-login --mode none
-then download

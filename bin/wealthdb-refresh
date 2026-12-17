@@ -224,9 +224,9 @@ class Collector:
     name: str
     start: str
     items: list[str]
-    # From its declaration: "load" (no download), "trusted" (a download
-    # that signs in on a trusted device), "person" (one that signs in
-    # otherwise), or "check".
+    # From its declaration: "load" (no download), "public" (a source that
+    # takes no key and no sign-in), "trusted" (a download that signs in on
+    # a trusted device), "person" (one that signs in otherwise), or "check".
     kind: str = "check"
     reads_gold: bool = False
     # A source with no data yet (_mark_new): its name for a person, what
@@ -242,10 +242,14 @@ class Collector:
     # downloads and loads it.
     item: str = ""
     setup: str = ""
-    # From its declaration: the commands of a first run, and the files
-    # that a person puts in its folder.
+    # From its declaration: the commands of a first run before its
+    # download, and the files that a person puts in its folder.
     first_run: list[str] = dataclasses.field(default_factory=list)
     files: list[str] = dataclasses.field(default_factory=list)
+    # A new one's first download: the flags that ask for its whole history,
+    # and how many minutes that can take (0: not long).
+    window: list[str] = dataclasses.field(default_factory=list)
+    minutes: int = 0
     # After the checks: "ready", "person", "no-verdict", "not-set-up" or
     # "failed", with what the check said.
     state: str = ""
@@ -265,6 +269,12 @@ class Collector:
     @property
     def label(self) -> str:
         return self.item or self.name
+
+    @property
+    def needs(self) -> str:
+        """What a new one needs of a person, and how long it then takes."""
+        long = f"; its first download can take {self.minutes} minutes"
+        return f"needs you: {self.asks}{long if self.minutes else ''}"
 
 
 def collectors() -> tuple[list[Collector], str]:
@@ -325,8 +335,11 @@ def _mark_new(c: Collector, waiting: list[dict[str, str]]) -> list[Collector]:
     return new + ([c] if c.items else [])
 
 
-def declare(every: list[Collector]) -> None:
-    """Set each collector's kind from its declaration."""
+def declare(every: list[Collector], lookback: str | None) -> None:
+    """Set what each collector's declaration says of it: its kind, and how
+    a first run goes. A source with no data yet is asked for its whole
+    history, unless the run names a window. One that always reads all of it
+    takes no window."""
     names = dict.fromkeys(c.name for c in every)
     rc, out = ask_launcher(["collect", "describe", *names])
     if rc != 0:
@@ -344,6 +357,8 @@ def declare(every: list[Collector]) -> None:
             sys.exit(f"wealthdb refresh: {c.name} declares nothing")
         if spec["window"] is None:
             c.kind = "load"
+        elif spec["session"] == "none":
+            c.kind = "public"
         elif spec.get("trusted_device"):
             c.kind = "trusted"
         elif not spec["unattended"]:
@@ -351,6 +366,9 @@ def declare(every: list[Collector]) -> None:
         c.reads_gold = bool(spec.get("reads_gold"))
         c.first_run = spec.get("first_run", [])
         c.files = spec.get("files", [])
+        if c.new and not lookback:
+            c.window = ["--lookback", "all"] if spec["window"] == "bounded" else []
+            c.minutes = spec.get("first_run_minutes", 0)
 
 
 def check(c: Collector, item: str | None) -> Verdict:
@@ -459,13 +477,13 @@ def has_run(c: Collector) -> bool:
 
 
 def print_new(which: list[Collector]) -> None:
-    """Print the list of sources with no data yet and what each needs, the
-    ones that need a person first, as they run."""
+    """Print the list of sources with no data yet and what each needs, as
+    they run: the ones that need a person first, a long one last of them."""
     count = "One source has" if len(which) == 1 else f"{len(which)} sources have"
     print(f"\n{count} no data yet:\n")
     rows = [
-        (c.title, f"needs you: {c.asks}" if c.asks and c.state != "ready" else "")
-        for c in which
+        (c.title, c.needs if c.asks and c.state != "ready" else "")
+        for c in sorted(which, key=lambda c: c.minutes)
     ]
     rows.sort(key=lambda row: not row[1])
     width = max(len(title) for title, _ in rows)
@@ -537,6 +555,8 @@ class Refresh:
             print_new(new)
 
         people = [c for c in self.every if c.outcome is None and self.needs_person(c)]
+        # A long first download keeps no other sign-in waiting.
+        people.sort(key=lambda c: c.minutes)
         signed_in = False
         for i, c in enumerate(people):
             signed_in |= self.sign_in(c)
@@ -585,8 +605,11 @@ class Refresh:
         """Set the state of each collector that has a session, and the
         outcome of one that is neither ready nor for a person."""
         for c in self.every:
-            # A new source that asks nothing of a person has no session.
-            if c.new and (files_there(c) if c.kind == "load" else not c.asks):
+            # A public source, and a new one that asks nothing of a person,
+            # have no session: the download itself says whether they answer.
+            if c.kind == "public" or (
+                c.new and (files_there(c) if c.kind == "load" else not c.asks)
+            ):
                 c.state = "ready"
         checked = [c for c in self.every if c.kind == "check" and not c.state]
         if not checked:
@@ -652,7 +675,7 @@ class Refresh:
         if c.new:
             why = f"no data yet; it needs you: {c.asks}"
             what, prompt = c.title, "Enter to start, s to skip: "
-            question = f"needs you: {c.asks}"
+            question = c.needs
         elif c.kind == "person":
             why, question = (
                 "its download signs in",
@@ -714,23 +737,23 @@ class Refresh:
         self.has_loaded(c)
 
     def fetch(self, c: Collector, *, terminal: bool = False) -> None:
-        """Download c. A new one runs its first run's commands, and loads."""
+        """Download c. A new one runs its first run's other commands, then
+        downloads its whole history, and loads."""
         if not c.new:
             self.download(c, [], terminal=terminal)
             return
-        window = ["--lookback", self.args.lookback] if self.args.lookback else []
         if c.setup:
+            # It asks for the whole history itself.
+            window = ["--lookback", self.args.lookback] if self.args.lookback else []
             if self.args.dry_run:
                 c.outcome = Outcome("dry run", "no data yet; its first run has none")
             else:
                 self.set_up(c, window, terminal=terminal)
             return
-        for words in map(shlex.split, c.first_run or ["download"]):
-            if words[0] == "download":
-                # --lookback replaces the window of the first run.
-                self.download(c, [] if window else words[1:], terminal=terminal)
-            elif not self.command(c, words, terminal=terminal):
+        for words in map(shlex.split, c.first_run):
+            if not self.command(c, words, terminal=terminal):
                 return
+        self.download(c, c.window, terminal=terminal)
         if c.outcome.state == "downloaded":
             self.load_one(c)
 
@@ -982,7 +1005,8 @@ def main(argv: list[str]) -> int:
     p.add_argument(
         "--lookback",
         metavar="WINDOW",
-        help="every download's window (else each collector's own)",
+        help="every download's window (else each collector's own, and the whole "
+        "history of a source with no data yet)",
     )
     p.add_argument(
         "--dry-run",
@@ -1029,7 +1053,7 @@ def main(argv: list[str]) -> int:
                 f"Run: {program()} config banks"
             )
             return 0
-        declare(every)
+        declare(every, args.lookback)
         r = Refresh(args, every, new, gold_db)
         r.go()
     except KeyboardInterrupt:

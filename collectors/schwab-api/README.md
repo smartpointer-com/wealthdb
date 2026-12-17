@@ -178,7 +178,8 @@ wealthdb collect schwab-api download --lookback 2024-01-01  # or from a date
 ([collectors/README.md](../README.md#collector-cli-conventions)). It
 narrows only the transactions. Positions, balances and orders are always
 the current state. A window longer than a year is split into one-year
-requests, Schwab's per-request cap.
+requests, Schwab's per-request cap. Years before the first one that Schwab
+accepts are left out, with a warning.
 
 A dry run uses the stored token. It signs in to nothing, fires no 2FA,
 and creates no run dir.

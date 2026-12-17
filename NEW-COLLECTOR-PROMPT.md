@@ -354,11 +354,15 @@ and move on.
    - collector.py says `trusted_device=True` when a download signs in on
      a trusted device and, with no terminal, exits 6 at a challenge
      instead of waiting. `wealthdb refresh --unattended` then runs it.
-   - The `then` line of setup.txt is the first download. It fetches the
-     whole history where the source offers it (`then download --lookback
-     all`). `wealthdb refresh` runs it for a source with no data yet.
-     With no such line, the first download reads the default window, the
-     last 90 days.
+   - `wealthdb refresh` asks a source with no data yet for its whole
+     history (`download --lookback all`, 30 years). Years the source no
+     longer serves must not fail that run. Test it with a source that
+     refuses them.
+   - collector.py says `first_run_minutes` when that first download can
+     take a quarter of an hour or longer.
+   - A `then` line of setup.txt names a command that has to run between
+     the first sign-in and the first download. Most collectors have
+     none.
 
    Errors and logs:
    - A Playwright error repeats the request headers.

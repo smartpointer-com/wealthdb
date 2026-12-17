@@ -4,4 +4,3 @@ var VIAC_LOGIN required plain +CC<digits> The mobile number you sign in with, in
 var VIAC_PASSWORD required secret <password> Your VIAC password
 checks login
 signin VIAC sends a code by SMS. Type it in the terminal when asked.
-then download --lookback all

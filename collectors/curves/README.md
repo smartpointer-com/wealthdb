@@ -124,7 +124,7 @@ wealthdb collect curves prune --dry-run
 
 `download` honors the shared
 [`--lookback` window](../README.md#collector-cli-conventions). The
-setup's first download takes `--lookback all`, the last 30 years. An
+first `wealthdb refresh` takes `--lookback all`, the last 30 years. An
 early date such as `--lookback 1950-01-01` fetches each series' whole
 history, since each portal answers from its own start. The directory
 overrides follow the

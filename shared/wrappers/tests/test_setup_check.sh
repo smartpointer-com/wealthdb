@@ -70,7 +70,7 @@ skip --sandbox
 provider Ask the provider for access first.
 docs Setup
 signin A code arrives by SMS.
-then download --lookback all
+then warm-up --mode none
 EOF
 COMPLETE="TESTCOL_USERNAME='synthetic-user'
 TESTCOL_PASSWORD='$SECRET_MARK'"
@@ -740,7 +740,7 @@ KEYWORDS=" var alias flag envfile keyfile session checks skip provider signin fi
 
 # validate NAME DECL: print one line per fault of the declaration.
 validate() {
-    local name="$1" decl="$2" kw rest n need kind shape label a b vars=" " f last_then=download has_verbs
+    local name="$1" decl="$2" kw rest n need kind shape label a b vars=" " f has_verbs
     # The verbs the collector answers, by its wrapper's help.
     has_verbs=" $(HOME="$TMP/home" "$REPO/collectors/$name/$name" help < /dev/null 2>/dev/null | verbs | tr '\n' ' ')"
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -767,12 +767,12 @@ validate() {
                 [[ ${#rest} -le 66 ]] || echo "$kw line over 66 columns"
                 ;;
             then)
-                # A verb of the collector and its flags. The last one
-                # downloads: what it fetched is loaded next.
+                # A verb of the collector and its flags. The download
+                # comes after it by itself.
                 [[ "$rest" =~ ^[a-z][a-z-]*(\ --[a-z-]+(\ [a-z0-9-]+)?)*$ ]] ||
                     echo "then '$rest' is no verb with its flags"
                 [[ "$has_verbs" == *" ${rest%% *} "* ]] || echo "then: the wrapper has no verb '${rest%% *}'"
-                last_then="$rest"
+                [[ "${rest%% *}" != download ]] || echo "then: a first run downloads by itself"
                 ;;
             checks)
                 for a in $rest; do
@@ -791,7 +791,6 @@ validate() {
                 ;;
         esac
     done < "$decl"
-    [[ "$last_then" == download* ]] || echo "the last then line '$last_then' does not download"
 }
 
 # wrapper_env_vars WRAPPER: the ENV_VARS the wrapper forwards, one per
@@ -815,7 +814,8 @@ CRED_RE='"[A-Z][A-Z0-9_]*_(USERNAME|EMAIL|LOGIN|LOGIN_ID|PASSWORD|SECRET|CLIENT_
 printf '%s\n' "checks login dowload" "then vnc-logn --mode none" "then download" > "$TMP/misspelled.txt"
 is "a verb the wrapper does not have is a fault" \
     "checks: the wrapper has no verb 'dowload'
-then: the wrapper has no verb 'vnc-logn'" "$(validate fidelity-web "$TMP/misspelled.txt")"
+then: the wrapper has no verb 'vnc-logn'
+then: a first run downloads by itself" "$(validate fidelity-web "$TMP/misspelled.txt")"
 for d in "$REPO"/collectors/*/; do
     name="$(basename "$d")"
     w="$d$name"

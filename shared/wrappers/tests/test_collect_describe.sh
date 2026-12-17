@@ -10,7 +10,7 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 source "$HERE/lib.sh"
 WC="$ROOT/bin/wealthdb-collect"
 
-out="$("$WC" describe amex refdata svb 2>&1)"
+out="$("$WC" describe fidelity-web refdata svb 2>&1)"
 rc=$?
 [ "$rc" = 0 ] && ok "describe answers" || bad "describe: exit $rc: $out"
 fields="$(printf '%s\n' "$out" | python3 -c '
@@ -18,10 +18,10 @@ import json, sys
 for line in sys.stdin:
     s = json.loads(line)
     print(s["name"], s["unattended"], s["trusted_device"], s["window"], s["reads_gold"],
-          s["first_run"], s["files"])')"
-want="amex False True bounded False ['download --lookback all'] []
-refdata True False full True [] []
-svb False False None False [] ['bronze']"
+          s["session"], s["first_run_minutes"] > 0, s["first_run"], s["files"])')"
+want="fidelity-web False True bounded False profile True ['vnc-login --mode none'] []
+refdata True False full True key False [] []
+svb False False None False none False [] ['bronze']"
 [ "$fields" = "$want" ] && ok "one line per collector, in the order named, with what refresh reads" ||
     bad "describe's fields: $fields"
 

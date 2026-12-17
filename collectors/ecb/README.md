@@ -46,7 +46,7 @@ wealthdb collect ecb prune --dry-run
 
 `download` honors the shared
 [`--lookback` window](../README.md#collector-cli-conventions). The
-setup's first download takes `--lookback all`: a holding older than the
+first `wealthdb refresh` takes `--lookback all`: a holding older than the
 first rate of its currency converts at that first rate
 ([DESIGN.md §10.6](../../wealthdb/docs/DESIGN.md#106-currency-conversion-with-historic-fx-rates)),
 so the history matters. The directory overrides follow the

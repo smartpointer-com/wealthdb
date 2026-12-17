@@ -8,4 +8,3 @@ provider real bank, and nobody has an account there. All its data is
 provider invented.
 signin A real bank sends a code to your phone. The practice bank
 signin shows its code in the terminal. Type it when asked.
-then download --lookback all

@@ -199,14 +199,10 @@ is left to do, so you never have to keep track of it yourself:
 - It ends with what is still missing, if anything. Run it again at any
   time, even after you stopped it halfway: it goes on from there.
 
-How far back the first run goes depends on the bank. For some it
-fetches everything the bank offers, for others the last 90 days. You can
-fetch the older data whenever you like. `wealthdb collect list` shows
-the name to use for each bank:
-
-```sh
-wealthdb refresh schwab-web --lookback all    # everything Schwab still offers
-```
+The first run fetches everything each bank still offers, so it takes
+longer than later ones. Most banks take a few minutes. Schwab can take
+an hour, so it comes last. From then on, a refresh fetches only what is
+new.
 
 If you turned on the dashboards or the MCP server in the setup, the
 first refresh starts them too. Then have a look around:

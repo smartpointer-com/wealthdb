@@ -25,8 +25,10 @@
 #   - a failed step fails the run (1), a short download or a skip that is
 #     no one's choice makes it 4, a usage error 2, Ctrl-C 130;
 #   - a source with no data yet is listed, collected with its first run's
-#     commands and loaded at once; the accounts show before the next
-#     sign-in; with no terminal it is only named;
+#     other commands, then its whole history, and loaded at once; the
+#     accounts show before the next sign-in; with no terminal it is only
+#     named; one whose first download is long signs in last;
+#   - a public source is downloaded with no check first;
 #   - a step of a first run that fails ends that source's run, which stays
 #     on the last list; one that came back short says what reads the rest;
 #   - --dry-run, --lookback, --no-web, --start and named collectors.
@@ -63,7 +65,7 @@ case "$1 $2" in
         shift 2
         if [ -n "${STUB_SLEEP_DESCRIBE:-}" ]; then sleep "$STUB_SLEEP_DESCRIBE" & echo "$!" > "$STUB_LOG.pid"; wait; fi
         for n in "$@"; do
-            awk -v n="$n" '$1 == n { printf "{\"name\": \"%s\", \"unattended\": %s, \"window\": %s, \"reads_gold\": %s, \"trusted_device\": %s, \"first_run\": %s, \"files\": %s}\n", $1, $2, $3, $4, $5, ($6 ? "[" $6 "]" : "[]"), ($7 ? "[" $7 "]" : "[]") }' FS='|' "$STUB_SPECS"
+            awk -v n="$n" '$1 == n { printf "{\"name\": \"%s\", \"unattended\": %s, \"window\": %s, \"reads_gold\": %s, \"trusted_device\": %s, \"first_run\": %s, \"files\": %s, \"session\": \"%s\", \"first_run_minutes\": %s}\n", $1, $2, $3, $4, $5, ($6 ? "[" $6 "]" : "[]"), ($7 ? "[" $7 "]" : "[]"), ($8 ? $8 : "token"), ($9 ? $9 : 0) }' FS='|' "$STUB_SPECS"
         done
         exit 0 ;;
     collect\ *)
@@ -99,20 +101,22 @@ WEALTHDB_COLLECTOR='paper' WEALTHDB_START='login' WEALTHDB_ITEMS=''
 WEALTHDB_COLLECTOR='plaid' WEALTHDB_START='link --item {item}' WEALTHDB_ITEMS='first second'
 WEALTHDB_COLLECTOR='wanted' WEALTHDB_START='login' WEALTHDB_ITEMS=''
 EOF
-# name, unattended, window, reads_gold, trusted_device, first_run, files:
-# as `wealthdb collect describe`.
+# name, unattended, window, reads_gold, trusted_device, first_run, files,
+# session (token unless named), first_run_minutes: as `wealthdb collect
+# describe`.
 SPECS="$TMP/specs"
 cat > "$SPECS" <<'EOF'
 ready|true|"bounded"|false|false
 person|true|"bounded"|false|false
 quiet|true|"bounded"|false|false
 signs|false|"bounded"|false|false
-trust|false|"bounded"|false|true|"vnc-login --mode none", "download"
-paper|false|null|false|false||"positions.csv", "pdfs"
+trust|false|"bounded"|false|true|"vnc-login --mode none"
+slow|false|"bounded"|false|false||||60
+paper|false|null|false|false||"positions.csv", "pdfs"|none
 plaid|true|"bounded"|false|false
 wanted|true|"full"|true|false
-rates|true|"bounded"|false|false|"download --lookback all"
-curves|true|"bounded"|false|false
+rates|true|"bounded"|false|false|||none
+curves|true|"bounded"|false|false|||none
 EOF
 export WEALTHDB_ENTRY="$STUB" STUB_LIST="$LIST" STUB_SPECS="$SPECS" STUB_LOG="$TMP/log"
 export STUB_CHECK_PERSON=1 STUB_CHECK_QUIET=3 STUB_CHECK_PLAID_SECOND=1
@@ -324,6 +328,14 @@ STUB_CHECK_READY=78 refresh ready
 check_rc "a collector not set up makes it 4" 4
 has "...and is named" "ready skipped not set up: ready: login said its last line" "$out"
 lacks "...and not loaded" "collect ready load" "$(calls)"
+# A source with data that takes no sign-in.
+echo "WEALTHDB_COLLECTOR='rates' WEALTHDB_START='login' WEALTHDB_ITEMS=''" > "$TMP/public"
+STUB_LIST="$TMP/public" STUB_CHECK_RATES=3 refresh --unattended
+check_rc "a public source needs no check" 0
+has "...and downloads its own window" "collect describe rates|collect rates download|collect rates load|load -a|" "$(calls)"
+STUB_LIST="$TMP/public" STUB_DOWNLOAD_RATES=1 refresh --unattended
+check_rc "...and its download says when it does not answer" 1
+has "..." "rates failed download exit 1" "$out"
 # A check that does not answer: the timeout is a second, and the check's
 # whole process group ends with it.
 reset_log
@@ -454,11 +466,11 @@ has "...one of a login with data is not" "plaid login next=0 probe= " "$(tr '\n'
 lacks "a public source is not checked" "rates login" "$(calls)"
 has "one that needs a person is named by its name" "The Bank needs you: sign in. Enter to start, s to skip: " "$(tr -s '\n ' ' ' <<<"$out")"
 has "it signs in, downloads and loads at once; the rates, the database and the accounts follow, before the next sign-in" \
-    "collect person login|collect person download|collect person load|collect rates download --lookback all|collect rates load|init|load -a|holdings accounts|collect plaid setup --item sand|" "$(calls)"
+    "collect person login|collect person download --lookback all|collect person load|collect rates download --lookback all|collect rates load|init|load -a|holdings accounts|collect plaid setup --item sand|" "$(calls)"
 has "a new login's setup has the terminal" "plaid setup tty" "$(cat "$STUB_LOG.tty")"
 lacks "...and the public sources have none" "rates download tty" "$(cat "$STUB_LOG.tty")"
 has "the rest follows, and the logins with data download by name; nothing is loaded twice" \
-    "collect plaid setup --item sand|collect curves download|collect curves load|collect plaid download --item first|collect paper login|collect plaid load|load -a|" "$(calls)"
+    "collect plaid setup --item sand|collect curves download --lookback all|collect curves load|collect plaid download --item first|collect paper login|collect plaid load|load -a|" "$(calls)"
 [ "$(grep -c '^collect person load$' "$STUB_LOG")" = 1 ] && ok "...the bank neither" || bad "the loads: $(calls)"
 lacks "a source whose files are not there is not loaded" "collect paper load" "$(calls)"
 has "...and is named with its folder" "paper waiting its files are not in $FIRST/paper yet" "$out"
@@ -500,10 +512,10 @@ has "a run that a download by hand left is loaded" "collect person load|init|loa
 first_setup
 attended "" "" person --start web --lookback 1y
 has "--start starts a server that ran before too" "web start|mcp start --if-new|" "$(calls)"
-has "--lookback is the first run's window too" "collect person download --lookback 1y|" "$(calls)"
+has "--lookback replaces the whole history of a first run" "collect person download --lookback 1y|" "$(calls)"
 first_setup
 attended "" "" rates curves --lookback 1y --no-web
-has "...in place of the declared one" "collect rates download --lookback 1y|" "$(calls)"
+has "...of a public source too" "collect rates download --lookback 1y|" "$(calls)"
 has "a run of public sources asks nobody, and loads them" "collect rates load|collect curves download --lookback 1y|collect curves load|init|load -a|" "$(calls)"
 lacks "...and shows no accounts, which they do not hold" "holdings accounts" "$(calls)"
 lacks "--no-web starts no dashboards" "web start" "$(calls)"
@@ -531,10 +543,11 @@ has "...and is named, once" "person failed load exit 1
 left_on_list "The Bank"
 STUB_DOWNLOAD_PERSON=4 attended "" ""
 check_rc "a short download makes it 4" 4
-has "...and is loaded, with no window to ask for again" "person loaded the download came back short
+has "...and is loaded, with the command that asks for its history again" \
+    "person loaded the download came back short; to ask for its history again, run: wealthdb refresh person --lookback all
 " "$out"
 STUB_DOWNLOAD_PERSON=4 attended "" "" person --lookback 1y
-has "...of a window, it names the command that asks for it again" \
+has "...of another window, it names that one" \
     "person loaded the download came back short; to ask for its history again, run: wealthdb refresh person --lookback 1y
 " "$out"
 first_setup
@@ -581,10 +594,10 @@ has "...which ends with the one command" "run this again at any time: wealthdb r
 lacks "...and the summary names no other" "At a terminal, run" "$out"
 first_setup
 STUB_CHECK_PERSON=3 attended "" "" person
-has "one whose check gave no verdict goes to the sign-in" "collect person login|collect person download|" "$(calls)"
+has "one whose check gave no verdict goes to the sign-in" "collect person login|collect person download --lookback all|" "$(calls)"
 first_setup
 STUB_CHECK_PERSON=0 attended "" "" person
-has "one that a sign-in by hand left ready asks nobody" "collect person login --check|collect person download|collect person load|" "$(calls)"
+has "one that a sign-in by hand left ready asks nobody" "collect person login --check|collect person download --lookback all|collect person load|" "$(calls)"
 first_setup
 STUB_SLEEP_DOWNLOAD_CURVES=30 attended "," "refresh: curves download"
 check_rc "Ctrl-C stops it with 130" 130
@@ -592,9 +605,25 @@ has "...and the end names what is left" "To go on with them, run this again at a
 lacks "...without what has loaded" "The Bank needs you" "$(sed -n '/refresh: summary/,$p' <<<"$out")"
 
 first_setup
+{
+    echo "WEALTHDB_COLLECTOR='slow' WEALTHDB_START='login' WEALTHDB_ITEMS=''"
+    waits slow "" "Long Bank" "sign in" 1 0
+    cat "$STUB_LIST"
+} > "$FIRST/slow-first"
+mv "$FIRST/slow-first" "$STUB_LIST"
+attended "," "" slow person
+has "the list says how long a first download can take, the long one last" \
+    "1 The Bank needs you: sign in 2 Long Bank needs you: sign in; its first download can take 60 minutes" \
+    "$(tr -s '\n ' ' ' <<<"$out")"
+has "...so does its prompt" "Long Bank needs you: sign in; its first download can take 60 minutes. Enter to start" "$(tr -s '\n ' ' ' <<<"$out")"
+has "...and it keeps no other sign-in waiting" "collect person load|init|load -a|holdings accounts|collect slow login|collect slow download --lookback all|" "$(calls)"
+attended "" "" slow --lookback 1y
+lacks "another window takes no such time" "can take 60 minutes" "$out"
+
+first_setup
 sed -i.bak "s/'curves'/'trust'/; s/WEALTHDB_ASKS='' WEALTHDB_SETUP='' WEALTHDB_FOLDER='[^']*curves'/WEALTHDB_ASKS='sign in' WEALTHDB_SETUP='' WEALTHDB_FOLDER='$(sed 's/[\/&]/\\&/g' <<<"$FIRST")\/trust'/" "$STUB_LIST"
 attended "" "" trust
-has "a first run's other commands come before the download" "collect trust login|collect trust vnc-login --mode none|collect trust download|collect trust load|" "$(calls)"
+has "a first run's other commands come before the download" "collect trust login|collect trust vnc-login --mode none|collect trust download --lookback all|collect trust load|" "$(calls)"
 rm "$STUB_GOLD_DB"
 STUB_VNC_LOGIN_TRUST=1 attended "" "" trust
 check_rc "one of them that fails fails the run" 1

@@ -108,6 +108,54 @@ def test_complete_run_writes_status_complete(tmp_path, monkeypatch):
     assert not (run_dir / "screenshots").exists()
 
 
+def _transactions_until_refused(monkeypatch, refused):
+    """Schwab refuses the windows whose start year `refused` names."""
+    def fetch(_c, _h, start, _e, **_k):
+        if refused(start.year):
+            raise download.BadRequest("Schwab API returned HTTP 400: synthetic")
+        return []
+    monkeypatch.setattr(download, "fetch_transactions", fetch)
+    monkeypatch.setattr(download, "TRANSACTION_WINDOW_PAUSE_S", 0)
+
+
+def test_years_before_what_schwab_serves_are_left_out(tmp_path, monkeypatch):
+    """`--lookback all` asks for thirty years. The ones Schwab refuses at
+    the start cost the account none of its other years."""
+    _stub_schwab(monkeypatch)
+    _transactions_until_refused(monkeypatch, lambda year: year < 2020)
+    token = tmp_path / "token.json"
+    token.write_text("{}")
+    dest = tmp_path / "bronze"
+    dest.mkdir()
+
+    assert download.main(_argv(token, dest, "--lookback", "2010-01-01")) == 0
+
+    [run_dir] = _run_dirs(dest)
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta["status"] == "complete"
+    assert meta["transaction_windows"] == len(
+        list(run_dir.glob("transactions_*.json.zst"))) > 0
+
+
+@pytest.mark.parametrize("refused", [
+    lambda year: year == 2015,      # after an accepted window: a gap
+    lambda year: True,              # every one: no old year's refusal
+], ids=["a-gap", "every-window"])
+def test_any_other_refused_window_ends_the_run(tmp_path, monkeypatch, refused):
+    _stub_schwab(monkeypatch)
+    _transactions_until_refused(monkeypatch, refused)
+    token = tmp_path / "token.json"
+    token.write_text("{}")
+    dest = tmp_path / "bronze"
+    dest.mkdir()
+
+    with pytest.raises(SystemExit, match="HTTP 400"):
+        download.main(_argv(token, dest, "--lookback", "2010-01-01"))
+    [run_dir] = _run_dirs(dest)
+    assert json.loads((run_dir / "run.json").read_text()) == {
+        "status": "in-progress"}
+
+
 def test_crash_mid_walk_leaves_status_in_progress(tmp_path, monkeypatch):
     _stub_schwab(monkeypatch, open_orders_raises=True)
     token = tmp_path / "token.json"

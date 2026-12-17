@@ -11,4 +11,6 @@ SPEC = Collector(
     # trust ends the download with exit 6.
     trusted_device=True,
     window="bounded",
+    # Five years of activity, and every statement.
+    first_run_minutes=30,
 )

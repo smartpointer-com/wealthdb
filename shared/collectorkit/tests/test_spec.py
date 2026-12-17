@@ -49,6 +49,8 @@ def test_the_defaults_reclaim_screenshots_only():
     {"env_prefix": "ACME-BANK"},
     {"min_lookback_days": -1},
     {"unattended": False, "window": "full", "min_lookback_days": 7},
+    {"first_run_minutes": -1},
+    {"unattended": False, "window": None, "first_run_minutes": 30},
 ])
 def test_a_bad_declaration_is_refused(overrides):
     with pytest.raises(ValueError):
@@ -109,7 +111,7 @@ def test_describe_prints_one_json_object_per_collector(tmp_path, capsys):
         "# what a first run needs\n"
         "checks login\n"
         "then vnc-login --mode none\n"
-        "  then download --lookback all\n"
+        "  then warm-up\n"
         "files in.csv\n", encoding="utf-8")
     assert spec.main(["describe", str(a), str(b)]) == 0
     lines = capsys.readouterr().out.splitlines()
@@ -117,14 +119,14 @@ def test_describe_prints_one_json_object_per_collector(tmp_path, capsys):
         {"name": "acme", "env_prefix": "ACME", "session": "profile",
          "unattended": False, "window": "full", "debug_subdirs": [],
          "debug_globs": ["raw/*.html"], "trusted_device": False,
-         "reads_gold": False, "min_lookback_days": 0,
+         "reads_gold": False, "min_lookback_days": 0, "first_run_minutes": 0,
          "first_run": [], "files": []},
         {"name": "other", "env_prefix": "OTHER", "session": "none",
          "unattended": False, "window": None,
          "debug_subdirs": [debugcap.SCREENSHOTS_DIR], "debug_globs": [],
          "trusted_device": False, "reads_gold": False,
-         "min_lookback_days": 0,
-         "first_run": ["vnc-login --mode none", "download --lookback all"],
+         "min_lookback_days": 0, "first_run_minutes": 0,
+         "first_run": ["vnc-login --mode none", "warm-up"],
          "files": ["in.csv"]}]
 
 

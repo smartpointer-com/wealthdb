@@ -1,4 +1,3 @@
 # What the first sign-in needs. Format: collectors/README.md,
 # "The setup declaration".
 first Nothing to set up: the exchange rates are public.
-then download --lookback all

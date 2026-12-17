@@ -61,6 +61,9 @@ ARTIFACT_INSTRUMENTS = "instruments.json"
 # Schwab caps the transactions endpoint window at 1 year per request.
 # Longer ranges are chunked into successive sub-ranges to stay within it.
 TRANSACTION_WINDOW_DAYS = 365
+# The pause between two windows of one account. `--lookback all` is thirty
+# of them, and an HTTP status error, a rate limit included, ends the run.
+TRANSACTION_WINDOW_PAUSE_S = 0.5
 
 # Order statuses considered "open" — i.e. the order can still execute,
 # be canceled, or be replaced. Excludes terminal states (FILLED,
@@ -220,6 +223,10 @@ def write_data_artifact(path: Path, payload) -> Path:
     return compress.compress_best_effort(path, log)
 
 
+class BadRequest(SystemExit):
+    """Schwab answered a request with HTTP 400."""
+
+
 def schwab_get_json(response):
     """Validate a schwab-py HTTPX response and return its parsed JSON.
 
@@ -228,7 +235,8 @@ def schwab_get_json(response):
     Transient *transport* faults are retried a level up in
     _request_json."""
     if response.status_code // 100 != 2:
-        raise SystemExit(
+        kind = BadRequest if response.status_code == 400 else SystemExit
+        raise kind(
             f"Schwab API returned HTTP {response.status_code}: "
             f"{response.text[:500]}"
         )
@@ -477,6 +485,35 @@ def fetch_transactions(client, account_hash: str, start: date, end: date, *,
     )
 
 
+def fetch_transaction_windows(client, account_hash: str, since: date,
+                              until: date, *, trace=_NO_TRACE):
+    """Yield (start, end, transactions) for each window of [since, until],
+    the oldest first.
+
+    A wide --lookback can ask for years before what Schwab serves. A
+    window that Schwab refuses (HTTP 400) before any it accepted is taken
+    for such a year and left out, so it does not cost the account its
+    other windows. A refusal after an accepted window, or of the last
+    one, ends the run."""
+    accepted = False
+    for start, end in iter_transaction_windows(since, until):
+        if start != since:
+            time.sleep(TRANSACTION_WINDOW_PAUSE_S)
+        log.info("Fetching transactions for account %s... %s -> %s",
+                 account_hash[:8], start, end)
+        try:
+            txns = fetch_transactions(client, account_hash, start, end,
+                                      trace=trace)
+        except BadRequest as e:
+            if accepted or end == until:
+                raise
+            log.warning("Schwab refuses the transactions of %s -> %s; "
+                        "going on with the next window (%s)", start, end, e)
+            continue
+        accepted = True
+        yield start, end, txns
+
+
 def run(args: argparse.Namespace) -> int:
     if not args.token_path.is_file():
         raise SystemExit(
@@ -551,10 +588,8 @@ def run(args: argparse.Namespace) -> int:
     n = 0
     for entry in account_numbers:
         h = entry["hashValue"]
-        for start, end in iter_transaction_windows(since, until):
-            log.info("Fetching transactions for account %s... %s -> %s",
-                     h[:8], start, end)
-            txns = fetch_transactions(client, h, start, end, trace=trace)
+        for start, end, txns in fetch_transaction_windows(
+                client, h, since, until, trace=trace):
             payload = {
                 "account_hash": h,
                 "window_start": start.isoformat(),

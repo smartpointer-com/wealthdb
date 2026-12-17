@@ -61,6 +61,9 @@ class Collector:
     merge. ``min_lookback_days`` is the shortest window a bounded
     download fetches, whatever ``--lookback`` says: a source that
     publishes days late would lose those days to a short daily window.
+    ``first_run_minutes`` is how long the first download, of the whole
+    history, can take, where a person would wait for it: ``wealthdb
+    refresh`` says so, and runs it after the other sign-ins.
     ``debug_subdirs`` and ``debug_globs`` name the debug artifacts
     ``prune`` reclaims from a complete run (see
     :class:`collectorkit.prune.PruneConfig`).
@@ -75,6 +78,7 @@ class Collector:
     trusted_device: bool = False
     reads_gold: bool = False
     min_lookback_days: int = 0
+    first_run_minutes: int = 0
 
     def __post_init__(self) -> None:
         if self.session not in SESSIONS:
@@ -97,6 +101,11 @@ class Collector:
                 self.min_lookback_days and self.window != "bounded"):
             raise ValueError(f"{self.name}: min_lookback_days is a number of "
                              "days, and only a bounded download has one")
+        if self.first_run_minutes < 0 or (
+                self.first_run_minutes and self.window is None):
+            raise ValueError(f"{self.name}: first_run_minutes is a number of "
+                             "minutes, and a collector with no download has "
+                             "none")
         if not re.fullmatch(r"[A-Z][A-Z0-9_]*", self.env_prefix):
             raise ValueError(f"{self.name}: env_prefix must be an upper-case "
                              f"variable name, not {self.env_prefix!r}")
@@ -143,10 +152,9 @@ def load(collector_dir: Path) -> Collector:
 def first_run(collector_dir: Path) -> dict:
     """What the first run of the collector in `collector_dir` needs, from
     its setup.txt (collectors/README.md, "The setup declaration"):
-    ``first_run``, the commands that fetch its data the first time, a verb
-    with its flags each (the ``then`` lines; none stands for a plain
-    ``download``), and ``files``, the paths in its data folder that a
-    person fills (the ``files`` lines)."""
+    ``first_run``, the commands that run before its first download, a verb
+    with its flags each (the ``then`` lines), and ``files``, the paths in
+    its data folder that a person fills (the ``files`` lines)."""
     out: dict[str, list[str]] = {"first_run": [], "files": []}
     path = Path(collector_dir) / "setup.txt"
     if path.is_file():
