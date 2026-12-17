@@ -84,8 +84,8 @@ observation.
 
 The DAF sits behind a distinct SPA on `charitablegift.fidelity.com`,
 reached by an SSO hop that consumes the retail session cookie
-(DESIGN.md §12). The `daf` phase drives its JSON REST API over
-`page.request` rather than the DOM. The read-only contract applies
+(DESIGN.md §12). The `daf` phase calls its JSON REST API from inside
+the donor page rather than reading the DOM. The read-only contract applies
 there in full, with DAF-specific stakes: on a DAF, "Recommend a
 grant" and "Contribute" are the money-movement surfaces, and an
 investment-pool "Exchange" reallocates assets.

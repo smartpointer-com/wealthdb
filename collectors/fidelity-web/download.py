@@ -97,6 +97,7 @@ input; ``prune`` deletes the former wholesale.
 from __future__ import annotations
 
 import argparse
+import base64
 import functools
 import hashlib
 import json
@@ -186,6 +187,7 @@ from landmarks import (  # noqa: F401
     DAF_JWT_HEADER,
     DAF_DOCUMENT_TYPES,
     DAF_PAGE_SIZE,
+    DAF_TIMEOUT_MS,
     _daf_ep,
 )
 from windows import (  # noqa: F401
@@ -194,6 +196,7 @@ from windows import (  # noqa: F401
     clamp_activity_window,
     activity_csv_coverage,
     activity_export_matches,
+    fidelity_today,
 )
 from phase_coverage import (  # noqa: F401
     EXIT_PHASE_INCOMPLETE,
@@ -1461,7 +1464,7 @@ def _activity_csv_for_window(page, since_date, until_date,
         csv_path = activity_dir / f"activity_{range_tag}.csv"
         rows = 0
         first = last = None
-        today = datetime.now(timezone.utc).date()
+        today = fidelity_today()
         for attempt in range(1, ACTIVITY_EXPORT_ATTEMPTS + 1):
             dl = _click_activity_download(
                 page, capture_dir, f"{win_suffix}-try{attempt}",
@@ -1556,7 +1559,7 @@ def scrape_activity(page, since_date, until_date,
     # it publishes none (clamp_activity_window).
     fmin, fmax = _probe_activity_date_bounds(page, capture_dir)
     since_date, until_date = clamp_activity_window(
-        since_date, until_date, fmin, fmax, date.today())
+        since_date, until_date, fmin, fmax, fidelity_today())
     if until_date < since_date:
         log.info(
             "activity backfill: requested range falls entirely "
@@ -1990,32 +1993,75 @@ def scrape_performance(page, bronze_dir, capture_dir):
 # reached by an SSO hop that consumes the existing .fidelity.com
 # session cookie (DESIGN.md §12). Unlike the retail phases, which
 # scrape a rendered UI, the DAF surface is a clean JSON REST API under
-# /fc-services/api/v1/ — so this phase drives it over ``page.request``
-# (same cookie jar as the browser context), the firstcitizens REST
-# pattern. The retail account enumeration auto-excludes the DAF by its
+# /fc-services/api/v1/. This phase calls it with `fetch` inside the
+# donor page, as the lot queries do: Akamai answers a request from
+# Playwright's own client with an HTML page and status 200.
+# The retail account enumeration auto-excludes the DAF by its
 # 7-digit id length; this phase is what actually ingests it, from the
 # charitable API's own account roster.
 
 
-def _daf_get(page, url, jwt):
-    """One authenticated GET against the charitable API over
-    ``page.request`` (shares the browser cookie jar). Returns the
-    Playwright APIResponse, or None on transport failure. The JWT is
-    sent as the fid-cgf-auth-jwt header the SPA uses; cookies alone may
-    suffice, but the header matches what the live UI sends."""
+# Runs in the donor page. The body comes back base64-encoded, for a
+# document is a PDF.
+_DAF_FETCH_JS = """async ({url, method, headers, body, jwtHeader, timeoutMs}) => {
+    const r = await fetch(url, {method, headers, body, credentials: "include",
+                                signal: AbortSignal.timeout(timeoutMs)});
+    const blob = await r.blob();
+    const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(",")[1] || "");
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+    });
+    return {status: r.status, type: r.headers.get("content-type") || "",
+            jwt: r.headers.get(jwtHeader), data};
+}"""
+
+
+@dataclass(frozen=True)
+class _DafAnswer:
+    """One 2xx answer of the charitable API."""
+
+    body: bytes
+    jwt: str | None
+
+
+def _daf_call(page, url, jwt=None, post=None):
+    """One call of the charitable API, sent by the donor page itself: a
+    GET, or a POST of the JSON ``post``. The JWT rides the
+    fid-cgf-auth-jwt header, as on the page's own calls. Returns a
+    _DafAnswer, or None (logged) when the call failed, its status is not
+    2xx, or the answer is an HTML page. The API serves JSON, CSV and PDF
+    only, so a page is the site's bot filter or an error page, whatever
+    its status says."""
     headers = {"accept": "application/json, text/plain, */*"}
     if jwt:
         headers[DAF_JWT_HEADER] = jwt
+    if post is not None:
+        headers["content-type"] = "application/json"
     try:
-        return page.request.get(url, headers=headers, timeout=30_000)
+        got = page.evaluate(_DAF_FETCH_JS, {
+            "url": url, "method": "GET" if post is None else "POST",
+            "headers": headers,
+            "body": None if post is None else json.dumps(post),
+            "jwtHeader": DAF_JWT_HEADER, "timeoutMs": DAF_TIMEOUT_MS})
     except Exception as e:  # noqa: BLE001
-        log.warning("  DAF GET %s failed: %s", _daf_ep(url), e)
+        log.warning("  DAF %s failed: %s", _daf_ep(url),
+                    debugcap.safe_error(e))
         return None
+    if not 200 <= got["status"] < 300:
+        log.warning("  DAF %s → HTTP %d", _daf_ep(url), got["status"])
+        return None
+    if got["type"].lower().startswith("text/html"):
+        log.warning("  DAF %s answered with an HTML page, not with data "
+                    "(HTTP %d)", _daf_ep(url), got["status"])
+        return None
+    return _DafAnswer(base64.b64decode(got["data"]), got["jwt"])
 
 
 def _daf_navigate_sso(page):
-    """Take the SSO hop into the donor SPA so page.request inherits the
-    charitablegift.fidelity.com session cookies. Returns True once a
+    """Take the SSO hop into the donor SPA, the page every API call is
+    sent from. It plants the host's session cookies. Returns True once a
     charitable host has loaded, False if the hop never lands there
     (e.g. a login with no Fidelity Charitable relationship, or a
     session-timeout bounce back to signin)."""
@@ -2041,54 +2087,44 @@ def _daf_navigate_sso(page):
 
 def _daf_bootstrap(page):
     """POST identity/self to mint the session JWT and read the donor's
-    partyId. Returns (jwt, party_id); either may be None if the call
-    fails. The JWT rides subsequent GETs; the partyId keys the account
-    roster. The browser must already be on the DAF host (cookies set)
-    for this to authenticate."""
-    try:
-        resp = page.request.post(
-            DAF_IDENTITY_URL,
-            data=json.dumps({"channelID": "DONOR"}),
-            headers={
-                "content-type": "application/json",
-                "accept": "application/json, text/plain, */*",
-                "origin": DAF_ORIGIN,
-            },
-            timeout=30_000,
-        )
-    except Exception as e:  # noqa: BLE001
-        log.warning("DAF identity bootstrap failed: %s", e)
+    partyId. Returns (jwt, party_id); either may be None. The JWT rides
+    the GETs that follow; the partyId keys the account roster. The
+    page must already be on the DAF host for this to authenticate."""
+    identity, answer = _daf_json(page, DAF_IDENTITY_URL,
+                                 post={"channelID": "DONOR"})
+    if answer is None:
         return None, None
-    if not resp.ok:
-        log.warning("DAF identity/self returned HTTP %d", resp.status)
-        return None, None
-    jwt = resp.headers.get(DAF_JWT_HEADER)
-    party_id = None
-    try:
-        party_id = resp.json().get("partyId")
-    except Exception as e:  # noqa: BLE001
-        log.debug("DAF identity/self body parse: %s", e)
-    if not jwt:
+    party_id = identity.get("partyId") if isinstance(identity, dict) else None
+    if party_id is None:
+        log.warning("DAF identity/self carried no partyId; its fields: %s",
+                    ", ".join(sorted(identity)) or "none"
+                    if isinstance(identity, dict)
+                    else type(identity).__name__)
+    if not answer.jwt:
         log.warning("DAF identity/self carried no %s header; will try "
                     "cookie-only auth", DAF_JWT_HEADER)
-    return jwt, party_id
+    return answer.jwt, party_id
+
+
+def _daf_json(page, url, jwt=None, post=None):
+    """Call a JSON endpoint, returning (parsed_obj, _DafAnswer) or
+    (None, None)."""
+    answer = _daf_call(page, url, jwt, post)
+    if answer is None:
+        return None, None
+    try:
+        return json.loads(answer.body), answer
+    except ValueError as e:
+        log.warning("  DAF %s body not JSON: %s", _daf_ep(url), e)
+        return None, None
 
 
 def _daf_fetch_json(page, url, jwt):
     """GET a JSON endpoint, returning (parsed_obj, raw_bytes) or
     (None, None). raw_bytes is what lands in bronze (the JSON is the
     primary silver source; storing it verbatim keeps every field)."""
-    resp = _daf_get(page, url, jwt)
-    if resp is None or not resp.ok:
-        if resp is not None:
-            log.warning("  DAF %s → HTTP %d", _daf_ep(url), resp.status)
-        return None, None
-    raw = resp.body()
-    try:
-        return json.loads(raw), raw
-    except Exception as e:  # noqa: BLE001
-        log.warning("  DAF %s body not JSON: %s", _daf_ep(url), e)
-        return None, raw
+    obj, answer = _daf_json(page, url, jwt)
+    return obj, answer.body if answer else None
 
 
 def _daf_fetch_paged(page, base_url, jwt):
@@ -2146,13 +2182,11 @@ def _daf_fetch_csv(page, url, jwt, dest_dir, stem):
     (parity with the retail CSV bronze). Returns the on-disk path or
     None. The CSV is corroborating bronze — the JSON is the primary
     silver source — so a failure is a warning, not fatal."""
-    resp = _daf_get(page, url, jwt)
-    if resp is None or not resp.ok:
-        if resp is not None:
-            log.warning("  DAF CSV %s → HTTP %d", stem, resp.status)
+    answer = _daf_call(page, url, jwt)
+    if answer is None:
         return None
     out = dest_dir / f"{stem}.csv"
-    out.write_bytes(resp.body())
+    out.write_bytes(answer.body)
     return compress.compress_best_effort(out, log)
 
 
@@ -2206,13 +2240,13 @@ def _daf_scrape_documents(page, jwt, account_nbr, since_date, acct_dir):
                 f"&legacyDocumentKey={quote(key, safe='')}"
                 f"&documentType={row.get('documentType') or dtype}"
             )
-            resp = _daf_get(page, dl_url, jwt)
-            if resp is None or not resp.ok:
+            answer = _daf_call(page, dl_url, jwt)
+            if answer is None:
                 # Label the failure by type, never by the legacyDocumentKey
                 # (it embeds account-scoped tokens — kept out of run.json).
                 errors.append(row.get("documentName") or f"{dtype} document")
                 continue
-            body = resp.body()
+            body = answer.body
             if body[:4] != b"%PDF":
                 log.warning("  DAF document %s not a PDF (%d bytes); "
                             "skipping", row.get("documentName"), len(body))

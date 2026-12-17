@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import itertools
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -208,6 +208,22 @@ def test_a_window_inside_the_floor_is_left_alone():
     request — an ordinary nightly window must survive it intact."""
     assert download.clamp_activity_window(
         date(2026, 8, 1), TODAY, None, None, TODAY) == (date(2026, 8, 1), TODAY)
+
+
+def test_a_day_not_begun_in_new_york_is_not_asked_for():
+    """A run early in the European morning: the date in UTC is one
+    ahead of Fidelity's. The export of that day would hold the rows of
+    the day before and read as a gap."""
+    utc = datetime(2026, 9, 11, 2, 30, tzinfo=timezone.utc)
+    today = download.fidelity_today(utc)
+    assert today == TODAY
+    since, until = download.clamp_activity_window(
+        utc.date() - timedelta(days=30), utc.date(), None, None, today)
+    assert until == TODAY
+    assert download.make_activity_windows(since, until) == [(since, TODAY)]
+    # Once the day has begun there, it is asked for.
+    assert download.fidelity_today(
+        datetime(2026, 9, 11, 4, 30, tzinfo=timezone.utc)) == utc.date()
 
 
 def test_published_bounds_win_over_the_assumed_floor():

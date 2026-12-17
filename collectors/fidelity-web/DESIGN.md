@@ -1135,6 +1135,11 @@ not count it and a full backfill can exit 0. A refused window after
 an accepted one stays a gap. So does every window of a run in which
 the page accepted none.
 
+The window ends on Fidelity's own date at the latest, the one in New
+York (`fidelity_today`). A run early in the European morning would
+otherwise ask for a day that has not begun there, and the export for
+it holds other days' rows.
+
 ### 8.5 Documents
 
 The document center is the **Enterprise Document Center**
@@ -1316,9 +1321,12 @@ selections`, …).
 **Technology + bot defense.** An Angular SPA over a clean JSON REST
 API rooted at `/fc-services/api/v1/`. Akamai sensor beacons are
 present on the host (the random-path `POST`s of Bot Manager), so the
-browser-everywhere runtime stays; data calls themselves are plain
-cookie-authenticated GETs that return 2xx — `page.request` territory,
-no DOM scraping needed. No challenge fires mid-session.
+browser-everywhere runtime stays. The data calls are plain
+cookie-authenticated GETs, and no DOM scraping is needed. They have to
+come from the page itself: Akamai answers the same call from
+Playwright's own client (`page.request`) with an HTML page that says
+the site is unavailable, and status 200. No challenge fires
+mid-session.
 
 **Identity bootstrap.** `POST /fc-services/api/v1/identity/self`
 returns `{loginKeyId, partyId}`; `GET /user/<partyId>/accounts` is
@@ -1375,8 +1383,9 @@ to cover both channels. The full phase:
 2. Bootstraps auth (`_daf_bootstrap`): `POST identity/self` mints the
    `fid-cgf-auth-jwt` session token (read from the response header)
    and returns the donor `partyId`. Every subsequent call is a
-   cookie-authenticated `page.request` GET carrying that header —
-   no DOM scraping (the firstcitizens REST pattern).
+   cookie-authenticated GET carrying that header. All of them run as
+   `fetch` inside the donor page (`_daf_call`), as the lot queries do.
+   An HTML answer counts as a failed call, whatever its status.
 3. Reads the roster (`GET user/<partyId>/accounts`) and **iterates
    every giving account** it returns. Per account (`_daf_scrape_account`):
    the JSON surfaces (account master, pool balances, grants,

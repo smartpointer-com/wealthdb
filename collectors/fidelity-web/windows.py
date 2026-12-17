@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from landmarks import (
     ACTIVITY_OUTSIDE_RETENTION, ACTIVITY_RANGE_REFUSED,
@@ -19,6 +20,15 @@ from landmarks import (
 # The walk's own logger: a record reads the same whichever module
 # writes it.
 log = logging.getLogger("fidelity-web.download")
+
+# Fidelity dates its activity in New York.
+FIDELITY_TIME_ZONE = ZoneInfo("America/New_York")
+
+
+def fidelity_today(now=None):
+    """The current date on Fidelity's calendar."""
+    now = now or datetime.now(timezone.utc)
+    return now.astimezone(FIDELITY_TIME_ZONE).date()
 
 
 def make_activity_windows(since_date, until_date):
@@ -85,9 +95,14 @@ def clamp_activity_window(since_date, until_date, fmin, fmax, today):
     enough that ``--lookback all`` stays a walk rather than a siege of
     hundreds of identical empty exports.
 
+    ``today`` is Fidelity's date (``fidelity_today``), and the window
+    ends there at the latest. A day that has not begun in New York has
+    no activity yet, and the export for it holds other days' rows.
+
     The returned range may be inverted, which is how a request that
     falls entirely outside the available window reports itself.
     """
+    until_date = min(until_date, today)
     if fmin is None:
         floor = today - timedelta(days=ACTIVITY_RETENTION_FLOOR_DAYS)
         if since_date < floor:
@@ -157,11 +172,11 @@ def activity_export_matches(rows, first, last, since_date, until_date,
     is judged on content, because content is the only thing on this
     page that cannot lie about which filter produced it.
 
-    A window that ends on `today` or later has no upper bound. Fidelity
-    books some entries ahead, such as a month-end posting dated the
-    next business day, and no later window exists to hold them. A
-    lagging table still fails the lower bound: it holds an earlier
-    window's rows."""
+    A window that ends on `today` (``fidelity_today``) has no upper
+    bound. Fidelity books some entries ahead, such as a month-end
+    posting dated the next business day, and no later window exists to
+    hold them. A lagging table still fails the lower bound: it holds an
+    earlier window's rows."""
     if not rows:
         return True
     if first < since_date:

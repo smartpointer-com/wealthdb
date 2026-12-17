@@ -17,6 +17,7 @@ the dry run, an enumeration that finds nothing, and a phase that raises.
 
 from __future__ import annotations
 
+import base64
 import json
 import random
 import sys
@@ -66,6 +67,19 @@ def _goto(call):
         call.rec.emit("request", _PositionsRequest())
 
 
+def _daf_answer(call):
+    """The charitable API's answer to one in-page call: the party, its
+    roster, and nothing to read elsewhere."""
+    url = call.args[1]["url"]
+    body = b""
+    if url == download.DAF_IDENTITY_URL:
+        body = b'{"partyId": "party-1"}'
+    elif url.endswith("/user/party-1/accounts"):
+        body = json.dumps([{"accountNbr": DAF_NBR}]).encode()
+    return {"status": 200, "type": "application/json", "jwt": None,
+            "data": base64.b64encode(body).decode()}
+
+
 def base_script(dimensions=DIMENSIONS):
     s = Script(url=download.URL_PORTFOLIO_SUMMARY, download=b"a,b\n")
     s.on("evaluate", testing.js_contains("location.href"), Compute(lambda c: c.rec.url))
@@ -99,9 +113,7 @@ def base_script(dimensions=DIMENSIONS):
     s.on("count", "-totalaccountvalue-label", 1)
     # DAF: the hop lands, the bootstrap names a party, the roster holds
     # one giving account.
-    s.on("json", "identity/self", {"partyId": "party-1"})
-    s.on("body", "/user/party-1/accounts",
-         json.dumps([{"accountNbr": DAF_NBR}]).encode())
+    s.on("evaluate", testing.js_contains("readAsDataURL"), Compute(_daf_answer))
     return s
 
 

@@ -308,7 +308,7 @@ DAF_ORIGIN = f"https://{DAF_HOST}"
 # CGFLogon consumes the retail session cookie and redirects into the
 # donor SPA — the SSO hop. Navigating it (rather than the SPA URL
 # directly) is what plants the charitablegift.fidelity.com session
-# cookies that page.request then reuses.
+# cookies that the API calls, sent from the donor page, then carry.
 DAF_SSO_URL = f"{DAF_ORIGIN}/cgfweb/CGFLogon.cgfdo?Ref_at=ng"
 # The donor SPA the SSO hop lands on. Nothing navigates here directly;
 # kept as the pinned record of where the walk stands after the hop.
@@ -324,6 +324,8 @@ DAF_JWT_HEADER = "fid-cgf-auth-jwt"
 # row is fetched as a PDF via document/download.
 DAF_DOCUMENT_TYPES = ("STATEMENT", "GRANT", "CONTRIBUTION", "FORM_8283")
 DAF_PAGE_SIZE = 100
+# What one API call may take, a document's PDF included.
+DAF_TIMEOUT_MS = 30_000
 
 
 def _daf_ep(url):

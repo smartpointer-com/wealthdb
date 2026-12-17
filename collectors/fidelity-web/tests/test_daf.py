@@ -2,14 +2,16 @@
 
 All fixtures are synthesized from scratch — no real Fidelity charitable
 account numbers, fund names, charities, or amounts (root AGENTS.md §4).
-The tests drive the DAF helpers with a fake Playwright page whose
-``request`` context serves fabricated JSON / CSV / PDF bodies, so no
+The tests drive the DAF helpers with a fake Playwright page that answers
+the in-page API call with fabricated JSON / CSV / PDF bodies, so no
 live session or Camoufox import is needed (mirrors test_download_dryrun).
 """
 
 from __future__ import annotations
 
+import base64
 import json
+import logging
 import sys
 from datetime import date
 from pathlib import Path
@@ -25,62 +27,44 @@ PARTY_ID = "8880002"
 
 
 # ---------------------------------------------------------------------------
-# Fake Playwright request/response plumbing
+# Fake page and charitable API
 # ---------------------------------------------------------------------------
 
-class FakeResponse:
-    def __init__(self, status, headers, body_bytes):
-        self.status = status
-        self.headers = headers
-        self._body = body_bytes
-
-    @property
-    def ok(self):
-        return 200 <= self.status < 300
-
-    def body(self):
-        return self._body
-
-    def json(self):
-        return json.loads(self._body)
-
-
-class FakeRequestCtx:
-    """Routes GET/POST by path to fabricated bodies. ``routes`` maps a
-    path substring to a callable(query_dict) -> (status, headers, body).
-    """
+class FakeApi:
+    """The charitable API behind FakePage: routes a call by path to a
+    fabricated answer. ``routes`` maps a path substring to a
+    callable(query_dict) -> (status, headers, body)."""
 
     def __init__(self, routes):
         self.routes = routes
         self.calls = []
 
-    def _route(self, url):
-        u = urlparse(url)
+    def answer(self, call):
+        self.calls.append((call["method"], call["url"]))
+        u = urlparse(call["url"])
         for frag, fn in self.routes.items():
             if frag in u.path:
-                return fn(parse_qs(u.query))
-        return (404, {}, b"")
-
-    def get(self, url, headers=None, timeout=None):
-        self.calls.append(("GET", url))
-        status, hdrs, body = self._route(url)
-        return FakeResponse(status, hdrs, body)
-
-    def post(self, url, data=None, headers=None, timeout=None):
-        self.calls.append(("POST", url))
-        status, hdrs, body = self._route(url)
-        return FakeResponse(status, hdrs, body)
+                status, headers, body = fn(parse_qs(u.query))
+                break
+        else:
+            status, headers, body = 404, {}, b""
+        return {"status": status,
+                "type": headers.get("content-type", "application/json"),
+                "jwt": headers.get(call["jwtHeader"]),
+                "data": base64.b64encode(body).decode()}
 
 
 class FakePage:
-    def __init__(self, request_ctx, url=None):
-        self.request = request_ctx
+    def __init__(self, api, url=None):
+        self.api = api
         self._url = url or download.DAF_SPA_URL
 
     def goto(self, url, wait_until=None, timeout=None):
         self._url = url
 
     def evaluate(self, js, *args):
+        if js == download._DAF_FETCH_JS:
+            return self.api.answer(*args)
         if "location.href" in js:
             return self._url
         return None
@@ -180,12 +164,12 @@ def test_fetch_paged_follows_pages_and_stops_at_total():
         }).encode()
         return (200, {}, body)
 
-    page = FakePage(FakeRequestCtx({"/transactionHistory/grants": grants_route}))
+    page = FakePage(FakeApi({"/transactionHistory/grants": grants_route}))
     items = download._daf_fetch_paged(
         page, f"{download.DAF_API}/transactionHistory/grants?accountId=x", None)
     assert len(items) == 3
     # exactly two page fetches (stopped once total reached)
-    assert len(page.request.calls) == 2
+    assert len(page.api.calls) == 2
 
 
 def test_fetch_paged_stops_on_empty_page():
@@ -193,13 +177,13 @@ def test_fetch_paged_stops_on_empty_page():
         return (200, {}, json.dumps(
             {"totalItems": 999, "items": []}).encode())
 
-    page = FakePage(FakeRequestCtx({"/transactionHistory/contributions": route}))
+    page = FakePage(FakeApi({"/transactionHistory/contributions": route}))
     items = download._daf_fetch_paged(
         page,
         f"{download.DAF_API}/transactionHistory/contributions?accountId=x",
         None)
     assert items == []
-    assert len(page.request.calls) == 1
+    assert len(page.api.calls) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -246,7 +230,7 @@ def test_scrape_documents_dedups_and_guards(tmp_path):
         "/document/download": doc_download_route,
         "/document": doc_list_route,
     }
-    page = FakePage(FakeRequestCtx(routes))
+    page = FakePage(FakeApi(routes))
     acct_dir = tmp_path / "acct"
     res = download._daf_scrape_documents(
         page, "jwt", DAF_ACCT, date(2019, 1, 1), acct_dir)
@@ -273,7 +257,7 @@ def test_scrape_documents_dry_run_lists_only(tmp_path):
         return (200, {}, json.dumps(
             listing.get(q.get("documentType", [""])[0], [])).encode())
 
-    page = FakePage(FakeRequestCtx({"/document": doc_list_route}))
+    page = FakePage(FakeApi({"/document": doc_list_route}))
     res = download._daf_scrape_documents(
         page, "jwt", DAF_ACCT, date(2019, 1, 1), None)
 
@@ -281,7 +265,7 @@ def test_scrape_documents_dry_run_lists_only(tmp_path):
     assert res["saved_pdfs"] == 0
     assert list(tmp_path.rglob("*")) == []      # nothing written
     # never hit the download endpoint
-    assert not any("/document/download" in url for _m, url in page.request.calls)
+    assert not any("/document/download" in url for _m, url in page.api.calls)
 
 
 # ---------------------------------------------------------------------------
@@ -319,7 +303,7 @@ def _full_daf_routes():
 
 
 def test_scrape_daf_dry_run_reads_but_writes_nothing(tmp_path):
-    page = FakePage(FakeRequestCtx(_full_daf_routes()))
+    page = FakePage(FakeApi(_full_daf_routes()))
 
     # Land the SSO hop on the DAF host.
     def _hop(url, wait_until=None, timeout=None):
@@ -336,7 +320,7 @@ def test_scrape_daf_dry_run_reads_but_writes_nothing(tmp_path):
     # Nothing written under bronze.
     assert list(tmp_path.rglob("*")) == []
     # No export/download endpoint was ever hit (export-nothing contract).
-    assert not any("/download" in url for _m, url in page.request.calls)
+    assert not any("/download" in url for _m, url in page.api.calls)
 
 
 def test_scrape_daf_an_unfetched_pool_is_an_error(tmp_path):
@@ -345,7 +329,7 @@ def test_scrape_daf_an_unfetched_pool_is_an_error(tmp_path):
     # loader holds the dump's positions back.
     routes = _full_daf_routes()
     routes["/poolBalances"] = lambda q: (500, {}, b"")
-    page = FakePage(FakeRequestCtx(routes))
+    page = FakePage(FakeApi(routes))
 
     def _hop(url, wait_until=None, timeout=None):
         page._url = download.DAF_SPA_URL
@@ -360,10 +344,65 @@ def test_scrape_daf_an_unfetched_pool_is_an_error(tmp_path):
     assert res["status"] == "error"
 
 
+_HTML = {"content-type": "text/html; charset=utf-8"}
+_UNAVAILABLE = b"<!DOCTYPE html><html><body>unavailable</body></html>"
+
+
+def test_scrape_daf_an_html_page_for_data_is_an_error(tmp_path, caplog):
+    # The site's bot filter answers with a page and status 200. No such
+    # page is kept as bronze, and the account reads as not fetched.
+    def page_for_data(_q):
+        return (200, _HTML, _UNAVAILABLE)
+
+    # Order matters: the CSV's path is the more specific one.
+    routes = {"/poolBalances/download": page_for_data, **_full_daf_routes()}
+    routes["/givingAccounts/"] = page_for_data
+    page = FakePage(FakeApi(routes))
+
+    with caplog.at_level(logging.WARNING):
+        res = download.scrape_daf(page, tmp_path, None, date(2026, 9, 1))
+
+    acct = next(iter(res["per_account"].values()))
+    assert acct["error"] == "account master not fetched"
+    assert res["status"] == "error"
+    written = {p.name for p in tmp_path.rglob("*") if p.is_file()}
+    assert "pool_balances.json" in written
+    assert "account.json" not in written
+    assert not any(n.startswith("pool_balances.csv") for n in written)
+    assert "answered with an HTML page" in caplog.text
+    assert DAF_ACCT not in caplog.text
+
+
+def test_scrape_daf_an_html_page_for_the_identity_is_an_error(tmp_path):
+    page = FakePage(FakeApi(
+        {"/identity/self": lambda q: (200, _HTML, _UNAVAILABLE)}))
+    res = download.scrape_daf(page, tmp_path, None, None)
+    assert res["status"] == "error"
+    assert "partyId" in res["error"]
+    assert list(tmp_path.rglob("*")) == []
+
+
+def test_bootstrap_names_the_fields_when_the_party_is_missing(caplog):
+    # The field names say what changed; a value is never logged.
+    page = FakePage(FakeApi({"/identity/self": lambda q: (
+        200, {}, json.dumps({"loginKeyId": 1, "donorId": PARTY_ID}).encode())}))
+    with caplog.at_level(logging.WARNING):
+        assert download._daf_bootstrap(page) == (None, None)
+    assert "donorId, loginKeyId" in caplog.text
+    assert PARTY_ID not in caplog.text
+
+
+def test_the_identity_call_is_the_only_post(tmp_path):
+    page = FakePage(FakeApi(_full_daf_routes()))
+    download.scrape_daf(page, tmp_path, None, date(2026, 9, 1))
+    posts = [url for method, url in page.api.calls if method == "POST"]
+    assert posts == [download.DAF_IDENTITY_URL]
+
+
 def test_scrape_daf_no_daf_when_sso_bounces(tmp_path):
     # SSO nav lands back on the signin page -> _daf_navigate_sso False ->
     # scrape_daf returns no-daf and writes nothing.
-    page = FakePage(FakeRequestCtx({}),
+    page = FakePage(FakeApi({}),
                     url="https://digital.fidelity.com/prgw/digital/signin/")
 
     # goto stays on a non-DAF host; navigate_sso should give up.
