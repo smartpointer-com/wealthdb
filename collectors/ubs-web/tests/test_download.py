@@ -247,22 +247,116 @@ def _results(**changed):
 ])
 def test_a_part_of_the_history_that_is_missing_makes_the_run_short(changed):
     args = download.parse_args([])
-    assert not download.came_back_short(args, 1, _results())
-    assert download.came_back_short(args, 1, _results(**changed))
+    assert not download.came_back_short(args, 1, _results(), [])
+    assert download.came_back_short(args, 1, _results(**changed), [])
 
 
 def test_a_missing_mt940_file_is_no_gap_in_the_history():
     # Nothing reads the MT940 files; the CSV has every booking.
     results = _results(transactions=[
         {"csv_gaps": [], "mt940_gaps": ["2026-01-01..2026-01-31"]}])
-    assert not download.came_back_short(download.parse_args([]), 1, results)
+    assert not download.came_back_short(
+        download.parse_args([]), 1, results, [])
+
+
+def test_a_missing_positions_view_makes_the_run_short(tmp_path, monkeypatch):
+    def _one_view_missing(*_a, missing, **_kw):
+        missing.append("positions: default")
+        return []
+    rc, dest = _real_run(tmp_path, monkeypatch,
+                         export_positions=_one_view_missing)
+    assert rc == download.cli.EXIT_SHORT
+    [manifest] = dest.glob("*/run.json")
+    assert json.loads(manifest.read_text())["missing"] == [
+        "positions: default"]
+
+
+@pytest.mark.parametrize("portfolios, missing", [
+    ([{"portfolio_uid": "UID-1", "banking_relation_id": "REL-1"}],
+     ["positions: default", "positions: {short}"]),
+    ([], []),  # no portfolio on the homepage: there may be no positions
+])
+def test_a_positions_view_with_no_file_is_captured_and_named(
+        tmp_path, monkeypatch, portfolios, missing):
+    class _Page:
+        url = "https://example.invalid/app#/home"
+        first = property(lambda self: self)
+
+        def goto(self, *_a, **_kw):
+            pass
+
+        def locator(self, _selector):
+            return self
+
+        def wait_for(self, **_kw):
+            raise TimeoutError("synthetic")
+
+    monkeypatch.setattr(download, "_enumerate_portfolios",
+                        lambda *_a: portfolios)
+    monkeypatch.setattr(download, "_dismiss_open_overlays", lambda _p: None)
+    shots, named = [], []
+    assert download.export_positions(
+        _Page(), tmp_path, None, missing=named,
+        capture=lambda _page, name: shots.append(name)) == []
+    short = download.bronze.short_token("UID-1")
+    assert named == [m.format(short=short) for m in missing]
+    # Both tries of both views; the only view of a login without a
+    # portfolio is tried once.
+    assert shots == (["15-positions-default-no-csv",
+                      f"15-positions-{short}-no-csv"] * 2 if portfolios
+                     else ["15-positions-default-no-csv"])
+
+
+def test_a_positions_view_with_no_file_is_tried_again_for_longer(
+        tmp_path, monkeypatch):
+    short = download.bronze.short_token("UID-1")
+    tries, missing = [], []
+
+    def _home(*_a):
+        tries.append("home")
+        return [{"portfolio_uid": "UID-1", "banking_relation_id": "REL-1"}]
+
+    def _download(_page, _route, _out, *, filename, label, timeout_ms, **_kw):
+        tries.append((label, timeout_ms))
+        if label == "default" and timeout_ms == 60_000:
+            return None
+        return {"filename": filename}
+    monkeypatch.setattr(download, "_enumerate_portfolios", _home)
+    monkeypatch.setattr(download, "_download_positions_csv", _download)
+    results = download.export_positions(object(), tmp_path, None,
+                                        missing=missing)
+    # By way of the homepage, which the open view is left for.
+    assert tries == ["home", ("default", 60_000), (short, 60_000),
+                     "home", ("default", 180_000)]
+    assert missing == []
+    assert results == [
+        {"filename": "positions.csv"},
+        {"filename": f"positions_{short}.csv", "portfolio_uid": "UID-1",
+         "banking_relation_id": "REL-1"}]
+
+
+def test_documents_that_could_not_be_fetched_are_counted(tmp_path,
+                                                         monkeypatch):
+    def _walk(_page, _context, _since, _until, seen, harvested, *_a, **_kw):
+        seen.update({"tok-a", "tok-b", "tok-c"})
+        harvested.append({"token": "tok-a"})
+    monkeypatch.setattr(download, "_walk_window", _walk)
+    monkeypatch.setattr(download, "_dismiss_open_overlays", lambda _p: None)
+    page = types.SimpleNamespace(url="https://example.invalid/app#/home",
+                                 goto=lambda *_a, **_k: None,
+                                 wait_for_selector=lambda *_a, **_k: None)
+    day, missing = date(2026, 1, 1), []
+    download.harvest_documents(page, day, day, tmp_path, None, None,
+                               missing=missing)
+    assert missing == ["documents: 2"]
 
 
 def test_only_the_passes_that_ran_count():
     cards = download.parse_args(["--only", "cards"])
-    assert not download.came_back_short(cards, 1, {"cards": {"errors": []}})
+    assert not download.came_back_short(
+        cards, 1, {"cards": {"errors": []}}, [])
     none = download.parse_args(["--no-cards"])
-    assert not download.came_back_short(none, 1, _results(cards=None))
+    assert not download.came_back_short(none, 1, _results(cards=None), [])
 
 
 def test_a_pass_that_fails_makes_the_run_short(tmp_path, monkeypatch):

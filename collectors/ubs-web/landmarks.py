@@ -209,13 +209,13 @@ HOME_CASH_ACCOUNT_LINK_SELECTOR = (
 # ============================================================
 
 # Server-side export buttons in the transactions toolbar: CSV, PDF and
-# MT940. Identified by title rather than `data-name` because the title
-# is the stable handle here.
+# MT940. Identified by `data-name`: the title is a text for people, and
+# UBS rewords it.
 #
 # These are the CASH surface's. The card area's toolbar is a different
 # markup (its buttons carry `data-testid`), and nothing below is used
 # there — the card ledger is read from the API instead (DESIGN.md §5).
-TXN_BUTTON_CSV_SELECTOR = 'button[title="CSV"]'
+TXN_BUTTON_CSV_SELECTOR = 'button[data-name="button-csvExport"]'
 TXN_BUTTON_MT940_SELECTOR = 'button[data-name="button-swiftMt940Export"]'
 
 # MT940 download flow: clicking the MT940 button does NOT trigger a

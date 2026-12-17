@@ -87,6 +87,7 @@ def base_script(accounts=ACCOUNT_ROWS):
     # Documents: one document link in the window.
     s.on("evaluate", lambda c: c.args[1:] == (ubs.DOC_LINK_SELECTOR,),
          DOCUMENT_ROWS)
+    s.on("body", None, b"%PDF-synthetic")
     return s
 
 

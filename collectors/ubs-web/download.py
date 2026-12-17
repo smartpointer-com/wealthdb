@@ -4,7 +4,7 @@ UBS Switzerland e-banking bronze downloader.
 
 Reuses the Playwright session minted by login.py to export:
   - per-portfolio positions CSV    — `button-csvExport`
-  - per-account transactions CSV   — `button[title="CSV"]`
+  - per-account transactions CSV   — `button-csvExport`
   - per-account transactions MT940 — `button-swiftMt940Export`
   - per-portfolio securities transactions — the portfolio transaction
     list's own CSV export, reached through the header's switcher
@@ -30,7 +30,7 @@ import re
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -69,6 +69,9 @@ log = logging.getLogger("ubs-web.download")
 NAV_TIMEOUT_MS = 60_000
 LANDMARK_TIMEOUT_MS = 30_000
 DOWNLOAD_TIMEOUT_MS = 60_000
+# UBS prepares a positions file on the server, which takes seconds or, at
+# times, longer than DOWNLOAD_TIMEOUT_MS: the second try waits this long.
+POSITIONS_RETRY_TIMEOUT_MS = 180_000
 # The transaction list's chooser is behind two loads, not one: the SPA
 # resolves the hash route, and the legacy application it hosts then
 # builds its own frame and fetches the list into it. That is slower than
@@ -166,10 +169,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                    help="Save opt-in debug captures (DOM + screenshot) INSIDE "
                         "the bronze run dir under <run>/screenshots/: the "
                         "homepage the account and portfolio anchors are "
-                        "scraped from, the documents list once its filters "
-                        "render, the page any account's transaction export "
-                        "failed on or gave no CSV file, and the page the portfolio-transaction "
-                        "pass failed on. Off by default — the captures are "
+                        "scraped from, a positions view or an account's "
+                        "transactions page that gave no CSV file, the "
+                        "documents list once its filters render, and the "
+                        "page any account's transaction export or the "
+                        "portfolio-transaction pass failed on. Off by default — the captures are "
                         "never read by `load`, and `prune` reclaims "
                         "<run>/screenshots/ from the dumps it keeps. No-op "
                         "under --dry-run, which persists nothing to bronze. "
@@ -860,13 +864,15 @@ def _save_download(download, account: dict, out_dir: Path,
 
 def harvest_documents(page, since: date, until: date, run_dir: Path,
                       context, screenshot_dir: Path | None,
-                      capture=lambda _page, _name: None) -> list[dict]:
+                      capture=lambda _page, _name: None,
+                      missing: list[str] | None = None) -> list[dict]:
     """Scrape document URLs across [since, until], paginating
     through the 999-row UBS cap by bisecting the window.
 
     ``capture(page, name)`` is the run's landmark capture (a no-op without
     ``--debug``): it records the settled documents page, the DOM the
-    window-bisect walk reads its counts and rows out of."""
+    window-bisect walk reads its counts and rows out of. Documents that
+    could not be fetched are counted in ``missing``."""
     docs_dir = run_dir / "documents"
     docs_dir.mkdir(parents=True, exist_ok=True)
     _dismiss_open_overlays(page)
@@ -892,6 +898,9 @@ def harvest_documents(page, since: date, until: date, run_dir: Path,
                  seen_tokens, harvested, docs_dir, screenshot_dir, depth=0)
     log.info("harvested %d documents across [%s..%s]",
              len(harvested), since.isoformat(), until.isoformat())
+    failed = len(seen_tokens) - len(harvested)
+    if failed and missing is not None:
+        missing.append(f"documents: {failed}")
     return harvested
 
 
@@ -1155,12 +1164,14 @@ def open_legacy_rates(page):
 # ============================================================
 
 def write_run_json(run: bronze.Run, since: date, until: date,
-                   results: dict, only: str | None = None) -> None:
+                   results: dict, only: str | None = None,
+                   missing: list[str] | None = None) -> None:
     """Write the terminal manifest from each pass's result, keyed by the
     pass's run.json key (`Pass.key`). A pass that did not run, or failed
     in isolation, leaves its key out of `results`, and its list reads as
     empty. The card and rate blocks are written only when their pass
-    returned one.
+    returned one, and `missing` only when the walk missed something
+    (`_Walk.missing`).
 
     The terminal status: this function is only reached at the end of a
     real walk (--dry-run writes no bronze at all — see _open_run). The
@@ -1216,6 +1227,7 @@ def write_run_json(run: bronze.Run, since: date, until: date,
         # answered, and which legacy rows the account API already
         # covered. Absent when the pass did not run.
         **({"rates": rates_meta} if rates_meta is not None else {}),
+        **({"missing": missing} if missing else {}),
     }
     run.finish(payload,
                status=bronze.COMPLETE_STATUS if only is None else "partial")
@@ -1249,7 +1261,9 @@ def _open_run(bronze_dir: Path, dry_run: bool) -> bronze.Run:
 # ============================================================
 
 def export_positions(page, run_dir: Path,
-                     screenshot_dir: Path | None) -> list[dict]:
+                     screenshot_dir: Path | None, *,
+                     capture=lambda _page, _name: None,
+                     missing: list[str] | None = None) -> list[dict]:
     """Download positions.csv per portfolio.
 
     UBS's positions page renders ONE portfolio at a time. The default
@@ -1258,47 +1272,56 @@ def export_positions(page, run_dir: Path,
     (for example a managed one beside a self-directed one) need a
     per-portfolio sweep. The walk enumerates (portfolioUid,
     bankingRelationId) pairs from the homepage and downloads one CSV
-    per portfolio. The flat default-positions CSV is still captured
-    as a fallback when no portfolioUids are discoverable."""
+    per portfolio.
+
+    The default view is pulled even when portfolioUids are known: UBS
+    may file a number of customer-facing cash accounts under a synthetic
+    catch-all portfolio code there rather than under a named portfolio,
+    and skipping it leaves those accounts entirely out of silver.
+
+    A view that gave no file is captured (``capture``, the run's landmark
+    capture) and tried once more after the others, with a longer wait.
+    One that gives none then either is named in ``missing``."""
     out_dir = run_dir / "positions"
     out_dir.mkdir(parents=True, exist_ok=True)
     portfolios = _enumerate_portfolios(page, screenshot_dir)
-    results: list[dict] = []
-    # Always pull the consolidated default-portfolio view, even when
-    # explicit portfolioUids are known. UBS may file a number of
-    # customer-facing cash accounts under a synthetic catch-all
-    # portfolio code in the default view rather than under a named
-    # portfolio. Skipping the consolidated view leaves those
-    # accounts entirely out of silver.
-    log.info("downloading default consolidated positions")
-    meta = _download_positions_csv(
-        page, ubs.ROUTE_POSITIONS_DEFAULT, out_dir,
-        filename="positions.csv", label="default",
-        screenshot_dir=screenshot_dir,
-    )
-    if meta:
-        results.append(meta)
-    if not portfolios:
+    # Each view: its label in the log, its route, its file, its ids.
+    views = [("default", ubs.ROUTE_POSITIONS_DEFAULT, "positions.csv", {})]
+    for p in portfolios:
+        short = bronze.short_token(p["portfolio_uid"])
+        views.append((short, ubs.positions_url_for_portfolio(
+            p["portfolio_uid"], p["banking_relation_id"]),
+            f"positions_{short}.csv", p))
+    if portfolios:
+        log.info("discovered %d portfolio(s) on homepage", len(portfolios))
+    else:
         log.warning("no portfolioUid anchors found on homepage — "
                     "default view is the only positions snapshot")
-        return results
-    log.info("discovered %d portfolio(s) on homepage", len(portfolios))
-    for p in portfolios:
-        route = ubs.positions_url_for_portfolio(
-            p["portfolio_uid"], p["banking_relation_id"],
-        )
-        short = bronze.short_token(p["portfolio_uid"])
-        meta = _download_positions_csv(
-            page, route, out_dir,
-            filename=f"positions_{short}.csv",
-            label=short,
-            screenshot_dir=screenshot_dir,
-        )
-        if meta:
-            meta["portfolio_uid"] = p["portfolio_uid"]
-            meta["banking_relation_id"] = p["banking_relation_id"]
-            results.append(meta)
-    return results
+    got: dict[str, dict] = {}
+    for timeout_ms in (DOWNLOAD_TIMEOUT_MS, POSITIONS_RETRY_TIMEOUT_MS):
+        for label, route, filename, ids in views:
+            if label in got:
+                continue
+            meta = _download_positions_csv(
+                page, route, out_dir, filename=filename, label=label,
+                screenshot_dir=screenshot_dir, capture=capture,
+                timeout_ms=timeout_ms)
+            if meta:
+                got[label] = {**meta, **ids}
+        # With no portfolio on the homepage there may be no positions.
+        if len(got) == len(views) or not portfolios:
+            break
+        if timeout_ms == DOWNLOAD_TIMEOUT_MS:
+            log.info("trying %d positions view(s) again, for up to %d s each",
+                     len(views) - len(got),
+                     POSITIONS_RETRY_TIMEOUT_MS // 1000)
+            # By way of the homepage: opening the address of the view
+            # that is open already does not load it again.
+            _enumerate_portfolios(page, screenshot_dir)
+    if portfolios and missing is not None:
+        missing.extend(f"positions: {label}" for label, *_ in views
+                       if label not in got)
+    return [got[label] for label, *_ in views if label in got]
 
 
 def _enumerate_portfolios(page,
@@ -1336,9 +1359,11 @@ def _enumerate_portfolios(page,
 
 def _download_positions_csv(page, hash_route: str, out_dir: Path,
                             filename: str, label: str,
-                            screenshot_dir: Path | None) -> dict | None:
+                            screenshot_dir: Path | None, *,
+                            capture, timeout_ms: int) -> dict | None:
     """Navigate to a positions page (default or per-portfolio) and
-    save its CSV to `out_dir/filename`."""
+    save its CSV to `out_dir/filename`. The button stays disabled, with a
+    spinner, while UBS prepares the file: `timeout_ms` is the wait."""
     _dismiss_open_overlays(page)
     url = _build_spa_url(page.url, hash_route)
     log.info("navigating to positions: %s", label)
@@ -1350,15 +1375,17 @@ def _download_positions_csv(page, hash_route: str, out_dir: Path,
     except Exception:
         maybe_screenshot(page, screenshot_dir, f"positions-{label}-no-csv-button")
         log.warning("positions CSV button did not appear for %s; skipping", label)
+        capture(page, f"15-positions-{label}-no-csv")
         return None
     maybe_screenshot(page, screenshot_dir, f"positions-{label}-rendered")
     try:
-        with page.expect_download(timeout=DOWNLOAD_TIMEOUT_MS) as dl_info:
+        with page.expect_download(timeout=timeout_ms) as dl_info:
             csv_btn.click()
         download = dl_info.value
     except Exception as e:
         log.warning("positions CSV click did not produce a download (%s): %s",
                     label, e)
+        capture(page, f"15-positions-{label}-no-csv")
         return None
     out_path = out_dir / filename
     download.save_as(str(out_path))
@@ -1699,6 +1726,8 @@ class _Walk:
     accounts: list[dict]
     apikey_holder: dict
     capture: Callable
+    # What a pass asked for and did not get: a positions view, documents.
+    missing: list[str] = field(default_factory=list)
 
 
 def _run_transactions(w: _Walk) -> list[dict]:
@@ -1737,6 +1766,7 @@ PASS_TABLE = (
          plan=lambda args, n: "the positions of each portfolio",
          run=lambda w: export_positions(
              w.page, w.run_dir, w.args.screenshot_dir,
+             capture=w.capture, missing=w.missing,
          )),
     Pass("transactions", "transactions",
          plan=lambda args, n: f"the transactions of {n} cash account(s)",
@@ -1760,6 +1790,7 @@ PASS_TABLE = (
          run=lambda w: harvest_documents(
              w.page, w.since, w.until, w.run_dir,
              w.context, w.args.screenshot_dir, capture=w.capture,
+             missing=w.missing,
          )),
     Pass("cards", "cards",
          plan=lambda args, n: None if args.no_cards else (
@@ -1807,12 +1838,15 @@ def _run_passes(w: _Walk) -> dict:
 
 
 def came_back_short(args: argparse.Namespace, cash_accounts: int,
-                    results: dict) -> bool:
+                    results: dict, missing: list[str]) -> bool:
     """Did a pass that ran bring less than it was asked for: a pass that
-    failed, a cash account with no CSV export or a window missing from it,
-    or a part of the card ledger? The MT940 files do not count, as nothing
-    reads them, nor do the interest conditions: they are no history, and
-    the next run reads them again."""
+    failed, a positions view or a document (`missing`), a cash account with
+    no CSV export or a window missing from it, or a part of the card
+    ledger? The MT940 files do not count, as nothing reads them, nor do
+    the interest conditions: they are no history, and the next run reads
+    them again."""
+    if missing:
+        return True
     for p in PASS_TABLE:
         if args.only in (None, p.name) and p.key not in results:
             return True
@@ -1894,13 +1928,16 @@ def main(argv: list[str]) -> int:
                     log.info("dry-run plan: %s, in [%s..%s]",
                              dry_run_plan(args, len(accounts)), since, until)
                 else:
-                    results = _run_passes(_Walk(
+                    w = _Walk(
                         args=args, page=page, context=context,
                         run_dir=run_dir, since=since, until=until,
                         accounts=accounts, apikey_holder=apikey_holder,
-                        capture=capture))
-                    write_run_json(run, since, until, results, args.only)
-                    if came_back_short(args, len(accounts), results):
+                        capture=capture)
+                    results = _run_passes(w)
+                    write_run_json(run, since, until, results, args.only,
+                                   w.missing)
+                    if came_back_short(args, len(accounts), results,
+                                       w.missing):
                         rc = cli.EXIT_SHORT
             finally:
                 debugcap.stop_trace_if_active(context, args.trace,

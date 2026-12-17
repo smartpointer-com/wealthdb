@@ -404,6 +404,8 @@ A `partial` dump from `--only` is a load input, so `prune` keeps it.
 
 - `10-home`: the homepage the account and portfolio anchors are scraped
   from. Both misses only warn, so this DOM is the only record of why.
+- `15-positions-<view>-no-csv`: the page a positions view gave no file
+  on. Each view is tried twice, the second time with a longer wait.
 - `20-txn-<short>-failed`: the page an account's transaction export
   raised on.
 - `20-txn-<short>-no-csv`: the page a CSV export gave no file on, before

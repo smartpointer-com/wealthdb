@@ -1246,8 +1246,8 @@ session.
 
 - transactions toolbar: `button[data-testid="download-csv-button"]`,
   `button[data-testid="download-pdf-button"]` (cards render **both**;
-  the `title="CSV"` handle the cash surface uses is not the one to key
-  on here), and comboboxes labeled `Filter by period`, `Filter by
+  the `data-name` the cash surface is keyed on is not the one to use
+  here), and comboboxes labeled `Filter by period`, `Filter by
   amount`, `Filter by category`, `Filter by transaction status`.
 - ledger rows: `article[data-name="panel-reserved"]` and the sibling
   `div[data-name="splitter-reserved"]` / `splitter-booked` /
