@@ -554,9 +554,10 @@ runs before each verb of `checks`, in both wrapper families:
   that links one login at a time, closes with one line:
   `Next: wealthdb refresh`, which does the rest. While the config does
   not name the source yet, the line names `wealthdb config banks`, and
-  `wealthdb config` where there is no config. It is printed for a person
-  only, when stderr is a terminal, and a scheduled run's output stays
-  as it is. `WEALTHDB_SETUP_NEXT=1` prints the line without a terminal.
+  `wealthdb config` where there is no config. A source that has data
+  gets no line. It is printed for a person only, when stderr is a
+  terminal, and a scheduled run's output stays as it is.
+  `WEALTHDB_SETUP_NEXT=1` prints the line without a terminal.
   A help flag and a session probe (`--check`) do not get it.
 - `WEALTHDB_SETUP_NEXT=0` says that the verb is one step of a run of
   several, as `wealthdb refresh` runs it. It then names no next command.

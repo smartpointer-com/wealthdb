@@ -715,10 +715,11 @@ _setup_own_root() {
 
 # setup_arm_next VERB ARGS... — after a first step that ends well, name
 # the one command to run next (setup_print_next): a `login`, or the `link`
-# or `setup` of a collector that links one login at a time. Only for a
-# person: when stderr is a terminal, so a scheduled run's output stays as
-# it is. WEALTHDB_SETUP_NEXT=1 prints it without a terminal, 0 never. Not
-# for a help flag or a session probe (--check).
+# or `setup` of a collector that links one login at a time. Not once
+# there is data of it: that person knows the command. Only for a person:
+# when stderr is a terminal, so a scheduled run's output stays as it is.
+# WEALTHDB_SETUP_NEXT=1 prints it without a terminal, 0 never. Not for a
+# help flag or a session probe (--check).
 setup_arm_next() {
     local a
     case "${1:-}" in
@@ -738,6 +739,7 @@ setup_arm_next() {
     # own environment may be gone.
     _setup_colors
     _setup_next_command
+    [[ -n "$_S_LINE" ]] || return 0
     _SETUP_NEXT="$_S_LINE"
     trap 'setup_print_next $?' EXIT
 }
@@ -746,14 +748,19 @@ setup_arm_next() {
 # step: `wealthdb refresh`, which does the rest, when the config reads the
 # collector's data (the login's, when the run named one), as `wealthdb
 # config` writes its path. Else the setup that adds it: `wealthdb config
-# banks`, or all of `wealthdb config` where there is no config yet.
+# banks`, or all of `wealthdb config` where there is no config yet. Empty
+# when the config reads it and its database is there.
 _setup_next_command() {
-    local cfg data="/$NAME/"
+    local cfg root db data="/$NAME/"
     [[ -n "$_SETUP_ITEM" ]] && data="/$NAME/$_SETUP_ITEM/$_SETUP_ITEM.db\""
-    cfg="$(wealthdb_engine_paths; printf '%s' "$CFG")"
+    { read -r cfg; read -r root; } < <(wealthdb_engine_paths; printf '%s\n' "$CFG" "$DATA_ROOT")
+    _S_LINE=""
     if [[ ! -s "$cfg" ]]; then
         _setup_command "wealthdb config"
     elif grep -qF -- "$data" "$cfg" 2>/dev/null; then
+        for db in "$root/$NAME${_SETUP_ITEM:+/$_SETUP_ITEM}"/*.db; do
+            [[ -s "$db" ]] && return 0
+        done
         _setup_command "wealthdb refresh"
     else
         _setup_command "wealthdb config banks"
