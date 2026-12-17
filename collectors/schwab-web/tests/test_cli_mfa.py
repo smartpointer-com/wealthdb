@@ -14,7 +14,7 @@ import types
 from pathlib import Path
 from unittest.mock import MagicMock
 
-import pytest  # noqa: F401
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -400,6 +400,17 @@ def test_a_walk_that_finds_no_accounts_fails(monkeypatch, tmp_path):
     _signed_in_run(monkeypatch, lambda *a, **k: {
         "status": "in-progress", "statements": [], "transactions": []})
     assert _run(tmp_path) == 1
+
+
+@pytest.mark.parametrize("kind", ["statements", "transactions"])
+def test_an_account_whose_files_are_missing_makes_the_run_short(
+        monkeypatch, tmp_path, kind):
+    summary = {"status": "complete", "statements": [{}],
+               "transactions": [{}]}
+    _signed_in_run(monkeypatch, lambda *a, **k: summary)
+    assert _run(tmp_path) == 0
+    summary[kind] = [{}, {"error": "synthetic"}]
+    assert _run(tmp_path) == login.cli.EXIT_SHORT == 4
 
 
 def test_an_interrupt_exits_130(monkeypatch, tmp_path):

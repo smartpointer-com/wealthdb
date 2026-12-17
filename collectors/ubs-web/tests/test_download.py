@@ -189,11 +189,16 @@ def _mock_export_layer(monkeypatch):
     monkeypatch.setattr(download, "harvest_documents", lambda *a, **k: [])
     monkeypatch.setattr(download.rates, "capture",
                         lambda *a, **k: {"api": {"attempted": []}})
+    monkeypatch.setattr(download, "_capture_cards",
+                        lambda *a, **k: {"accounts": [], "errors": []})
 
 
-def _real_run(tmp_path, monkeypatch, *flags):
+def _real_run(tmp_path, monkeypatch, *flags, **stubs):
+    """A real run with every export stubbed; `stubs` replaces some."""
     _mock_playwright_layer(monkeypatch)
     _mock_export_layer(monkeypatch)
+    for name, stub in stubs.items():
+        monkeypatch.setattr(download, name, stub)
     dest = tmp_path / "bronze"
     state = tmp_path / "state.json"
     state.write_text("{}")
@@ -222,6 +227,80 @@ def test_debug_captures_home_inside_run_dir(tmp_path, monkeypatch):
     shots = run_dirs[0] / "screenshots"
     assert {p.name for p in shots.iterdir()} == {"10-home.html", "10-home.png"}
     assert (shots / "10-home.html").read_text() == "<html>synthetic home</html>"
+
+
+def _results(**changed):
+    """What the passes return for one cash account, all of it there."""
+    return {"positions": [], "rates": {"errors": [{}]},
+            "transactions": [{"csv_gaps": [], "mt940_gaps": []}],
+            "portfolio_transactions": [], "documents": [],
+            "cards": {"errors": []}, **changed}
+
+
+@pytest.mark.parametrize("changed", [
+    {"transactions": []},
+    {"transactions": [{"csv_gaps": ["2026-01-01..2026-01-31"],
+                       "mt940_gaps": []}]},
+    {"cards": None},
+    {"cards": {"error": "synthetic"}},
+    {"cards": {"errors": [{}]}},
+])
+def test_a_part_of_the_history_that_is_missing_makes_the_run_short(changed):
+    args = download.parse_args([])
+    assert not download.came_back_short(args, 1, _results())
+    assert download.came_back_short(args, 1, _results(**changed))
+
+
+def test_a_missing_mt940_file_is_no_gap_in_the_history():
+    # Nothing reads the MT940 files; the CSV has every booking.
+    results = _results(transactions=[
+        {"csv_gaps": [], "mt940_gaps": ["2026-01-01..2026-01-31"]}])
+    assert not download.came_back_short(download.parse_args([]), 1, results)
+
+
+def test_only_the_passes_that_ran_count():
+    cards = download.parse_args(["--only", "cards"])
+    assert not download.came_back_short(cards, 1, {"cards": {"errors": []}})
+    none = download.parse_args(["--no-cards"])
+    assert not download.came_back_short(none, 1, _results(cards=None))
+
+
+def test_a_pass_that_fails_makes_the_run_short(tmp_path, monkeypatch):
+    def _fail(*a, **k):
+        raise RuntimeError("synthetic")
+    rc, dest = _real_run(tmp_path, monkeypatch,
+                         export_portfolio_transactions=_fail)
+    assert rc == download.cli.EXIT_SHORT == 4
+    [manifest] = dest.glob("*/run.json")
+    assert json.loads(manifest.read_text())["status"] == "complete"
+
+
+@pytest.mark.parametrize("missing", ["button", "file"])
+def test_an_export_with_no_file_is_captured_before_a_dialog_closes(
+        tmp_path, monkeypatch, missing):
+    class _Page:
+        first = property(lambda self: self)
+
+        def locator(self, _selector):
+            return self
+
+        def wait_for(self, **_kw):
+            if missing == "button":
+                raise TimeoutError("synthetic")
+
+        def expect_download(self, **_kw):
+            raise TimeoutError("synthetic")
+
+    did = []
+    monkeypatch.setattr(download, "_dismiss_open_overlays",
+                        lambda page: did.append("dialogs closed"))
+    day = date(2026, 1, 1)
+    assert download._export_csv(
+        _Page(), _ACCOUNT, tmp_path, day, day,
+        capture=lambda page, name: did.append(name)) is None
+    token = download.bronze.short_token(_ACCOUNT["account_id"])
+    assert did[0] == f"20-txn-{token}-no-csv"
+    assert did[1:] == ([] if missing == "button" else ["dialogs closed"])
 
 
 def test_debug_flag_defaults_off():
@@ -314,7 +393,7 @@ def test_a_failed_fetch_logs_the_token_by_its_last_four(tmp_path, caplog):
 # The card pass is gated by its flags, and by the apikey being there
 # --------------------------------------------------------------------
 
-def _card_run(tmp_path, monkeypatch, *flags, capture=None):
+def _card_run(tmp_path, monkeypatch, *flags, capture=None, status=0):
     """A real run with the card pass stubbed, returning its run.json and
     one entry per invocation holding the `statements` sense it was passed.
     Recording the kwarg rather than a bare marker is what lets a test see
@@ -325,9 +404,8 @@ def _card_run(tmp_path, monkeypatch, *flags, capture=None):
         calls.append(_kw.get("statements"))
         return {"accounts": []} if capture is None else capture()
 
-    monkeypatch.setattr(download, "_capture_cards", _stub)
-    rc, dest = _real_run(tmp_path, monkeypatch, *flags)
-    assert rc == 0
+    rc, dest = _real_run(tmp_path, monkeypatch, *flags, _capture_cards=_stub)
+    assert rc == status
     return json.loads(next(dest.glob("*/run.json")).read_text()), calls
 
 
@@ -365,8 +443,6 @@ def test_a_failed_rate_pass_leaves_the_rest_of_the_dump(tmp_path,
                                                         monkeypatch):
     """The rate pass's own failure is caught inside the pass: the dump
     still finalizes, and run.json says what failed."""
-    monkeypatch.setattr(download, "_capture_cards", lambda *a, **k: None)
-
     def _boom(*_a, **_kw):
         raise RuntimeError("synthetic rate failure")
 
@@ -461,8 +537,9 @@ def test_a_frame_of_another_page_is_a_missed_entry():
 def test_an_unreachable_card_surface_leaves_the_rest_of_the_dump(tmp_path,
                                                                  monkeypatch):
     # No apikey observed is the realistic failure; the run still completes
-    # and still finalizes as a complete dump.
-    manifest, _ = _card_run(tmp_path, monkeypatch, capture=lambda: None)
+    # and still finalizes as a complete dump, which came back short.
+    manifest, _ = _card_run(tmp_path, monkeypatch, capture=lambda: None,
+                            status=download.cli.EXIT_SHORT)
     assert manifest["status"] == "complete"
     assert "cards" not in manifest
 
@@ -519,7 +596,7 @@ def _recording_exporter(calls, page):
     """Per-window exporter that records the window it was handed and
     writes a synthetic file for it."""
 
-    def export(_page, _account, out_dir, since, until):
+    def export(_page, _account, out_dir, since, until, **_kw):
         count = sum(1 for d in page.txn_dates if since <= d <= until)
         calls.append((since, until, count))
         path = out_dir / f"cash_{since:%Y%m%d}_{until:%Y%m%d}.out"

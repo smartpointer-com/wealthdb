@@ -726,7 +726,9 @@ def walk(page, bronze_dir: Path, *, since: date | None = None,
         status, accounts=accounts, counts=counts, since=since, until=until,
         dry_run=dry_run, documents=documents, coverage=coverage))
     log.info("scrape %s: %s", status, counts)
-    return {"run_dir": str(run_dir), "accounts": len(accounts), **counts}
+    short = not dry_run and not all(c["complete"] for c in coverage.values())
+    return {"run_dir": str(run_dir), "accounts": len(accounts),
+            "short": short, **counts}
 
 
 def _cards_missing_detail(roster: list[dict]) -> list[dict]:

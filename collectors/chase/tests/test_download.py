@@ -1066,6 +1066,7 @@ def test_walk_flags_a_card_shortfall_without_failing_the_run(monkeypatch,
     assert run["coverage"]["card"] == {"accounts": 1, "exported": 0,
                                        "statements": 0, "complete": False}
     assert run["counts"]["transactions_files"] == len(download.EXPORT_FORMATS)
+    assert stats["short"] is True
 
 
 def test_walk_marks_a_fully_covered_run_complete_per_product(monkeypatch,
@@ -1082,6 +1083,7 @@ def test_walk_marks_a_fully_covered_run_complete_per_product(monkeypatch,
     assert run["status"] == "complete"
     assert run["coverage"]["card"]["complete"] is True
     assert run["counts"]["statements"] == 7
+    assert stats["short"] is False
 
 
 def test_walk_dry_run_stamps_the_manifest(monkeypatch, tmp_path):
@@ -1093,6 +1095,7 @@ def test_walk_dry_run_stamps_the_manifest(monkeypatch, tmp_path):
                           dry_run=True)
     run = json.loads((Path(stats["run_dir"]) / "run.json").read_text())
     assert run["status"] == "dry-run"
+    assert stats["short"] is False
     assert run["dry_run"] is True
     assert run["account_external_ids"] == ["900003"]
 

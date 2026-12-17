@@ -406,6 +406,8 @@ A `partial` dump from `--only` is a load input, so `prune` keeps it.
   from. Both misses only warn, so this DOM is the only record of why.
 - `20-txn-<short>-failed`: the page an account's transaction export
   raised on.
+- `20-txn-<short>-no-csv`: the page a CSV export gave no file on, before
+  any dialog it opened is closed.
 - `25-portfolio-txn-failed`: the page the portfolio-transaction pass
   raised on.
 - `30-documents`: the documents list the window-bisect walk reads its

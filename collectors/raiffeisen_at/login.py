@@ -565,7 +565,7 @@ def run_login_and_fetch(args: argparse.Namespace) -> int:
             context, watch, args.bronze_dir, since=since, until=until,
             documents=not args.no_documents, dry_run=args.dry_run)
         log.info("fetch done: %s", summary)
-    return 0
+    return cli.EXIT_SHORT if summary["short"] else cli.EXIT_OK
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:

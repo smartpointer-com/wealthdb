@@ -429,7 +429,9 @@ def walk(context, bronze_dir: Path, *, since: date | None = None,
         documents_since=documents_since, pagination=pagination,
         coverage=coverage))
     log.info("download %s: %s", status_str, counts)
-    return {"run_dir": str(run_dir), "accounts": len(accounts), **counts}
+    short = any(c["complete"] is False for c in coverage.values())
+    return {"run_dir": str(run_dir), "accounts": len(accounts),
+            "short": short, **counts}
 
 
 def resolve_two_factor(cli_mfa: bool | None, *, vnc: bool = False,
@@ -501,7 +503,7 @@ def run_download(args: argparse.Namespace) -> int:
                        until=until, formats=formats,
                        documents=not args.no_documents, dry_run=args.dry_run)
     log.info("done: %s", summary)
-    return 0
+    return cli.EXIT_SHORT if summary["short"] else cli.EXIT_OK
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:

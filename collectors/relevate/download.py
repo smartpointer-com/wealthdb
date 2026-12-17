@@ -974,7 +974,7 @@ def do_download(args: argparse.Namespace) -> int:
         "done. files=%d errors=%d  bronze=%s",
         len(manifest.data["files"]), n_errors, run_dir,
     )
-    return 0 if n_errors == 0 else 2
+    return cli.EXIT_SHORT if n_errors else cli.EXIT_OK
 
 
 # ----------------------------------------------------------------------

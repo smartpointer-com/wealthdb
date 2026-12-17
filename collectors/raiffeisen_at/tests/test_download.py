@@ -177,6 +177,7 @@ def test_walk_logs_a_failed_history_by_its_last_four(monkeypatch, tmp_path,
                             bronze_dir=tmp_path, since=date(2026, 5, 1),
                             until=date(2026, 8, 15), documents=False)
     assert summary["transactions"] == 0
+    assert summary["short"] is True
     assert f"history {bronze.log_id(IBAN_A)}: fetch failed" in caplog.text
     assert IBAN_A not in caplog.text
 
@@ -194,6 +195,7 @@ def test_the_finished_manifest_keeps_the_instant_the_run_opened(
     manifest = json.loads((run_dir / "run.json").read_text())
     assert manifest["status"] == "complete"
     assert manifest["created_at"] == run_dir.name == "20260801T000000Z"
+    assert summary["short"] is False
 
 
 def test_walk_marks_a_history_cut_short(monkeypatch, tmp_path):
@@ -208,6 +210,7 @@ def test_walk_marks_a_history_cut_short(monkeypatch, tmp_path):
     hist = json.loads((Path(summary["run_dir"]) / "history" / f"{IBAN_A}.json").read_text())
     assert [t["id"] for t in hist["transactions"]] == [2]
     assert hist["complete"] is False
+    assert summary["short"] is True
 
 
 def test_walk_downloads_kdm_via_versioned_url(monkeypatch, tmp_path):

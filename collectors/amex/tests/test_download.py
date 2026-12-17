@@ -516,6 +516,7 @@ def test_a_short_activity_fetch_is_flagged_beside_a_complete_status(
     assert manifest["status"] == "complete"
     assert manifest["coverage"][KEY] == {"transactions": 1, "expected": 500,
                                          "complete": False}
+    assert summary["short"] is True
 
 
 def test_an_unmeasured_fetch_claims_nothing_either_way(tmp_path,
@@ -533,6 +534,7 @@ def test_an_unmeasured_fetch_claims_nothing_either_way(tmp_path,
     manifest = json.loads((Path(summary["run_dir"]) / "run.json").read_text())
     assert manifest["coverage"][KEY] == {"transactions": 1, "expected": None,
                                          "complete": None}
+    assert summary["short"] is False
 
 
 def test_an_account_whose_activity_fetch_failed_is_flagged(tmp_path,
@@ -548,6 +550,7 @@ def test_an_account_whose_activity_fetch_failed_is_flagged(tmp_path,
     assert manifest["status"] == "complete"
     assert manifest["coverage"][KEY] == {"transactions": 0, "expected": None,
                                          "complete": False}
+    assert summary["short"] is True
 
 
 def test_a_dry_run_walks_past_a_failed_activity_fetch(tmp_path, monkeypatch,
@@ -675,3 +678,14 @@ def test_a_refused_sign_in_exits_one(tmp_path, monkeypatch):
     _stub_sign_in(monkeypatch, login.LogonFailed("example refusal"))
     args = download.parse_args(["--bronze-dir", str(tmp_path), "--no-cli-mfa"])
     assert download.run_download(args) == 1
+
+
+@pytest.mark.parametrize("short, status", [(False, 0), (True, 4)])
+def test_a_run_that_came_back_short_says_so(tmp_path, monkeypatch, short,
+                                            status):
+    _stub_sign_in(monkeypatch, None)
+    monkeypatch.setattr(download.login, "drive_to_auth",
+                        lambda *a, **k: True)
+    monkeypatch.setattr(download, "walk", lambda *a, **k: {"short": short})
+    args = download.parse_args(["--bronze-dir", str(tmp_path), "--no-cli-mfa"])
+    assert download.run_download(args) == status

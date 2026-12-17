@@ -239,3 +239,29 @@ def test_a_failed_sign_in_exits_one(tmp_path, monkeypatch):
     _stub_sign_in(monkeypatch, False)
     args = download.parse_args(["--bronze-dir", str(tmp_path)])
     assert download.run_download(args) == 1
+
+
+@pytest.mark.parametrize("short, status", [(False, 0), (True, 4)])
+def test_a_run_that_came_back_short_says_so(tmp_path, monkeypatch, short,
+                                            status):
+    _stub_sign_in(monkeypatch, True)
+    monkeypatch.setattr(download, "walk", lambda *a, **k: {"short": short})
+    args = download.parse_args(["--bronze-dir", str(tmp_path)])
+    assert download.run_download(args) == status
+
+
+@pytest.mark.parametrize("history, short", [
+    ({"transactions": [{}], "transactionCount": 1}, False),
+    ({"transactions": [{}], "transactionCount": 2}, True),
+    (None, True),
+])
+def test_an_account_without_all_its_history_makes_the_run_short(
+        tmp_path, monkeypatch, history, short):
+    monkeypatch.setattr(login, "q2_get_json", lambda ctx, url: (200, {}))
+    monkeypatch.setattr(q2client, "parse_accounts",
+                        lambda roster: [{"id": "7000001"}])
+    monkeypatch.setattr(download, "_fetch_history", lambda *a, **k: history)
+    monkeypatch.setattr(download, "_export_account", lambda *a, **k: 0)
+    summary = download.walk(object(), tmp_path, formats=("csv",),
+                            documents=False)
+    assert summary["short"] is short

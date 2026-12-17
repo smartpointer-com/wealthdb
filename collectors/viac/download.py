@@ -690,7 +690,7 @@ def main(argv: list[str]) -> int:
     run.finish(manifest)
     log.info("done. documents: %s",
              docdedup.audit_summary(manifest["documents"]))
-    return 0
+    return cli.EXIT_SHORT if manifest["documents"]["errors"] else cli.EXIT_OK
 
 
 if __name__ == "__main__":

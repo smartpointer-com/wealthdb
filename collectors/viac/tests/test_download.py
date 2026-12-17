@@ -273,6 +273,28 @@ def test_an_http_error_during_the_walk_is_a_failure(tmp_path, monkeypatch):
     assert rc == download.cli.EXIT_FAILED
 
 
+@pytest.mark.parametrize("pdf_fails, status", [(False, 0), (True, 4)])
+def test_a_document_that_could_not_be_fetched_makes_the_run_short(
+        tmp_path, monkeypatch, pdf_fails, status):
+    class _OneDocument(FakeClient):
+        def get(self, path, **kwargs):
+            if "/document/" in path:
+                return FakeResponse(200, [{"documentNumber": "SYNTHETIC-1"}])
+            return super().get(path, **kwargs)
+
+    def _fetch(*a, **k):
+        if pdf_fails:
+            raise RuntimeError("synthetic")
+        return "fetched"
+    monkeypatch.setattr(download.ViacClient, "from_state",
+                        staticmethod(lambda path: _OneDocument()))
+    monkeypatch.setattr(download, "should_download_pdf", lambda *a: True)
+    monkeypatch.setattr(download, "fetch_pdf", _fetch)
+    rc = download.main(["--bronze-dir", str(tmp_path / "bronze"),
+                        "--state-path", str(_state_file(tmp_path))])
+    assert rc == status
+
+
 def test_a_walk_that_fails_midway_leaves_the_in_progress_manifest(
         tmp_path, monkeypatch):
     # The run dir and its in-progress manifest land before the first

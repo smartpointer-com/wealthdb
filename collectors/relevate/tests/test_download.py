@@ -41,6 +41,8 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
+import pytest
+
 HERE = Path(__file__).resolve().parent
 COLLECTOR = HERE.parent
 sys.path.insert(0, str(COLLECTOR))
@@ -126,6 +128,28 @@ def test_dry_run_does_not_create_bronze_dir(tmp_path, monkeypatch):
 
     assert rc == 0
     assert not bronze.exists()
+
+
+@pytest.mark.parametrize("fails, status", [(False, 0), (True, 4)])
+def test_an_endpoint_that_failed_makes_the_run_short(
+        tmp_path, monkeypatch, fails, status):
+    _patch_session(monkeypatch)
+
+    def _accounts(session, run_dir, manifest, **kw):
+        if fails:
+            manifest.add_error(endpoint="/synthetic", status=500,
+                               message="synthetic")
+        return {"portfolios": []}
+    monkeypatch.setattr(download, "fetch_accounts_phase", _accounts)
+    bronze_dir = tmp_path / "bronze"
+    rc = download.main([
+        "--mode", "accounts",
+        "--bronze-dir", str(bronze_dir),
+        "--state-path", str(tmp_path / "state.json"),
+    ])
+    assert rc == status
+    [run] = bronze_dir.glob("*/run.json")
+    assert json.loads(run.read_text())["status"] == "complete"
 
 
 def test_no_state_file_needs_a_login(tmp_path):

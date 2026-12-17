@@ -220,6 +220,7 @@ def walk(context, bronze_dir: Path, *, formats: tuple[str, ...],
     log.info("roster: %d deposit account(s)", len(accounts))
 
     counts = {"transactions": 0, "exports": 0, "statements": 0}
+    short = False  # an account's history is missing, or not all of it came
     for acct in accounts:
         acct_id = acct["id"]
         if dry_run:
@@ -245,11 +246,13 @@ def walk(context, bronze_dir: Path, *, formats: tuple[str, ...],
             got, total = len(merged["transactions"]), merged["transactionCount"]
             counts["transactions"] += got
             if isinstance(total, int) and got != total:
+                short = True
                 log.warning("history %s: fetched %d of %d transactions",
                             bronze.log_id(acct_id), got, total)
             else:
                 log.info("  %s: %d transactions", bronze.log_id(acct_id), got)
         else:
+            short = True
             log.warning("history %s: fetch failed", bronze.log_id(acct_id))
 
         counts["exports"] += _export_account(context, acct, run_dir, formats,
@@ -263,7 +266,8 @@ def walk(context, bronze_dir: Path, *, formats: tuple[str, ...],
         status_str, created_at=slug, accounts=accounts, counts=counts,
         since=since, until=until, formats=formats))
     log.info("download %s: %s", status_str, counts)
-    return {"run_dir": str(run_dir), "accounts": len(accounts), **counts}
+    return {"run_dir": str(run_dir), "accounts": len(accounts),
+            "short": short, **counts}
 
 
 def _resolve_formats(raw: list[str] | None) -> tuple[str, ...]:
@@ -303,7 +307,7 @@ def run_download(args: argparse.Namespace) -> int:
                        until=until, formats=formats,
                        documents=not args.no_documents, dry_run=args.dry_run)
     log.info("done: %s", summary)
-    return 0
+    return cli.EXIT_SHORT if summary["short"] else cli.EXIT_OK
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:

@@ -629,7 +629,7 @@ def run_login_and_scrape(args: argparse.Namespace) -> int:
             documents=not args.no_documents, dry_run=args.dry_run,
             debug=args.debug)
         log.info("scrape done: %s", summary)
-    return 0
+    return cli.EXIT_SHORT if summary["short"] else cli.EXIT_OK
 
 
 def main(argv: list[str]) -> int:

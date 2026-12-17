@@ -210,7 +210,8 @@ wealthdb collect schwab-web prune --dry-run                  # preview the disk 
 - `--dry-run` signs in and walks the account and result pages without
   downloading a statement document. Its tx-history exports go to a
   temporary directory. Nothing is written under the bronze dir.
-- A walk that finds no accounts exits 1. An interrupt (Ctrl-C)
+- A walk that finds no accounts exits 1. One that misses an account's
+  statements or transactions exits 4, and the rest loads. An interrupt (Ctrl-C)
   exits 130.
 - `--debug` saves the tx-history landing page HTML under
   `<run>/screenshots/`. `load` never reads it.

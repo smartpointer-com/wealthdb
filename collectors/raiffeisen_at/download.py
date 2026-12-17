@@ -237,6 +237,7 @@ def walk(context, watch, bronze_dir: Path, *, since: date | None = None,
         bronze.atomic_write_json(run_dir / "raw" / "documents.json", all_docs)
 
     counts = {"transactions": 0, "details": 0, "balances": 0, "statements": 0}
+    short = False  # an account's history is missing, or was cut short
     for acct in accounts:
         iban = acct["iban"]
         if dry_run:
@@ -260,8 +261,10 @@ def walk(context, watch, bronze_dir: Path, *, since: date | None = None,
                 run_dir / "history" / f"{stem}.json", merged)
             n = len(merged["transactions"])
             counts["transactions"] += n
+            short = short or not merged["complete"]
             log.info("  %s: %d transaction(s)", bronze.log_id(iban), n)
         else:
+            short = True
             log.warning("history %s: fetch failed", bronze.log_id(iban))
 
         if since and until:
@@ -280,5 +283,6 @@ def walk(context, watch, bronze_dir: Path, *, since: date | None = None,
         status_str, created_at=slug, accounts=accounts, counts=counts,
         since=since, until=until))
     log.info("download %s: %s", status_str, counts)
-    return {"run_dir": str(run_dir), "accounts": len(accounts), **counts}
+    return {"run_dir": str(run_dir), "accounts": len(accounts),
+            "short": short, **counts}
 

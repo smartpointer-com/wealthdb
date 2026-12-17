@@ -526,6 +526,11 @@ def run_manual(profile_dir: Path,
                 len(summary.get("statements", [])),
                 len(summary.get("transactions", [])),
             )
+            if any(entry.get("error") for kind in ("statements", "transactions")
+                   for entry in summary.get(kind, [])):
+                log.warning("an account's files are missing; the lines above "
+                            "say which")
+                return cli.EXIT_SHORT
             return 0
         except KeyboardInterrupt:
             log.info("interrupted; closing browser")

@@ -127,14 +127,15 @@ command that goes on: `wealthdb refresh`.
   another window. From then on, each download reads its default window,
   the last 90 days. `wealthdb refresh <name> --lookback all` asks for
   the whole history again.
-- A download that was stopped or failed leaves the source without data,
-  so the next run asks for the whole history again. One that came back
-  short is loaded, and the summary names the command that asks for all
-  of it once more.
+- A download that was stopped leaves the source without data, so the
+  next run asks for the whole history again. So does one that failed
+  before its run was complete. One that came back short is loaded, and
+  the summary names the command that asks for all of it once more.
 - A source whose first download is long declares how long it can take
   (`first_run_minutes`). Its prompt says so, and it signs in after the
   other new sources.
-- A public source (ecb, curves, refdata) needs no one.
+- A public source (ecb, curves) needs no one. Nor does refdata, whose
+  one key is optional.
 - A source whose files a person brings (svb, manual) says which folder
   they go in, and makes it. It is loaded once they are there.
 - The database is made before the first load into it. The accounts show
@@ -603,7 +604,7 @@ are the escape, not opt-ins. The canonical spelling per concept:
 | documents / heavy detail | fetched by default; opt out with `--no-documents` (and the same `--no-<detail>` pattern for other heavy passes) | **on** |
 | force reload (on `load`) | `--force` — rebuild silver from all bronze; on the load frame the old silver stays in place until the new one is complete; on the load frame and the loaders that call `rebuild.runs_without_bronze`, a warning first names each loaded run whose bronze is gone | off |
 | session probe | `login --check`: exit `0` = the credential or session is alive, or there is nothing to sign in to; `1` = dead; `3` = no verdict; `6` = a person has to sign in. See [login.py — the session](#loginpy--the-session) for what it reads and for the collectors that differ. | — |
-| exit status (`download`, `login --check`) | `collectorkit.cli`: `0` done, `1` failed, `2` usage error, `3` no verdict (a probe that could not tell), `4` a download that came back short, `6` a person has to sign in first. fred, curves and ecb give `5` to a download that fetched nothing usable. A full `login` may give its own codes. `78`: the setup check stopped the verb (see [The setup declaration](#the-setup-declaration--setuptxt)). | — |
+| exit status (`download`, `login --check`) | `collectorkit.cli`: `0` done, `1` failed, `2` usage error, `3` no verdict (a probe that could not tell), `4` a download that came back short (an account of it is missing, or has fewer rows than the source states), `6` a person has to sign in first. fred, curves and ecb give `5` to a download that fetched nothing usable. A full `login` may give its own codes. `78`: the setup check stopped the verb (see [The setup declaration](#the-setup-declaration--setuptxt)). | — |
 | human-MFA wait | `--mfa-timeout SECONDS` | per source; see the list below |
 | MFA-page-appear wait | `--mfa-page-timeout SECONDS` | per source |
 | login-diagnostics dir | `--screenshot-dir` (login); `--debug-dir` on an `explore` harness, and on `prune`, which reclaims that dir | None |

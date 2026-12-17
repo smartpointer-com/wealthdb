@@ -32,6 +32,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -167,7 +168,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                         "homepage the account and portfolio anchors are "
                         "scraped from, the documents list once its filters "
                         "render, the page any account's transaction export "
-                        "failed on, and the page the portfolio-transaction "
+                        "failed on or gave no CSV file, and the page the portfolio-transaction "
                         "pass failed on. Off by default — the captures are "
                         "never read by `load`, and `prune` reclaims "
                         "<run>/screenshots/ from the dumps it keeps. No-op "
@@ -292,10 +293,12 @@ def _log_id(account: dict) -> str:
 
 
 def export_transactions(page, account: dict, since: date, until: date,
-                        run_dir: Path, screenshot_dir: Path | None) -> dict:
+                        run_dir: Path, screenshot_dir: Path | None, *,
+                        capture=lambda _page, _name: None) -> dict:
     """Download CSV + MT940 for one account: one file per format per
     window, and more than one window where the period exceeds the
-    1000-transaction export cap."""
+    1000-transaction export cap. ``capture`` is the run's landmark
+    capture, for a CSV export that gives no file."""
     route = account["route"]
     url = _build_spa_url(page.url, route)
     log.info("navigating to transactions for %s account %s",
@@ -328,7 +331,7 @@ def export_transactions(page, account: dict, since: date, until: date,
     # Both formats bisect on the same export cap.
     csv_paths, _, csv_gaps = _export_with_split(
         page, account, since, until, out_dir, screenshot_dir,
-        depth=0, fmt="CSV", export=_export_csv,
+        depth=0, fmt="CSV", export=partial(_export_csv, capture=capture),
     )
     mt940_paths, _, mt940_gaps = _export_with_split(
         page, account, since, until, out_dir, screenshot_dir,
@@ -675,18 +678,22 @@ def _fill_custom_dates(page, since: date, until: date,
 
 
 def _export_csv(page, account: dict, out_dir: Path,
-                since: date, until: date) -> Path | None:
+                since: date, until: date, *,
+                capture=lambda _page, _name: None) -> Path | None:
     """CSV export — a click downloads the file directly, as long as
     the period is within the export cap. Over it, UBS answers with an
     info dialog and no download ever arrives; the caller bisects the
     window to stay under, and the dialog handling here is the net for
-    a cap this code failed to predict."""
+    a cap this code failed to predict. An export that gives no file is
+    captured as the page stands, before any dialog is closed."""
+    no_file = f"20-txn-{bronze.short_token(account['account_id'])}-no-csv"
     button = page.locator(ubs.TXN_BUTTON_CSV_SELECTOR).first
     try:
         button.wait_for(state="visible", timeout=LANDMARK_TIMEOUT_MS)
     except Exception:
         log.warning("no CSV export button for %s account %s",
                     account["kind"], _log_id(account))
+        capture(page, no_file)
         return None
     try:
         with page.expect_download(timeout=DOWNLOAD_TIMEOUT_MS) as dl_info:
@@ -698,6 +705,7 @@ def _export_csv(page, account: dict, out_dir: Path,
                     "%d-transaction cap: %s",
                     account["kind"], _log_id(account),
                     since, until, TRX_EXPORT_CAP, e)
+        capture(page, no_file)
         # Whatever it opened instead of downloading would intercept
         # the next click, so clear it before handing the page back.
         _dismiss_open_overlays(page)
@@ -1701,7 +1709,7 @@ def _run_transactions(w: _Walk) -> list[dict]:
         try:
             meta = export_transactions(
                 w.page, account, w.since, w.until, w.run_dir,
-                w.args.screenshot_dir,
+                w.args.screenshot_dir, capture=w.capture,
             )
             txn_results.append(meta)
         except SystemExit:
@@ -1798,6 +1806,27 @@ def _run_passes(w: _Walk) -> dict:
     return results
 
 
+def came_back_short(args: argparse.Namespace, cash_accounts: int,
+                    results: dict) -> bool:
+    """Did a pass that ran bring less than it was asked for: a pass that
+    failed, a cash account with no CSV export or a window missing from it,
+    or a part of the card ledger? The MT940 files do not count, as nothing
+    reads them, nor do the interest conditions: they are no history, and
+    the next run reads them again."""
+    for p in PASS_TABLE:
+        if args.only in (None, p.name) and p.key not in results:
+            return True
+    exports = results.get("transactions")
+    if exports is not None and (
+            len(exports) < cash_accounts
+            or any(a["csv_gaps"] for a in exports)):
+        return True
+    if "cards" not in results or args.no_cards:
+        return False
+    ledger = results["cards"]
+    return ledger is None or bool(ledger.get("error") or ledger.get("errors"))
+
+
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     cli.configure_logging(args.verbose)
@@ -1871,6 +1900,8 @@ def main(argv: list[str]) -> int:
                         accounts=accounts, apikey_holder=apikey_holder,
                         capture=capture))
                     write_run_json(run, since, until, results, args.only)
+                    if came_back_short(args, len(accounts), results):
+                        rc = cli.EXIT_SHORT
             finally:
                 debugcap.stop_trace_if_active(context, args.trace,
                                               args.screenshot_dir,

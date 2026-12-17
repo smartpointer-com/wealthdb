@@ -380,7 +380,7 @@ like a browser's:
      and nothing is hardlinked.
 8. `finish()` stamps the terminal `status`: `"complete"` for a
    finished walk, even when some endpoints errored. The exit code is
-   0 with no recorded errors and 2 with at least one. The errors stay
+   0 with no recorded errors and 4 with at least one. The errors stay
    in `run.json`, and `load` ingests the dump; `dump_runs` records
    the error count.
 
