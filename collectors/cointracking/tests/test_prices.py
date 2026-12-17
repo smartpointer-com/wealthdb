@@ -19,6 +19,16 @@ import load as loader  # noqa: E402
 import prices  # noqa: E402
 
 D1, D2, D3 = date(2024, 1, 1), date(2024, 1, 2), date(2024, 1, 3)
+D4, D5 = date(2024, 1, 4), date(2024, 1, 5)
+
+
+@pytest.fixture(autouse=True)
+def today(monkeypatch):
+    """Today is D3, unless a test sets another day."""
+    def is_(day: date) -> None:
+        monkeypatch.setattr(prices, "utc_today", lambda: day)
+    is_(D3)
+    return is_
 
 
 def _fresh_db(tmp_path: Path) -> duckdb.DuckDBPyConnection:
@@ -27,11 +37,11 @@ def _fresh_db(tmp_path: Path) -> duckdb.DuckDBPyConnection:
     return conn
 
 
-def _held(conn, sym: str, days) -> None:
+def _held(conn, sym: str, days, amount=1, wallet="cu_1:ExchangeA") -> None:
     for d in days:
         conn.execute(
-            "INSERT INTO positions_daily VALUES (?, 'cu_1', 'cu_1:ExchangeA', "
-            "?, 1, 1)", [d, sym])
+            "INSERT INTO positions_daily VALUES (?, 'cu_1', ?, ?, ?, 1)",
+            [d, wallet, sym, amount])
 
 
 def _price_rows(conn, source: str) -> dict[date, Decimal]:
@@ -75,9 +85,9 @@ def test_a_failed_price_fetch_keeps_the_stored_price(tmp_path):
 def test_the_missing_fill_replaces_the_latest_priced_day(tmp_path):
     # The stored latest day was an intraday price; the fill replaces it
     # with the fetched close and adds the held days still unpriced. A day
-    # outside the held range is not stored.
+    # after today is not stored.
     conn = _coin_db(tmp_path)
-    client = _Coins([(D1, 1.0), (D2, 2.0), (D3, 3.0), (date(2024, 1, 4), 4.0)])
+    client = _Coins([(D1, 1.0), (D2, 2.0), (D3, 3.0), (D4, 4.0)])
     assert prices.fetch_coin_prices(conn, client, "missing") == (1, 3, 0)
     assert _price_rows(conn, "binance") == {
         D1: Decimal(1), D2: Decimal(2), D3: Decimal(3)}
@@ -98,6 +108,127 @@ def test_the_full_fill_replaces_every_price_of_its_provider(tmp_path):
     assert prices.fetch_coin_prices(conn, client, "full") == (1, 2, 0)
     assert _price_rows(conn, "binance") == {D2: Decimal(2), D3: Decimal(3)}
     assert _price_rows(conn, "frankfurter") == {D1: Decimal("1.1")}
+
+
+class _Asked(_Coins):
+    """A client that records the span of days each call asks for."""
+
+    def __init__(self, rows):
+        super().__init__(rows)
+        self.spans = []
+
+    def ohlcv_historical(self, coin_id, from_ts, to_ts):
+        # The coin fetch pads a day on each side.
+        self.spans.append((date.fromtimestamp(from_ts + 86400 + 43200),
+                           date.fromtimestamp(to_ts - 86400 + 43200)))
+        return self.rows
+
+    def fetch_fiat_to_usd(self, fiat, from_date, to_date):
+        self.spans.append((from_date, to_date))
+        return self.rows
+
+
+_FIVE = [(d, float(i)) for i, d in enumerate((D1, D2, D3, D4, D5), 1)]
+
+
+@pytest.mark.parametrize("mode", ["missing", "full"])
+def test_a_coin_still_held_is_priced_up_to_today(tmp_path, today, mode):
+    # Bought once and never touched: positions_daily has its one row.
+    today(D4)
+    conn = _fresh_db(tmp_path)
+    _held(conn, "BTC", (D1,))
+    conn.execute("INSERT INTO coin_mapping VALUES "
+                 "('BTC', 'binance', 'BTCUSDT', NULL, 0)")
+    client = _Asked(_FIVE)
+    prices.fetch_coin_prices(conn, client, mode)
+    assert client.spans == [(D1, D4)]
+    assert list(_price_rows(conn, "binance")) == [D1, D2, D3, D4]
+    # The next day's fill fetches the latest priced day and what follows.
+    today(D5)
+    prices.fetch_coin_prices(conn, client, "missing")
+    assert client.spans[1:] == [(D4, D5)]
+    assert list(_price_rows(conn, "binance")) == [D1, D2, D3, D4, D5]
+
+
+def test_a_coin_is_priced_up_to_the_day_its_last_balance_is_gone(
+        tmp_path, today):
+    # One wallet is emptied on D2, the other on D4, which a flow falls on.
+    today(D5)
+    conn = _fresh_db(tmp_path)
+    _held(conn, "BTC", (D1,))
+    _held(conn, "BTC", (D2,), amount=0)
+    _held(conn, "BTC", (D3,), wallet="cu_1:ExchangeB")
+    _held(conn, "BTC", (D4,), amount=0, wallet="cu_1:ExchangeB")
+    assert prices.held_spans(conn) == {"BTC": (D1, D4)}
+    conn.execute("INSERT INTO coin_mapping VALUES "
+                 "('BTC', 'binance', 'BTCUSDT', NULL, 0)")
+    prices.fetch_coin_prices(conn, _Coins(_FIVE), "missing")
+    assert list(_price_rows(conn, "binance")) == [D1, D2, D3, D4]
+
+
+def test_a_price_outside_the_span_is_dropped(tmp_path, today):
+    # The coin was priced up to D5 when an export brings its sale on D3.
+    # No fetch is needed for it, so a provider that is down changes nothing.
+    today(D5)
+    conn = _fresh_db(tmp_path)
+    _held(conn, "BTC", (D1,))
+    conn.execute("INSERT INTO coin_mapping VALUES "
+                 "('BTC', 'binance', 'BTCUSDT', NULL, 0)")
+    prices.fetch_coin_prices(conn, _Coins(_FIVE), "missing")
+    _held(conn, "BTC", (D3,), amount=0)
+    client = _Asked(_FIVE)
+    prices.fetch_coin_prices(conn, _Coins(), "missing")
+    assert list(_price_rows(conn, "binance")) == [D1, D2, D3]
+    prices.fetch_coin_prices(conn, client, "missing")
+    assert client.spans == [(D3, D3)]
+    assert list(_price_rows(conn, "binance")) == [D1, D2, D3]
+
+
+def test_a_span_starts_on_the_first_day_held(tmp_path, today):
+    # A balance below zero, as a missing import leaves one, is not held,
+    # and an instrument that only ever had one has no span.
+    today(D5)
+    conn = _fresh_db(tmp_path)
+    _held(conn, "BTC", (D1,), amount=-1)
+    _held(conn, "BTC", (D2,))
+    _held(conn, "ETH", (D1, D2), amount=-1)
+    assert prices.held_spans(conn) == {"BTC": (D2, D5)}
+    assert prices.derive_prices(conn) == (0, 0)
+
+
+def test_a_balance_dated_after_the_utc_day_is_in_the_span(tmp_path):
+    conn = _fresh_db(tmp_path)
+    _held(conn, "BTC", (D4,))
+    assert prices.held_spans(conn) == {"BTC": (D4, D4)}
+
+
+def test_a_quote_currency_is_filled_on_the_days_it_quotes(tmp_path, today):
+    # No wallet holds EUR: its rates run over CoinTracking's prices in it,
+    # and the day after the next export is fetched from the latest rate.
+    today(D5)
+    conn = _fresh_db(tmp_path)
+    for day in (D2, D3):
+        _ct_price(conn, day, "cu_1", "XYZ", "EUR", 16)
+    _ct_price(conn, D1, "cu_2", "XYZ", "USD", 16)
+    client = _Asked(_FIVE)
+    assert prices.fetch_fx_rates(conn, client, "missing") == (1, 2, 0)
+    assert list(_price_rows(conn, "frankfurter")) == [D2, D3]
+    _ct_price(conn, D4, "cu_1", "XYZ", "EUR", 16)
+    prices.fetch_fx_rates(conn, client, "missing")
+    prices.fetch_fx_rates(conn, client, "full")
+    assert client.spans == [(D2, D3), (D3, D4), (D2, D4)]
+    assert list(_price_rows(conn, "frankfurter")) == [D2, D3, D4]
+
+
+def test_a_fiat_held_and_quoted_is_filled_over_both(tmp_path, today):
+    today(D4)
+    conn = _fresh_db(tmp_path)
+    _held(conn, "EUR", (D2,))
+    _ct_price(conn, D1, "cu_1", "XYZ", "EUR", 16)
+    _held(conn, "CHF", (D1,))
+    _held(conn, "CHF", (D2,), amount=0)
+    _ct_price(conn, D3, "cu_1", "XYZ", "CHF", 16)
+    assert prices.fiat_spans(conn) == {"EUR": (D1, D4), "CHF": (D1, D3)}
 
 
 def test_a_failed_full_fill_keeps_the_prices_of_that_coin(tmp_path):
@@ -231,7 +362,7 @@ def test_a_derivation_that_fails_keeps_the_derived_prices(tmp_path,
     conn = _fresh_db(tmp_path)
     _held(conn, "XYZ", (D1,))
     _price(conn, D1, "XYZ", 10, "cointracking")
-    monkeypatch.setattr(prices, "_UNPRICED_HELD", "SELECT * FROM missing_table")
+    monkeypatch.setattr(prices, "_UNPRICED_CHANGES", "SELECT * FROM missing_table")
     with pytest.raises(duckdb.Error):
         prices.derive_prices(conn)
     assert _price_rows(conn, "cointracking") == {D1: Decimal(10)}
@@ -339,6 +470,34 @@ def test_a_held_day_no_fetch_priced_takes_cointrackings_own_price(tmp_path):
         D1: Decimal(10), D2: Decimal(20)}
 
 
+def test_a_day_with_no_balance_change_takes_cointrackings_price_only(
+        tmp_path, today):
+    # XYZ is held from D2 on, with one change. CoinTracking states a price
+    # for D4 too. None is copied back to D3, where a reader goes on with
+    # D2's, and the one for a day before the coin was held is not taken.
+    today(D4)
+    conn = _fresh_db(tmp_path)
+    _held(conn, "XYZ", (D2,))
+    _ct_price(conn, D1, "cu_1", "XYZ", "USD", 8)
+    _ct_price(conn, D2, "cu_1", "XYZ", "USD", 10)
+    _ct_price(conn, D4, "cu_1", "XYZ", "USD", 30)
+    assert prices.derive_prices(conn) == (2, 0)
+    assert _price_rows(conn, "cointracking") == {
+        D2: Decimal(10), D4: Decimal(30)}
+
+
+def test_the_day_a_balance_reaches_zero_is_priced(tmp_path, today):
+    today(D5)
+    conn = _fresh_db(tmp_path)
+    _held(conn, "XYZ", (D1,))
+    _held(conn, "XYZ", (D2,), amount=0)
+    _price(conn, D1, "XYZ", 10, "binance")
+    _ct_price(conn, D2, "cu_1", "XYZ", "USD", 12)
+    _ct_price(conn, D3, "cu_1", "XYZ", "USD", 13)
+    assert prices.derive_prices(conn) == (1, 0)
+    assert _price_rows(conn, "cointracking") == {D2: Decimal(12)}
+
+
 def test_usd_and_a_quote_without_a_rate_take_no_cointracking_price(tmp_path):
     conn = _fresh_db(tmp_path)
     _held(conn, "XYZ", (D1,))
@@ -366,20 +525,21 @@ def test_a_cointracking_price_of_zero_is_no_price(tmp_path):
     assert _price_rows(conn, "backfill") == {D1: Decimal(20)}
 
 
-def test_the_backfill_never_copies_a_backfilled_price(tmp_path, caplog):
+def test_the_backfill_never_copies_a_backfilled_price(tmp_path, caplog, today):
     # A day within the window of a known price takes it. A day beyond it
     # stays unpriced, however many fills run, though a backfilled day lies
     # within its own window.
     caplog.set_level(logging.INFO, logger="cointracking.load")
     first = date(2024, 12, 31)
     near, far = date(2024, 3, 1), date(2023, 6, 1)
+    today(first)
     conn = _fresh_db(tmp_path)
     _held(conn, "XYZ", (far, near, first))
     _price(conn, first, "XYZ", 50, "binance")
     for _ in range(3):
         assert prices.derive_prices(conn) == (0, 1)
     assert _price_rows(conn, "backfill") == {near: Decimal(50)}
-    assert "1 held day(s) have no USD price: XYZ (1)" in caplog.text
+    assert "1 day(s) a balance changed have no USD price: XYZ (1)" in caplog.text
 
 
 def test_the_backfill_copies_a_price_taken_from_cointracking(tmp_path):

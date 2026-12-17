@@ -3,30 +3,32 @@
 
 Two modes:
 
-  - Default (no flag): FULL re-fetch. Fetches the complete held range
-    for every coin and fiat again, and replaces the stored rows of the
+  - Default (no flag): FULL re-fetch. Fetches the complete held span
+    of every coin and fiat again, and replaces the stored rows of the
     active provider and of Frankfurter. Use after suspected provider
     data-quality issues (occasional bad values).
 
-  - --missing: fetch only (held, unpriced) gaps + the previous
-    run's latest priced day (always re-fetched because it was an
+  - --missing: fetch only the gaps + the days from the previous
+    run's latest priced one on (that day again, because it was an
     intraday snapshot when first stored). The price fill `load`
     runs by default (prices.fill). Useful when load was run with
     --no-fetch-prices and prices need to be brought up to date
     without re-running the bronze ingest.
 
 The "held" set comes from positions_daily.amount > 0 — every coin
-held on at least one day across any portfolio. Prices outside
-the held range are not fetched.
+held on at least one day across any portfolio. A coin is priced
+from the first day it is held to today, or to the day its last
+balance reached zero. Other days are not fetched.
 
 Providers: crypto from Binance public-spot (api.binance.com, no
 key, no signup), USDT-denominated; the small USDT/USD basis is
 absorbed into the stored price_usd values. Stablecoins (USDT, USDC,
 DAI, …) are emitted as synthetic 1.0. See binance.py for the
 polite-client details. Fiat from the ECB's reference rates via
-Frankfurter (frankfurter.py). Either mode ends by pricing each held
-day still unpriced from CoinTracking's own price, or else the next known
-price within a year (`prices.derive_prices`).
+Frankfurter (frankfurter.py), for fiat held as cash and for the
+currencies CoinTracking quotes its prices in. Either mode ends by
+pricing days still unpriced from CoinTracking's own price, or else the
+next known price within a year (`prices.derive_prices`).
 
 A coin whose fetch fails keeps the prices it has. The other coins are
 still fetched, and the command exits 1.

@@ -401,7 +401,11 @@ holds the union.
 **`coin_prices`** holds USDT-denominated daily closes per coin, from
 Binance public spot's `/api/v3/klines` endpoint. It covers every coin
 held on any day in any portfolio: the "held set" from
-`positions_daily.amount > 0`. The CoinTracking-ticker → Binance-symbol
+`positions_daily.amount > 0`. `positions_daily` has a row only on a day
+the amount changed, so a coin's span of days is worked out from it. The
+span starts on the first day a wallet held the coin. It ends today while
+a wallet still holds it, else on the day the last balance reached zero.
+The CoinTracking-ticker → Binance-symbol
 mapping lives in `coin_mapping`. It is built lazily from
 `/api/v3/exchangeInfo`: filter for pairs with `quoteAsset=USDT`, and key
 by `baseAsset`. Stored values are USDT-denominated. The small USDT/USD
@@ -425,9 +429,9 @@ every exchange, needs only a client module with the same
 
 | Trigger | Mode | Behavior |
 |---|---|---|
-| `load` (default) | missing | Fill (held, unpriced) gaps, and always re-fetch the latest priced day per coin |
+| `load` (default) | missing | Fill the gaps, and fetch from the latest priced day of each coin to the end of its span |
 | `fetch-prices --missing` | missing | Same as above; for use after `load --no-fetch-prices` |
-| `fetch-prices` (no flag) | full | Re-fetch the full held range and replace every `binance` and `frankfurter` row in `coin_prices`. Corruption recovery. |
+| `fetch-prices` (no flag) | full | Re-fetch the full span and replace every `binance` and `frankfurter` row in `coin_prices`. Corruption recovery. |
 
 Each mode fetches the crypto prices, then the fiat rates, then derives
 the prices of the held days still unpriced (below).
@@ -458,7 +462,10 @@ in the [adapter doc](../../wealthdb/docs/adapters/cointracking.md).
 
 ### FX rates: Frankfurter / ECB
 
-Fiat held as cash (EUR, CHF, GBP, …) needs a USD price too. It comes
+Fiat held as cash (EUR, CHF, GBP, …) needs a USD price too, over the
+same span as a coin. So does each currency that CoinTracking quotes a
+portfolio's prices in, on the days it does: the derived prices below are
+converted at that rate. It comes
 from `api.frankfurter.app`, a thin wrapper around the ECB's daily
 reference rates. It is free, with no key and no signup. The rates go
 into the same `coin_prices` table under `source='frankfurter'`. The ECB
@@ -470,30 +477,33 @@ Monday's.
 
 A portfolio can hold a coin on a day with no kline. That is a day before
 Binance listed the coin's USDT pair, or one under a symbol Binance has
-since retired. After the fetches, `derive_prices()` prices each such
-held day with the first of:
+since retired. After the fetches, `derive_prices()` prices such a day
+with the first of:
 
 1. CoinTracking's own price for that day (`portfolio_prices`), in USD,
-   with `source='cointracking'`. A USD-quoted portfolio's price is taken
-   as stated. Another quote currency is converted at the Frankfurter
-   rate of that day. A USD-quoted portfolio comes first. A price of zero
-   counts as none.
+   with `source='cointracking'`. Any day of the coin's span takes one. A
+   USD-quoted portfolio's price is taken as stated. Another quote
+   currency is converted at the Frankfurter rate of that day. A
+   USD-quoted portfolio comes first. A price of zero counts as none.
 2. The next fetched or CoinTracking price of the same coin within 365
-   days, with `source='backfill'`. A backfilled price is never copied
-   again.
+   days, with `source='backfill'`. Only a day the balance changed takes
+   one. On any other day a reader goes on with the price before it. A
+   backfilled price is never copied again.
 
 Every fill drops both kinds and derives them from scratch. So the
 derived prices depend only on the fetched prices, CoinTracking's prices
 and the holdings. A rebuilt silver holds the same prices as one loaded
 run by run. A day a later fetch prices loses its derived row. USD itself
 never takes a price. The fetch window counts only fetched rows, so a
-held day with a derived price is fetched again on every run.
+day the balance changed that has a derived price is fetched again on
+every run.
 
 ### Coverage gap
 
-After the fetches and the derived prices, a held day stays unpriced only
-when Binance has no kline for it, CoinTracking states no price for it,
-and no known price follows within 365 days. The fill logs those days.
+After the fetches and the derived prices, a day the balance changed stays
+unpriced only when Binance has no kline for it, CoinTracking states no
+price for it, and no known price follows within 365 days. The fill logs
+those days.
 Binance has no klines for a coin before its listing, or after it purged
 a delisted coin's history. The `exchangeInfo` pair metadata can outlive
 that history, so a mapping can resolve to a symbol with no prices. Gold's

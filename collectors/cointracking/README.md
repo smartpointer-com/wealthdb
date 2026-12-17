@@ -133,16 +133,21 @@ neither is read as UTC. A changed zone applies at the next `load`.
 
 `load` ends with a price fill, the same as `fetch-prices --missing`:
 
-- It prices every coin held on any day in any portfolio.
+- It prices every coin held on any day in any portfolio, for each day
+  from the first it was held. A coin still held is priced up to today,
+  another one up to the day its balance reached zero.
 - Crypto comes from Binance's public daily klines, in USDT.
 - Fiat cash (EUR, CHF, …) comes from the ECB rates through Frankfurter.
 - Stablecoins (USDT, USDC, DAI, …) get a fixed 1.0.
-- A held day with none of these takes CoinTracking's own price for that
-  day. Failing that, it takes the next known price within 365 days.
+- The ECB rates also cover the currencies CoinTracking quotes its own
+  prices in.
+- A day with none of these takes CoinTracking's own price for that day.
+  Failing that, a day the balance changed takes the next known price
+  within 365 days.
 - The latest priced day is always fetched again. That row was an
   intraday price when it was written.
 
-`fetch-prices` with no flag fetches the whole held range again and
+`fetch-prices` with no flag fetches all of these days again and
 replaces every fetched price. Use it to recover from bad provider data. A
 coin whose fetch fails keeps the prices it has, and `fetch-prices` then
 exits 1. An optional `BINANCE_API_KEY` raises Binance's rate limit.
