@@ -30,6 +30,7 @@ WORK="$HOME/wealthdb-bottle"
 TAP=smartpointer-com/tap
 ROOT_URL="https://github.com/smartpointer-com/wealthdb/releases/download/v$VERSION"
 fail() { echo "bottle-guest.sh: $*" >&2; exit 1; }
+[[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "'$VERSION' is no version such as 1.2.3"
 # quiet LOG CMD...: run CMD with its output in LOG, shown when it fails.
 quiet() {
     local log="$1"

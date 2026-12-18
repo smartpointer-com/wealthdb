@@ -23,7 +23,9 @@
 #   - a sign-in that needs a person again, with no one there, is named in
 #     a last list, and makes the run 4;
 #   - a failed step fails the run (1), a short download or a skip that is
-#     no one's choice makes it 4, a usage error 2, Ctrl-C 130;
+#     no one's choice makes it 4, a usage error 2, Ctrl-C 130: a sign-in
+#     at a terminal that ends with 130 too, and a step it stops gets a
+#     grace to clean up;
 #   - a source with no data yet is listed, collected with its first run's
 #     other commands, then its whole history, and loaded at once; the
 #     accounts show before the next sign-in; with no terminal it is only
@@ -32,7 +34,8 @@
 #   - a step of a first run that fails ends that source's run, which stays
 #     on the last list; one that came back short, or failed and left a run
 #     to load, says what reads the rest;
-#   - --dry-run, --lookback, --no-web, --start and named collectors.
+#   - --dry-run, --lookback, --no-web, --start and named collectors; a
+#     mistyped --lookback and a Python older than 3.10 stop it at once.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -81,6 +84,12 @@ case "$1 $2" in
         else key="$(up "$verb")_$(up "$name")"; fi
         if [ -t 0 ]; then echo "$name $verb tty" >> "$STUB_LOG.tty"; fi
         echo "$name $verb next=${WEALTHDB_SETUP_NEXT:-} probe=${WEALTHDB_SETUP_PROBE:-}" >> "$STUB_LOG.env"
+        # A step with clean-up to do on Ctrl-C, which ignores SIGTERM.
+        if [ -n "${STUB_CLEANUP_S:-}" ]; then
+            trap 'sleep "$STUB_CLEANUP_S"; echo "$name $verb cleaned up" >> "$STUB_LOG.mark"; exit 130' INT
+            trap '' TERM
+            echo "$name $verb: cleans up on Ctrl-C"
+        fi
         nap="STUB_SLEEP_$key"
         if [ -n "${!nap:-}" ]; then sleep "${!nap}" & echo "$!" > "$STUB_LOG.pid"; wait; fi
         says="STUB_SAYS_$key"
@@ -133,7 +142,7 @@ export WEALTHDB_ENTRY="$STUB" STUB_LIST="$LIST" STUB_SPECS="$SPECS" STUB_LOG="$T
 export STUB_CHECK_PERSON=1 STUB_CHECK_QUIET=3 STUB_CHECK_PLAID_SECOND=1
 unset WEALTHDB_PROGRAM WEALTHDB_COLLECT WEALTHDB_SETUP_NEXT
 
-reset_log() { : > "$STUB_LOG"; : > "$STUB_LOG.tty"; : > "$STUB_LOG.env"; rm -f "$STUB_LOG.pid"; }
+reset_log() { : > "$STUB_LOG"; : > "$STUB_LOG.tty"; : > "$STUB_LOG.env"; rm -f "$STUB_LOG.pid" "$STUB_LOG.mark"; }
 # refresh ARGS...: the run's output (blanks squeezed) and status, with no
 # terminal.
 refresh() { reset_log; out="$(python3 "$R" "$@" < /dev/null 2>&1 | tr -s ' ')"; rc="${PIPESTATUS[0]}"; }
@@ -302,6 +311,59 @@ has "...and says so" "refresh: stopped" "$out"
 lacks "...with no traceback" "Traceback" "$out"
 lacks "...and no summary, as nothing ran" "refresh: summary" "$out"
 ended "...and what was read is stopped"
+# A container that holds the terminal reads Ctrl-C as a key: the sign-in
+# ends with 130, and no signal reaches refresh.
+STUB_LOGIN_PERSON=130 attended "" "" person ready
+check_rc "a sign-in that Ctrl-C ended stops the run with 130" 130
+has "...and says so" "refresh: stopped" "$out"
+has "...naming it in the summary" "person stopped with Ctrl-C, in its login" "$out"
+lacks "...and nothing runs after it" "collect person download" "$(calls)"
+lacks "..." "collect ready download" "$(calls)"
+lacks "...with no traceback" "Traceback" "$out"
+STUB_DOWNLOAD_READY=130 refresh ready
+check_rc "with no terminal, a step's 130 is a failure like any other" 1
+has "..." "ready failed download exit 130" "$out"
+STUB_SLEEP_DOWNLOAD_READY=30 STUB_CLEANUP_S=1 attended "" "ready download: cleans up on Ctrl-C" ready
+check_rc "a step that Ctrl-C stops" 130
+has "...ends its clean-up first" "ready download cleaned up" "$(cat "$STUB_LOG.mark" 2>/dev/null)"
+has "...and the summary names it" "ready stopped with Ctrl-C, in its download" "$out"
+lacks "...with no traceback" "Traceback" "$out"
+# A refresh whose grace for a step that Ctrl-C stops is a second.
+cat > "$TMP/short-grace" <<'PY'
+import importlib.machinery, importlib.util, os, sys
+sys.dont_write_bytecode = True  # leaves no __pycache__ in bin/
+loader = importlib.machinery.SourceFileLoader("refresh", os.environ["REFRESH"])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("refresh", loader))
+sys.modules["refresh"] = m
+loader.exec_module(m)
+m.STOP_GRACE_S = 1
+sys.exit(m.main(sys.argv[1:]))
+PY
+started=$SECONDS
+REFRESH="$R" R="$TMP/short-grace" STUB_SLEEP_DOWNLOAD_READY=30 STUB_CLEANUP_S=30 \
+    attended "" "ready download: cleans up on Ctrl-C" ready
+took=$((SECONDS - started))
+check_rc "a clean-up that takes too long, SIGTERM ignored" 130
+[ "$took" -lt 10 ] && ok "...is killed after the grace and SIGTERM's" || bad "the run waited ${took} s for the step"
+[ ! -s "$STUB_LOG.mark" ] && ok "...before it ends" || bad "the clean-up ended: $(cat "$STUB_LOG.mark")"
+lacks "...with no traceback" "Traceback" "$out"
+# A second Ctrl-C ends the wait at once.
+out="$(python3 - "$R" <<'PY' 2>&1
+import importlib.machinery, importlib.util, os, signal, subprocess, sys, threading, time
+sys.dont_write_bytecode = True  # leaves no __pycache__ in bin/
+loader = importlib.machinery.SourceFileLoader("refresh", sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("refresh", loader))
+sys.modules["refresh"] = m
+loader.exec_module(m)
+m.STOP_GRACE_S = 30
+proc = subprocess.Popen(["sleep", "60"])
+threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGINT)).start()
+began = time.monotonic()
+m.let_end(proc)
+print(f"ended after {int(time.monotonic() - began)} s with {proc.returncode}")
+PY
+)"
+has "a second Ctrl-C kills the step at once" "ended after 0 s with -9" "$out"
 
 echo "checks:"
 STUB_CHECK_READY=2 refresh ready
@@ -320,6 +382,10 @@ STUB_CHECK_READY=2 STUB_SAYS_CHECK_READY=$'ready: a note\n'"$DOWN" refresh ready
 has "...of the last message, when a note comes before it" "ready failed check exit 2: ready: Docker does not answer." "$out"
 STUB_CHECK_READY=2 STUB_LOGLINES=1 refresh ready
 has "...or its last error, where it logs" "ready failed check exit 2: the token was refused" "$out"
+STUB_CHECK_READY=2 STUB_SAYS_CHECK_READY=$'ready: a broken \xff byte' refresh ready
+check_rc "a byte that is no UTF-8 in what a check says" 1
+has "...prints as a mark of its own" "ready failed check exit 2: ready: a broken "$'\xef\xbf\xbd'" byte" "$out"
+lacks "...with no traceback" "Traceback" "$out"
 STUB_CHECK_PLAID_SECOND=2 STUB_SAYS_CHECK_PLAID_SECOND=$'plaid: no image\n    build it' refresh plaid
 check_rc "a failed check of one login fails the run" 1
 has "...and names the login with the cause" "plaid loaded the login second failed: check exit 2: plaid: no image" "$out"
@@ -423,6 +489,24 @@ echo "flags:"
 STUB_CHECK_QUIET=0 refresh --lookback 1y --no-web
 has "--lookback reaches every download" "collect ready download --lookback 1y|" "$(calls)"
 lacks "--no-web refreshes no dashboards" "web refresh" "$(calls)"
+refresh --lookback 2025-01-31 ready
+has "...a date too" "collect ready download --lookback 2025-01-31|" "$(calls)"
+refresh --lookback 3x ready
+check_rc "a window that is neither is a usage error" 2
+has "...naming what it takes" "'3x' is neither a named preset (1w, 4w, 3m, 6m, 1y, 2y, 5y, all) nor an ISO date" "$out"
+[ ! -s "$STUB_LOG" ] && ok "...before anything runs" || bad "it ran: $(calls)"
+out="$(PYTHONPATH="$ROOT/shared/collectorkit" python3 - "$R" <<'PY' 2>&1
+import importlib.machinery, importlib.util, sys
+sys.dont_write_bytecode = True  # leaves no __pycache__ in the tree
+from collectorkit import cli
+loader = importlib.machinery.SourceFileLoader("refresh", sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("refresh", loader))
+sys.modules["refresh"] = m
+loader.exec_module(m)
+print("same" if m.LOOKBACK_PRESETS == tuple(cli.LOOKBACK_PRESETS) else "differ")
+PY
+)"
+[ "$out" = same ] && ok "...whose names are the collectors' own" || bad "the names differ from collectorkit.cli's: $out"
 STUB_CHECK_QUIET=0 STUB_WEB=0 refresh
 lacks "dashboards that are off are not refreshed" "web refresh" "$(calls)"
 refresh ready
@@ -753,6 +837,21 @@ STUB_CHECK_QUIET=0 WEALTHDB_PROGRAM='wealthdb -c "/x/my try/wealthdb.cfg"' \
     WEALTHDB_COLLECT='wealthdb -c "/x/my try/wealthdb.cfg" collect' refresh
 has "its commands name its config" 'At a terminal, run: wealthdb -c "/x/my try/wealthdb.cfg" refresh person' "$out"
 has "...so does a login's" 'Run: wealthdb -c "/x/my try/wealthdb.cfg" collect plaid link --item second' "$out"
+
+echo "a Python older than 3.10:"
+reset_log
+out="$(python3 - "$R" <<'PY' 2>&1
+import runpy, sys
+sys.version_info = (3, 9, 6, "final", 0)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+)"
+rc=$?
+check_rc "is a usage error" 2
+has "...that says what it needs" "wealthdb refresh: needs Python 3.10 or newer" "$out"
+has "...and what it found" " is 3.9.6. Install a newer python3" "$out"
+[ ! -s "$STUB_LOG" ] && ok "...before anything runs" || bad "it ran: $(calls)"
 
 echo "a config not set up yet:"
 STUB_ENV_RC=2 refresh

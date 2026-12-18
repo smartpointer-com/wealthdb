@@ -26,8 +26,9 @@ Subcommands:
   vnc-login [args...] Fallback for download: expose VNC and complete the
                       login by hand (form/card + pushTAN), then fetch.
   load [args...]      Ingest bronze into the SQLite silver (accounts,
-                      transactions, daily balances, statements). --force
-                      rebuilds from all bronze.
+                      transactions, daily balances, statements), and the
+                      transaction listings in supplied/. --force rebuilds
+                      from all bronze.
   prune [args...]     Delete non-complete dumps from the bronze tree, and
                       aged entries of the /debug cache (runs host-side).
                       --dry-run prints the plan.
@@ -86,8 +87,9 @@ Subcommands:
   vnc-login [args...] Fallback for download: expose VNC and complete the
                       login by hand (form/card + pushTAN), then fetch.
   load [args...]      Ingest bronze into the SQLite silver (accounts,
-                      transactions, daily balances, statements). --force
-                      rebuilds from all bronze.
+                      transactions, daily balances, statements), and the
+                      transaction listings in supplied/. --force rebuilds
+                      from all bronze.
   prune [args...]     Delete non-complete dumps from the bronze tree, and
                       aged entries of the /debug cache (runs host-side).
                       --dry-run prints the plan.

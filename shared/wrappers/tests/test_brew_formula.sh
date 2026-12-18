@@ -86,6 +86,7 @@ refused "a checksum that is too short" "not 64 hex digits" 1.2.3 abc123
 refused "a checksum with another character" "not 64 hex digits" 1.2.3 "${sum%?}g"
 refused "a checksum with no version" "is no version" "" "$sum"
 refused "a version that is no number" "is no version" latest "$sum"
+refused "a version of two parts" "'1.2' is no version such as 1.2.3" 1.2 "$sum"
 refused "a version with its v" "the tag without its v" v1.2.3 "$sum"
 refused "a lock checksum that is too short" "the lock's checksum is not 64 hex digits" 1.2.3 "$sum" abc123
 refused "four arguments" "usage: formula.sh" 1.2.3 "$sum" "$lsum" arm64_tahoe
@@ -272,6 +273,7 @@ held_back "a lock that is not the release check's" "is not the one the release c
 held_back "a lock that is no file" "is no file" 1.2.3 "$TMP/good.tar.gz" "$TMP/none.lock"
 held_back "a version with its v" "the tag without its v" v1.2.3
 held_back "a version that is no number" "is no version" latest
+held_back "a version of two parts" "'1.2' is no version such as 1.2.3" 1.2
 
 # The formula comes from shared/brew/, which must be as the tag has it.
 echo "# edited" >> "$R/shared/brew/formula.sh"

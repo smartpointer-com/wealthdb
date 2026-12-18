@@ -302,12 +302,19 @@ host_login_probe() {
 # it, $XDG_DATA_HOME/wealthdb. In a setup of its own (wealthdb -c FILE
 # collect) that is FILE's folder, so the banner names that folder
 # instead, as the setup texts do (_setup_own_line).
+#
+# The banner is read whole before the first line prints: bash 3.2 does
+# not retry a write that the exit of a process substitution's reader
+# interrupts, and fails the printf with "Interrupted system call".
 host_print_banner() {
-    local line
+    local line banner
+    banner="$(awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$1"; echo .)"
+    banner="${banner%.}"
+    [ -n "$banner" ] || return 0
     while IFS= read -r line; do
         _setup_own_line "$line"
         printf '%s\n' "$_S_LINE"
-    done < <(awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$1")
+    done <<< "${banner%$'\n'}"
 }
 
 # host_has_flag FLAG ARGS... — true when FLAG is one of ARGS.

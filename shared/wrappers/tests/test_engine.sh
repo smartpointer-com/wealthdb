@@ -409,6 +409,24 @@ out="$(verb -- login 2>&1)"; rc=$?
     bad "exit $rc after $((SECONDS - began)) s: $out"
 has "...and the engine started" "colima start --profile wealthdb" "$(calls colima)"
 [[ ! -e "$LOCK" ]] && ok "...and the lock let go" || bad "the lock stays"
+# Root writes to any folder, so the case is a user's.
+if [[ "$(id -u)" != 0 ]]; then
+    reset tools
+    chmod 555 "$H/.cache/wealthdb"
+    began=$SECONDS
+    verb -- login > "$TMP/unwritable" 2>&1 &
+    job=$!
+    # A wrapper that waits instead is stopped, so the case cannot hang.
+    for _ in $(seq 100); do kill -0 "$job" 2>/dev/null || break; sleep 0.1; done
+    pkill -f "$TMP/wrapper" 2>/dev/null
+    wait "$job"; rc=$?
+    out="$(cat "$TMP/unwritable")"
+    chmod 755 "$H/.cache/wealthdb"
+    [[ "$rc" == 2 && $((SECONDS - began)) -lt 10 ]] && ok "a cache folder that cannot be written stops the verb at once (2)" ||
+        bad "exit $rc after $((SECONDS - began)) s: $out"
+    has "...naming the folder" "testcol: cannot write to $H/.cache/wealthdb, where the lock for the container engine's start goes." "$out"
+    lacks "...and waiting for no one" "waiting for another run" "$out"
+fi
 reset tools
 verb STUB_START_S=1 -- login > "$TMP/stopped" 2>&1 &
 job=$!

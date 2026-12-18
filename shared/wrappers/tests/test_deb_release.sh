@@ -6,7 +6,8 @@
 #     shows the three notices of the version; a failed job, and notices
 #     of another version, do not count; they are read with the token
 #     when one is named; no passed job is status 1, an API that cannot
-#     be read status 4;
+#     be read or an answer cut off status 4, a version of another shape
+#     status 2;
 #   - the release's images.lock is written into OUT (a stand-in
 #     lock.py), read without the GHCR_TOKEN of the environment; one
 #     that is not the release check's is refused before anything is
@@ -17,7 +18,8 @@
 #     differs too, and how to drop a stale build image;
 #   - with no passed job of the version, nothing is built;
 #   - no tag, scripts that differ from the tag, a version of another
-#     shape and a failed build are refused.
+#     shape and a failed build are refused, each with its own message
+#     alone.
 # Nothing leaves the host.
 set -uo pipefail
 
@@ -81,8 +83,9 @@ notes 2 1.2.3 "$P" "$E" "$L"
 notes 3 1.2.2 "$X" "$Y" "$X"
 
 # The API: a commit's check runs from runs.json, a job's annotations
-# from ann-ID.json, whatever the query. Each request's token is noted
-# in "requests".
+# from ann-ID.json, whatever the query. With a file FILE.cut beside
+# FILE, the answer states a length longer than FILE, as one cut off
+# does. Each request's token is noted in "requests".
 python3 -I - "$API" "$C" > "$TMP/port" <<'PY' &
 import http.server, os, re, socketserver, sys
 api, commit = sys.argv[1], sys.argv[2]
@@ -102,7 +105,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         body = open(f, "rb").read()
         self.send_response(200)
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(len(body) + (10 if os.path.exists(f + ".cut") else 0)))
         self.end_headers()
         self.wfile.write(body)
 # socketserver's server: http.server's looks up the host's name first,
@@ -136,6 +139,13 @@ out="$(python3 -I "$T/shared/deb/ci-sums.py" "$C" 1.2.4 2>&1)"; rc=$?
 out="$(WEALTHDB_GITHUB_API="http://127.0.0.1:1" python3 -I "$T/shared/deb/ci-sums.py" "$C" 1.2.3 2>&1)"; rc=$?
 [ "$rc" = 4 ] && has "an API that cannot be read: status 4" "GitHub's API could not be read" "$out" ||
     bad "exit $rc: $out"
+touch "$API/runs.json.cut"
+out="$(python3 -I "$T/shared/deb/ci-sums.py" "$C" 1.2.3 2>&1)"; rc=$?
+[ "$rc" = 4 ] && has "an answer cut off: status 4" "GitHub's API could not be read" "$out" || bad "exit $rc: $out"
+lacks "...with no traceback" "Traceback" "$out"
+rm "$API/runs.json.cut"
+out="$(python3 -I "$T/shared/deb/ci-sums.py" "$C" 1.2 2>&1)"; rc=$?
+[ "$rc" = 2 ] && has "a version of two parts: status 2" "'1.2' is no version such as 1.2.3" "$out" || bad "exit $rc: $out"
 
 echo "the same package:"
 out="$(GHCR_TOKEN=s3cret-of-the-test STUB_PACKAGE="$P" STUB_ENGINE="$E" release 1.2.3 "$TMP/out")"
@@ -182,10 +192,13 @@ has "scripts that differ from the tag" "check the tag out first" "$out"
 git -C "$T" checkout -q -- shared/deb/build.sh
 out="$(release v1.2.3 "$TMP/out")"
 has "a version with its v" "without its v" "$out"
-out="$(release 1.2.3-rc1 "$TMP/out")"
-has "a version of another shape" "is no version such as 1.2.3" "$out"
+for v in 1.2.3-rc1 1.2 1.2.3.4; do
+    out="$(release "$v" "$TMP/out")"
+    has "a version of another shape: $v" "'$v' is no version such as 1.2.3" "$out"
+done
 out="$(STUB_PACKAGE="$P" STUB_ENGINE="$E" STUB_RC=1 release 1.2.3 "$TMP/out")"
-has "a failed build" "the build failed" "$out"
+has "a failed build" "release-deb.sh: the build failed" "$out"
+lacks "...with no line on a status file that is missing" "No such file" "$out"
 
 echo
 summary "deb release tests"

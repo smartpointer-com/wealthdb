@@ -531,7 +531,9 @@ wrapper_check_mounts() {
     fi
     if [[ ! -d "$HOST_SECRETS" ]]; then
         echo "${NAME}: secrets dir does not exist: $HOST_SECRETS" >&2
-        echo "Create it with: mkdir -p $HOST_SECRETS && chmod 700 $HOST_SECRETS" >&2
+        local word
+        word="$(wealthdb_shell_word "$HOST_SECRETS")"
+        echo "Create it with: mkdir -p $word && chmod 700 $word" >&2
         exit 1
     fi
     HOST_SECRETS="$(_abs_dir "$HOST_SECRETS")"
@@ -612,6 +614,17 @@ wrapper_tty_args() {
     fi
 }
 
+# _wrapper_port_taken PORT — does something listen on TCP PORT of this
+# host? lsof says. Where it is not installed, a connection to the port
+# on 127.0.0.1, the address the mapping binds, says.
+_wrapper_port_taken() {
+    if command -v lsof >/dev/null 2>&1; then
+        lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+    else
+        (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+    fi
+}
+
 # Find a free TCP port in 5900-6000 for VNC forwarding. Default 5900
 # can be taken (another VNC server, macOS Screen Sharing, a prior
 # crashed container whose `docker run -p` lingers); the walk moves +1 until
@@ -623,7 +636,7 @@ wrapper_vnc_port() {
     vnc_host_port=""
     local p
     for ((p = 5900; p <= 6000; p++)); do
-        if ! lsof -nP -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1; then
+        if ! _wrapper_port_taken "$p"; then
             vnc_host_port="$p"
             break
         fi

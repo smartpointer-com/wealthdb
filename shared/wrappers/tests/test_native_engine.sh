@@ -165,7 +165,7 @@ has "a Java that states its options first is read by its version line" "JAVA=$TM
 
 STUB_JAVA_VERSION=17.0.2 configure --engine=native
 lacks "a Java older than 21 is not recorded" "JAVA=" "$(cat "$TREE/config.mk")"
-has "and the dashboards' need is stated" "the dashboards need Java 21" "$(cat "$TMP/out")"
+has "and the dashboards' need is stated" "none: $TMP/bin/java is Java 17.0.2; the dashboards need Java 21" "$(cat "$TMP/out")"
 if STUB_JAVA_VERSION=17.0.2 configure --engine=native JAVA=java 2>/dev/null; then
     bad "a Java older than 21, named with JAVA=, is accepted"
 else ok "a Java older than 21, named with JAVA=, is refused"; fi
@@ -177,7 +177,17 @@ has "the Java of JAVA_HOME comes before the one on PATH" "JAVA=$TMP/jdk/bin/java
 JAVA_HOME=/nonexistent configure --engine=native ||
     bad "a JAVA_HOME that names no Java stops configure: $(cat "$TMP/err")"
 lacks "a JAVA_HOME that names no Java records none" "JAVA=" "$(cat "$TREE/config.mk")"
-has "and the dashboards' need is stated" "the dashboards need Java 21" "$(cat "$TMP/out")"
+has "and the dashboards' need is stated" "none: /nonexistent/bin/java is no Java that runs; the dashboards need Java 21" \
+    "$(cat "$TMP/out")"
+# A JAVA_HOME of an older Java hides a newer one on PATH: the note names
+# the Java looked at, and how to name another.
+mkdir -p "$TMP/jdk17/bin"
+printf '#!/bin/sh\necho "openjdk version \\"17.0.2\\" 2026-01-01" >&2\n' > "$TMP/jdk17/bin/java"
+chmod +x "$TMP/jdk17/bin/java"
+JAVA_HOME="$TMP/jdk17" configure --engine=native || bad "configure with an older JAVA_HOME failed: $(cat "$TMP/err")"
+lacks "a JAVA_HOME of an older Java records none" "JAVA=" "$(cat "$TREE/config.mk")"
+has "...and the note names it, and JAVA=" \
+    "java:    none: $TMP/jdk17/bin/java is Java 17.0.2; the dashboards need Java 21 or later (pass JAVA=PATH" "$(cat "$TMP/out")"
 
 before="$(cat "$TREE/config.mk")"
 # refused DESC NEEDLE ARGS...: ./configure ARGS fails with a message that
@@ -201,6 +211,14 @@ refused "a Go that is no program" "no Go found (/nonexistent/go)" --engine=nativ
 refused "a Python that is no program" "PYTHON=/nonexistent/python is no program" --engine=native PYTHON=/nonexistent/python
 refused "a Java that is no program" "JAVA=/nonexistent/java is not Java 21" --engine=native JAVA=/nonexistent/java
 STUB_GO_VERSION=1.20.1 refused "a Go older than go.mod's" "is Go 1.20.1" --engine=native
+# make cannot work in a checkout whose path holds a space.
+cp -R "$TREE" "$TMP/my tree"
+if (cd "$TMP/my tree" && ./configure PYTHON="$PY" --engine=native) > "$TMP/out" 2> "$TMP/err"; then
+    bad "a checkout whose path holds a space: accepted"
+else has "a checkout whose path holds a space: refused" "the path of this checkout holds a space" "$(cat "$TMP/err")"; fi
+[ "$(cat "$TMP/my tree/config.mk")" = "$before" ] && ok "...and its config.mk is left as it was" ||
+    bad "the config.mk of a checkout with a space changed"
+rm -rf "$TMP/my tree"
 
 configure || bad "a bare configure failed: $(cat "$TMP/err")"
 mk="$(cat "$TREE/config.mk")"

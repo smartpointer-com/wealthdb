@@ -23,7 +23,8 @@
 #   8. the release, published by a person with the notes and those
 #      files;
 #   9. the Homebrew formula (shared/brew/release-formula.sh), committed
-#      signed in the tap and pushed;
+#      signed in the tap and pushed; a tap that has a newer version's
+#      stays as it is;
 #  10. the apt repository: its index lists the package
 #      (shared/apt/apt.py), signed with gpg by the key of its
 #      wealthdb.asc, committed signed and pushed; then its site serves
@@ -105,10 +106,9 @@ for a in "$@"; do
     esac
 done
 [[ -n "$VERSION" ]] || usage
-case "$VERSION" in
-    v*) echo "release.sh: the version is the tag without its v" >&2; exit 2 ;;
-    *[!0-9.]* | .* | *. | *..*) echo "release.sh: '$VERSION' is no version such as 1.2.3" >&2; exit 2 ;;
-esac
+[[ "$VERSION" != v* ]] || { echo "release.sh: the version is the tag without its v" >&2; exit 2; }
+[[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+    { echo "release.sh: '$VERSION' is no version such as 1.2.3" >&2; exit 2; }
 TAG="v$VERSION"
 
 cfg="${WEALTHDB_RELEASE_CFG:-${XDG_CONFIG_HOME:-$HOME/.config}/wealthdb-release.cfg}"
@@ -344,30 +344,39 @@ tap() { git -C "$RELEASE_TAP" "$@"; }
 [[ -f "$RELEASE_TAP/Formula/wealthdb.rb" ]] || fail "$RELEASE_TAP holds no Formula/wealthdb.rb"
 tap fetch -q origin main || fail "git could not fetch the tap"
 [[ -z "$(tap status --porcelain --untracked-files=no)" ]] || fail "the tap has changes"
-# The archive and the lock are downloaded, as Homebrew will; the bottle
-# is the file step 8 held the release's to.
-formula_args=("$VERSION")
-[[ -z "$BOTTLE" ]] || formula_args+=("" "" "$BOTTLE")
-"$ROOT/shared/brew/release-formula.sh" "${formula_args[@]}" > "$tmp" || fail "no formula of $TAG"
-if ! cmp -s "$tmp" "$RELEASE_TAP/Formula/wealthdb.rb"; then
-    [[ "$(tap rev-parse HEAD)" == "$(tap rev-parse origin/main)" ]] ||
-        fail "the tap is not at main as GitHub has it"
-    # An exit before the commit takes the formula back: the next run
-    # finds the tap clean, and writes it again.
-    trap 'tap checkout -q HEAD -- Formula/wealthdb.rb || true; drop_tmp' EXIT
-    cp "$tmp" "$RELEASE_TAP/Formula/wealthdb.rb"
-    tap add Formula/wealthdb.rb
-    echo "    Signing the tap's commit: touch your key when it asks."
-    tap commit -q -S -m "wealthdb $VERSION: the formula of the release" || fail "the tap's commit could not be signed"
-    trap drop_tmp EXIT
-fi
-if [[ "$(tap rev-parse HEAD)" == "$(tap rev-parse origin/main)" ]]; then
-    done_ "the tap has the formula of $TAG"
-elif ask "Push the tap's formula of $TAG to GitHub?"; then
-    tap push -q origin HEAD:main || fail "the push failed"
-    done_ "the tap's formula pushed"
+# The version of the tap's formula on GitHub, from its archive's URL.
+# The tap holds one formula, the newest release's.
+theirs="$(tap show origin/main:Formula/wealthdb.rb 2>/dev/null |
+    sed -n 's|^ *url ".*/archive/refs/tags/v\([0-9.]*\)\.tar\.gz"$|\1|p')" || theirs=
+if [[ -n "$theirs" && "$theirs" != "$VERSION" &&
+    "$(printf '%s\n%s\n' "$theirs" "$VERSION" | sort -V | tail -n 1)" == "$theirs" ]]; then
+    done_ "the tap has a newer formula, v$theirs"
 else
-    stop "The tap's commit is not pushed."
+    # The archive and the lock are downloaded, as Homebrew will; the
+    # bottle is the file step 8 held the release's to.
+    formula_args=("$VERSION")
+    [[ -z "$BOTTLE" ]] || formula_args+=("" "" "$BOTTLE")
+    "$ROOT/shared/brew/release-formula.sh" "${formula_args[@]}" > "$tmp" || fail "no formula of $TAG"
+    if ! cmp -s "$tmp" "$RELEASE_TAP/Formula/wealthdb.rb"; then
+        [[ "$(tap rev-parse HEAD)" == "$(tap rev-parse origin/main)" ]] ||
+            fail "the tap is not at main as GitHub has it"
+        # An exit before the commit takes the formula back: the next run
+        # finds the tap clean, and writes it again.
+        trap 'tap checkout -q HEAD -- Formula/wealthdb.rb || true; drop_tmp' EXIT
+        cp "$tmp" "$RELEASE_TAP/Formula/wealthdb.rb"
+        tap add Formula/wealthdb.rb
+        echo "    Signing the tap's commit: touch your key when it asks."
+        tap commit -q -S -m "wealthdb $VERSION: the formula of the release" || fail "the tap's commit could not be signed"
+        trap drop_tmp EXIT
+    fi
+    if [[ "$(tap rev-parse HEAD)" == "$(tap rev-parse origin/main)" ]]; then
+        done_ "the tap has the formula of $TAG"
+    elif ask "Push the tap's formula of $TAG to GitHub?"; then
+        tap push -q origin HEAD:main || fail "the push failed"
+        done_ "the tap's formula pushed"
+    else
+        stop "The tap's commit is not pushed."
+    fi
 fi
 
 step "10. the apt repository"

@@ -34,9 +34,10 @@ write" and no right to its contents, so it cannot push.
       per difference. Status 0 when there is none, 1 when there is, 3
       when TAG has no published release (a draft is not one).
 
-Status 2 is a usage error, 4 an API that could not be read, and 5 a
-call that cannot be done (no token, a token that may not, no run), with
-a line on stderr that holds GitHub's own words when it gave any.
+Status 2 is a usage error, 4 an API that could not be read or an answer
+cut off, and 5 a call that cannot be done (no token, a token that may
+not, no run), with a line on stderr that holds GitHub's own words when
+it gave any, and never the token.
 
 shared/deb/ci-sums.py reads the API with get() here, and so with the
 token when one is named. For tests, WEALTHDB_GITHUB_API moves the API
@@ -47,6 +48,7 @@ asked for. Standard library only.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -68,6 +70,8 @@ LISTED_TRIES = 20
 SETUP_STEPS = frozenset({"Build", "Build the test image", "Make room", "Push",
                          "Join the architectures", "Lock"})
 SETUP_PREFIXES = ("Set up ", "Run actions/", "Post ", "Complete job")
+# A release's version: the tag without its v.
+VERSION_RE = re.compile(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}")
 # What a failed job's log is cut down to: lines that say FAIL, and the
 # lines that end at the first error GitHub marks.
 FAIL_LINES = 20
@@ -90,7 +94,10 @@ def api() -> str:
 
 
 def token() -> str:
-    """The token of WEALTHDB_GITHUB_TOKEN_FILE, or "" when none is named."""
+    """The token of WEALTHDB_GITHUB_TOKEN_FILE, or "" when none is named.
+    A file that holds none, or more than one line, is refused: the calls
+    would go out without a token, or http.client would refuse the header
+    with a message that quotes it."""
     path = os.environ.get("WEALTHDB_GITHUB_TOKEN_FILE", "")
     if not path:
         return ""
@@ -98,9 +105,12 @@ def token() -> str:
         if os.stat(path).st_mode & 0o077:
             raise Failure(f"{path} can be read by others: chmod 600 it")
         with open(path, encoding="ascii") as f:
-            return f.read().strip()
+            value = f.read().strip()
     except (OSError, ValueError):
         raise Failure(f"{path} holds no token that can be read") from None
+    if not re.fullmatch(r"[!-~]+", value):
+        raise Failure(f"{path} must hold the token alone, on one line")
+    return value
 
 
 class _TokenStaysBehind(urllib.request.HTTPRedirectHandler):
@@ -118,7 +128,7 @@ def error_message(e: urllib.error.HTTPError) -> str:
     """GitHub's own words on an error: the message of its answer."""
     try:
         message = json.loads(e.read()).get("message")
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
         return ""
     return message if isinstance(message, str) else ""
 
@@ -283,15 +293,14 @@ def sha256(path: str) -> str:
 
 
 def asset_sum(asset: dict) -> str:
-    """An asset's sha256: the digest GitHub states, else its download's."""
+    """An asset's sha256: the digest GitHub states, else its download's.
+    The download is read in one piece, which fails when it is cut off; a
+    read in pieces would end early, with another sum."""
     digest = asset.get("digest") or ""
     if digest.startswith("sha256:"):
         return digest.removeprefix("sha256:")
-    h = hashlib.sha256()
     with urllib.request.urlopen(asset["browser_download_url"], timeout=TIMEOUT) as r:  # noqa: S310
-        for chunk in iter(lambda: r.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+        return hashlib.sha256(r.read()).hexdigest()
 
 
 def release(tag: str, notes: str, files: list[str]) -> list[str]:
@@ -324,6 +333,9 @@ def main(argv: list[str]) -> int:
             print("\n".join(check(argv[1])))
             return 0
         if len(argv) == 3 and argv[0] == "start":
+            if not VERSION_RE.fullmatch(argv[2]):
+                print(f"github.py: '{argv[2]}' is no version such as 1.2.3", file=sys.stderr)
+                return 2
             print("\n".join(start(argv[1], argv[2])))
             return 0
         if len(argv) == 2 and argv[0] == "rerun":
@@ -343,7 +355,7 @@ def main(argv: list[str]) -> int:
     except Failure as e:
         print(f"github.py: {e}", file=sys.stderr)
         return 5
-    except (OSError, ValueError, KeyError) as e:
+    except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
         print(f"github.py: {e}", file=sys.stderr)
         return 4
     print(__doc__, file=sys.stderr)

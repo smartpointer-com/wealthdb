@@ -22,9 +22,9 @@ Subcommands:
                       walks without exporting.
   vnc-login [args...] Fallback for download when the CLI 2FA can't drive a
                       challenge control: exposes VNC for a by-hand sign-in.
-  login [args...]     Folds into download (the session dies with Firefox,
-                      §F). `login --check` probes a session read-only
-                      (exit 0 alive / 1 dead / 3 no verdict).
+  login [args...]     Folds into download (the session dies with Firefox).
+                      `login --check` probes a session read-only (exit 0
+                      alive / 1 dead / 3 no verdict).
   load [args...]      Ingest bronze into the SQLite silver (accounts,
                       transactions, statements). --force rebuilds from all
                       bronze.
@@ -80,9 +80,9 @@ Subcommands:
                       walks without exporting.
   vnc-login [args...] Fallback for download when the CLI 2FA can't drive a
                       challenge control: exposes VNC for a by-hand sign-in.
-  login [args...]     Folds into download (the session dies with Firefox,
-                      §F). `login --check` probes a session read-only
-                      (exit 0 alive / 1 dead / 3 no verdict).
+  login [args...]     Folds into download (the session dies with Firefox).
+                      `login --check` probes a session read-only (exit 0
+                      alive / 1 dead / 3 no verdict).
   load [args...]      Ingest bronze into the SQLite silver (accounts,
                       transactions, statements). --force rebuilds from all
                       bronze.
@@ -264,7 +264,7 @@ exit: 0
 exit: 0
 --- stdout
 --- stderr
-chase: 'login' folds into 'download' — nothing to persist (the session dies with Firefox; §F).
+chase: 'login' folds into 'download' — nothing to persist (the session dies with Firefox).
   Run 'download' (one-shot login + scrape), or 'login --check' to probe a session.
 === load
 --- calls

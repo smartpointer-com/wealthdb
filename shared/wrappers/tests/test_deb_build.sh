@@ -13,7 +13,8 @@
 #   - the build gets the commit's time as SOURCE_DATE_EPOCH;
 #   - the package lands in the folder named, and its checksum prints;
 #   - a release's images.lock reaches the build read-only; one that is
-#     no file, or not under the home folder, stops it.
+#     no file, or not under the home folder, stops it;
+#   - a version of another shape than 1.2.3 stops it before Docker.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -116,5 +117,13 @@ out="$(env PATH="$TMP/bin:$PATH" HOME="$TMP/home" WEALTHDB_BUILD_CONFIG=/dev/nul
     "$T/shared/deb/build.sh" 0.0.0 "$TMP/home/out" HEAD "$outside" 2>&1)"; rc=$?
 [ "$rc" = 1 ] && ok "a lock outside the home folder stops it" || bad "exit $rc: $out"
 has "...as Docker's VM shares only that" "LOCK must be under" "$out"
+
+echo "the version:"
+for v in v1.2.3 1.2 1.2.3.4 1.2.3-rc1 latest; do
+    rm -f "$STUB_BUILD"
+    out="$(build "$v" "$TMP/out" 2>&1)"; rc=$?
+    [ "$rc" = 1 ] && [ ! -e "$STUB_BUILD" ] && ok "'$v' stops it before Docker" || bad "'$v': exit $rc: $out"
+done
+has "...saying what a version is" "'1.2' is no version such as 1.2.3" "$(build 1.2 "$TMP/out" 2>&1)"
 
 summary "deb build tests"

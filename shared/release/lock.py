@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -72,9 +73,13 @@ def _token(challenge: dict[str, str]) -> str:
         pair = base64.b64encode(f"token:{secret}".encode()).decode()
         headers["Authorization"] = f"Basic {pair}"
     body, _ = _get(f"{realm}?{urllib.parse.urlencode(query)}", headers)
-    doc = json.loads(body)
-    token = doc.get("token") or doc.get("access_token")
-    if not token:
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        raise LockError("the token service answered no JSON") from None
+    token = (doc.get("token") or doc.get("access_token")) if isinstance(doc, dict) else None
+    # http.client refuses a header of other characters, and quotes it.
+    if not isinstance(token, str) or not re.fullmatch(r"[!-~]+", token):
         raise LockError("the token service answered no token")
     return token
 
@@ -139,15 +144,15 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     version, owner, names = argv[0], argv[1], argv[2:]
-    if not re.fullmatch(r"[0-9][0-9A-Za-z.+~-]*", version):
-        print(f"lock.py: {version!r} is no version (the tag without its v)", file=sys.stderr)
+    if not re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", version):
+        print(f"lock.py: {version!r} is no version such as 1.2.3 (the tag without its v)", file=sys.stderr)
         return 2
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", owner):
         print(f"lock.py: {owner!r} is no owner name in lower case", file=sys.stderr)
         return 2
     try:
         sys.stdout.write(lock(version, owner, names or collectors()))
-    except (LockError, OSError) as e:
+    except (LockError, OSError, ValueError, http.client.HTTPException) as e:
         print(f"lock.py: {e}", file=sys.stderr)
         return 1
     return 0

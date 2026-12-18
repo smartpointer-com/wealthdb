@@ -21,12 +21,18 @@ fail() { echo "test-in-container: $*" >&2; exit 1; }
 
 echo "==> copy the tree"
 # Not what a build made on another system: the venvs, the caches, a
-# native engine, and the checkout's own configure record.
-tar -C /src -cf - \
+# native engine, the checkout's own configure record, and the images.lock
+# a package build leaves. The tree goes through an archive file, so the
+# status of the tar that reads it counts. A file it could not read
+# (status 2) would leave the suites a short tree, and stops the run. A
+# file edited while it was read (status 1) does not.
+tar -C /src -cf /work/tree.tar \
     --exclude=./.git --exclude=.venv --exclude=__pycache__ --exclude=.pytest_cache --exclude=.ruff_cache \
-    --exclude=./config.mk --exclude=./.image-tag --exclude=./.demo-root \
-    --exclude=./wealthdb/wealthdb-engine --exclude=./web/lib --exclude=./site/public/shots . |
-    tar -C /work/tree -xf -
+    --exclude=./config.mk --exclude=./images.lock --exclude=./.image-tag --exclude=./.demo-root \
+    --exclude=./wealthdb/wealthdb-engine --exclude=./web/lib --exclude=./site/public/shots . ||
+    [ "$?" -eq 1 ] || fail "the tree could not be copied whole"
+tar -C /work/tree -xf /work/tree.tar
+rm /work/tree.tar
 cd /work/tree
 # Metabase and its driver persist between runs in the mounted cache.
 export WEALTHDB_WEB_LIB_DIR=/cache/web-lib

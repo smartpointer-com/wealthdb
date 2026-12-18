@@ -25,10 +25,13 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 fail() { echo "release-deb.sh: $*" >&2; exit 1; }
 [ "$#" -eq 2 ] || { echo "usage: release-deb.sh VERSION OUT" >&2; exit 2; }
 VERSION="$1" OUT="$2"
-case "$VERSION" in
-    v*) echo "release-deb.sh: the version is the tag without its v" >&2; exit 2 ;;
-    *[!0-9.]* | '' | .* | *. | *..*) echo "release-deb.sh: '$VERSION' is no version such as 1.2.3" >&2; exit 2 ;;
-esac
+# is_version TEXT: TEXT is a release's version, three numbers such as 1.2.3.
+is_version() {
+    case "$1" in *[!0-9.]*) return 1 ;; esac
+    printf '%s\n' "$1" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'
+}
+case "$VERSION" in v*) echo "release-deb.sh: the version is the tag without its v" >&2; exit 2 ;; esac
+is_version "$VERSION" || { echo "release-deb.sh: '$VERSION' is no version such as 1.2.3" >&2; exit 2; }
 TAG="v$VERSION"
 commit="$(git -C "$ROOT" rev-parse -q --verify "refs/tags/$TAG^{commit}")" ||
     fail "this checkout has no tag $TAG"
@@ -57,7 +60,11 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 # build.sh prints as it goes; its lines are kept for the sums. sh has no
 # pipefail, so its status travels in a file.
-{ "$ROOT/shared/deb/build.sh" "$VERSION" "$OUT" "$TAG" "$OUT/images.lock"; echo "$?" > "$tmp/rc"; } | tee "$tmp/log"
+{
+    rc=0
+    "$ROOT/shared/deb/build.sh" "$VERSION" "$OUT" "$TAG" "$OUT/images.lock" || rc=$?
+    echo "$rc" > "$tmp/rc"
+} | tee "$tmp/log"
 [ "$(cat "$tmp/rc")" = 0 ] || fail "the build failed"
 deb="wealthdb_${VERSION}_amd64.deb"
 package="$(sed -n "s/^build.sh: sha256 \([0-9a-f]*\)  $deb\$/\1/p" "$tmp/log")"

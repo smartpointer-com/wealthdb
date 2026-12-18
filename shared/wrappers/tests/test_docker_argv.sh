@@ -184,6 +184,43 @@ out="$(docker_argv vnc-login)"
 lacks_item "no VNC_SUBCOMMANDS, no VNC port" "VNC_HOST_PORT=5901" "$out"
 out="$(VNC_SUBCOMMANDS=(); docker_argv vnc-login)"
 lacks_item "an empty VNC_SUBCOMMANDS, no VNC port" "VNC_HOST_PORT=5901" "$out"
+# Without lsof, a port is taken when something answers on it.
+"${PYTHON:-python3}" -c '
+import socket, time
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+s.listen(1)
+print(s.getsockname()[1], flush=True)
+time.sleep(30)' > "$TMP/port" &
+listener=$!
+for _ in $(seq 50); do [[ -s "$TMP/port" ]] && break; sleep 0.1; done
+# port_taken PORT: yes or no, as _wrapper_port_taken answers on a
+# computer with no lsof.
+port_taken() {
+    (
+        NAME=testcol; ENV_PREFIX=TESTCOL; ENV_VARS=()
+        # shellcheck disable=SC1091
+        source "$HERE/../wrapper-lib.sh"
+        command() {
+            if [[ "$1" == -v && "$2" == lsof ]]; then return 1; fi
+            builtin command "$@"
+        }
+        if _wrapper_port_taken "$1"; then echo yes; else echo no; fi
+    )
+}
+port="$(cat "$TMP/port")"
+[[ "$(port_taken "$port")" == yes ]] && ok "without lsof: a port something listens on is taken" \
+    || bad "without lsof: the port $port in use reads as free"
+kill "$listener" 2>/dev/null
+wait "$listener" 2>/dev/null
+[[ "$(port_taken "$port")" == no ]] && ok "...and free once nothing does" \
+    || bad "without lsof: the closed port $port reads as taken"
+
+echo "a secrets folder that is not there:"
+out="$(docker_argv login --secrets-dir "$TMP/no secrets" 2>&1)"; rc=$?
+[[ "$rc" == 1 ]] && ok "exit 1" || bad "exit $rc: $out"
+has "the command that makes it takes the path as one word" \
+    "Create it with: mkdir -p \"$TMP/no secrets\" && chmod 700 \"$TMP/no secrets\"" "$out"
 
 echo "wrapper-lib ENV_PREFIX:"
 out="$(TEST_NAME=test-col TEST_PREFIX='' TEST_COL_DATA_DIR=derived docker_argv login)"

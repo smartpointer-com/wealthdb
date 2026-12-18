@@ -21,6 +21,11 @@
 # `make test` also runs the shared collectorkit library's own suite
 # (test-collectorkit), which otherwise runs nowhere.
 
+# make splits a path at its spaces, so no target works in such a folder.
+ifneq ($(words $(CURDIR)),1)
+$(error the path of this checkout holds a space, which make cannot work with: $(CURDIR))
+endif
+
 # The tree's root: this file's folder. It is read before any include,
 # while this file is the last one make has read.
 ROOT_DIR := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
@@ -268,7 +273,10 @@ uninstall:
 	fi
 else
 # The new copy is checked before it takes the old one's place, so a copy
-# that came out short (git or tar failed) replaces nothing.
+# that came out short (git or tar failed) replaces nothing. The tree goes
+# through an archive file beside it, not a pipe, which would lose the
+# status of the tar that reads the tree: a tracked file that is missing,
+# or cannot be read, stops the install, and tar names it.
 install:
 	@for f in $(INSTALL_BUILT) $(INSTALL_TREE); do \
 		[ -e "$$f" ] && continue; \
@@ -281,14 +289,16 @@ install:
 	@mkdir -p "$(STAGE)" "$(DESTDIR)$(BINDIR)"
 	@rm -rf "$(STAGE)/wealthdb.new"
 	@mkdir "$(STAGE)/wealthdb.new"
-	@if [ -e .git ]; then \
+	@trap 'rm -f "$(STAGE)/wealthdb.tar"' EXIT; \
+	if [ -e .git ]; then \
 		{ git ls-files -z -- $(INSTALL_TREE) && \
 			printf '%s\0' $(INSTALL_BUILT); } | \
-			tar -cf - $(call TAR_SKIP,$(INSTALL_SKIP)) --null -T -; \
+			tar -cf "$(STAGE)/wealthdb.tar" $(call TAR_SKIP,$(INSTALL_SKIP)) --null -T -; \
 	else \
-		tar -cf - $(call TAR_SKIP,$(INSTALL_SKIP) $(INSTALL_SKIP_UNTRACKED)) \
+		tar -cf "$(STAGE)/wealthdb.tar" $(call TAR_SKIP,$(INSTALL_SKIP) $(INSTALL_SKIP_UNTRACKED)) \
 			$(INSTALL_BUILT) $(INSTALL_TREE); \
-	fi | tar -C "$(STAGE)/wealthdb.new" -xf -
+	fi && tar -C "$(STAGE)/wealthdb.new" -xf "$(STAGE)/wealthdb.tar" || \
+		{ echo "install: the tree could not be copied whole; $(DESTDIR)$(LIBEXEC) is left as it was" >&2; exit 1; }
 	@for f in $(INSTALL_BUILT) $(INSTALL_TREE); do \
 		[ -e "$(STAGE)/wealthdb.new/$$f" ] || \
 			{ echo "install: the copy lacks $$f; $(DESTDIR)$(LIBEXEC) is left as it was" >&2; exit 1; }; \
@@ -306,7 +316,7 @@ uninstall:
 	$(if $(DESTDIR),$(error a staged install is removed with its DESTDIR folder))
 	@$(call STOP_SERVERS,$(LIBEXEC)/wealthdb/wealthdb)
 	@rm -f "$(BINDIR)/wealthdb" "$(BINDIR)/wealthdb-collect"
-	@rm -rf "$(LIBEXEC)" "$(LIBEXEC).new" "$(LIBEXEC).old"
+	@rm -rf "$(LIBEXEC)" "$(LIBEXEC).new" "$(LIBEXEC).old" "$(LIBEXEC).tar"
 	@echo "  removed $(LIBEXEC), $(BINDIR)/wealthdb and $(BINDIR)/wealthdb-collect"
 endif
 

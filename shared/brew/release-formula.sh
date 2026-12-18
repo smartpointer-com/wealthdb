@@ -40,10 +40,13 @@ case "$#" in
     1 | 2 | 3 | 4) ;;
     *) echo "usage: release-formula.sh VERSION [ARCHIVE [LOCK [BOTTLE]]]" >&2; exit 2 ;;
 esac
-case "$VERSION" in
-    v*) echo "release-formula.sh: the version is the tag without its v" >&2; exit 2 ;;
-    *[!0-9A-Za-z.-]* | [!0-9]* | '') echo "release-formula.sh: '$VERSION' is no version" >&2; exit 2 ;;
-esac
+# is_version TEXT: TEXT is a release's version, three numbers such as 1.2.3.
+is_version() {
+    case "$1" in *[!0-9.]*) return 1 ;; esac
+    printf '%s\n' "$1" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'
+}
+case "$VERSION" in v*) echo "release-formula.sh: the version is the tag without its v" >&2; exit 2 ;; esac
+is_version "$VERSION" || { echo "release-formula.sh: '$VERSION' is no version such as 1.2.3" >&2; exit 2; }
 TAG="v$VERSION" REF="refs/tags/v$VERSION"
 # The bottle needs no download, so it is checked before any.
 if [ -n "$BOTTLE" ]; then

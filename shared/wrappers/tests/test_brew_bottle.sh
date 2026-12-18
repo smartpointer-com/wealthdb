@@ -213,11 +213,14 @@ out="$(bottle 1.2.3 "$TMP/wealthdb.rb" "$TMP/images.lock")"; rc=$?
 [ "$rc" = 2 ] && has "three arguments: a usage error" "usage: bottle.sh VERSION FORMULA LOCK OUT" "$out" || bad "exit $rc: $out"
 out="$(bottle v1.2.3 "$TMP/wealthdb.rb" "$TMP/images.lock" "$TMP/out")"; rc=$?
 [ "$rc" = 2 ] && has "a version with its v: a usage error" "is no version such as 1.2.3" "$out" || bad "exit $rc: $out"
+out="$(bottle 1.2 "$TMP/wealthdb.rb" "$TMP/images.lock" "$TMP/out")"; rc=$?
+[ "$rc" = 2 ] && has "a version of two parts: a usage error" "'1.2' is no version such as 1.2.3" "$out" || bad "exit $rc: $out"
 out="$(bottle 9.9.9 "$TMP/wealthdb.rb" "$TMP/images.lock" "$TMP/out")"; rc=$?
-[ "$rc" = 1 ] && has "a version with no tag fails" "this checkout has no tag v9.9.9" "$out" || bad "exit $rc: $out"
-out="$(bottle --go no-such-commit)"; rc=$?
-[ "$rc" = 1 ] && has "--go with no such commit fails" "this checkout has no commit no-such-commit" "$out" ||
+[ "$rc" = 1 ] && [ "$out" = "bottle.sh: this checkout has no tag v9.9.9" ] && ok "a version with no tag fails, naming the tag" ||
     bad "exit $rc: $out"
+out="$(bottle --go no-such-commit)"; rc=$?
+[ "$rc" = 1 ] && [ "$out" = "bottle.sh: this checkout has no commit no-such-commit" ] &&
+    ok "--go with no such commit fails, naming the commit" || bad "exit $rc: $out"
 out="$(bottle 1.2.3 "$TMP/none.rb" "$TMP/images.lock" "$TMP/out")"; rc=$?
 [ "$rc" = 1 ] && has "a formula that is no file fails" "none.rb is no file" "$out" || bad "exit $rc: $out"
 [ -z "$(calls)" ] && ok "...before any call of limactl" || bad "limactl was called: $(calls)"

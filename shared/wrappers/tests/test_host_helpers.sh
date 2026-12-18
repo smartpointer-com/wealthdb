@@ -51,6 +51,22 @@ given() {
 [[ "$(TESTCOL_SILVER_DB="$TMP/x.db" given)" == 1 ]] && ok "TESTCOL_SILVER_DB: 1" \
     || bad "TESTCOL_SILVER_DB: $(TESTCOL_SILVER_DB="$TMP/x.db" given)"
 
+# needs_value FLAG: the output and the status of host_resolve_dirs with
+# FLAG as its last argument.
+needs_value() {
+    (
+        set -euo pipefail
+        NAME=testcol; ENV_PREFIX=TESTCOL
+        host_resolve_dirs load --force "$1"
+    ) 2>&1
+    echo "rc=$?"
+}
+for flag in --secrets-dir --data-dir --silver-db; do
+    [[ "$(needs_value "$flag")" == "testcol: $flag needs a value."$'\n'"rc=2" ]] \
+        && ok "$flag with no value after it: a usage error (2) that says so" \
+        || bad "$flag with no value: $(needs_value "$flag")"
+done
+
 echo "host_begin, host_run, host_login_probe:"
 mkdir -p "$TMP/col/.venv/bin"
 printf '#!/bin/sh\nprintf "%%s\\n" "$@"\n' > "$TMP/col/.venv/bin/python"

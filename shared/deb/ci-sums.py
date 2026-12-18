@@ -16,11 +16,12 @@ counts. Prints:
     lock HEX
 
 Status 1 when no deb job of the version passed, 2 a usage error, 4 an
-API that could not be read, 5 a token that cannot be used, each with a
-line on stderr. WEALTHDB_GITHUB_API moves the API (tests). Standard
-library only.
+API that could not be read or an answer cut off, 5 a token that cannot
+be used, each with a line on stderr. WEALTHDB_GITHUB_API moves the API
+(tests). Standard library only.
 """
 
+import http.client
 import importlib.util
 import re
 import sys
@@ -76,6 +77,9 @@ def main(argv):
         print("usage: ci-sums.py COMMIT VERSION", file=sys.stderr)
         return 2
     commit, version = argv
+    if not github.VERSION_RE.fullmatch(version):
+        print(f"ci-sums.py: '{version}' is no version such as 1.2.3", file=sys.stderr)
+        return 2
     try:
         found = sums(commit, version)
     except NoSums as e:
@@ -84,7 +88,7 @@ def main(argv):
     except github.Failure as e:
         print(f"ci-sums.py: {e}", file=sys.stderr)
         return 5
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException) as e:
         print(f"ci-sums.py: GitHub's API could not be read: {e}", file=sys.stderr)
         return 4
     for kind in KINDS:

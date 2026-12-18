@@ -49,10 +49,13 @@ VERSION="$1" OUT="$2" REF="${3:-HEAD}" LOCK="${4:-}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/shared/wrappers/image-tag.sh"
 
-case "$VERSION" in
-    v*) fail "the version is the tag without its v" ;;
-    *[!0-9A-Za-z.+~-]* | [!0-9]* | '') fail "'$VERSION' is no version" ;;
-esac
+# is_version TEXT: TEXT is a release's version, three numbers such as 1.2.3.
+is_version() {
+    case "$1" in *[!0-9.]*) return 1 ;; esac
+    printf '%s\n' "$1" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'
+}
+case "$VERSION" in v*) fail "the version is the tag without its v" ;; esac
+is_version "$VERSION" || fail "'$VERSION' is no version such as 1.2.3"
 commit="$(git -C "$ROOT" rev-parse --verify -q "$REF^{commit}")" || fail "$REF is no commit here"
 mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd)"
 case "$OUT" in "$HOME"/*) ;; *) fail "OUT must be under $HOME, which Docker's VM shares" ;; esac

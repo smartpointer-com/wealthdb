@@ -368,7 +368,9 @@ _setup_can_ask() {
 # the env file, made readable by its owner alone in a folder only its
 # owner can open. A secret is not shown as it is typed, and no value is
 # ever printed. The lines above the first question say how to stop: the
-# file is written after the last answer, so a stop saves nothing.
+# file is written after the last answer, so a stop saves nothing. It is
+# written whole beside the old one and takes its place, so a write that
+# fails leaves the old one.
 # Enter skips an optional variable. A required one is
 # asked three times at most; then nothing is saved and the instructions
 # follow (returns 1). In a run of more steps (setup_in_a_run) an empty
@@ -433,11 +435,21 @@ _setup_ask() {
     (
         umask 077
         mkdir -p "$secrets" && chmod 700 "$secrets" || exit 1
-        if [[ ! -e "$f" ]]; then
+        new="$(mktemp "$f.XXXXXX")" || exit 1
+        trap 'rm -f "$new"' EXIT
+        if [[ -e "$f" ]]; then
+            cat "$f" > "$new" || exit 1
+            # A last line an editor left without its newline would run
+            # into the first new one.
+            if [[ -n "$(tail -c 1 "$f")" ]]; then echo >> "$new" || exit 1; fi
+        else
             printf '%s\n%s\n' "$_SETUP_OWN_FILE" \
-                "# It adds a line for each value it asks for. Edit a line to change a value." > "$f" || exit 1
+                "# It adds a line for each value it asks for. Edit a line to change a value." > "$new" || exit 1
         fi
-        printf '%s\n' ${lines[@]+"${lines[@]}"} >> "$f" && chmod 600 "$f"
+        printf '%s\n' ${lines[@]+"${lines[@]}"} >> "$new" || exit 1
+        # A link stays one: the file it names is written in place.
+        if [[ -L "$f" ]]; then cat "$new" > "$f"; else mv -f "$new" "$f"; fi || exit 1
+        chmod 600 "$f"
     ) || return 1
     {
         echo
@@ -625,7 +637,7 @@ setup_item_of() {
     _SETUP_ITEM=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --item)   _SETUP_ITEM="${2:-}"; shift ;;
+            --item)   _SETUP_ITEM="${2:-}"; [[ $# -lt 2 ]] || shift ;;
             --item=*) _SETUP_ITEM="${1#*=}" ;;
         esac
         shift
@@ -798,14 +810,15 @@ setup_print_first() {
 }
 
 # setup_secrets_dir DEFAULT ARGS... — print the secrets folder the
-# --secrets-dir flag among ARGS names, else DEFAULT. For a verb that
-# stops before the directory flags are parsed (a folded `login`).
+# --secrets-dir flag among ARGS names, else DEFAULT. The flag with no
+# value after it names none. For a verb that stops before the directory
+# flags are parsed (a folded `login`).
 setup_secrets_dir() {
     local dir="$1"
     shift
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --secrets-dir)   dir="${2:-}"; shift ;;
+            --secrets-dir)   [[ $# -lt 2 ]] || { dir="$2"; shift; } ;;
             --secrets-dir=*) dir="${1#*=}" ;;
         esac
         shift

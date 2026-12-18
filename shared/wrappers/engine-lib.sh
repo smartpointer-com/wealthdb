@@ -34,8 +34,8 @@
 #
 # Caller must SET: NAME (the collector), _WRAPPER_ROOT (the tree).
 # engine_ensure also needs setup-lib.sh sourced first (setup_can_prompt,
-# _setup_colors, _setup_paint); engine_resolve and engine_status need
-# nothing more.
+# _setup_colors, _setup_paint) and image-tag.sh (wealthdb_shell_word);
+# engine_resolve and engine_status need nothing more.
 # bash 3.2 compatibility: no namerefs or associative arrays.
 
 ENGINE_PROFILE="${WEALTHDB_ENGINE_PROFILE:-wealthdb}"
@@ -251,6 +251,11 @@ engine_ensure() {
         # a slow line, the lock is one left behind and is broken.
         until mkdir "$lock" 2>/dev/null; do
             if sock="$(_engine_socket)"; then break; fi
+            # No lock, and none can be made: no other run holds it.
+            if [[ ! -e "$lock" && ! -w "$(dirname "$lock")" ]]; then
+                echo "$NAME: cannot write to $(wealthdb_shell_word "$(dirname "$lock")"), where the lock for the container engine's start goes." >&2
+                exit 2
+            fi
             pid="$(cat "$lock/pid" 2>/dev/null)" || pid=
             if [[ "$waited" -ge 300 ]] || { [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; }; then
                 rm -rf "$lock"
@@ -297,7 +302,7 @@ _engine_unlock() {
 # image of the copy's images.lock as fetched or not. It starts nothing:
 # an own engine that does not run lists no images.
 engine_status() {
-    local sock= state lock="$_WRAPPER_ROOT/images.lock" name ref rest
+    local sock= state lock="$_WRAPPER_ROOT/images.lock" name ref rest entries
     if [[ "$ENGINE_KIND" == own ]]; then
         if ! command -v colima >/dev/null 2>&1 || ! command -v docker >/dev/null 2>&1; then
             echo "Container engine: wealthdb's own, not installed yet."
@@ -330,6 +335,8 @@ engine_status() {
         return 0
     fi
     echo "Images, fetched once at a collector's first run:"
+    # Read whole before the first line prints (host_print_banner says why).
+    entries="$(sed -e 's/#.*//' "$lock")"
     while read -r name ref rest; do
         [[ -n "$name" && "$ref" == *@sha256:* ]] || continue
         if DOCKER_HOST="${sock:-${DOCKER_HOST:-}}" docker image inspect "$ref" >/dev/null 2>&1; then
@@ -337,5 +344,5 @@ engine_status() {
         else
             printf '  %-14s not yet\n' "$name"
         fi
-    done < <(sed -e 's/#.*//' "$lock")
+    done <<< "$entries"
 }

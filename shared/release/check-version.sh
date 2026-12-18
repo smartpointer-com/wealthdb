@@ -17,8 +17,7 @@ VERSION="$1" REPO="$2"
 refuse() { echo "::error::$*"; exit 1; }
 
 [[ -n "$VERSION" ]] || exit 0
-case "$VERSION" in
-    *[!0-9.]* | .* | *. | *..*) refuse "'$VERSION' is no version such as 1.2.3" ;;
-esac
+[[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+    refuse "'$VERSION' is no version such as 1.2.3"
 tag="$(git ls-remote --tags "$REPO" "refs/tags/v$VERSION")" || refuse "the tags of $REPO could not be read"
 [[ -z "$tag" ]] || refuse "v$VERSION is released: the images of a release do not change"

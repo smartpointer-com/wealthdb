@@ -45,20 +45,19 @@ fail() { echo "bottle.sh: $*" >&2; exit 1; }
 usage() { printf 'usage: bottle.sh VERSION FORMULA LOCK OUT\n       bottle.sh --go REV\n' >&2; exit 2; }
 if [[ "${1:-}" == --go ]]; then
     [[ $# -eq 2 ]] || usage
-    VERSION= rev="$2"
+    VERSION= rev="$2" what="commit $2"
 else
     [[ $# -eq 4 ]] || usage
     VERSION="$1" FORMULA="$2" LOCK="$3" OUT="$4"
-    case "$VERSION" in
-        *[!0-9.]* | .* | *. | *..* | '') echo "bottle.sh: '$VERSION' is no version such as 1.2.3" >&2; exit 2 ;;
-    esac
+    [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+        { echo "bottle.sh: '$VERSION' is no version such as 1.2.3" >&2; exit 2; }
     [[ -f "$FORMULA" ]] || fail "$FORMULA is no file"
     [[ -f "$LOCK" ]] || fail "$LOCK is no file"
-    rev="refs/tags/v$VERSION"
+    rev="refs/tags/v$VERSION" what="tag v$VERSION"
 fi
 GUEST="${WEALTHDB_BOTTLE_GUEST:-wealthdb-bottle}"
 git -C "$ROOT" rev-parse -q --verify "$rev^{commit}" > /dev/null ||
-    fail "this checkout has no ${VERSION:+tag v$VERSION}${VERSION:-commit $rev}"
+    fail "this checkout has no $what"
 gomod="$(git -C "$ROOT" show "$rev:wealthdb/go.mod" 2> /dev/null)" || true
 go="$(sed -n 's/^toolchain //p' <<<"$gomod")"
 [[ -n "$go" ]] || go="$(sed -n 's/^go /go/p' <<<"$gomod")"

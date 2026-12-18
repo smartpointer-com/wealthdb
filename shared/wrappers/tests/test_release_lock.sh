@@ -10,6 +10,8 @@
 #   - a tag the registry lacks, an index without both platforms, a
 #     single image instead of an index, and a package not public with no
 #     token each stop the lock with status 1 and print no lock;
+#   - so do a token service that answers no JSON and an answer cut off,
+#     each with a line and no traceback;
 #   - a bad version or owner is a usage error, status 2.
 set -uo pipefail
 
@@ -53,12 +55,21 @@ class H(BaseHTTPRequestHandler):
             with open(sys.argv[2], "a") as f:
                 f.write((base64.b64decode(auth[6:]).decode() if auth.startswith("Basic ") else "anonymous") + "\n")
             body = json.dumps({"token": "t0ken"}).encode()
+            if "wealthdb-html" in self.path:
+                body = b"<html><body>A proxy's page.</body></html>"
         elif self.headers.get("Authorization") != "Bearer t0ken":
             self.send_response(401)
             self.send_header("WWW-Authenticate",
                 f'Bearer realm="http://127.0.0.1:{port}/token",service="fake",'
                 f'scope="repository:{self.path.split("/manifests/")[0][4:]}:pull"')
             self.end_headers()
+            return
+        elif self.path == "/v2/owner/wealthdb-cut/manifests/1.2.3":
+            # An answer that ends before the length it states.
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b'{"schemaVersion": 2')
             return
         elif self.path in BODIES:
             body = BODIES[self.path]
@@ -121,9 +132,15 @@ refused "a single image" "owner/wealthdb-single:1.2.3 is no index of images for 
 out="$(unset GHCR_TOKEN; "$PY" -I "$LOCK" 1.2.3 owner private 2>&1)"; rc=$?
 [[ "$rc" == 1 ]] && ok "a package not public, without GHCR_TOKEN: exit 1" || bad "exit $rc: $out"
 has "...saying so" "owner/wealthdb-private: the registry gives no token to read it (HTTP 401); a package that is not public needs GHCR_TOKEN" "$out"
+refused "a token service that answers no JSON" "lock.py: the token service answered no JSON" 1.2.3 owner html
+lacks "...with no traceback" "Traceback" "$("$PY" -I "$LOCK" 1.2.3 owner html 2>&1)"
+refused "an answer cut off" "lock.py: IncompleteRead" 1.2.3 owner cut
+lacks "...with no traceback" "Traceback" "$("$PY" -I "$LOCK" 1.2.3 owner cut 2>&1)"
 
 "$PY" -I "$LOCK" v1.2.3 owner alpha >/dev/null 2>&1; rc=$?
 [[ "$rc" == 2 ]] && ok "a version with its v is a usage error" || bad "v1.2.3 exits $rc"
+"$PY" -I "$LOCK" 1.2 owner alpha >/dev/null 2>&1; rc=$?
+[[ "$rc" == 2 ]] && ok "so is one of two parts" || bad "1.2 exits $rc"
 "$PY" -I "$LOCK" 1.2.3 Owner alpha >/dev/null 2>&1; rc=$?
 [[ "$rc" == 2 ]] && ok "an owner in capitals is a usage error" || bad "Owner exits $rc"
 

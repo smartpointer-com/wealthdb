@@ -33,7 +33,9 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import dataclasses
+import datetime
 import glob
 import json
 import os
@@ -51,9 +53,17 @@ EXIT_NO_VERDICT = 3
 EXIT_SHORT = 4
 EXIT_NEEDS_PERSON = 6
 EXIT_NOT_SET_UP = 78
+# A terminal step's status when Ctrl-C ended it. A container that holds
+# the terminal gets the key as a byte, so no signal reaches this process.
+EXIT_INTERRUPTED = 130
 CHECK_TIMEOUT_S = 180
-# How long a check that did not answer gets to end on SIGTERM.
+# How long a check that did not answer gets to end on SIGTERM, and a step
+# that Ctrl-C stops gets to end by itself, then on SIGTERM.
 STOP_GRACE_S = 10
+# The oldest Python this file runs on.
+MIN_PYTHON = (3, 10)
+# The names --lookback takes beside a date (collectorkit.cli.LOOKBACK_PRESETS).
+LOOKBACK_PRESETS = ("1w", "4w", "3m", "6m", "1y", "2y", "5y", "all")
 # How often the line of a quiet step that still runs gets one more dot.
 BEAT_S = 5
 
@@ -115,14 +125,43 @@ def end_checks() -> None:
         _end(proc)
 
 
+def let_end(proc: subprocess.Popen) -> None:
+    """Wait for a step that Ctrl-C stops. The terminal sent the step the
+    signal too, so it gets STOP_GRACE_S to close what it holds (a
+    browser, a container), then SIGTERM and as long again, then SIGKILL.
+    A second Ctrl-C kills it at once."""
+    try:
+        for stop in (None, proc.terminate):
+            if stop is not None:
+                stop()
+            try:
+                proc.wait(STOP_GRACE_S)
+                return
+            except subprocess.TimeoutExpired:
+                continue
+    except KeyboardInterrupt:
+        pass
+    proc.kill()
+    proc.wait()
+
+
 def run(args: list[str], *, terminal: bool = False) -> int:
     """Run the launcher with args, its output printing as it runs. With
     terminal, the step keeps this process's stdin; else it reads
-    /dev/null, so it can ask nobody for anything."""
+    /dev/null, so it can ask nobody for anything. A terminal step that
+    Ctrl-C ended (EXIT_INTERRUPTED) stops the run as the signal does."""
     sys.stdout.flush()
-    return subprocess.run(
+    with subprocess.Popen(
         entry() + args, stdin=None if terminal else subprocess.DEVNULL
-    ).returncode
+    ) as proc:
+        try:
+            rc = proc.wait()
+        except KeyboardInterrupt:
+            let_end(proc)
+            raise
+    if terminal and rc == EXIT_INTERRUPTED:
+        raise KeyboardInterrupt
+    return rc
 
 
 def run_captured(args: list[str]) -> tuple[int, str, str]:
@@ -142,6 +181,9 @@ def run_captured(args: list[str]) -> tuple[int, str, str]:
                 return proc.returncode, out, err
             except subprocess.TimeoutExpired:
                 print(".", end="", flush=True)
+            except KeyboardInterrupt:
+                let_end(proc)
+                raise
             except BaseException:
                 proc.kill()
                 raise
@@ -156,6 +198,7 @@ def ask_launcher(
     proc = subprocess.Popen(
         entry() + args,
         text=True,
+        errors="replace",
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -630,6 +673,15 @@ class Refresh:
             return Outcome("skipped", self.later(c, why), needs_you=True)
         return Outcome("failed", f"{verb} exit {rc}{others}", failed=True)
 
+    @contextlib.contextmanager
+    def stoppable(self, c: Collector, verb: str):
+        """A step of c that Ctrl-C can stop: the summary then names it."""
+        try:
+            yield
+        except KeyboardInterrupt:
+            c.outcome = Outcome("stopped", f"with Ctrl-C, in its {verb}")
+            raise
+
     def go(self) -> None:
         self.check_all()
         new = [c for c in self.every if c.new]
@@ -797,7 +849,8 @@ class Refresh:
     def command(self, c: Collector, words: list[str], *, terminal: bool) -> bool:
         """Run c's verb. A failure is c's outcome, and false."""
         self.step(f"{c.name} {shlex.join(words)}")
-        rc = run(["collect", c.name, *words], terminal=terminal)
+        with self.stoppable(c, words[0]):
+            rc = run(["collect", c.name, *words], terminal=terminal)
         if rc != 0:
             c.outcome = self.stopped(c, words[0], rc)
         return rc == 0
@@ -807,7 +860,8 @@ class Refresh:
         downloads its whole history and loads it."""
         words = shlex.split(c.setup) + flags
         self.step(f"{c.name} {shlex.join(words)}")
-        rc = run(["collect", c.name, *words], terminal=terminal)
+        with self.stoppable(c, words[0]):
+            rc = run(["collect", c.name, *words], terminal=terminal)
         if rc == 0:
             c.outcome = Outcome("downloaded")
         elif rc == EXIT_SHORT:
@@ -848,12 +902,13 @@ class Refresh:
         for item in c.download_items:
             extra += ["--item", item]
         command = ["collect", c.name, "download", *extra]
-        if c.kind == "public":
-            [rc] = self.by_itself(f"{c.name} download", command)
-        else:
-            # It may ask for something, or take long: its log shows.
-            self.step(f"{c.name} download")
-            rc = run(command, terminal=terminal)
+        with self.stoppable(c, "download"):
+            if c.kind == "public":
+                [rc] = self.by_itself(f"{c.name} download", command)
+            else:
+                # It may ask for something, or take long: its log shows.
+                self.step(f"{c.name} download")
+                rc = run(command, terminal=terminal)
         others = f"; {c.others}" if c.others else ""
         if rc not in (0, EXIT_SHORT):
             c.outcome = self.stopped(c, "download", rc, others)
@@ -917,7 +972,10 @@ class Refresh:
         c.tried = True
         before = c.outcome or Outcome("not run")
         item = ["--item", c.item] if c.item else []
-        [rc] = self.by_itself(f"{c.label} load", ["collect", c.name, "load", *item])
+        with self.stoppable(c, "load"):
+            [rc] = self.by_itself(
+                f"{c.label} load", ["collect", c.name, "load", *item]
+            )
         if rc != 0:
             why = f"load exit {rc}" + (f"; {before.why}" if before.why else "")
             c.outcome = dataclasses.replace(before, state="failed", why=why, failed=True)
@@ -1072,7 +1130,32 @@ def web_on() -> bool:
     )
 
 
+def lookback(raw: str) -> str:
+    """argparse type of --lookback: a preset's name or an ISO date, as
+    every collector's download takes it (collectorkit.cli.lookback_value).
+    Checked here, a mistyped one ends the run before any sign-in."""
+    if raw not in LOOKBACK_PRESETS:
+        try:
+            datetime.date.fromisoformat(raw)
+        except ValueError:
+            raise argparse.ArgumentTypeError(
+                f"{raw!r} is neither a named preset "
+                f"({', '.join(LOOKBACK_PRESETS)}) nor an ISO date (YYYY-MM-DD)"
+            ) from None
+    return raw
+
+
 def main(argv: list[str]) -> int:
+    if sys.version_info < MIN_PYTHON:
+        # Before anything runs: a step in the middle would fail on it.
+        print(
+            "wealthdb refresh: needs Python "
+            f"{'.'.join(map(str, MIN_PYTHON))} or newer, and {sys.executable} is "
+            f"{'.'.join(map(str, sys.version_info[:3]))}. Install a newer "
+            "python3, or run ./configure, which records the one it finds.",
+            file=sys.stderr,
+        )
+        return 2
     p = argparse.ArgumentParser(
         prog="wealthdb refresh",
         description="Fetch new data from every collector of the config, load it, and\n"
@@ -1101,6 +1184,7 @@ def main(argv: list[str]) -> int:
     p.add_argument(
         "--lookback",
         metavar="WINDOW",
+        type=lookback,
         help="every download's window (else each collector's own, and the whole "
         "history of a source with no data yet)",
     )

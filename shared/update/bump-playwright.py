@@ -244,7 +244,9 @@ def bump(root, tags_url, pypi_url):
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Move the Playwright base image, pip pins and user "
-                    "agents to the newest release, in lockstep.")
+                    "agents to the newest release, in lockstep.",
+        # No color in the help (AGENTS.md §6).
+        **({"color": False} if sys.version_info >= (3, 14) else {}))
     ap.add_argument("--root", default=os.path.join(os.path.dirname(__file__), "..", ".."),
                     help="repository root (default: this checkout)")
     ap.add_argument("--check", action="store_true",

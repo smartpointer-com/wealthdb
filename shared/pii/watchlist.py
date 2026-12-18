@@ -168,7 +168,9 @@ def write(out: Path, terms: list[str], today: datetime.date) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="watchlist.py",
-        description="Write the private watchlist from the local gold database.")
+        description="Write the private watchlist from the local gold database.",
+        # No color in the help (AGENTS.md §6).
+        **({"color": False} if sys.version_info >= (3, 14) else {}))
     ap.add_argument("--wealthdb", default=str(REPO / "wealthdb" / "wealthdb"),
                     metavar="CMD", help="the engine wrapper (default: this checkout's)")
     ap.add_argument("-c", "--config", metavar="CONFIG",

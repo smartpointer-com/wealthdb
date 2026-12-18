@@ -101,6 +101,8 @@ class Rules(unittest.TestCase):
         counting = make_iban("CH", "00000" + "123456789" + "012")
         self.assertEqual(rules(counting), [])
         self.assertEqual(rules(make_iban("CH", "0" * 17)), [])
+        self.assertEqual(rules(f"pay to {iban.lower()}"), ["iban"])
+        self.assertEqual(rules(f"iban {spaced.lower()} bic"), ["iban"])
 
     def test_published_example_iban(self):
         self.assertEqual(rules("DE89" + "370400440532013000"), [])
@@ -179,6 +181,26 @@ class Rules(unittest.TestCase):
         self.assertEqual(rules('password = "${PASSWORD}"'), [])
         self.assertEqual(rules('SELECTOR = "#login-form-0-password-textfield"'), [])
 
+    def test_a_short_literal_needs_both_cases_and_a_mixed_part(self):
+        short = "k7Rm" + "2xQ9" + "bT4w"
+        self.assertEqual(rules(f'password = "{short}"'), ["secret"])
+        self.assertEqual(rules(f'password = "{short.lower()}"'), [])
+        self.assertEqual(rules(f'password = "{short[:11]}"'), [])
+        # Words and a number, as a fixture's password is written.
+        words = "Pw-for-" + "a-unit-93"
+        self.assertEqual(rules(f'password = "{words}"'), ["secret"])
+        self.assertEqual(rules('password = "Pw-for-unit-93"'), [])
+
+    def test_an_env_files_unquoted_secret(self):
+        value = token(18)
+        for line in (f"BANK_PASSWORD={value}", f"export BANK_API_KEY={value}  ",
+                     f"TOKEN={value}"):
+            self.assertEqual(rules(line), ["secret"], line)
+        for line in (f"bank_password={value}", f"BANK_PASSWORD={value} # note",
+                     "BANK_PASSWORD=$OTHER_PASSWORD_VALUE1", f"BANK_USER={value}",
+                     f"MY-BANK_PASSWORD={value}"):
+            self.assertEqual(rules(line), [], line)
+
     def test_paths(self):
         self.assertEqual(rules("/Users/" + "jkowalski" + "/data"), ["path"])
         self.assertEqual(rules("/Users/Shared/" + "jkowalski" + "/db"), ["path"])
@@ -188,6 +210,7 @@ class Rules(unittest.TestCase):
 
     def test_hosts(self):
         self.assertEqual(rules("ssh " + "nas-17" + ".local"), ["host"])
+        self.assertEqual(rules("user@" + "Annas-MacBook-Pro" + ".local"), ["host"])
         self.assertEqual(rules("http://wealthdb" + ".local:3000"), [])
         self.assertEqual(rules("state = threading" + ".local()"), [])
 
@@ -301,6 +324,19 @@ class Sources(unittest.TestCase):
             "diff --git a/y z.md b/y z.md", "--- a/y z.md", "+++ b/y z.md\t", "@@ -1 +1 @@", "+text"]))
         self.assertEqual(line, ("y z.md:1", "text", "doc"))
 
+    def test_a_name_without_its_prefix_is_an_error(self):
+        # The check never passes by skipping a file it cannot name.
+        for header in ("+++ i/a.py", "+++ a.py"):
+            with self.assertRaises(SystemExit, msg=header):
+                list(p.diff_lines("\n".join([header, "@@ -0,0 +1 @@", "+text"])))
+        self.assertEqual(self.added("--- a/a.py", "+++ /dev/null", "@@ -1 +0,0 @@", "-x"), [])
+
+    def test_a_new_file_of_a_merge_is_named(self):
+        names = [where for where, _, _ in p.diff_lines("\n".join([
+            "diff --git a/n.py b/n.py", "remerge CONFLICT (add/add): in n.py",
+            "new file mode 100644", "--- /dev/null", "+++ b/n.py", "@@ -0,0 +1 @@", "+x"]))]
+        self.assertEqual(names, ["n.py:1", "n.py (file name)"])
+
     def test_a_form_feed_does_not_end_a_line(self):
         self.assertEqual(self.added("+++ b/a.py", "@@ -0,0 +1 @@", "+one\x0ctwo"), ["one\x0ctwo"])
 
@@ -325,6 +361,8 @@ class ScratchRepo(unittest.TestCase):
                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
                     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
                     "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+        # What git hands a hook when no editor opens; a case sets its own.
+        self.env.pop("GIT_EDITOR", None)
         self.git("init", "-q", "-b", "main")
         (self.repo / "README.md").write_text("start\n")
         self.git("add", "README.md")
@@ -333,12 +371,14 @@ class ScratchRepo(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def git(self, *args):
-        subprocess.run(["git", *args], cwd=self.repo, env=self.env, check=True)
+    def git(self, *args, check=True):
+        return subprocess.run(["git", *args], cwd=self.repo, env=self.env,
+                              check=check, capture_output=not check)
 
-    def run_check(self, *args):
+    def run_check(self, *args, **env):
         return subprocess.run([sys.executable, str(HERE.parent / "pii_check.py"), *args],
-                              cwd=self.repo, env=self.env, capture_output=True, text=True)
+                              cwd=self.repo, env={**self.env, **env},
+                              capture_output=True, text=True)
 
 
 class CommandLine(ScratchRepo):
@@ -365,6 +405,75 @@ class CommandLine(ScratchRepo):
         run = self.run_check("message", str(msg))
         self.assertEqual(run.returncode, 1)
         self.assertIn("commit message:1: masked: ####", run.stderr)
+
+    def test_a_message_given_whole_keeps_its_comment_lines(self):
+        # `git commit -m` records a line that starts with #, and git tells
+        # the hook that no editor opens. One opened in an editor drops it.
+        msg = Path(self.tmp.name) / "MSG"
+        msg.write_text("fix\n\n# the account ending in " + "4821\n")
+        self.assertEqual(self.run_check("message", str(msg)).returncode, 0)
+        run = self.run_check("message", str(msg), GIT_EDITOR=":")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("commit message:3: masked: ####", run.stderr)
+
+    def test_the_users_diff_settings_hide_nothing(self):
+        iban = make_iban("CH", "04839271556039182")
+        self.git("checkout", "-q", "-b", "topic")
+        (self.repo / "f.txt").write_text("".join(f"line {i}\n" for i in range(9)))
+        self.git("add", "f.txt")
+        self.git("commit", "-q", "-m", "add")
+        for setting in ("diff.mnemonicPrefix=true", "diff.noprefix=true",
+                        "diff.interHunkContext=9"):
+            with self.subTest(setting):
+                self.git("config", *setting.split("="))
+                # Two hunks: the lines between them are no part of either.
+                (self.repo / "f.txt").write_text(
+                    "top\n" + "".join(f"line {i}\n" for i in range(9)) + f"pay {iban}\n")
+                self.git("add", "f.txt")
+                run = self.run_check("staged")
+                self.assertIn("f.txt:11: iban", run.stderr)
+                self.git("commit", "-q", "-m", "pay")
+                self.assertRegex(self.run_check("range", "main").stderr,
+                                 r"commit [0-9a-f]+ f\.txt:11: iban")
+                self.git("reset", "-q", "--hard", "HEAD~1")
+                self.git("config", "--unset", setting.split("=")[0])
+
+    def test_a_file_that_becomes_a_link_is_read(self):
+        (self.repo / "f.txt").write_text("text\n")
+        self.git("add", "f.txt")
+        self.git("commit", "-q", "-m", "a file")
+        (self.repo / "f.txt").unlink()
+        (self.repo / "f.txt").symlink_to("/Users/" + "jkowalski" + "/data")
+        self.git("add", "f.txt")
+        run = self.run_check("staged")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("f.txt:1: path", run.stderr)
+
+    def test_what_a_merge_itself_adds_is_read(self):
+        # Neither parent holds the line a conflict's resolution adds.
+        iban = make_iban("CH", "04839271556039182")
+        (self.repo / "f.txt").write_text("base\n")
+        self.git("add", "f.txt")
+        self.git("commit", "-q", "-m", "base")
+        self.git("checkout", "-q", "-b", "topic")
+        (self.repo / "f.txt").write_text("theirs\n")
+        self.git("commit", "-q", "-am", "theirs")
+        self.git("checkout", "-q", "main")
+        (self.repo / "f.txt").write_text("ours\n")
+        self.git("commit", "-q", "-am", "ours")
+        self.assertNotEqual(self.git("merge", "-q", "topic", check=False).returncode, 0)
+        (self.repo / "f.txt").write_text(f"ours and theirs\npay {iban}\n")
+        self.git("add", "f.txt")
+        self.git("commit", "-q", "-m", "merge")
+        for args in (("history",), ("range", "HEAD~1")):
+            run = self.run_check(*args)
+            self.assertEqual(run.returncode, 1, args)
+            self.assertRegex(run.stderr, r"commit [0-9a-f]+ f\.txt:2: iban")
+        # A merge that adds nothing of its own is read once, in its parents.
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        merged = self.git("merge", "-q", "-X", "ours", "-m", "merge", "topic", check=False)
+        self.assertEqual(merged.returncode, 0)
+        self.assertEqual(self.run_check("history").returncode, 0)
 
     def test_range_reads_changes_and_messages(self):
         self.git("checkout", "-q", "-b", "topic")

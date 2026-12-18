@@ -8,13 +8,16 @@
 #   - in a tree with no .git, every file but the tests, a core file, a
 #     log and web/lib;
 #   - a second install drops what the tree dropped, and a copy that
-#     comes out short replaces nothing;
+#     comes out short replaces nothing: a file git lists and the tree
+#     lacks, as one that rm removed, stops it, and tar names the file;
 #   - uninstall removes the copy in LIBEXECDIR and both links, and in a
 #     native tree first stops both servers, when the command in BINDIR
 #     is this tree's;
 #   - DESTDIR stages an install to a prefix only, and uninstall refuses
 #     it;
 #   - PREFIX and ENGINE in the environment set nothing;
+#   - in a checkout whose path holds a space, every target stops at once
+#     and says so;
 #   - update refuses in a native tree before it touches a venv.
 # The tree is a small one in the checkout's layout, under this
 # checkout's Makefile. Its launcher, its Python and docker are stubs
@@ -168,12 +171,30 @@ has "it names the file" "the copy lacks LICENSE" "$(cat "$TMP/err")"
 holds "and the copy that was there stands" stays
 holds "whole" LICENSE
 git -C "$TREE" add LICENSE
+# A tracked file that a plain rm removed: git still lists it, and tar
+# cannot read it. Its folder holds another file, so the copy has the
+# folder.
+echo more > "$TREE/shared/collectorkit/more.py"
+git -C "$TREE" add shared/collectorkit/more.py
+mk install || bad "make install failed: $(cat "$TMP/err")"
+echo stays > "$COPY/stays"
+rm "$TREE/shared/collectorkit/kit.py"
+if mk install; then bad "a copy that lacks a tracked file is installed"; else ok "a tracked file that is missing fails the install"; fi
+has "tar names the file" "shared/collectorkit/kit.py" "$(cat "$TMP/err")"
+has "...and the install says the copy stands" "the tree could not be copied whole; $COPY is left as it was" "$(cat "$TMP/err")"
+holds "the copy that was there still holds it" shared/collectorkit/kit.py
+holds "...and the rest" stays
+[ ! -e "$P/libexec/wealthdb.tar" ] && ok "no archive is left beside the copy" || bad "the archive is left"
+git -C "$TREE" checkout -q -- shared/collectorkit/kit.py
+git -C "$TREE" rm -q -f shared/collectorkit/more.py
 
 echo "uninstall:"
 : > "$STUB_LOG"
+: > "$COPY.tar"
 mk uninstall || bad "make uninstall failed: $(cat "$TMP/err")"
 [ ! -e "$COPY" ] && ok "the copy is removed" || bad "the copy is still there"
-[ ! -e "$COPY.new" ] && ok "and what a failed install left beside it" || bad "$COPY.new is still there"
+[ ! -e "$COPY.new" ] && [ ! -e "$COPY.tar" ] && ok "and what a failed install left beside it" ||
+    bad "$COPY.new or $COPY.tar is still there"
 [ ! -L "$P/bin/wealthdb" ] && [ ! -L "$P/bin/wealthdb-collect" ] && ok "and both links" || bad "a link is still there"
 lacks "a tree of the container engine stops no server" "stop" "$(cat "$STUB_LOG")"
 
@@ -236,5 +257,14 @@ if mk install PREFIX="$P" BINDIR="$P/bin"; then bad "a prefix on the command lin
 else ok "a prefix on the command line is read, and needs a config.mk"; fi
 has "it names ./configure" "config.mk is missing; run ./configure and make all first" "$(cat "$TMP/err")"
 [ ! -e "$COPY" ] && ok "and nothing is copied" || bad "a copy was made"
+
+echo "a path with a space:"
+mkdir -p "$TMP/my tree"
+cp "$ROOT/Makefile" "$TMP/my tree/"
+out="$(cd "$TMP/my tree" && env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL make --no-print-directory -n install 2>&1)"; rc=$?
+[ "$rc" != 0 ] && has "make stops, naming the space" "the path of this checkout holds a space, which make cannot work with" "$out" ||
+    bad "exit $rc: $out"
+has "...and the folder" "my tree" "$out"
+lacks "...not an image tag" "image tag" "$out"
 
 summary "make install tests"

@@ -218,7 +218,8 @@ class TestWrite(Case):
                          [apt.packages_file("amd64"), apt.packages_file("arm64")])
 
     def test_refuses_what_the_index_does_not_list(self):
-        cases = {"every architecture": control(arch="all"), "1.2.3": control("1.0.0~rc1")}
+        cases = {"every architecture": control(arch="all"), "1.2.3": control("1.0.0~rc1"),
+                 "1.2.3 of two parts": control("1.2"), "1.2.3 of four parts": control("1.2.3.4")}
         for why, text in cases.items():
             with self.subTest(why=why), self.assertRaisesRegex(apt.Refused, why.split()[0]):
                 apt.write(make_deb(self.debs, text, name="x.deb"), self.repo)

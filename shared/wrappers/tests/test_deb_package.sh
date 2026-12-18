@@ -57,6 +57,7 @@ refused() {
 }
 refused "a version with its v" "without its v" --control v1.2.3 "$S" "$TMP/x.deb"
 refused "a version of another shape" "is no version" --control 'latest' "$S" "$TMP/x.deb"
+refused "a version of two parts" "'1.2' is no version such as 1.2.3" --control 1.2 "$S" "$TMP/x.deb"
 refused "two arguments" "usage:" --control 1.2.3 "$S"
 refused "a stage with no copy" "holds no staged copy" --control 1.2.3 "$TMP/none" "$TMP/x.deb"
 : > "$S/usr/lib/wealthdb/metabase.jar"

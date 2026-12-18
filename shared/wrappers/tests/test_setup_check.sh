@@ -457,6 +457,13 @@ rm -f "$SECRETS/testcol.env"
 sed -e 's/^checks .*/checks link login/' "$DECL" > "$TMP/item.txt"
 out="$(docker_run docker "$TMP/item.txt" link --item schwab)"
 has "a stopped link names itself with its login" "Then run: wealthdb collect testcol link --item schwab" "$out"
+out="$(docker_run docker "$TMP/item.txt" link --item)"
+has "an --item with no name after it: the check goes on to its instructions" "rc=78" "$out"
+has "...and names the verb alone" "Then run: wealthdb collect testcol link
+" "$out"
+out="$(FOLD=1 docker_run docker "$DECL" login --secrets-dir)"
+has "a folded login's --secrets-dir with no folder after it: the default folder" \
+    "open -e $SECRETS/testcol.env" "$out"
 out="$(WEALTHDB_SETUP_NEXT=0 docker_run docker "$TMP/item.txt" link --item schwab)"
 has "...and as a step of a run of several, that run" "Then run: wealthdb refresh
 " "$out"
@@ -649,6 +656,35 @@ has "the setup's own file: it asks for what is missing" "Your password: " "$out"
 lacks "...and only that" "The email you sign in with: " "$out"
 is "...and adds it" "$SECRET_MARK" "$(valueof "$ENVF" TESTCOL_PASSWORD)"
 is "...keeping what was there" "synthetic-user" "$(valueof "$ENVF" TESTCOL_USERNAME)"
+
+# An editor can leave the last line without its newline.
+printf '%s\n%s' "$OWN_LINE" "TESTCOL_USERNAME='synthetic-user'" > "$ENVF"
+out="$(ask "$SECRET_MARK"$'\n' host "$DECL" login)"
+is "the setup's own file, its last line not ended: that line keeps its value" \
+    "synthetic-user" "$(valueof "$ENVF" TESTCOL_USERNAME)"
+is "...and the new one is a line of its own" "TESTCOL_PASSWORD='$SECRET_MARK'" "$(sed -n '3p' "$ENVF")"
+is "...in a file of three lines" 3 "$(($(wc -l < "$ENVF")))"
+is "...and nothing else is left in the folder" "testcol.env" "$(ls -A "$SECRETS")"
+
+# A link to the setup's own file stays a link.
+printf '%s\n%s\n' "$OWN_LINE" "TESTCOL_USERNAME='synthetic-user'" > "$TMP/linked.env"
+rm -f "$ENVF"
+ln -s "$TMP/linked.env" "$ENVF"
+out="$(ask "$SECRET_MARK"$'\n' host "$DECL" login)"
+[[ -L "$ENVF" ]] && ok "a link to the setup's own file stays a link" || bad "the link was replaced by a file"
+is "...and the file it names gets the value" "$SECRET_MARK" "$(valueof "$TMP/linked.env" TESTCOL_PASSWORD)"
+rm -f "$ENVF" "$TMP/linked.env"
+
+# A write that fails leaves the old file: the new one never takes its place.
+printf '%s\n%s\n' "$OWN_LINE" "TESTCOL_USERNAME='synthetic-user'" > "$ENVF"
+before="$(cat "$ENVF")"
+mkdir -p "$TMP/failbin"
+printf '#!/bin/sh\nexit 1\n' > "$TMP/failbin/mv"
+chmod +x "$TMP/failbin/mv"
+out="$(PATH="$TMP/failbin:$PATH" ask "$SECRET_MARK"$'\n' host "$DECL" login)"
+has "a write that fails: the instructions" "rc=78" "$out"
+is "...the file as it was" "$before" "$(cat "$ENVF")"
+is "...and no half-written one beside it" "testcol.env" "$(ls -A "$SECRETS")"
 
 printf '%s\n' "TESTCOL_USERNAME='synthetic-user'" > "$ENVF"
 before="$(cat "$ENVF")"

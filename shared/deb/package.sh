@@ -41,10 +41,13 @@ if [ "${1:-}" = --control ]; then control_only=1; shift; fi
 [ "$#" -eq 3 ] || usage
 VERSION="$1" STAGE="$2" OUT="$3"
 
-case "$VERSION" in
-    v*) fail "the version is the tag without its v" ;;
-    *[!0-9A-Za-z.+~-]* | [!0-9]* | '') fail "'$VERSION' is no version" ;;
-esac
+# is_version TEXT: TEXT is a release's version, three numbers such as 1.2.3.
+is_version() {
+    case "$1" in *[!0-9.]*) return 1 ;; esac
+    printf '%s\n' "$1" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'
+}
+case "$VERSION" in v*) fail "the version is the tag without its v" ;; esac
+is_version "$VERSION" || fail "'$VERSION' is no version such as 1.2.3"
 [ -x "$STAGE/usr/lib/wealthdb/wealthdb/wealthdb" ] ||
     fail "$STAGE holds no staged copy (./configure ... --libexecdir=/usr/lib, then make install DESTDIR=$STAGE)"
 [ -L "$STAGE/usr/bin/wealthdb" ] || fail "$STAGE holds no usr/bin/wealthdb link"

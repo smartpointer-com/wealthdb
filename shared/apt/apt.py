@@ -111,8 +111,8 @@ def fields(paragraph):
 
 def version_key(version):
     """The order of a release's version, such as 1.2.3. A release is
-    numbers and dots only, so a numeric order is dpkg's order."""
-    if not re.fullmatch(r"[0-9]+(\.[0-9]+)*", version):
+    three numbers, so a numeric order is dpkg's order."""
+    if not re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", version):
         raise Refused(f"'{version}' is no release version such as 1.2.3")
     return tuple(int(p) for p in version.split("."))
 

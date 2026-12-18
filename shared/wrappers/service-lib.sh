@@ -182,16 +182,10 @@ _service_stop() {
 # data folder (DATA_DIR) counts: another installation's server, under
 # the same name, is not this stop's to end. In a tree of the container
 # engine that is a native server whose pid file is in the folder. In a
-# tree of the native engine it is the container that mounts the folder,
-# or a file in it, where docker is on PATH. Docker gets
-# SERVICE_DOCKER_WAIT seconds (default 5) to say whether the container
-# exists: a daemon that does not answer has no container to stop, and
-# holds no stop up for longer.
+# tree of the native engine it is a container (_container_left).
 _stop_other_kind() {
     if [ "$SERVICE_MODE" = native ]; then
-        command -v docker >/dev/null 2>&1 || return 1
-        _within "${SERVICE_DOCKER_WAIT:-5}" docker container inspect "$CONTAINER" || return 1
-        _container_serves_here || return 1
+        _container_left || return 1
         _container_stop
         echo "$SERVICE: stopped container $CONTAINER, the container engine's server ($1)"
     else
@@ -199,6 +193,33 @@ _stop_other_kind() {
         _native_stop
         echo "$SERVICE: stopped the native engine's server ($1)"
     fi
+}
+
+# _container_left succeeds, in a tree of the native engine, when there
+# is a container that mounts the data folder, or a file in it, and
+# docker is on PATH to say so. Docker gets SERVICE_DOCKER_WAIT seconds
+# (default 5) to say whether the container exists: a daemon that does
+# not answer has none, and holds no command up for longer.
+_container_left() {
+    command -v docker >/dev/null 2>&1 || return 1
+    _within "${SERVICE_DOCKER_WAIT:-5}" docker container inspect "$CONTAINER" || return 1
+    _container_serves_here
+}
+
+# _other_kind_runs succeeds, and says what to do, while a server of the
+# kind this tree does not run serves this data folder: one that ran when
+# ./configure changed the kind. A start beside it would take its port or
+# fail on it, and two Metabases would open one database, so `start`
+# refuses, and `restart` stops either kind first.
+_other_kind_runs() {
+    local kind=native
+    if [ "$SERVICE_MODE" = native ]; then
+        _container_left && [ -n "$(docker ps -q -f "name=^${CONTAINER}\$" 2>/dev/null)" ] || return 1
+        kind=container
+    else
+        _native_pid >/dev/null || return 1
+    fi
+    echo "$SERVICE: the $kind engine's server of this data folder still runs. Use '$PROGRAM $SERVICE restart'."
 }
 
 # _container_serves_here succeeds when the container mounts DATA_DIR, or
@@ -627,12 +648,63 @@ EOF
     } > "$unit"
 }
 
+# _port_answers HOST PORT succeeds when a program accepts a connection
+# there.
+_port_answers() { (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null; }
+
+# _port_free HOST PORT fails, with a message, when another program holds
+# the port a native server is to listen on. A port that a stop has just
+# freed can answer a moment longer, as Docker's forward of a container's
+# port does, so it gets SERVICE_PORT_WAIT seconds (default 5).
+_port_free() {
+    local tries=$(( ${SERVICE_PORT_WAIT:-5} * 5 ))
+    while _within 2 _port_answers "$1" "$2"; do
+        if [ "$tries" -le 0 ]; then
+            echo "$SERVICE: another program listens on port $2. Stop it, or give the server another port in the config." >&2
+            return 1
+        fi
+        sleep 0.2
+        tries=$((tries - 1))
+    done
+}
+
+# _native_answers HOST PORT waits, after _native_start, until the server
+# accepts a connection. One that ends instead fails the start, as in
+# _native_start. One that lives and does not answer within
+# SERVICE_ANSWER_WAIT seconds (default 10) is left to come up, and a
+# line says so. _port_free came first, so it is this server that
+# answers.
+_native_answers() {
+    local pid tries=$(( ${SERVICE_ANSWER_WAIT:-10} * 5 ))
+    pid="$(_native_pid)" || pid=
+    while [ -n "$pid" ] && [ "$(_native_pid)" = "$pid" ]; do
+        if _within 2 _port_answers "$1" "$2"; then return 0; fi
+        if [ "$tries" -le 0 ]; then
+            echo "$SERVICE: the server runs, and does not answer on port $2 yet. Its log: $(_service_logfile)" >&2
+            return 0
+        fi
+        sleep 0.2
+        tries=$((tries - 1))
+    done
+    _start_failed
+}
+
+# _start_failed shows the end of the log of a server that did not start,
+# and stops what is left of it, so launchd or systemd does not keep
+# restarting one that cannot start. It fails.
+_start_failed() {
+    local log
+    log="$(_service_logfile)"
+    echo "$SERVICE: the server did not start. The end of $log:" >&2
+    tail -n 15 "$log" 2>/dev/null | sed 's/^/     /' >&2
+    _native_stop
+    return 1
+}
+
 # _native_start starts the native server and returns once its process
-# lives. A server that does not come up within SERVICE_START_WAIT
-# seconds (default 60) is stopped again, so launchd or systemd does not
-# keep restarting one that cannot start, and the end of its log is
-# shown. A background process that ends before it is the server fails
-# the start at once.
+# lives. One that does not come up within SERVICE_START_WAIT seconds
+# (default 60) fails the start (_start_failed). A background process
+# that ends before it is the server fails it at once.
 _native_start() {
     local log tries child=
     log="$(_service_logfile)"
@@ -672,9 +744,7 @@ _native_start() {
         sleep 0.2
         tries=$((tries - 1))
     done
-    echo "$SERVICE: the server did not start. The end of $log:" >&2
-    tail -n 15 "$log" 2>/dev/null | sed 's/^/     /' >&2
-    _native_stop
+    _start_failed || true
     # The background process may live on with no pid file that names it.
     if [ -n "$child" ]; then _end_process "$child"; fi
     return 1

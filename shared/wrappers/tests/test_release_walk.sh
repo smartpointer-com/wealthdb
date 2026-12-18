@@ -15,7 +15,10 @@
 #   - with a token it starts the check and runs failed jobs again, each
 #     after a yes, and saves a failed job's log; the token reaches the
 #     API alone, and no output; a token the environment names, not the
-#     config, is not used;
+#     config, is not used; a token file of more than one line, or none,
+#     is refused;
+#   - an answer of GitHub's that is cut off reads as an API that could
+#     not be read, in the check and in the release's files;
 #   - GitHub's own words on a refusal print, and only a refusal of
 #     access reads as the token's;
 #   - an image that cannot be read without a sign-in is named with the
@@ -25,7 +28,9 @@
 #     an answer of GitHub's that is not as expected, a tag on GitHub
 #     that is not this one, a tap without the formula, with changes or
 #     behind its main, a checkout with changes or off main, a version
-#     not past the last tag, no notes and no config each fail the run;
+#     not past the last tag or of another shape, no notes and no config
+#     each fail the run;
+#   - a tap that has a newer release's formula keeps it;
 #   - the bottle is built once the tag is pushed and before the
 #     release is published, is a file of the release, and reaches the
 #     formula; no guest to build it in stops the run with what to do,
@@ -199,8 +204,9 @@ export WEALTHDB_RELEASE_CFG="$TMP/release.cfg" WEALTHDB_RELEASE_POLL_S=0
 # /apt/PATH from apt/PATH; else 404. A request to start the check or to
 # run failed jobs again does what the test wrote as FILE.next: each
 # becomes FILE. With a file "refuse" it is refused with HTTP 403 and that
-# file's words as GitHub's message. Every request is noted in "requests",
-# with its token.
+# file's words as GitHub's message. With a file FILE.cut beside FILE, the
+# answer states a length longer than FILE, as one cut off does. Every
+# request is noted in "requests", with its token.
 python3 -I - "$TMP/api" > "$TMP/port" <<'PY' &
 import http.server, json, os, re, socketserver, sys
 api = sys.argv[1]
@@ -240,7 +246,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         body = open(f, "rb").read()
         self.send_response(200)
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(len(body) + (10 if os.path.exists(f + ".cut") else 0)))
         self.end_headers()
         self.wfile.write(body)
     def do_POST(self):
@@ -362,6 +368,15 @@ STUB_PRIVATE=alpha waiting "GitHub's API could not be read; asking again" \
     'mv "$TMP/api/runs.later" "$TMP/api/runs.json"' 1.2.3
 has "...and a --wait asks again" "GitHub's API could not be read; asking again in 0.2 s" "$out"
 has "...going on once it answers" "done: passed: https://example.invalid/run/7" "$out"
+# An answer cut off is an API that could not be read, status 4.
+touch "$TMP/api/runs.json.cut"
+out="$(python3 -I "$T/shared/release/github.py" check "$C" 2>&1)"; rc=$?
+[ "$rc" = 4 ] && ok "an answer cut off: github.py check exits 4" || bad "exit $rc: $out"
+lacks "...with no traceback" "Traceback" "$out"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "...which the walk takes for an API that could not be read" "GitHub's API could not be read" "$out" ||
+    bad "exit $rc: $out"
+rm "$TMP/api/runs.json.cut"
 runs native=success "images (amd64, ubuntu-24.04)=skipped" deb=success
 out="$(walk 1.2.3 </dev/null)"
 has "a run without the version is started again" "It ran without the version 1.2.3" "$out"
@@ -561,8 +576,25 @@ out="$(twalk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 1 ] && has "a token file that others can read is refused" "can be read by others: chmod 600 it" "$out" ||
     bad "exit $rc: $out"
 chmod 600 "$TMP/token"
+# A token file of more than one line, or an empty one, is refused, and
+# the token is in no output: GitHub's client would quote it.
+printf 't0ken-of-the-test\nanother line\n' > "$TMP/token-lines"
+: > "$TMP/token-empty"
+chmod 600 "$TMP/token-lines" "$TMP/token-empty"
+for f in token-lines token-empty; do
+    sed "s|^RELEASE_TOKEN=.*|RELEASE_TOKEN=$TMP/$f|" "$TMP/token.cfg" > "$TMP/$f.cfg"
+    : > "$TMP/api/requests"
+    out="$(WEALTHDB_RELEASE_CFG="$TMP/$f.cfg" WEALTHDB_GITHUB_LISTED_S=0 walk 1.2.3 </dev/null)"; rc=$?
+    [ "$rc" = 1 ] && has "the token file $f is refused" "$TMP/$f must hold the token alone, on one line" "$out" ||
+        bad "exit $rc: $out"
+    lacks "...and the token is in no output" "t0ken" "$out"
+    [ ! -s "$TMP/api/requests" ] && ok "...and nothing is sent" || bad "sent: $(cat "$TMP/api/requests")"
+done
 out="$(cd "$TMP" && python3 -I "$T/shared/release/github.py" start "$C" 1.2.3 2>&1)"; rc=$?
 [ "$rc" = 5 ] && has "without a token github.py starts nothing" "this needs a token" "$out" || bad "exit $rc: $out"
+out="$(cd "$TMP" && python3 -I "$T/shared/release/github.py" start "$C" 1.2 2>&1)"; rc=$?
+[ "$rc" = 2 ] && has "...nor with a version of two parts, a usage error" "'1.2' is no version such as 1.2.3" "$out" ||
+    bad "exit $rc: $out"
 rm -f "$TMP/api/jobs-8.json"
 passed
 
@@ -688,6 +720,15 @@ out="$(twalk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 1 ] && has "an asset with no digest is downloaded and held to the file" \
     "wealthdb_1.2.3_amd64.deb on the release is not the file" "$out" || bad "exit $rc: $out"
 has "...the download without the token" "GET /download/wealthdb_1.2.3_amd64.deb auth=- " "$(requests GET)"
+# A download cut off is an API that could not be read, not a file that
+# differs, which no next run can mend.
+head -c 100 "$STUB_DEB" > "$TMP/api/download-wealthdb_1.2.3_amd64.deb"
+touch "$TMP/api/download-wealthdb_1.2.3_amd64.deb.cut"
+out="$(walk 1.2.3 </dev/null)"; rc=$?
+[ "$rc" = 1 ] && has "a download cut off reads as an API that could not be read" "GitHub's API could not be read" "$out" ||
+    bad "exit $rc: $out"
+lacks "...not as a file that differs" "is not the file" "$out"
+rm "$TMP/api/download-wealthdb_1.2.3_amd64.deb.cut"
 published "$STUB_PACKAGE" "" '{"browser_download_url": "https://example.invalid/no-name"}'
 out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 1 ] && has "an asset with no name fails the walk" "GitHub's API could not be read" "$out" ||
@@ -726,6 +767,18 @@ out="$(walk 1.2.3 </dev/null)"; rc=$?
 [ "$rc" = 1 ] && has "a tap behind its main fails the walk" "the tap is not at main as GitHub has it" "$out" ||
     bad "exit $rc: $out"
 git -C "$TAP" reset -q --hard origin/main
+# The tap holds the formula of a newer release: the walk of an older
+# one keeps it.
+printf '  url "https://github.com/smartpointer-com/wealthdb/archive/refs/tags/v1.2.40.tar.gz"\n' > "$TAP/Formula/wealthdb.rb"
+git -C "$TAP" commit -q -a -m "wealthdb 1.2.40: the formula of the release" && git -C "$TAP" push -q origin main
+newer="$(git -C "$TAP" rev-parse HEAD)"
+: > "$STUB_CALLS"
+out="$(walk 1.2.3 <<<"y")"
+has "a tap with a newer release's formula keeps it" "the tap has a newer formula, v1.2.40" "$out"
+[ "$(git -C "$TAP" rev-parse HEAD)" = "$newer" ] && [ "$(git --git-dir="$TMP/tap.git" rev-parse main)" = "$newer" ] &&
+    ok "...with no commit, and no push" || bad "the tap moved: $(git -C "$TAP" log -2 --format=%s)"
+lacks "...and no formula of this one" "release-formula" "$(cat "$STUB_CALLS")"
+git -C "$TAP" reset -q --hard HEAD~1 && git -C "$TAP" push -q -f origin main
 
 echo "the tag on GitHub:"
 pushed="$(git -C "$T" rev-parse refs/tags/v1.2.3)"
@@ -745,6 +798,7 @@ refused() {  # refused DESC NEEDLE STATUS ARGS...
 }
 refused "a version not past the last tag" "is not past the last tag, v1.2.3" 1 1.2.1
 refused "a version with its v" "without its v" 2 v1.2.4
+refused "a version of two parts" "'1.3' is no version such as 1.2.3" 2 1.3
 refused "no version" "usage: release.sh" 2
 out="$(walk --help </dev/null)"; rc=$?
 [ "$rc" = 0 ] && has "--help says what it does" "walk the release of vVERSION" "$out" || bad "--help exits $rc"

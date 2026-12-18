@@ -290,7 +290,10 @@ def write(root, name, text):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        # No color in the help (AGENTS.md §6).
+        **({"color": False} if sys.version_info >= (3, 14) else {}))
     ap.add_argument("--root", default=".")
     ap.add_argument("names", nargs="+")
     args = ap.parse_args(argv)

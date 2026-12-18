@@ -10,7 +10,8 @@
 # in the commit that adds it, does the working tree's run. A file REV
 # lacks counts as empty.
 #
-# POSIX sh; the checker needs python3 (3.9 or newer) and git.
+# POSIX sh; the checker needs python3 (3.9 or newer) and git (2.36 or
+# newer, which shows what a merge itself changed).
 set -eu
 
 [ "$#" -ge 2 ] || { echo "usage: check_at.sh REV ARGS..." >&2; exit 2; }

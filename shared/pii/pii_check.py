@@ -19,9 +19,10 @@ one shape and then checks what a shape alone cannot:
            "xxxx4821"; prose only)
 - amount   a money amount (commit messages only)
 - secret   private keys, tokens of known formats, bearer tokens,
-           credentials in URLs, literal passwords and secrets
+           credentials in URLs, literal passwords and secrets, in quotes
+           or as an env file holds them (X_PASSWORD=value)
 - path     a home directory under a real name (/Users/<name>/…)
-- host     a .local host name
+- host     a .local host name, in any case
 - email    an e-mail address outside the reserved example domains
 - phone    an international phone number
 - watch    a term from a private watchlist kept outside the repository
@@ -41,6 +42,10 @@ known.txt lists findings already ruled on in published history, by
 commit, location and rule, never by value: history cannot change, so
 they are not shown again. A commit's hash exists only once it is made,
 so no change can list itself.
+
+Of a merge, range and history read what the merge itself changed: a
+conflict's resolution, or a line in neither parent. Binary files are not
+read, beyond their names: an image, a PDF or an archive needs a person.
 
 check_at.sh runs this file, allow.txt and known.txt as a fixed commit
 holds them: HEAD in the hooks, the base of the change in CI. A change to
@@ -232,7 +237,7 @@ def entropy(value: str) -> float:
 
 # ---- rules -------------------------------------------------------------
 
-IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{1,4}){3,8}\b")
+IBAN_RE = re.compile(r"(?i)\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{1,4}){3,8}\b")
 CARD_RE = re.compile(r"(?<![\d.,/-])\d(?:[ -]?\d){12,18}(?![\d,/]|[.-]\d)")
 CARD_GROUPS_RE = re.compile(r"\d{4}([ -])\d{4}\1\d{4}\1\d{1,7}"
                             r"|\d{4}([ -])\d{6}\2\d{4,5}")
@@ -258,7 +263,7 @@ AMOUNT_RE = re.compile(
     r"|[$€£]\s?\d\.\d{2}|\b\d{1,3}(?:[',]\d{3})+\.\d{2}\b|\b\d{3,}\.\d{2}\b")
 PATH_RE = re.compile(r"(?<![\w$])(?:/Users/Shared|/Users|/home|[A-Z]:\\\\?Users)"
                      r"[/\\]{1,2}([A-Za-z0-9][A-Za-z0-9._-]*)")
-HOST_RE = re.compile(r"(?<![\w.])([a-z0-9][a-z0-9-]*)\.local\b(?![(\w])")
+HOST_RE = re.compile(r"(?<![\w.])([A-Za-z0-9][A-Za-z0-9-]*)\.local\b(?![(\w])")
 EMAIL_RE = re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+"
                       r"(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,})\b")
 PHONE_RE = re.compile(r"(?<![\w+])\+\d{1,3}(?:[ .-]?\(?\d{1,4}\)?)"
@@ -282,6 +287,11 @@ URL_CRED_RE = re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@'\"]+:([^/\s@'\"]+)@")
 ASSIGN_RE = re.compile(
     r"(?i)[\w-]*(?:password|passwd|pwd|secret|token|api[_-]?key|apikey"
     r"|cookie|session[_-]?id)[\w-]*[\"']?\s*[:=]\s*[\"']([^\"'\s]{12,})[\"']")
+# The unquoted form of an env file, to the end of its line: in capitals
+# only, since code assigns a name to a lower-case one the same way.
+ENV_ASSIGN_RE = re.compile(
+    r"(?<![\w-])[A-Z0-9_]*(?:PASSWORD|PASSWD|PWD|SECRET|TOKEN|API_?KEY"
+    r"|COOKIE|SESSION_?ID)[A-Z0-9_]*=([^\"'\s]{12,})\s*$")
 # What marks a literal as a stand-in, not a credential: a telling word, a
 # character repeated, a counting run, a template, a URL or a selector.
 PLACEHOLDER_RE = re.compile(r"(?i)test|fake|dummy|example|sample|placeholder"
@@ -306,9 +316,17 @@ def account_value(token: str) -> bool:
 
 
 def literal_secret(value: str) -> bool:
-    return (len(value) >= 16 and not PLACEHOLDER_RE.search(value)
-            and entropy(value) >= 3.2 and re.search(r"\d", value) is not None
-            and re.search(r"[A-Za-z]", value) is not None)
+    """Letters and digits without a pattern, 12 characters or more. One
+    under 16 needs more, since a name of that length has as much entropy
+    ("bank-export-v2"): both cases, and a part that mixes letters and
+    digits."""
+    if len(value) < 12 or PLACEHOLDER_RE.search(value) or entropy(value) < 3.2 \
+            or not re.search(r"\d", value) or not re.search(r"[A-Za-z]", value):
+        return False
+    return len(value) >= 16 or (
+        value.lower() != value != value.upper()
+        and any(re.search(r"\d", part) and re.search(r"[A-Za-z]", part)
+                for part in re.split(r"[-_.]", value)))
 
 
 def scan_line(text: str, allow: frozenset[str],
@@ -319,7 +337,8 @@ def scan_line(text: str, allow: frozenset[str],
         return compact(value) in allow
 
     for m in IBAN_RE.finditer(text):
-        iban = compact(m.group())[:IBAN_LENGTHS.get(m.group()[:2], 0)]
+        iban = compact(m.group())
+        iban = iban[:IBAN_LENGTHS.get(iban[:2], 0)]
         if iban and iban_valid(iban) and not allowed(iban) \
                 and not typed(re.sub(r"\D", "", iban[4:])):
             yield "iban", iban
@@ -361,7 +380,7 @@ def scan_line(text: str, allow: frozenset[str],
         for m in pattern.finditer(text):
             if not PLACEHOLDER_RE.search(m.group()):
                 yield "secret", m.group()
-    for pattern in (BEARER_RE, URL_CRED_RE, ASSIGN_RE):
+    for pattern in (BEARER_RE, URL_CRED_RE, ASSIGN_RE, ENV_ASSIGN_RE):
         for m in pattern.finditer(text):
             if literal_secret(m.group(1)):
                 yield "secret", m.group(1)
@@ -439,14 +458,26 @@ def kind_of(path: str) -> str:
     return "doc" if Path(path).suffix.lower() in DOC_SUFFIXES else "code"
 
 
+# What fixes the shape diff_lines reads, whatever the user's git settings
+# say: the a/ and b/ before a name (diff.noprefix, diff.mnemonicPrefix),
+# and no context between hunks (diff.interHunkContext).
+DIFF_SHAPE = ("--no-color", "--no-ext-diff", "-U0", "--inter-hunk-context=0",
+              "--src-prefix=a/", "--dst-prefix=b/", "-M")
+
+
 def new_name(raw: str) -> str:
     """The file a diff header names on its b/ side, "" for none. git
     quotes a name holding a quote, a backslash or a tab, and ends one
-    holding a space with a tab."""
+    holding a space with a tab. A name of another shape is an error:
+    skipping its file would pass it unread."""
     name = raw.rstrip("\t")
     if name.startswith('"'):
         name = codecs.escape_decode(name[1:-1].encode())[0].decode("utf-8", "replace")
-    return name[2:] if name.startswith("b/") else ""
+    if name == "/dev/null":
+        return ""
+    if not name.startswith("b/"):
+        raise SystemExit("pii_check: git diff: a file name without its b/ prefix")
+    return name[2:]
 
 
 def diff_lines(diff: str) -> Iterator[Line]:
@@ -470,21 +501,21 @@ def diff_lines(diff: str) -> Iterator[Line]:
             left = int(m.group(2) or 1) if m else 0
         elif raw.startswith("diff --git "):
             path = ""
-    for m in re.finditer(r'^diff --git .* ("?b/.*)\n(?:new file mode|similarity)',
+    for m in re.finditer(r'^diff --git .* ("?b/.*)\n(?:remerge .*\n)*'
+                         r'(?:new file mode|similarity)',
                          diff, re.M):
         name = new_name(m.group(1))
         yield f"{name} (file name)", name, "code"
 
 
 def diff_of(*args: str) -> str:
-    return git("diff", "--no-color", "--no-ext-diff", "-U0",
-               "--diff-filter=ACMR", "-M", *args)
+    return git("diff", *DIFF_SHAPE, "--diff-filter=ACMRT", *args)
 
 
 def message_lines(where: str, message: str, editing: bool = False) -> Iterator[Line]:
-    """The lines of a commit message. A message being edited drops git's
-    # comments and the diff `git commit -v` appends below its scissors;
-    a recorded one keeps every line."""
+    """The lines of a commit message. One being edited drops the # lines
+    and the diff `git commit -v` appends below its scissors, as git does
+    when the editor closes; any other keeps every line."""
     for i, text in enumerate(message.splitlines(), 1):
         if editing and text.startswith("# ------------------------ >8"):
             break
@@ -500,7 +531,7 @@ def log_lines(*revs: str) -> Iterator[Line]:
     parts: a message cannot hold one, and a diff line starts with its
     prefix. Two open an entry, as a message's own last newline puts the
     one that closes it at the start of a line too."""
-    log = git("log", "-p", "--no-color", "--no-ext-diff", "-U0", "-M",
+    log = git("log", "-p", *DIFF_SHAPE, "--diff-merges=remerge",
               "--format=%x00%x00%h%x00%B%x00", *revs)
     for entry in ("\n" + log).split("\n\x00\x00")[1:]:
         sha, message, diff = entry.split("\x00", 2)
@@ -539,7 +570,9 @@ def check(lines: Iterable[Line], allow: frozenset[str],
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="pii_check.py",
-        description="Refuse identifiers and credentials in a change.")
+        description="Refuse identifiers and credentials in a change.",
+        # No color in the help (AGENTS.md §6).
+        **({"color": False} if sys.version_info >= (3, 14) else {}))
     ap.add_argument("--show", action="store_true",
                     help="print each matched value too (never in CI)")
     ap.add_argument("--watchlist", action="append", type=Path, default=[],
@@ -560,7 +593,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.mode == "staged":
         lines = diff_lines(diff_of("--cached"))
     elif args.mode == "message":
-        lines = message_lines("commit message", args.file.read_text(), editing=True)
+        # git hands its hooks GIT_EDITOR=: when no editor opens (`git
+        # commit -m`). It then records the # lines too.
+        lines = message_lines("commit message", args.file.read_text(),
+                              editing=os.environ.get("GIT_EDITOR") != ":")
     elif args.mode == "range":
         lines = log_lines(f"{args.base}..{args.head}")
     elif args.mode == "history":

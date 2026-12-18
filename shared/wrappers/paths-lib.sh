@@ -110,7 +110,8 @@ collector_silver_verbs_str() {
 #                       DB by default)
 #   --silver-db   PATH  sets SILVER_DB
 # Every other arg lands in FORWARD_ARGS, in order. The verb is the first
-# of them, so a flag may also come before it. SILVER_DB starts from
+# of them, so a flag may also come before it. A flag with no value after
+# it ends the wrapper with exit 2. SILVER_DB starts from
 # ${ENV_PREFIX}_SILVER_DB, and SILVER_DB_GIVEN is 1 when the flag or that
 # variable names the silver DB, else 0.
 #
@@ -128,6 +129,11 @@ collector_parse_dir_flags() {
     [[ -n "$SILVER_DB" ]] && SILVER_DB_GIVEN=1
     local silver_from_flag=0
     while [[ $# -gt 0 ]]; do
+        case "$# $1" in
+            "1 --secrets-dir"|"1 --data-dir"|"1 --silver-db")
+                echo "$NAME: $1 needs a value." >&2
+                exit 2 ;;
+        esac
         case "$1" in
             --secrets-dir)   SECRETS_DIR="$2"; shift 2 ;;
             --secrets-dir=*) SECRETS_DIR="${1#*=}"; shift ;;

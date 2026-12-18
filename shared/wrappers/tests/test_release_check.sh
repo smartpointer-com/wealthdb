@@ -19,19 +19,18 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_A
 
 echo "the version of a run:"
 git init -q -b main "$TMP/work" && git -C "$TMP/work" commit -q --allow-empty -m one &&
-    git -C "$TMP/work" tag -a -m v1.2.3 v1.2.3 && git -C "$TMP/work" tag v1.2.30 &&
+    git -C "$TMP/work" tag -a -m v1.2.3 v1.2.3 && git -C "$TMP/work" tag v1.2.40 &&
     git clone -q --bare "$TMP/work" "$TMP/repo.git" || { bad "a repository"; summary "release check tests"; exit 1; }
 version() { "$ROOT/shared/release/check-version.sh" "$@" 2>&1; }
 out="$(version "" "$TMP/repo.git")"; rc=$?
 [ "$rc" = 0 ] && [ -z "$out" ] && ok "a run without a version may start" || bad "exit $rc: $out"
 out="$(version 1.2.4 "$TMP/repo.git")"; rc=$?
-[ "$rc" = 0 ] && [ -z "$out" ] && ok "so may one with a version not yet tagged" || bad "exit $rc: $out"
-out="$(version 1.2 "$TMP/repo.git")"; rc=$?
-[ "$rc" = 0 ] && ok "...though a tag starts with it" || bad "exit $rc: $out"
+[ "$rc" = 0 ] && [ -z "$out" ] && ok "so may one with a version not yet tagged, though a tag starts with it" ||
+    bad "exit $rc: $out"
 out="$(version 1.2.3 "$TMP/repo.git")"; rc=$?
 [ "$rc" = 1 ] && ok "a version that is released may not" || bad "exit $rc: $out"
 has "...as its images do not change" "::error::v1.2.3 is released: the images of a release do not change" "$out"
-for v in v1.2.4 1.2.4-rc1 1..2 .1 1. "1 2"; do
+for v in v1.2.4 1.2.4-rc1 1.2 1 1.2.3.4 01.2.3 1..2 .1 1. "1 2"; do
     out="$(version "$v" "$TMP/repo.git")"; rc=$?
     [ "$rc" = 1 ] && has "'$v' is no version" "::error::'$v' is no version such as 1.2.3" "$out" || bad "'$v': exit $rc: $out"
 done
