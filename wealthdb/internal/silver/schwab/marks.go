@@ -75,8 +75,9 @@ func guardsMarks(v canonical.Vehicle) bool {
 	return v != canonical.VehicleOption && v != canonical.VehicleFuture
 }
 
-// snapshot registers one of the source's snapshots. The caller registers
-// every snapshot it reads, in order, cash-only ones included.
+// snapshot registers one of the source's snapshots. The caller
+// registers, in order, every snapshot that has a positions row, one that
+// holds only cash included.
 func (g *markGuard) snapshot(snap int64) {
 	if _, ok := g.index[snap]; !ok {
 		g.index[snap] = len(g.index)

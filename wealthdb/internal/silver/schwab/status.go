@@ -9,11 +9,16 @@ import (
 )
 
 // clock is the api feed's: a dump or a transaction past the watermark
-// opens a window over the new rows (docs/DESIGN.md §6.2 and §8.1), its
-// start reaching back two dumps (reachBack). Each pull reads the
-// holdings, and the ledger from its last pull, so the latest dump is the
-// change number and both observed watermarks. Per docs/adapters/schwab.md
-// §6, the change number is -1 when there are no dumps at all.
+// opens a window over the new rows (docs/DESIGN.md §6.2 and §8.1),
+// widened to the whole ledger, its start reaching back two dumps
+// (reachBack). A pull can add a row dated before the watermark: a
+// journal Schwab books days late, or the rows of a longer lookback. No
+// row names the pull that wrote it, so the window spans every
+// transaction, and the load re-emits the feed from its first one. Each
+// pull reads the holdings, and the ledger from its last pull, so the
+// latest dump is the change number and both observed watermarks. Per
+// docs/adapters/schwab.md §6, the change number is -1 when there are no
+// dumps at all.
 func (c *apiReader) clock() silver.Clock {
 	return silver.Clock{
 		Kind:     "schwab",
@@ -26,6 +31,7 @@ func (c *apiReader) clock() silver.Clock {
 				silver.RangePast("dump_runs", "snapshot_at"),
 				silver.RangePast("transactions", "timestamp"),
 			},
+			Widen:     []string{silver.Range("transactions", "timestamp")},
 			ReachBack: c.reachBack,
 		},
 	}

@@ -339,31 +339,52 @@ func (row caRow) withdrawalKey() (withdrawalKey, bool) {
 	}, true
 }
 
+// withdrawable is one confirmation as the withdrawal rule reads it
+// (withdrawals): its event, its time, its message function, its own
+// reference (SEME) and the one its linkage block names (PREV), and what
+// a withdrawal that names none is matched on (keyed false: nothing).
+type withdrawable[K comparable] struct {
+	eventID              string
+	at                   int64
+	function, seme, prev string
+	key                  K
+	keyed                bool
+}
+
+// asWithdrawable is a corporate-action confirmation as the withdrawal
+// rule reads it.
+func (row caRow) asWithdrawable() withdrawable[withdrawalKey] {
+	k, ok := row.withdrawalKey()
+	return withdrawable[withdrawalKey]{eventID: row.eventID, at: row.at,
+		function: row.m.function, seme: row.m.seme, prev: row.m.prev, key: k, keyed: ok}
+}
+
 // withdrawals maps each new confirmation a cancellation or a reversal
 // withdraws onto the function that withdraws it, over rows in id order.
+// The MT566 and the MT515 confirmations follow the one rule.
 //
 // One that names the confirmation it withdraws (`:20C::PREV//<SEME>` in
 // its linkage block) withdraws that one, and no other where silver holds
 // none of that reference. One that names none withdraws one new
-// confirmation of its withdrawalKey that nothing withdrew yet: the newest
-// at or before its own time, else the first by id. Those go in time order.
-// A cancellation or a reversal that names a cancellation or a reversal
+// confirmation of its key that nothing withdrew yet: the newest at or
+// before its own time, else the first by id. Those go in time order. A
+// cancellation or a reversal that names a cancellation or a reversal
 // withdraws nothing, and restores nothing.
-func withdrawals(rows []caRow) map[string]string {
+func withdrawals[K comparable](rows []withdrawable[K]) map[string]string {
 	bySEME := map[string][]string{}
-	byKey := map[withdrawalKey][]caRow{}
-	var named, unnamed []caRow
+	byKey := map[K][]withdrawable[K]{}
+	var named, unnamed []withdrawable[K]
 	for _, row := range rows {
 		switch {
-		case isNewConfirmation(row.m.function):
-			if row.m.seme != "" {
-				bySEME[row.m.seme] = append(bySEME[row.m.seme], row.eventID)
+		case isNewConfirmation(row.function):
+			if row.seme != "" {
+				bySEME[row.seme] = append(bySEME[row.seme], row.eventID)
 			}
-			if k, ok := row.withdrawalKey(); ok {
-				byKey[k] = append(byKey[k], row)
+			if row.keyed {
+				byKey[row.key] = append(byKey[row.key], row)
 			}
-		case !isWithdrawal(row.m.function):
-		case row.m.prev != "":
+		case !isWithdrawal(row.function):
+		case row.prev != "":
 			named = append(named, row)
 		default:
 			unnamed = append(unnamed, row)
@@ -371,18 +392,17 @@ func withdrawals(rows []caRow) map[string]string {
 	}
 	out := map[string]string{}
 	for _, row := range named {
-		for _, id := range bySEME[row.m.prev] {
-			out[id] = row.m.function
+		for _, id := range bySEME[row.prev] {
+			out[id] = row.function
 		}
 	}
 	sort.SliceStable(unnamed, func(i, j int) bool { return unnamed[i].at < unnamed[j].at })
 	for _, row := range unnamed {
-		k, ok := row.withdrawalKey()
-		if !ok {
+		if !row.keyed {
 			continue
 		}
-		if id, ok := withdrawnBy(byKey[k], row.at, out); ok {
-			out[id] = row.m.function
+		if id, ok := withdrawnBy(byKey[row.key], row.at, out); ok {
+			out[id] = row.function
 		}
 	}
 	return out
@@ -391,7 +411,7 @@ func withdrawals(rows []caRow) map[string]string {
 // withdrawnBy is the confirmation of cs, in id order, a withdrawal at
 // `at` that names none withdraws: the newest at or before it that gone
 // does not hold, else the first by id that gone does not hold.
-func withdrawnBy(cs []caRow, at int64, gone map[string]string) (string, bool) {
+func withdrawnBy[K comparable](cs []withdrawable[K], at int64, gone map[string]string) (string, bool) {
 	newest := -1
 	for i, c := range cs {
 		if gone[c.eventID] == "" && c.at <= at && (newest < 0 || c.at > cs[newest].at) {
@@ -537,7 +557,11 @@ func (r *psnReader) corporateActions(ctx context.Context) (corporateActions, err
 			all = append(all, row)
 		}
 		slices.SortFunc(all, func(a, b caRow) int { return strings.Compare(a.eventID, b.eventID) })
-		return corporateActions{all: all, gone: withdrawals(all)}, nil
+		rows := make([]withdrawable[withdrawalKey], len(all))
+		for i, row := range all {
+			rows[i] = row.asWithdrawable()
+		}
+		return corporateActions{all: all, gone: withdrawals(rows)}, nil
 	})
 }
 

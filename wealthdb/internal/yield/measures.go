@@ -212,18 +212,29 @@ func keepsClass(class string, l *LineSummary) bool {
 }
 
 // tiersOf are the tiers of a cash line's rate on day: its account's
-// credit rates in its currency for a balance at or above zero, the debit
-// rates below it, a term's rate only before its end, by tier.
+// credit rates for a balance at or above zero, the debit rates below it,
+// a term's rate only before its end, by tier. The rates that name the
+// line's currency are one schedule and those that name none another:
+// the first holds where it has a rate on day, else the second.
 func tiersOf(in *Inputs, h Holding, day time.Time) []Rate {
 	credit := h.Amount >= 0
-	var tiers []Rate
+	var named, general []Rate
 	for _, r := range in.Rates[AccountKey{h.Source, h.Account}] {
-		if r.Credit == credit && (r.Currency == "" || r.Currency == h.Currency) &&
-			(r.TermEnd == nil || r.TermEnd.After(day)) {
-			tiers = append(tiers, r)
+		if r.Credit != credit || (r.TermEnd != nil && !r.TermEnd.After(day)) {
+			continue
+		}
+		switch r.Currency {
+		case h.Currency:
+			named = append(named, r)
+		case "":
+			general = append(general, r)
 		}
 	}
-	slices.SortFunc(tiers, func(a, b Rate) int { return a.Tier - b.Tier })
+	tiers := named
+	if len(tiers) == 0 {
+		tiers = general
+	}
+	slices.SortStableFunc(tiers, func(a, b Rate) int { return a.Tier - b.Tier })
 	return tiers
 }
 
@@ -824,7 +835,7 @@ func dividendReading(in *Inputs, h Holding, m *working) bool {
 // paid nothing the dividends tell, and yields zero on that record
 // (realized).
 func paidNothing(in *Inputs, h Holding, m *working) {
-	if (h.Acquired != nil && in.withinYear(*h.Acquired)) || in.paidWithinYear(in.instrumentPayments(h)) {
+	if (h.Acquired != nil && in.WithinYear(*h.Acquired)) || in.paidWithinYear(in.instrumentPayments(h)) {
 		m.Tags[TagUnknown] = true
 		return
 	}
@@ -1062,7 +1073,7 @@ func (in *Inputs) quietMonth(h Holding, m int, paid map[int]bool, lead int) bool
 	if paid[m] {
 		return false
 	}
-	day0 := in.Day.AddDate(-1, 0, 1)
+	day0 := in.YearStart()
 	start := time.Date(m/12, time.Month(m%12+1), 1, 0, 0, 0, 0, time.UTC)
 	index := func(d time.Time) int { return int(d.Sub(day0).Hours() / 24) }
 	p := instrumentPool(in, h)

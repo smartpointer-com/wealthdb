@@ -31,7 +31,8 @@ func init() {
 // candidate is described, and the candidacy fences decide whether a
 // signature is a candidate at all — a transfer-shaped row
 // (spending.RowTransferShaped), a bare person's name (spending.PersonShaped),
-// or a key with nothing to name (spending.Uninformative, FilingOnly).
+// or a key with nothing to name (spending.Uninformative, FilingOnly,
+// MechanismOnly).
 // docs/SPENDING.md §5–§6 and docs/INCOME.md argue both.
 
 // defaultCategorizeBatch is how many merchant signatures one model
@@ -244,11 +245,12 @@ func runCategorizeFamily(
 	cz := fam.categorization(cfg)
 	modelCfg := cz.CategorizationModel()
 	level := cz.ContextLevel()
-	// Read once and passed to both scans, so the candidate list and the
-	// anchor block can never be fenced under different policies within
-	// one run. Income inherits the setting with the rest of the block,
-	// which is the point of inheriting whole: one household, one answer
-	// to what may leave the machine.
+	// Read once, with the row fence it sets (skippedSignatures.Fence),
+	// which both the candidate list and the anchor block read, so they
+	// can never be fenced under different policies within one run.
+	// Income inherits the setting with the rest of the block, which is
+	// the point of inheriting whole: one household, one answer to what
+	// may leave the machine.
 	fencePersons := cz.PersonNameFence()
 
 	candidates, skipped, err := collectMerchantCandidates(ctx, db, fam, level, cz.Samples(),
@@ -284,7 +286,7 @@ func runCategorizeFamily(
 		return false, nil
 	}
 
-	anchors, err := collectMerchantAnchors(ctx, db, fam, opts.maxAnchors, candidateSignatures(candidates), fencePersons)
+	anchors, err := collectMerchantAnchors(ctx, db, fam, opts.maxAnchors, candidateSignatures(candidates), skipped.Fence)
 	if err != nil {
 		return false, err
 	}
@@ -589,8 +591,9 @@ failure, and a re-run asks only about what is still unanswered. The
 batch plan (count, sizes, anchors, first-prompt size) prints before
 the first call, on a dry run too.
 
-Four gates keep a signature out of candidacy, at every context level,
-and each prints its count with the plan:
+Five gates keep a signature out of candidacy, at every context level.
+The plan prints a count for the first two, and one for the other three
+together:
 
   - money moving between accounts or between people — wires, P2P
     rails, standing orders, anything carrying an IBAN or a masked
@@ -602,7 +605,9 @@ and each prints its count with the plan:
   - a signature with no word in it — a bare bank booking code, a
     two-digit number;
   - a signature that is nothing but the bank's own booking type, which
-    names how the row was booked and not whom it paid.
+    names how the row was booked and not whom it paid;
+  - a signature that names only how the money moved, such as a check
+    or a wire received.
 
 On the income side, candidacy is further restricted to deposit rows:
 every other admitted kind is answered by its own transaction kind, and

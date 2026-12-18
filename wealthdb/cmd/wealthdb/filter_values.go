@@ -86,7 +86,7 @@ func parseNumberValue(v string, pct bool) (float64, string, error) {
 }
 
 // valueDateForms are the forms a condition's date value takes.
-const valueDateForms = "YYYY, YYYY-Qn, YYYY-MM, YYYY-MM-DD, today, yesterday, this month, last month, this year, last year"
+const valueDateForms = "YYYY, YYYY-Qn, YYYY-MM, YYYY-MM-DD, today, yesterday, this month, last month, this year, last year, N days ago, N months ago, N years ago"
 
 var (
 	isoDayRe     = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2})?Z?)?$`)

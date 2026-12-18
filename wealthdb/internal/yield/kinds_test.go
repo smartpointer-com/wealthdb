@@ -912,9 +912,10 @@ func TestTheConventionFrequency(t *testing.T) {
 	}
 }
 
-// The year to the instant leaves out the same day a year before: a yearly
-// payer paid on the day and on the day a year back pays once a year, and
-// a holding no figure describes repeats one payment, not two.
+// The year to the instant leaves out the same day a year before, at any
+// time of that day: a yearly payer paid at noon on the day and on the
+// day a year back pays once a year, and a holding no figure describes
+// repeats one payment, not two.
 func TestTheYearToTheInstant(t *testing.T) {
 	t.Parallel()
 	in := inputs()
@@ -923,7 +924,7 @@ func TestTheYearToTheInstant(t *testing.T) {
 	o := Holding{HoldingKey: HoldingKey{"broker", "A", "QNOTE"}, Instrument: "QNOTE", AssetClass: "alternatives",
 		Vehicle: "structured_product", Currency: "USD", Value: 5000, Amount: 5000, Quantity: num(5)}
 	in.Holdings = []Holding{s, o}
-	for _, d := range []time.Time{day.AddDate(-1, 0, 0), day} {
+	for _, d := range []time.Time{day.AddDate(-1, 0, 0).Add(12 * time.Hour), day.Add(12 * time.Hour)} {
 		in.Payments[s.HoldingKey] = append(in.Payments[s.HoldingKey], Payment{Day: d, Amount: 300, Quantity: num(100),
 			Type: TypeDividends})
 		in.Payments[o.HoldingKey] = append(in.Payments[o.HoldingKey], Payment{Day: d, Amount: 120, Type: TypeInterest})
@@ -1242,4 +1243,55 @@ func TestAnInverseFundsFiling(t *testing.T) {
 	near(t, "inverse", p.DV01, -90, 1e-9)
 	near(t, "inverse 10Y", num(p.Buckets["USD"]["10Y"]), -90, 1e-9)
 	near(t, "declared", position(b, declared.HoldingKey).DV01, -30000*16e-4, 1e-9)
+}
+
+// The twelve months to the instant start the day after the same day a
+// year earlier. A February 29 has no such day: its year starts on March
+// 1, and the year to a February 28 after a leap day holds that day.
+func TestTheYearsFirstDay(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ day, start *time.Time }{
+		{date(2026, 6, 15), date(2025, 6, 16)},
+		{date(2028, 2, 29), date(2027, 3, 1)},
+		{date(2025, 2, 28), date(2024, 2, 29)},
+		{date(2027, 3, 1), date(2026, 3, 2)},
+	} {
+		in := &Inputs{Day: *c.day}
+		if got := in.YearStart(); !got.Equal(*c.start) {
+			t.Errorf("the year to %s starts %s, want %s", c.day.Format(time.DateOnly), got.Format(time.DateOnly),
+				c.start.Format(time.DateOnly))
+		}
+		if !in.WithinYear(*c.start) || !in.WithinYear(c.start.Add(18*time.Hour)) || !in.WithinYear(*c.day) ||
+			in.WithinYear(c.start.Add(-time.Second)) {
+			t.Errorf("the year to %s does not start with its first day", c.day.Format(time.DateOnly))
+		}
+	}
+}
+
+// A rate that names a line's currency is the line's rate: a rate of the
+// same account that names none does not compete with it, tier by tier.
+// The general rate holds for a currency none names, and once the named
+// rate's term has ended.
+func TestARateThatNamesTheCurrencyWins(t *testing.T) {
+	t.Parallel()
+	in := inputs()
+	usd, eur, tiered := cash("bank", "S", "USD", 5000), cash("bank", "S", "EUR", 2000), cash("bank", "T", "USD", 10000)
+	ended := cash("bank", "E", "USD", 1000)
+	in.Holdings = []Holding{usd, eur, tiered, ended}
+	// The general rate is listed first, as a read ordered by currency
+	// gives it.
+	in.Rates[AccountKey{"bank", "S"}] = []Rate{{Credit: true, Tier: 1, Pct: 1}, {Credit: true, Tier: 1, Pct: 4, Currency: "USD"}}
+	in.Rates[AccountKey{"bank", "T"}] = []Rate{{Credit: true, Tier: 1, Pct: 0.5, UpTo: num(1000)}, {Credit: true, Tier: 2, Pct: 0.1},
+		{Credit: true, Tier: 1, Pct: 4, UpTo: num(5000), Currency: "USD"}, {Credit: true, Tier: 2, Pct: 2, Currency: "USD"}}
+	in.Rates[AccountKey{"bank", "E"}] = []Rate{{Credit: true, Tier: 1, Pct: 1},
+		{Credit: true, Tier: 1, Pct: 4, Currency: "USD", TermEnd: date(2026, 6, 1)}}
+	b := Compute(in)
+	near(t, "the dollar's own rate", position(b, usd.HoldingKey).Stated, 4, 1e-12)
+	near(t, "the general rate, for a currency none names", position(b, eur.HoldingKey).Stated, 1, 1e-12)
+	// 5,000 at 4% and 5,000 at 2%: the general tiers add nothing.
+	near(t, "the dollar's own tiers", position(b, tiered.HoldingKey).Stated, 3, 1e-12)
+	near(t, "the general rate, the term ended", position(b, ended.HoldingKey).Stated, 1, 1e-12)
+	if k := position(b, ended.HoldingKey).Kind; k != KindDeposit {
+		t.Errorf("the term ended: kind %s, want a deposit", k)
+	}
 }

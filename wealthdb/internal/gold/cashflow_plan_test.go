@@ -1,7 +1,9 @@
 package gold
 
 import (
+	"database/sql"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +57,31 @@ func TestThePlansLookbackIsTheSummarySpread(t *testing.T) {
 	// One before the first line has none.
 	if none, err := CashflowPlanLookback(ctx, db, -5000000, -4000000, "USD"); err != nil || none.Months != 0 {
 		t.Errorf("a window before the first line: %+v %v", none, err)
+	}
+}
+
+// The look-back's rows come in one order, so a part summed over several
+// of them has the same last bits on every run. The fixture's lines are
+// invented.
+func TestThePlansLookbackRowsAreOrdered(t *testing.T) {
+	t.Parallel()
+	db, ctx := openMigrated(t)
+	seedReportFixture(t, db, ctx)
+	var got []string
+	if err := scanAll(ctx, db, planLookbackSQL, func(rows *sql.Rows) error {
+		var kind, a, b, c string
+		var value sql.NullFloat64
+		var first sql.NullInt64
+		if err := rows.Scan(&kind, &a, &b, &c, &value, &first); err != nil {
+			return err
+		}
+		got = append(got, strings.Join([]string{kind, a, b, c}, "\x00"))
+		return nil
+	}, 0, 3500000, "USD", projectedIncomeDetailed); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) < 5 || !slices.IsSorted(got) {
+		t.Errorf("%d rows, sorted %v: %q", len(got), slices.IsSorted(got), got)
 	}
 }
 

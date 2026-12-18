@@ -26,7 +26,10 @@ type columnSpec[T any] struct {
 	// Twin names the column in the holding's own currency that this
 	// output-currency column converts; MCP sorts read the twin
 	// (columnLookup.resolve).
-	Twin    string
+	Twin string
+	// Balance marks a money column of a flow view that is a value at a
+	// date: it adds up over the rows of one period, never over periods.
+	Balance bool
 	Extract func(T) string
 	// Privacy controls how the cell is redacted when the
 	// caller runs in privacy mode (`-p` / `--privacy` on the
@@ -329,6 +332,13 @@ func textCol[T any](name string, get func(T) *string) columnSpec[T] {
 	return strCol(name, func(r T) string { return strOrEmpty(get(r)) })
 }
 
+// balanceCol marks c, a money column of a flow view, as a value at a
+// date (columnSpec.Balance).
+func balanceCol[T any](c columnSpec[T]) columnSpec[T] {
+	c.Balance = true
+	return c
+}
+
 // nicknameCol is a nickname column, blank for nil. A nickname is the
 // customer's own words by definition, so -p prints it as a pseudonym.
 func nicknameCol[T any](name string, get func(T) *string) columnSpec[T] {
@@ -398,6 +408,13 @@ func dateCol[T any](name string, get func(T) int64) columnSpec[T] {
 	}))
 }
 
+// projectionTotalRow and projectionAverageRow are the period cells of
+// the two rows a projection ends with.
+const (
+	projectionTotalRow   = "total"
+	projectionAverageRow = "monthly_average"
+)
+
 // projectionPeriodCol is the period column of a projection view:
 // "total" on its total row, "monthly_average" on its average row, else
 // the label of the row's period in steps of period (periodLabel). get
@@ -408,9 +425,9 @@ func projectionPeriodCol[T any](period string, get func(T) (start time.Time, tot
 		start, total, average := get(r)
 		switch {
 		case total:
-			return "total"
+			return projectionTotalRow
 		case average:
-			return "monthly_average"
+			return projectionAverageRow
 		}
 		at := start.Unix()
 		return periodLabel(&at, period)

@@ -326,7 +326,7 @@ Example: {view: "flows", from: "2025", to: "2025", class: "Retirement"}.`,
 			"source narrows to one source and adds detail. " +
 			"marks: how far a monthly return can be trusted instead: per month end, marked_pct, the share of value marked within five days, weighted by USD value in every currency. Example: {}.",
 		params: append([]param{
-			stringParam("source", "One source id, for its detail and recent loads."),
+			stringParam("source", "One source id, for its detail and recent loads; takes verbose only."),
 			{name: "verbose", kind: paramBoolean, doc: "Add the counts of rows no category, type or asset class could be found for."},
 			{name: "marks", kind: paramBoolean, doc: "Month ends instead of sources. Takes from, to and currency; no source or verbose."},
 			stringParam("from", "marks only: window start. Default: the first month end."),
@@ -576,6 +576,11 @@ func (s *mcpServer) runFamily(ctx context.Context, spec toolSpec, a *toolArgs) (
 	}
 	// status for one source is a different shape: its detail block.
 	if fam == statusFamily && a.has("source") {
+		for _, p := range spec.params {
+			if p.name != "source" && p.name != "verbose" && a.has(p.name) {
+				return toolOutput{}, fmt.Errorf("status: with source, the answer is one detail block; it takes no %s", p.name)
+			}
+		}
 		var text string
 		err := s.withGold(ctx, cfg, func(db *sql.DB) (err error) {
 			text, err = statusDetail(ctx, db, cfg, a.str("source"), a.flag("verbose", false))
@@ -613,6 +618,9 @@ func (s *mcpServer) runFamily(ctx context.Context, spec toolSpec, a *toolArgs) (
 			notes = append(notes, c.note)
 		}
 	}
+	if cashLeftOut(fam, req, conds, newRowFilter(rep, "asset_class", a.str("asset_class"))) {
+		notes = append(notes, "cash balances are listed with with_cash=true")
+	}
 
 	var rows reportRows
 	// A view in an output currency says in its header which currencies
@@ -649,7 +657,7 @@ func (s *mcpServer) runFamily(ctx context.Context, spec toolSpec, a *toolArgs) (
 	case len(idx) == 0:
 		p.empty = emptyNote(rs, fam, req.view, named, a, before, conds)
 	case !s.privacy && (len(named) > 0 || len(conds) > 0 || a.has("search")):
-		p.totals = totals(rs, idx, sh.cols, req.currency, fam.view(req.view).total)
+		p.totals, p.summed = totals(rs, idx, sh.cols, req.currency, fam.view(req.view).total)
 	}
 	return render(rs, p, sh.cols, orDefault(a.str("format"), formatTable), head, meta), nil
 }

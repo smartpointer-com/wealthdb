@@ -560,10 +560,8 @@ CREATE MACRO report_sources_history_multi() AS TABLE (
 CREATE MACRO basis_stamp(p_origin, p_method, p_fees) AS
     p_origin || '/' || p_method || '/' || p_fees;
 
--- holding_key, lot_key: what a position line and a realized lot key on
--- in gains_windows. A line keys on its instrument, else its position
--- key; a lot on its instrument, else its instrument hint, else its
--- description, else '' (a lot that names nothing).
+-- holding_key: what a position line keys on in gains_windows: its
+-- instrument, else its position key.
 CREATE MACRO holding_key(p_instrument, p_position_key) AS
     COALESCE(p_instrument, p_position_key);
 
@@ -611,9 +609,27 @@ CREATE MACRO instrument_aliases() AS TABLE (
      WHERE c.cusip = c.instrument_external_id AND c.symbol <> c.instrument_external_id
 );
 
+-- holding_aliases: the key a source keys a holding by beside the one the
+-- reports read (from_key, read as to_key), for one account or, with an
+-- account_external_id of '', for every account of the source. An
+-- account's own alias of a key wins over its source's: overridden lists
+-- the accounts a source's alias yields to (alias_applies).
 CREATE MACRO holding_aliases() AS TABLE (
-    SELECT silver_source_id, account_external_id, from_key, to_key FROM holding_aliases
+    SELECT h.silver_source_id, h.account_external_id, h.from_key, h.to_key,
+           COALESCE(list(a.account_external_id) FILTER (WHERE a.account_external_id IS NOT NULL),
+                    []::VARCHAR[]) AS overridden
+      FROM holding_aliases h
+      LEFT JOIN holding_aliases a ON h.account_external_id = '' AND a.silver_source_id = h.silver_source_id
+           AND a.account_external_id <> '' AND a.from_key = h.from_key
+     GROUP BY h.silver_source_id, h.account_external_id, h.from_key, h.to_key
 );
+
+-- alias_applies: an alias of holding_aliases() reads a key of account
+-- p_acct where it is the account's own, or its source's and the account
+-- has none of its own for that key. So one alias at most reads a key of
+-- an account.
+CREATE MACRO alias_applies(p_alias_acct, p_overridden, p_acct) AS
+    p_alias_acct = p_acct OR (p_alias_acct = '' AND NOT list_contains(p_overridden, p_acct));
 
 -- ---- the point-in-time line bases, picked per key ----------------------
 
@@ -1179,8 +1195,7 @@ CREATE MACRO report_sources_multi(p_asof) AS TABLE (
 );
 
 -- report_positions_multi: the positions in every reporting currency,
--- each account at its own active
--- snapshot.
+-- each account at its own active snapshot.
 CREATE MACRO report_positions_multi(p_asof) AS TABLE (
     WITH latest AS (SELECT src, acct, snap FROM pos_active_at([p_asof])),
     base AS (

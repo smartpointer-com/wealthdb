@@ -111,8 +111,10 @@ func readLine(in *Inputs, l FundLine, day time.Time) LineInfo {
 // bond: it states a coupon or a yield, floats, or is in default or paid
 // in kind. It is equity where its type maps to public equity or real
 // estate, and a derivative where it maps to other or foreign exchange.
-// The debt and equity shares are of the whole fund, as exposure reads a
-// partial composition: what the lines leave out of 100% is neither.
+// Every share is of the whole fund, as exposure reads a partial
+// composition: what the lines leave out of 100% counts in none. A line
+// that floats, is in default or is paid in kind counts in each of those
+// shares that names it, and implies no yield.
 func summarizeLines(lines []FundLine, infos []LineInfo, day time.Time, aged bool) *LineSummary {
 	s := &LineSummary{AsOf: day, Aged: aged}
 	var total, wy, sy, wd, sd, wm, sm float64
@@ -137,15 +139,16 @@ func summarizeLines(lines []FundLine, infos []LineInfo, day time.Time, aged bool
 				s.ShortDebtPct += w
 			}
 		}
-		switch {
-		case l.Floats:
+		if l.Floats {
 			s.FloatingPct += w
-			continue
-		case l.Defaulted:
+		}
+		if l.Defaulted {
 			s.DefaultPct += w
-			continue
-		case l.InKind:
+		}
+		if l.InKind {
 			s.PaidInKindPct += w
+		}
+		if l.Floats || l.Defaulted || l.InKind {
 			continue
 		}
 		if l.Maturity == nil || !l.Maturity.After(day) {
@@ -175,12 +178,11 @@ func summarizeLines(lines []FundLine, infos []LineInfo, day time.Time, aged bool
 	if sm > 0 {
 		s.MaturityYears = ptr(wm / sm)
 	}
-	scale := 100 / total
-	s.CoveredPct, s.DurationPct = sy*scale, sd*scale
 	whole := 100 / max(total, 100)
+	s.CoveredPct, s.DurationPct = sy*whole, sd*whole
 	s.DebtPct, s.ShortDebtPct, s.EquityPct = s.DebtPct*whole, s.ShortDebtPct*whole, s.EquityPct*whole
-	s.FloatingPct *= scale
-	s.DefaultPct *= scale
-	s.PaidInKindPct *= scale
+	s.FloatingPct *= whole
+	s.DefaultPct *= whole
+	s.PaidInKindPct *= whole
 	return s
 }

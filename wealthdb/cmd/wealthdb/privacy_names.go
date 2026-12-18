@@ -27,6 +27,11 @@ type accountRef struct {
 	id             string
 }
 
+// refOf is the accountRef of a row's four fields.
+func refOf(source string, name, nickname *string, id string) accountRef {
+	return accountRef{source: source, name: name, nickname: nickname, id: id}
+}
+
 // typed reports whether the account's display name may be the
 // customer's own words: its source's kind says so (typedAccountLabel),
 // its source names an account by the bank's nickname

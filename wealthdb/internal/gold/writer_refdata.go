@@ -140,14 +140,13 @@ func (w *Writer) insertFundCompositions(ctx context.Context, batch []canonical.F
 			return fmt.Errorf("fund_compositions row %d: invalid origin %q", i, batch[i].Origin)
 		}
 	}
-	const head = `
-INSERT INTO fund_compositions (
+	const cols = `
     silver_source_id, fund_ref, as_of, basis, provider, source_kind, fund_name,
     currency, net_assets, line_count, weight_sum, units_outstanding, fetched_at, payload,
     origin, valid_until
-) VALUES `
-	return InsertChunked(ctx, w.tx, "fund_compositions", head,
-		`(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, len(batch),
+`
+	return InsertChunked(ctx, w.tx, "fund_compositions", "\nINSERT INTO fund_compositions ("+cols+") VALUES ",
+		placeholders(cols), len(batch),
 		func(i int, args []any) []any {
 			r := &batch[i]
 			origin := r.Origin
@@ -177,8 +176,7 @@ func (w *Writer) insertFundLines(ctx context.Context, batch []canonical.FundLine
 			return fmt.Errorf("fund_lines row %d: invalid region %q", i, *r)
 		}
 	}
-	const head = `
-INSERT INTO fund_lines (
+	const cols = `
     silver_source_id, fund_ref, as_of, basis, line_no, security_key,
     isin, cusip, figi, ticker, exchange, name, asset_type,
     weight, quantity, market_value, currency, country, risk_country,
@@ -187,10 +185,9 @@ INSERT INTO fund_lines (
     coupon_kind, is_default, in_arrears, paid_in_kind, exchange_rate,
     duration, modified_duration, yield_to_maturity, yield_to_worst, yield_to_call,
     real_duration, real_yield, accrual_date, lei, payload, region
-) VALUES `
-	return InsertChunked(ctx, w.tx, "fund_lines", head,
-		`(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+
-			`?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, len(batch),
+`
+	return InsertChunked(ctx, w.tx, "fund_lines", "\nINSERT INTO fund_lines ("+cols+") VALUES ",
+		placeholders(cols), len(batch),
 		func(i int, args []any) []any {
 			r := &batch[i]
 			return append(args,
@@ -235,14 +232,13 @@ func (w *Writer) insertStatedPeriods(ctx context.Context, batch []canonical.Stat
 	if len(batch) == 0 {
 		return nil
 	}
-	const head = `
-INSERT INTO stated_periods (
+	const cols = `
     silver_source_id, account_external_id, as_of, period_start, currency,
     beginning_value, ending_value, accrual, net_additions, net_gain, income, fees,
     source_sha256, payload
-) VALUES `
-	return InsertChunked(ctx, w.tx, "stated_periods", head,
-		`(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, len(batch),
+`
+	return InsertChunked(ctx, w.tx, "stated_periods", "\nINSERT INTO stated_periods ("+cols+") VALUES ",
+		placeholders(cols), len(batch),
 		func(i int, args []any) []any {
 			r := &batch[i]
 			return append(args,
@@ -297,13 +293,12 @@ func (w *Writer) insertCapitalAccounts(ctx context.Context, batch []canonical.Ca
 	if len(batch) == 0 {
 		return nil
 	}
-	const head = `
-INSERT INTO capital_accounts (
+	const cols = `
     silver_source_id, account_external_id, instrument_external_id, as_of, source_ref, currency,
     commitment, called, paid_in, unfunded, distributed, nav, tvpi, dpi, payload
-) VALUES `
-	return InsertChunked(ctx, w.tx, "capital_accounts", head,
-		`(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, len(batch),
+`
+	return InsertChunked(ctx, w.tx, "capital_accounts", "\nINSERT INTO capital_accounts ("+cols+") VALUES ",
+		placeholders(cols), len(batch),
 		func(i int, args []any) []any {
 			r := &batch[i]
 			return append(args,

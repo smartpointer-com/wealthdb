@@ -25,14 +25,15 @@ func collectsWith(cfg *config.Config, collector string) bool {
 	return false
 }
 
-// unconvertibleMoney are the currencies of money gold holds amounts in
-// that no exchange rate connects to target: gold.Unconvertible, less
-// every code that is no currency of money (canonical.IsMoneyCurrency).
-// A token with no price is another condition: a source of exchange
-// rates has no rate for it, so the notice does not name it. A target
-// that is no currency of money gives none either.
+// unconvertibleMoney are the currencies gold holds amounts in that no
+// exchange rate connects to target: gold.Unconvertible, less every code
+// that is no currency in use (canonical.IsCurrency). That set is wider
+// than the one a source of exchange rates converts, so a balance in a
+// currency no such source covers is named too. A token with no price is
+// another condition, and the notice does not name it. A target that is
+// no currency gives none either.
 func unconvertibleMoney(ctx context.Context, db *sql.DB, target string) ([]string, error) {
-	if !canonical.IsMoneyCurrency(target) {
+	if !canonical.IsCurrency(target) {
 		return nil, nil
 	}
 	all, err := gold.Unconvertible(ctx, db, target)
@@ -41,7 +42,7 @@ func unconvertibleMoney(ctx context.Context, db *sql.DB, target string) ([]strin
 	}
 	var out []string
 	for _, c := range all {
-		if canonical.IsMoneyCurrency(c) {
+		if canonical.IsCurrency(c) {
 			out = append(out, c)
 		}
 	}
@@ -79,8 +80,8 @@ func fxNotice(cfg *config.Config, configPath string, missing []string, target st
 }
 
 // warnUnconvertible writes fxNotice for gold, cfg and target to w as a
-// line that starts with prefix, when gold holds a currency of money that
-// does not convert. A check that fails says nothing: the command it
+// line that starts with prefix, when gold holds a currency that does not
+// convert. A check that fails says nothing: the command it
 // rides on reports what is wrong with the database.
 func warnUnconvertible(ctx context.Context, db *sql.DB, cfg *config.Config, configPath, target, prefix string, w io.Writer) {
 	missing, err := unconvertibleMoney(ctx, db, target)

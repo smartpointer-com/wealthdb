@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -493,15 +494,9 @@ type accountPortfolios map[string][]string
 
 // add places a cash account in a portfolio, once.
 func (a accountPortfolios) add(account, portfolio string) {
-	if account == "" || portfolio == "" {
-		return
+	if account != "" && portfolio != "" && !slices.Contains(a[account], portfolio) {
+		a[account] = append(a[account], portfolio)
 	}
-	for _, p := range a[account] {
-		if p == portfolio {
-			return
-		}
-	}
-	a[account] = append(a[account], portfolio)
 }
 
 // cashAccountPortfolios places each cash account in the portfolio each

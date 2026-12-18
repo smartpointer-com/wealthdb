@@ -115,7 +115,7 @@ CEDAR POINT PHARMACY,1970-01-11,-23.10,USD,card,ASHGROVE BAKERY | DUNMORE BOOKS 
 Output format:
 - CSV with columns: merchant_signature,merchant_name,spend_detailed
 - No header row. Exactly three columns per row. One row per merchant you can confidently name.
-- Double-quote any field containing a comma; backslash-escape inner quotes.
+- Double-quote any field containing a comma or a quote, and write each quote inside it twice.
 - merchant_signature must appear verbatim in the list above.
 - merchant_name is the merchant's real-world name in normal casing ("Corner Market", not "CORNER MARKET"). Never repeat the signature unchanged.
 - spend_detailed must be one of the taxonomy values listed above.
@@ -241,7 +241,7 @@ CEDAR POINT PHARMACY,1970-01-11,-23.10,USD,card,ASHGROVE BAKERY | DUNMORE BOOKS 
 Output format:
 - CSV with columns: merchant_signature,merchant_name,spend_detailed
 - No header row. Exactly three columns per row. One row per merchant you can confidently name.
-- Double-quote any field containing a comma; backslash-escape inner quotes.
+- Double-quote any field containing a comma or a quote, and write each quote inside it twice.
 - merchant_signature must appear verbatim in the list above.
 - merchant_name is the merchant's real-world name in normal casing ("Corner Market", not "CORNER MARKET"). Never repeat the signature unchanged.
 - spend_detailed must be one of the taxonomy values listed above.
@@ -376,7 +376,7 @@ ELMFIELD GARAGE,1970-01-13,-32.00,USD,card,DUNMORE BOOKS | NORTHWIND HARDWARE
 Output format:
 - CSV with columns: merchant_signature,merchant_name,spend_detailed
 - No header row. Exactly three columns per row. One row per merchant you can confidently name.
-- Double-quote any field containing a comma; backslash-escape inner quotes.
+- Double-quote any field containing a comma or a quote, and write each quote inside it twice.
 - merchant_signature must appear verbatim in the list above.
 - merchant_name is the merchant's real-world name in normal casing ("Corner Market", not "CORNER MARKET"). Never repeat the signature unchanged.
 - spend_detailed must be one of the taxonomy values listed above.
@@ -506,7 +506,7 @@ ELMFIELD GARAGE,1970-01-13,-32.00,USD,card,DUNMORE BOOKS | NORTHWIND HARDWARE
 Output format:
 - CSV with columns: merchant_signature,merchant_name,spend_detailed
 - No header row. Exactly three columns per row. One row per merchant you can confidently name.
-- Double-quote any field containing a comma; backslash-escape inner quotes.
+- Double-quote any field containing a comma or a quote, and write each quote inside it twice.
 - merchant_signature must appear verbatim in the list above.
 - merchant_name is the merchant's real-world name in normal casing ("Corner Market", not "CORNER MARKET"). Never repeat the signature unchanged.
 - spend_detailed must be one of the taxonomy values listed above.

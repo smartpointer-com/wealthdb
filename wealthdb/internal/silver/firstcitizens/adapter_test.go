@@ -359,6 +359,7 @@ func TestTxKindFeeIsAWord(t *testing.T) {
 		{"FEEDBACK REWARD", in, canonical.TxKindDeposit},
 		{"COFFEE BAR", out, canonical.TxKindWithdrawal},
 		{"INTEREST PAYMENT", in, canonical.TxKindInterest},
+		{"PINTEREST ADS", out, canonical.TxKindWithdrawal},
 	} {
 		if got := txKind(tc.desc, tc.amt); got != tc.want {
 			t.Errorf("txKind(%q) = %q, want %q", tc.desc, got, tc.want)

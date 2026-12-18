@@ -33,15 +33,15 @@ func (c *Connection) Snapshots(ctx context.Context, w canonical.Window) (silver.
 	if !w.HasChanges {
 		return silver.NewSnapshotStream(nil), nil
 	}
-	ledger, err := c.memo.ledger(ctx, c)
+	ledger, err := c.ledger(ctx)
 	if err != nil {
 		return nil, err
 	}
-	inKind, err := c.memo.inKind(ctx, c)
+	inKind, err := c.inKind(ctx)
 	if err != nil {
 		return nil, err
 	}
-	removals, err := c.memo.removals(ctx, c)
+	removals, err := c.removals(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -146,14 +146,14 @@ func normCcy(c string) string {
 	return c
 }
 
-// removals are the companies the latest complete dump no longer lists, each
-// with the time of the first such dump that omitted them, keyed by position
-// key (silver.Removals). A dump's manifest (dump_runs.payload) names every
-// entity the run read, and a run reads the whole portfolio; a dry run, or a
-// manifest that names no entity, says nothing about the roster. Whether a
+// readRemovals reads the companies the latest complete dump no longer lists,
+// each with the time of the first such dump that omitted them, keyed by
+// position key (silver.Removals). A dump's manifest (dump_runs.payload) names
+// every entity the run read, and a run reads the whole portfolio; a dry run,
+// or a manifest that names no entity, says nothing about the roster. Whether a
 // listed company still holds anything is emit's question (dropRemoved), so a
 // removal of a company whose lots had all exited is a no-op there.
-func (c *Connection) removals(ctx context.Context) (silver.Removals, error) {
+func (c *Connection) readRemovals(ctx context.Context) (silver.Removals, error) {
 	const q = `
 WITH runs AS (
     SELECT snapshot_at, payload FROM dump_runs
@@ -235,8 +235,9 @@ SELECT entity_external_id, security_type, security_external_id, snapshot_at,
 	}
 	funds, err := silver.Query(ctx, c.db, "fundStates", `
 SELECT entity_external_id, snapshot_at, rowid, COALESCE(currency, 'USD'),
-       COALESCE(net_asset_value, ''), COALESCE(capital_contributed, ''), payload
+       net_asset_value, COALESCE(capital_contributed, ''), payload
   FROM fund_metrics
+ WHERE `+statesNAV+`
  ORDER BY entity_external_id, snapshot_at`, func(rows *sql.Rows) (silver.Holding, error) {
 		var (
 			h silver.Holding

@@ -198,7 +198,7 @@ func (c *Connection) appendPositions(ctx context.Context, w canonical.Window, by
 	} {
 		optional[col] = silver.ColumnOr(has, col)
 	}
-	isinBySymbol, err := c.buildISINBySymbol(ctx, optional["isin"] != "NULL")
+	isinBySymbol, err := c.buildISINBySymbol(ctx, c.schema.positionISIN)
 	if err != nil {
 		return err
 	}

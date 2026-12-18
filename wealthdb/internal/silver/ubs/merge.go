@@ -43,8 +43,7 @@ import (
 //       rules over both silvers (reconcile.go), decided before any
 //       stream emits. One of its rules is the hard cut at PSN-start
 //       per relationship, on the accounts the MT940 feed speaks for
-//       (psnCut) — see transactionsBeforePSNStart for why an overlap
-//       merge isn't safe here. The cut sits at the first PSN dump,
+//       (psnCut). The cut sits at the first PSN dump,
 //       whose MT940 statements reach back over the days before it, so
 //       a later rule drops the web copy of a booking the feed already
 //       holds, found by the bank's own number for the entry. An
@@ -58,9 +57,9 @@ import (
 //       reconstruction whose account, value day, signed amount and
 //       currency match an export or feed record is dropped, and its
 //       narrative is carried onto the record that kept the booking;
-//       so is an export row a confirmation's cash leg records. Inside PSN, the MT515 confirmation keeps a trade
-//       and the MT940 cash leg settling it drops. One booking, one
-//       row.
+//       so is an export row a confirmation's cash leg records. Inside
+//       PSN, the MT515 confirmation keeps a trade and the MT940 cash
+//       leg settling it drops. One booking, one row.
 //     - The PSN stream is wrapped in a text fold
 //       (psnWebTextFold) that fills a narrative column the
 //       MT940 feed left as a bare code from the account-statement
@@ -121,7 +120,8 @@ func (c *Connection) inferredForwards(ctx context.Context) (inferredForwards, er
 func (c *Connection) Snapshots(ctx context.Context, w canonical.Window) (silver.SnapshotStream, error) {
 	var (
 		webPosPayloads         map[webPosKey]string
-		webMortgages           []canonical.PositionChange
+		mortgages              webMortgages
+		mortgageCutoff         int64
 		cutoff                 map[string]int64
 		psnTaxPair             map[string]taxPair
 		safekeepingByPortfolio map[string]string
@@ -137,10 +137,19 @@ func (c *Connection) Snapshots(ctx context.Context, w canonical.Window) (silver.
 		if err != nil {
 			return nil, err
 		}
-		webMortgages, err = c.web.latestMortgagePositions(ctx, w.End)
+		// The PSN stream states each mortgage from its first holdings
+		// day (psnWebFold); the maturity notices stop there.
+		psnDays, err := c.psn.holdingsDays(ctx)
 		if err != nil {
 			return nil, err
 		}
+		if len(psnDays) > 0 {
+			mortgageCutoff = psnDays[0]
+		}
+		if mortgages, err = c.web.mortgages(ctx); err != nil {
+			return nil, err
+		}
+		mortgages.psnDays = psnDays
 		// Map web historical securities onto real PSN safekeeping
 		// accounts (1:1 portfolios only) for cross-cutover account
 		// continuity. nil when PSN absent → overlay fallback.
@@ -168,7 +177,7 @@ func (c *Connection) Snapshots(ctx context.Context, w canonical.Window) (silver.
 
 	streams := make([]silver.SnapshotStream, 0, 3)
 	if c.web != nil {
-		hist, err := c.web.snapshotsHistorical(ctx, w, safekeepingByPortfolio, portfolioCutoff, accountCutoff, forwards)
+		hist, err := c.web.snapshotsHistorical(ctx, w, safekeepingByPortfolio, portfolioCutoff, accountCutoff, mortgageCutoff, psnTaxPair, forwards)
 		if err != nil {
 			return nil, fmt.Errorf("ubs web Snapshots (historical): %w", err)
 		}
@@ -227,8 +236,8 @@ func (c *Connection) Snapshots(ctx context.Context, w canonical.Window) (silver.
 			}
 			s = silver.MapSnapshots(s, psnHoldingsGapFilter{firstHoldingsAt: lower, lastHoldingsAt: last}.apply)
 		}
-		if len(webPosPayloads)+len(webMortgages) > 0 {
-			s = silver.MapSnapshots(s, psnWebFold{webPos: webPosPayloads, mortgages: webMortgages}.apply)
+		if len(webPosPayloads) > 0 || mortgages.any() {
+			s = silver.MapSnapshots(s, psnWebFold{webPos: webPosPayloads, mortgages: mortgages}.apply)
 		}
 		streams = append(streams, s)
 	}
@@ -261,11 +270,10 @@ func (c *Connection) Snapshots(ctx context.Context, w canonical.Window) (silver.
 	return out, nil
 }
 
-// Transactions applies a hard cut at PSN_start per relationship.
-// Web emits transactions whose value_date is strictly before the
-// cutover; PSN emits its events unfiltered for the remainder.
-// See transactionsBeforePSNStart for why a hard cut and not an
-// overlap merge.
+// Transactions emits each booking once. The web ledger speaks for a day
+// before its relationship's PSN start, and for a day on which the MT940
+// feed does not carry the account (psnCut). PSN speaks for the rest. The
+// reconcile table (reconcile.go) drops the copies that remain.
 func (c *Connection) Transactions(ctx context.Context, w canonical.Window) (silver.TransactionStream, error) {
 	streams := make([]silver.TransactionStream, 0, 2)
 	// Which record of a booking gold keeps is one decision over both
@@ -284,7 +292,7 @@ func (c *Connection) Transactions(ctx context.Context, w canonical.Window) (silv
 	// back the PSN half, so a vetoed pair drops on both sides of the seam.
 	hints := psnHints{rc: rc}
 	if c.web != nil {
-		s, h, err := c.web.transactionsBeforePSNStart(ctx, w, c.psn, rc)
+		s, h, err := c.web.transactions(ctx, w, c.psn, rc)
 		if err != nil {
 			return nil, fmt.Errorf("ubs web Transactions: %w", err)
 		}
@@ -362,11 +370,15 @@ func (c *Connection) Transactions(ctx context.Context, w canonical.Window) (silv
 // words about the entry rather than the bank's record of whom it paid,
 // and the columns this fills are the ones a narrative is read from.
 //
+// One number can name several export rows, a payment and the bank's
+// charge on it among them. A feed row then takes the text of the export
+// row of its own signed amount (webTxTexts.of).
+//
 // A row whose payload carries no bank reference — every feed but the
 // cash movements — is passed through untouched, as is one no export
 // row matches.
 type psnWebTextFold struct {
-	texts map[webTxTextKey]webTxText
+	texts map[webTxTextKey]webTxTexts
 }
 
 func (s psnWebTextFold) apply(batch *canonical.TransactionBatch) {
@@ -376,7 +388,7 @@ func (s psnWebTextFold) apply(batch *canonical.TransactionBatch) {
 		if err := json.Unmarshal(t.Payload, &p); err != nil || p.BankRef == "" {
 			continue
 		}
-		if web, ok := s.texts[webTxTextKey{account: t.AccountExternalID, txnNo: p.BankRef}]; ok {
+		if web, ok := s.texts[webTxTextKey{account: t.AccountExternalID, txnNo: p.BankRef}].of(t.NetAmount); ok {
 			web.fill(t)
 		}
 	}
@@ -421,16 +433,16 @@ func (s psnStatementCarry) apply(batch *canonical.TransactionBatch) {
 // value / market_value_base remain queryable, and the row's Rating
 // is the position's grade (foldWebPayloadAsWebKey).
 //
-// The stream also carries forward the web-only mortgage positions,
-// which PSN does not surface. For each PSN batch
-// in the window, it injects one PositionChange per known mortgage
-// at the batch's snapshot_at, so a mortgage reports in every PSN
-// snapshot. A PSN snapshot without it would report every account
-// the mortgage was last observed beside, and gold's per-account
-// reading would end the mortgage there (DESIGN.md §10.7).
+// The stream also states the web-only mortgage positions, which PSN
+// does not surface, on each PSN batch: each as the newest dump at or
+// before the batch that is evidence about it states it
+// (webMortgages.at), so a mortgage reports in every PSN snapshot. A
+// PSN snapshot without it would report every account the mortgage was
+// last observed beside, and gold's per-account reading would end the
+// mortgage there (DESIGN.md §10.7).
 type psnWebFold struct {
 	webPos    map[webPosKey]string
-	mortgages []canonical.PositionChange // template rows, snapshot_at set per batch
+	mortgages webMortgages
 }
 
 func (s psnWebFold) apply(batch *canonical.SnapshotBatch) {
@@ -448,12 +460,8 @@ func (s psnWebFold) apply(batch *canonical.SnapshotBatch) {
 	// account last observed beside the mortgage (DESIGN.md
 	// §10.7). Cash-only / fx-only PSN batches are skipped for the
 	// same reason.
-	if len(s.mortgages) > 0 && len(batch.Positions) > 0 {
-		snap := batch.Positions[0].SnapshotAt
-		for _, m := range s.mortgages {
-			m.SnapshotAt = snap
-			batch.Positions = append(batch.Positions, m)
-		}
+	if len(batch.Positions) > 0 {
+		batch.Positions = append(batch.Positions, s.mortgages.at(batch.Positions[0].SnapshotAt)...)
 	}
 }
 

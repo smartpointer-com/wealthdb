@@ -250,3 +250,36 @@ func TestExposureSizeOfAShareOnTwoLines(t *testing.T) {
 		t.Errorf("the share on two lines = %s, want %s", got, want)
 	}
 }
+
+// No depositary receipt has a market cap of its own price and its
+// issuer's shares, however gold tells it for one (receiptKeysSQL): a
+// fund line's name alone, or GLEIF's list of its issuer's other ISINs. A
+// share under a non-US ISIN whose name holds a receipt's word is none
+// and keeps its market cap. Every name and ISIN is invented.
+func TestExposureMarketCapLeavesReceiptsOut(t *testing.T) {
+	t.Parallel()
+	db, ctx := openMigrated(t)
+	day := itoa(time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC).Unix())
+	execEach(t, db,
+		`INSERT INTO fund_compositions (silver_source_id, fund_ref, as_of, basis, provider, line_count, currency)
+		    VALUES ('test-src', 'symbol:QFND', `+day+`, 'holdings', 'testprov', 4, 'USD')`,
+		`INSERT INTO fund_lines (silver_source_id, fund_ref, as_of, basis, line_no, security_key, isin, name, asset_type,
+		    weight, quantity, market_value, currency) VALUES
+		    ('test-src', 'symbol:QFND', `+day+`, 'holdings', 1, 'isin:US0000000F01', 'US0000000F01', 'QLAND PLAIN CORP', 'Equity', 25, 1, 100, 'USD'),
+		    ('test-src', 'symbol:QFND', `+day+`, 'holdings', 2, 'isin:US0000000F02', 'US0000000F02', 'QLAND NAMED ADR', 'Equity', 25, 1, 100, 'USD'),
+		    ('test-src', 'symbol:QFND', `+day+`, 'holdings', 3, 'isin:US0000000F03', 'US0000000F03', 'QLAND MAPPED', 'Equity', 25, 1, 100, 'USD'),
+		    ('test-src', 'symbol:QFND', `+day+`, 'holdings', 4, 'isin:CH0000000F04', 'CH0000000F04', 'QLAND ADS AG', 'Equity', 25, 1, 100, 'USD')`,
+		`INSERT INTO security_facts (silver_source_id, security_key, field, as_of, provider, value) VALUES
+		    ('refdata', 'isin:US0000000F01', 'shares_outstanding', 0, 'sec-edgar', '20000'),
+		    ('refdata', 'isin:US0000000F02', 'shares_outstanding', 0, 'sec-edgar', '20000'),
+		    ('refdata', 'isin:US0000000F03', 'shares_outstanding', 0, 'sec-edgar', '20000'),
+		    ('refdata', 'isin:CH0000000F04', 'shares_outstanding', 0, 'sec-edgar', '20000'),
+		    ('refdata', 'isin:US0000000F03', 'issuer_isins', 0, 'gleif', 'JP0000000F05')`)
+	rebuildExposureThrough(t, db, ctx, "sizes")
+	got := scanStrings(t, db, `SELECT security_key || ' ' || COALESCE(CAST(CAST(market_cap AS BIGINT) AS VARCHAR), '-')
+	    FROM securities ORDER BY 1`)
+	want := []string{"isin:CH0000000F04 2000000", "isin:US0000000F01 2000000", "isin:US0000000F02 -", "isin:US0000000F03 -"}
+	if !slices.Equal(got, want) {
+		t.Errorf("market caps %v, want %v", got, want)
+	}
+}

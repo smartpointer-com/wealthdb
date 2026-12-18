@@ -9,8 +9,8 @@ import (
 // label (Swissquote's per-account product designation, scraped
 // from the eBanking account-overview page) to the canonical
 // TaxWrapper enum. Mapping is documented in the swissquote
-// README's "Gold-layer integration" section; keep the two
-// aligned when either side changes.
+// README's "Gold" section; keep the two aligned when either side
+// changes.
 //
 // Returns an empty TaxWrapper when the product is unrecognized
 // or empty — the caller should leave AccountChange.TaxWrapper
@@ -35,10 +35,12 @@ func taxWrapperFor(accountProduct string) canonical.TaxWrapper {
 // "Bonds"; the rest are Swissquote UI sections expected eventually.
 //
 // The vehicle is pinned by the section header; the exposure is fixed
-// except for the two collective-vehicle sections ("ETFs", "Funds"),
-// whose exposure is refined from the security name via
+// except for the two collective-vehicle sections, whose exposure is
+// read from the security name. An ETF's comes from
 // silver.RefineETFExposure (crypto / metal / fixed_income, else the
-// public_equity default). Options are the underlying's exposure —
+// public_equity default). A fund's comes from silver.FundExposure, as
+// the other adapters read a fund: a money-market fund is cash, any
+// other takes the ETF reading. Options are the underlying's exposure —
 // Swissquote surfaces equity options, so public_equity. Structured
 // products default to equity exposure inside the structured_product
 // wrapper (the same convention the ubs adapter uses for certificate
@@ -56,7 +58,7 @@ func taxonomyFor(xlsHeader, name string) (canonical.AssetClass, canonical.Vehicl
 	case "Bonds":
 		return canonical.AssetClassFixedIncome, canonical.VehicleBond
 	case "Funds":
-		return silver.RefineETFExposure(name), canonical.VehicleFund
+		return silver.FundExposure(name), canonical.VehicleFund
 	case "Options":
 		return canonical.AssetClassPublicEquity, canonical.VehicleOption
 	case "Precious Metals":

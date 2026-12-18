@@ -540,3 +540,29 @@ func TestReaders(t *testing.T) {
 		t.Error("Has is wrong")
 	}
 }
+
+// Repeated finds a key written twice in one object, at any depth, by the
+// place of its second writing, and none where each object writes its
+// keys once.
+func TestRepeated(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want Repeat
+		ok   bool
+	}{
+		{`{"a": 1, "b": {"a": 2}, "c": [{"a": 3}, {"a": 4}]}`, Repeat{}, false},
+		{`{"a": 1, "b": 2, "a": 3}`, Repeat{Key: "a", First: 1, Second: 17}, true},
+		{`{"x": [{"k": 1}, {"k": 1, "k": 2}], "x": 0}`, Repeat{Key: "k", First: 18, Second: 26}, true},
+		{`{"a\u0062": 1, "ab": 2}`, Repeat{Key: "ab", First: 1, Second: 15}, true},
+		{`[1, 2]`, Repeat{}, false},
+		{``, Repeat{}, false},
+	} {
+		d, err := Parse([]byte(tc.src))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.src, err)
+		}
+		if got, ok := d.Repeated(); got != tc.want || ok != tc.ok {
+			t.Errorf("%s: Repeated = %+v, %v, want %+v, %v", tc.src, got, ok, tc.want, tc.ok)
+		}
+	}
+}

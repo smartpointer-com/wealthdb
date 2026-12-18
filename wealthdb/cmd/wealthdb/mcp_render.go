@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,17 +56,20 @@ type page struct {
 	narrow string
 	// empty explains a result with no rows; it is set exactly then.
 	empty string
-	// totals are the total line's sums over every row of the result.
+	// totals are the total line's sums over summed rows of the result:
+	// every one but a projection's own total and average.
 	totals []columnTotal
+	summed int
 }
 
 // totalRule says how a view's money adds up over its rows.
 type totalRule int
 
 const (
-	noTotal      totalRule = iota
-	flowTotal              // lines and buckets over a window: any rows add up
-	balanceTotal           // values at a date: rows add up within one period
+	noTotal         totalRule = iota
+	flowTotal                 // lines and buckets over a window: any rows add up
+	balanceTotal              // values at a date: rows add up within one period
+	projectionTotal           // buckets over a window, then their total and average, which add up to nothing
 )
 
 // columnTotal is one money column's sum over a result's rows.
@@ -74,23 +78,31 @@ type columnTotal struct {
 }
 
 // totals sums each shown money column in the output currency over the
-// rows at idx, under rule: a balance view adds up only within one
-// period, so a series of more than one has no total.
-func totals(rs *resultSet, idx, cols []int, currency string, rule totalRule) []columnTotal {
-	if rule == noTotal || len(idx) == 0 || currency == "" {
-		return nil
+// rows at idx, under rule, and counts the rows summed. A projection's
+// own total and average rows are left out. A balance adds up only within
+// one period, so a series of more than one has no total of a balance
+// view, nor of a balance column of a flow view.
+func totals(rs *resultSet, idx, cols []int, currency string, rule totalRule) ([]columnTotal, int) {
+	if rule == noTotal || currency == "" {
+		return nil, 0
 	}
-	if rule == balanceTotal {
-		for i, c := range rs.rep.columns {
-			if c.name == "period" && len(distinctAt(rs.cells, idx, i)) > 1 {
-				return nil
-			}
-		}
+	period := slices.IndexFunc(rs.rep.columns, func(c reportColumn) bool { return c.name == "period" })
+	if rule == projectionTotal {
+		idx = slices.DeleteFunc(slices.Clone(idx), func(i int) bool {
+			return rs.cells[i][period] == projectionTotalRow || rs.cells[i][period] == projectionAverageRow
+		})
+	}
+	if len(idx) == 0 {
+		return nil, 0
+	}
+	series := period >= 0 && len(distinctAt(rs.cells, idx, period)) > 1
+	if rule == balanceTotal && series {
+		return nil, 0
 	}
 	var out []columnTotal
 	for _, col := range cols {
 		c := rs.rep.columns[col]
-		if !c.converted() {
+		if !c.converted() || c.balance && series {
 			continue
 		}
 		var cents int64
@@ -101,7 +113,7 @@ func totals(rs *resultSet, idx, cols []int, currency string, rule totalRule) []c
 		}
 		out = append(out, columnTotal{header: c.header, sum: formatCentsInt(cents)})
 	}
-	return out
+	return out, len(idx)
 }
 
 // formatCentsInt prints cents as a decimal with two places.
@@ -132,7 +144,7 @@ func (p page) totalLine() string {
 	for i, t := range p.totals {
 		parts[i] = t.header + " " + t.sum
 	}
-	return fmt.Sprintf("total of %s %s: %s\n", thousands(len(p.idx)), plural(len(p.idx), "row", "rows"), strings.Join(parts, ", "))
+	return fmt.Sprintf("total of %s %s: %s\n", thousands(p.summed), plural(p.summed, "row", "rows"), strings.Join(parts, ", "))
 }
 
 // cutInfo is what the paging line says of a page that does not hold the
@@ -214,7 +226,7 @@ type jsonResult struct {
 	CharsPerRow   int           `json:"chars_per_row,omitempty"`
 	Narrow        string        `json:"narrow,omitempty"`
 	WidestColumns []columnShare `json:"widest_columns,omitempty"`
-	// Totals are the total line's sums over every matching row.
+	// Totals are the total line's sums over the matching rows.
 	Totals map[string]string `json:"totals,omitempty"`
 	// Note explains an empty result: why it may be empty, and the
 	// values the filters' columns take.

@@ -37,8 +37,7 @@ func reportWindow(fs *flag.FlagSet, cmd string, now time.Time, horizon int, forw
 // reportPeriods maps the CLI's bucket vocabulary onto the date_trunc
 // parts the report macros bucket by. The names are the returns
 // family's, extended down to daily / weekly: a spending or income
-// report is read at a finer grain than a return, where a quarter is
-// the coarsest interesting bucket.
+// report is read at a finer grain than a return.
 var reportPeriods = map[string]string{
 	"daily": "day", "weekly": "week", "monthly": "month",
 	"quarterly": "quarter", "annual": "year", "total": "total",

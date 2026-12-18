@@ -2,6 +2,7 @@ package gold
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 )
@@ -23,33 +24,29 @@ import (
 // line's day and each pair's earliest rate reaches back to day 0
 // (fx_daily). So a day with no rate is no case of this; a pair with no
 // rate at all is.
-func Unconvertible(ctx context.Context, db rowQuerier, target string) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `
+func Unconvertible(ctx context.Context, db querier, target string) ([]string, error) {
+	var held []string
+	pairs := map[[2]string]bool{}
+	err := scanAll(ctx, db, `
 SELECT currency, NULL FROM (
     SELECT DISTINCT currency FROM positions
     UNION SELECT DISTINCT currency FROM cash_balances
     UNION SELECT DISTINCT currency FROM transactions)
 UNION ALL
-SELECT from_ccy, to_ccy FROM (SELECT DISTINCT from_ccy, to_ccy FROM fx_norm)`)
-	if err != nil {
-		return nil, fmt.Errorf("gold: read the currencies and their rates: %w", err)
-	}
-	defer rows.Close()
-	var held []string
-	pairs := map[[2]string]bool{}
-	for rows.Next() {
+SELECT from_ccy, to_ccy FROM (SELECT DISTINCT from_ccy, to_ccy FROM fx_norm)`, func(rows *sql.Rows) error {
 		var from string
 		var to *string
 		if err := rows.Scan(&from, &to); err != nil {
-			return nil, fmt.Errorf("gold: read the currencies and their rates: %w", err)
+			return err
 		}
 		if to == nil {
 			held = append(held, from)
 		} else {
 			pairs[[2]string{from, *to}] = true
 		}
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return nil, fmt.Errorf("gold: read the currencies and their rates: %w", err)
 	}
 	// rate says a rate from a to b is there: the identity, or the pair.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -173,11 +174,13 @@ func (m *yieldMaterializer) positions(b *yield.Book, at int64, ccy string) error
 		order      int
 		v          float64
 	}
+	// The rows go in by currency and tenor, so a run stores them in the
+	// order the run before it did.
 	var bs []bucket
 	for _, p := range ps {
-		for c, tenors := range p.Buckets {
-			for t, v := range tenors {
-				if v != 0 {
+		for _, c := range slices.Sorted(maps.Keys(p.Buckets)) {
+			for _, t := range slices.Sorted(maps.Keys(p.Buckets[c])) {
+				if v := p.Buckets[c][t]; v != 0 {
 					bs = append(bs, bucket{p, c, t, slices.Index(canonical.RiskTenors, t) + 1, v})
 				}
 			}

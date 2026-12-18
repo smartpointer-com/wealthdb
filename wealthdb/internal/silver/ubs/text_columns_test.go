@@ -8,6 +8,7 @@ import (
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
+	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver/silvertest"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/spending"
 )
 
@@ -738,4 +739,38 @@ func TestAChargeWithNoBookingTypeIsAFeeNotAWithdrawal(t *testing.T) {
 	if _, ok := got["Z0@"+textAcct]; ok {
 		t.Error("a zero-amount service-price close reached the stream; it is a period marker, not a charge")
 	}
+}
+
+// One bank number can name a payment and the bank's charge on it: the
+// feed states both lines under one reference, and the export gives the
+// payment the bare number and the charge a suffixed one. Each feed line
+// takes the text of the export row of its own signed amount, so the
+// charge does not take the payment's payee and booking type. A line
+// whose amount no row of the group states keeps its own text.
+func TestEraTextFoldMatchesACharge(t *testing.T) {
+	r := newWebTxFixture(t)
+	seedWebAccount(t, r, textAcct)
+	seedWebTextRow(t, r, "N1", 320*86400, 100.0, nil, "EXAMPLE PAYEE", "e-banking payment order",
+		`{"Description1":"EXAMPLE PAYEE; EXAMPLE STREET 1","Description2":"e-banking payment order","Description3":""}`)
+	seedWebTextRow(t, r, "N1#0001", 320*86400, 2.5, nil, "Charges for payment", "Charges for payment",
+		`{"Description1":"Charges for payment","Description2":"Charges for payment","Description3":""}`)
+
+	_, psnDB := newFixtureSilver(t)
+	for _, l := range []struct {
+		id, amount, txnType string
+	}{{"N1", "100", "NTRF"}, {"N1:chg", "2.5", "NCHG"}, {"N1:other", "7", "NCHG"}} {
+		silvertest.Exec(t, psnDB, `
+        INSERT INTO events (event_external_id, timestamp, relationship_id,
+            account_external_id, kind, currency_iso, payload)
+        VALUES (?, ?, 'R1', ?, 'cash_movement', 'CHF',
+                json_object('amount', ?, 'credit_debit', 'D', 'narrative', 'NMSC',
+                            'account', '', 'txn_type', ?, 'bank_ref', 'N1'))`,
+			"mt940:"+textAcct+":"+l.id, 320*86400, textAcct, l.amount, l.txnType)
+	}
+
+	checkText(t, mergedText(t, r, psnDB), map[string]textCase{
+		"mt940:" + textAcct + ":N1":       {"EXAMPLE PAYEE; EXAMPLE STREET 1", "EXAMPLE PAYEE", "e-banking payment order"},
+		"mt940:" + textAcct + ":N1:chg":   {"Charges for payment", "Charges for payment", "Charges for payment"},
+		"mt940:" + textAcct + ":N1:other": {"NMSC", "UBS", "NCHG"},
+	})
 }

@@ -34,10 +34,10 @@ import "github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 // (docs/SPENDING.md §2); the matcher still outranks this when the
 // card's own leg is in gold.
 //
-// Of the FX spellings only the MT940 `NFEX` shape is ever placed: a
-// withdrawal whose narrative is a bare tag. The adapter classifies the
-// web and PDF eras' FX bookings — FOREX PURCHASE / SALE, the FX Spot,
-// Forward and Swap legs — as `fx` kinds, which the enrichment
+// Of the FX spellings only an MT940 `NFEX` reversal is ever placed: the
+// adapter leaves it a deposit or a withdrawal. It classifies every other
+// FX booking — `NFEX` itself, FOREX PURCHASE / SALE, the FX Spot,
+// Forward and Swap legs — as an `fx` kind, which the enrichment
 // population excludes by kind, so a row filed under one of them never
 // reaches this tier. Their entries complete the vocabulary — every
 // spelling of the bank's own FX filing has its meaning stated here,

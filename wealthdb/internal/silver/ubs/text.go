@@ -341,10 +341,7 @@ const bankName = "UBS"
 // bills for itself. A `;Reversal` suffix is stripped first, as webKind
 // strips it: a reversed custody price is still the bank's booking.
 func isOwnServiceCharge(bookingType string) bool {
-	if base, ok := stripReversalSuffix(bookingType); ok {
-		bookingType = base
-	}
-	return bookingOf(bookingType).ownCharge
+	return bookingOf(baseBookingType(bookingType)).ownCharge
 }
 
 // isServicePriceClose reports whether a booking is the service-price
@@ -352,10 +349,7 @@ func isOwnServiceCharge(bookingType string) bool {
 // period marker rather than a charge, and the emitter drops it as it
 // drops the statement era's summary line.
 func isServicePriceClose(bookingType string) bool {
-	if base, ok := stripReversalSuffix(bookingType); ok {
-		bookingType = base
-	}
-	return strings.ToUpper(strings.TrimSpace(bookingType)) == "BALANCE CLOSING OF SERVICE PRICES"
+	return strings.ToUpper(strings.TrimSpace(baseBookingType(bookingType))) == "BALANCE CLOSING OF SERVICE PRICES"
 }
 
 // derefText reads an optional text column as a plain string, an absent

@@ -80,23 +80,32 @@ func webReversal(descKind string, statementEra bool, debit, credit sql.NullFloat
 }
 
 // webKindHint is the text webKind classifies a row by: the booking type
-// when it is one the vocabulary knows; otherwise the first segment of
-// the promoted counterparty when THAT is one. Some CSV-feed rows leave
-// the booking-type column empty, or fill it with a reference — a
+// as given, unless the row is an export row (exportRow, exportCells)
+// whose booking type is no type the vocabulary files. Some CSV-feed rows
+// leave the booking-type column empty, or fill it with a reference — a
 // safe-box number, an interest period — and carry the product in
-// Description1, the very text the promotion reads as the payee. Read
-// there for the kind as well as for the payee (projectWebTxText), a
-// custody price or a safe-box rental is a fee and not a withdrawal.
-// When neither text is a type the booking type is returned as given,
-// and the direction decides.
-func webKindHint(descKind, counterparty sql.NullString) string {
-	if isBookingType(descKind.String) {
+// Description1, the very text the promotion reads as the payee. Such a
+// row is classified by the first segment of the promoted counterparty
+// where THAT is a booking type: read there for the kind as well as for
+// the payee (projectWebTxText), a custody price or a safe-box rental is
+// a fee and not a withdrawal. A `;Reversal` suffix on the column carries
+// over onto that segment, so the row still reads as a reversal
+// (webReversal). Any other row, and one whose counterparty names no
+// type, is classified by its booking type as given, and the direction
+// decides where that is no type either.
+func webKindHint(descKind, counterparty sql.NullString, exportRow bool) string {
+	base, reversal := stripReversalSuffix(descKind.String)
+	if !exportRow || isFiledBooking(base) {
 		return descKind.String
 	}
-	if head := firstSegment(counterparty.String); isBookingType(head) {
-		return head
+	head := firstSegment(counterparty.String)
+	if !isBookingType(head) {
+		return descKind.String
 	}
-	return descKind.String
+	if reversal {
+		return head + descKind.String[len(base):]
+	}
+	return head
 }
 
 // webKind maps the web silver's `description_kind` string plus
@@ -257,4 +266,10 @@ func stripReversalSuffix(descKind string) (string, bool) {
 		return descKind[:len(descKind)-len(suffix)], true
 	}
 	return descKind, false
+}
+
+// baseBookingType is a booking type without its `;Reversal` suffix.
+func baseBookingType(descKind string) string {
+	base, _ := stripReversalSuffix(descKind)
+	return base
 }

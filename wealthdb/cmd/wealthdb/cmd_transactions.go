@@ -60,7 +60,7 @@ func txnLineCols[T any](outCcy string, kindOf func(string) string, categories ty
 	line func(T) gold.TxnLine, value func(T) gold.TxnValue) func(name string) columnSpec[T] {
 	ref := func(r T) accountRef {
 		l := line(r)
-		return accountRef{source: l.SilverSourceID, name: l.DisplayName, nickname: l.Nickname, id: l.AccountExternalID}
+		return refOf(l.SilverSourceID, l.DisplayName, l.Nickname, l.AccountExternalID)
 	}
 	specs := []columnSpec[T]{
 		strCol("silver_source", func(r T) string { return line(r).SilverSourceID }),
@@ -249,9 +249,9 @@ Flags:
                            every name a person typed about an account prints as a pseudonym,
                            such as manual-1, or as a redacted ID; holding names stay, and an
                            ID typed into a manual holding's name masks; statement narratives
-                           (description, and merchant / payer — the store's name or the
-                           line's own signature — and the name column where it falls back to
-                           one) redact as free text — the cell masks whole
+                           (description, counterparty, and merchant / payer — the store's
+                           name or the line's own signature — and the name column where it
+                           falls back to one) redact as free text — the cell masks whole
                            (table: visible placeholders; csv: empty cells; json: keys omitted)
 
 Available columns:

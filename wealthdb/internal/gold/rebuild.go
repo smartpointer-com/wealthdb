@@ -5,9 +5,42 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
+
+// The temporary files beside gold: a rebuild's, and a compact dry run's
+// (DryRunPath). Each is <gold><suffix><pid>.
+const (
+	rebuildSuffix = ".rebuild-"
+	dryRunSuffix  = ".compact-dryrun-"
+)
+
+// DryRunPath is the file a compact dry run builds beside goldPath and
+// removes.
+func DryRunPath(goldPath string) string {
+	return goldPath + dryRunSuffix + strconv.Itoa(os.Getpid())
+}
+
+// RemoveLeftovers removes every temporary file a rebuild or a compact
+// dry run left beside goldPath, each with its WAL: a run killed before
+// its own cleanup leaves a file as large as gold, under a pid no later
+// run has. Its callers hold the write mutex, which every rebuild and
+// dry run holds, so no such file is in use.
+func RemoveLeftovers(goldPath string) {
+	dir, base := filepath.Split(goldPath)
+	entries, err := os.ReadDir(filepath.Clean(dir))
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if n := e.Name(); strings.HasPrefix(n, base+rebuildSuffix) || strings.HasPrefix(n, base+dryRunSuffix) {
+			_ = os.Remove(filepath.Join(dir, n))
+		}
+	}
+}
 
 // BuildFreshAndSwap builds a new gold DB via build(tmpPath) — which
 // must fully create AND cleanly close the file at tmpPath — then
@@ -20,13 +53,13 @@ import (
 // or a crash leaves the live database intact. The temp file lives in
 // goldPath's directory so the rename is a same-filesystem atomic
 // replace; on any error before the swap the temp file and its stray
-// WAL are removed best-effort.
+// WAL are removed best-effort. The caller holds the write mutex, so
+// what an earlier run left is removed first (RemoveLeftovers).
 func BuildFreshAndSwap(ctx context.Context, goldPath string, build func(tmpPath string) error) (reclaimed int64, err error) {
 	// Same directory as goldPath so the final rename is an atomic
 	// same-filesystem os.Rename (a cross-filesystem rename is not
-	// atomic and would copy). The pid keeps two concurrent runs from
-	// colliding on the temp name.
-	tmp := goldPath + ".rebuild-" + strconv.Itoa(os.Getpid())
+	// atomic and would copy).
+	tmp := goldPath + rebuildSuffix + strconv.Itoa(os.Getpid())
 
 	// Until the swap succeeds, clean up the temp file and any WAL it
 	// left behind. goldPath itself is only ever touched by the rename
@@ -39,12 +72,11 @@ func BuildFreshAndSwap(ctx context.Context, goldPath string, build func(tmpPath 
 		}
 	}()
 
-	// Clear any orphan left by a crashed prior run that shared this pid,
-	// so build() always starts from a clean slate (a pre-existing file
-	// could otherwise skew an append-style build; the live DB is never
-	// at risk either way).
-	_ = os.Remove(tmp)
-	_ = os.Remove(tmp + ".wal")
+	// Clear every orphan of a run that did not end, this pid's among
+	// them, so build() always starts from a clean slate (a pre-existing
+	// file could otherwise skew an append-style build; the live DB is
+	// never at risk either way).
+	RemoveLeftovers(goldPath)
 
 	if err := build(tmp); err != nil {
 		return 0, err

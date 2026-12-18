@@ -2,7 +2,10 @@ package ubs
 
 import (
 	"log"
+	"maps"
 	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -50,8 +53,10 @@ var currencyLinkedRe = regexp.MustCompile(`(?i)\bcurrenc(?:y|ies)\b|\bFX\b|\bfor
 //	                           exposure when the name reads currency-
 //	                           /FX-linked.
 //	C  Collective investment → etf (group CE) / fund (other groups);
-//	                           exposure from the name (RefineETFExposure),
-//	                           sharpened by UAC (0100 cash, 0400 private).
+//	                           exposure from the name (RefineETFExposure,
+//	                           FundExposure for a fund, which reads a
+//	                           money-market name as cash), sharpened by
+//	                           UAC (0100 cash, 0400 private).
 //	D  Debt                  → bond, fixed_income.
 //	R  Entitlements (rights) → right, public_equity.
 //	O  Listed / H non-listed
@@ -106,6 +111,9 @@ func taxonomyPairForInstrument(cfi, uacAsstClsCd, name string) (canonical.AssetC
 			return canonical.AssetClassCash, canonical.VehicleFund
 		case "0400":
 			return privateMarketsPair(name)
+		}
+		if vehicle == canonical.VehicleFund {
+			return silver.FundExposure(name), vehicle
 		}
 		return silver.RefineETFExposure(name), vehicle
 	case 'D':
@@ -209,6 +217,19 @@ func taxonomyPairForWebDescription(desc string) (canonical.AssetClass, canonical
 		return canonical.AssetClassMetal, canonical.VehiclePhysical, true
 	}
 	return canonical.AssetClassOther, canonical.VehicleOther, false
+}
+
+// webTaxonomyPair is the pair of a security the web feed names: PSN's
+// CFI/UAC-derived pair where PSN describes the ISIN (psnTaxPair), else
+// the description template's, else (other, other). The live
+// instruments and the statements' instruments and positions all read
+// it, so one ISIN is in one class on both sides of the PSN start.
+func webTaxonomyPair(psnTaxPair map[string]taxPair, isin, description string) (canonical.AssetClass, canonical.Vehicle) {
+	if tp, ok := psnTaxPair[isin]; ok && tp.AssetClass != "" {
+		return tp.AssetClass, tp.Vehicle
+	}
+	ac, veh, _ := taxonomyPairForWebDescription(description)
+	return ac, veh
 }
 
 // taxonomyPairForUAC maps UBS's internal UacAsstClsCd to a
@@ -316,65 +337,101 @@ func taxWrapperForAcctTp(known map[string]canonical.TaxWrapper, side, code, desc
 	return ""
 }
 
-// propagateManagementStyleByPortfolio walks the per-snapshot
-// AccountChange slice to lift the mandate type the safekeeping
-// account carries onto its sibling cash / overlay accounts in
-// the same portfolio — but only when the portfolio is a *named
-// mandate*, gated by the `mandatePortfolios` set (built in
-// appendSafekeepingAccounts from rows with a non-empty
-// AcctDesc).
+// mandateStyles is the management style of each named mandate over
+// time: per portfolio, the style its safekeeping account states from
+// each instant on, in time order. propagate lifts it onto the sibling
+// cash and overlay accounts of the portfolio.
 //
-// Why the gate. UBS labels Vermögensverwaltung / Anlageberatung
-// on every safekeeping via AcctSubTypeDesc, but the
-// *portfolio* can still be a general-banking package even when
-// its (residual) safekeeping technically has an advisory tag.
-// Such residual safekeeping rows have an EMPTY AcctDesc (no
-// strategy name), and the cash accounts sharing their portfolio
-// are personal banking outside any investment mandate — they
-// must not inherit the safekeeping's advisory tag. Named-mandate
-// safekeeping accounts always carry an AcctDesc (a strategy
-// name such as "STRATEGY ALPHA"); their cash
-// siblings ARE part of the mandate (typically labeled in
-// silver as "Cash Account for investment solutions"), and
-// inheriting the safekeeping's style is correct. Cash staged in
-// a named-mandate portfolio to fund the mandate is likewise
-// directed by the mandate rather than managed as a standalone
-// balance, so it inherits too.
+// Only a *named mandate* lends its style: a portfolio whose safekeeping
+// account carries a non-empty AcctDesc (a strategy name such as
+// "STRATEGY ALPHA"). UBS labels Vermögensverwaltung / Anlageberatung on
+// every safekeeping account via AcctSubTypeDesc, but the *portfolio*
+// can still be a general-banking package even when its (residual)
+// safekeeping account has an advisory tag. Such a residual safekeeping
+// row has an EMPTY AcctDesc, and the cash accounts sharing its
+// portfolio are personal banking outside any investment mandate. A
+// named mandate's cash siblings ARE part of the mandate (typically
+// labeled in silver as "Cash Account for investment solutions"), and so
+// is cash staged in its portfolio to fund it, and the overlay that
+// holds its forward contracts: each is directed by the mandate rather
+// than managed on its own.
 //
-// Conflict handling: if two safekeeping accounts share a
-// portfolio and disagree on style (shouldn't happen in real
-// UBS data — one mandate per portfolio — but defensive), the
-// first one seen wins; the propagation only fills nils, never
-// overrides.
-func propagateManagementStyleByPortfolio(accounts []canonical.AccountChange, mandatePortfolios map[string]bool) {
-	if len(mandatePortfolios) == 0 {
+// PSN writes a master row only when it changed, so a safekeeping
+// account's state at an instant is its newest row at or before it,
+// whichever batch that row came in.
+type mandateStyles map[string][]styleFrom
+
+// styleFrom is a portfolio's mandate style from at on; none where the
+// portfolio is no named mandate from then.
+type styleFrom struct {
+	at    int64
+	style canonical.ManagementStyle
+}
+
+// safekeepingState is what a safekeeping row at `at` says of its
+// mandate: its portfolio, its style, and whether it names the mandate
+// (a non-empty AcctDesc).
+type safekeepingState struct {
+	at                 int64
+	account, portfolio string
+	style              canonical.ManagementStyle
+	named              bool
+}
+
+// newMandateStyles builds the series from safekeeping rows in time
+// order. Where two safekeeping accounts of one portfolio both name a
+// mandate (one mandate per portfolio is the rule), the first by
+// account id lends its style.
+func newMandateStyles(rows []safekeepingState) mandateStyles {
+	out := mandateStyles{}
+	current := map[string]safekeepingState{}
+	for i := 0; i < len(rows); {
+		at := rows[i].at
+		for ; i < len(rows) && rows[i].at == at; i++ {
+			current[rows[i].account] = rows[i]
+		}
+		styles := map[string]canonical.ManagementStyle{}
+		for _, id := range slices.Sorted(maps.Keys(current)) {
+			st := current[id]
+			if _, set := styles[st.portfolio]; !set && st.named && st.style != "" && st.portfolio != "" {
+				styles[st.portfolio] = st.style
+			}
+		}
+		for portfolio, style := range styles {
+			out.add(portfolio, at, style)
+		}
+		// A portfolio that named a mandate before and names none now
+		// reads no style from here.
+		for portfolio := range out {
+			out.add(portfolio, at, styles[portfolio])
+		}
+	}
+	return out
+}
+
+// add records portfolio's style from at, where it differs from the one
+// before.
+func (m mandateStyles) add(portfolio string, at int64, style canonical.ManagementStyle) {
+	series := m[portfolio]
+	if n := len(series); n > 0 && series[n-1].style == style || n == 0 && style == "" {
 		return
 	}
-	styleByPortfolio := make(map[string]canonical.ManagementStyle)
-	for i := range accounts {
-		a := &accounts[i]
-		if a.AccountKind != canonical.AccountKindSafekeeping {
-			continue
-		}
-		if a.ManagementStyle == nil || a.PortfolioExternalID == nil {
-			continue
-		}
-		if !mandatePortfolios[*a.PortfolioExternalID] {
-			continue
-		}
-		if _, set := styleByPortfolio[*a.PortfolioExternalID]; !set {
-			styleByPortfolio[*a.PortfolioExternalID] = *a.ManagementStyle
-		}
-	}
-	if len(styleByPortfolio) == 0 {
-		return
-	}
+	m[portfolio] = append(series, styleFrom{at: at, style: style})
+}
+
+// propagate gives each account of a batch at `at` that states no style
+// its portfolio's mandate style at that instant. It only fills a nil,
+// never overrides.
+func (m mandateStyles) propagate(accounts []canonical.AccountChange, at int64) {
 	for i := range accounts {
 		a := &accounts[i]
 		if a.ManagementStyle != nil || a.PortfolioExternalID == nil {
 			continue
 		}
-		if s, ok := styleByPortfolio[*a.PortfolioExternalID]; ok {
+		series := m[*a.PortfolioExternalID]
+		k := sort.Search(len(series), func(k int) bool { return series[k].at > at }) - 1
+		if k >= 0 && series[k].style != "" {
+			s := series[k].style
 			a.ManagementStyle = &s
 		}
 	}

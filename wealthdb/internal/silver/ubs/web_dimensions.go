@@ -1,10 +1,13 @@
 package ubs
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"slices"
+	"sort"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
@@ -27,8 +30,8 @@ import (
 // the latest snapshot's name.
 //
 // Historical PDF snapshots are handled by snapshotsHistorical
-// (historical.go); transactions are handled by
-// transactionsBeforePSNStart.
+// (historical.go); transactions are handled by transactions
+// (web_ledger.go).
 func (r *webReader) snapshotsForOverlap(
 	ctx context.Context,
 	w canonical.Window,
@@ -38,7 +41,7 @@ func (r *webReader) snapshotsForOverlap(
 	if !w.HasChanges {
 		return silver.NewSnapshotStream(nil), nil
 	}
-	times, err := r.dumpRunTimesInWindow(ctx, w)
+	times, err := silver.SnapshotTimesOf(ctx, r.db, w, nil, "dump_runs")
 	if err != nil {
 		return nil, err
 	}
@@ -57,10 +60,10 @@ func (r *webReader) snapshotsForOverlap(
 	}
 
 	// Mortgages: unique to the web side — PSN doesn't carry them
-	// at all. They flow through regardless of the PSN cutoff;
-	// emitted as a triple per row (account + instrument +
-	// position) so they show up as a single negative-value
-	// liability holding in gold positions.
+	// at all. They flow through regardless of the PSN cutoff. This
+	// stream emits the account and the instrument of each row; the
+	// fold stream adds the position, a negative-value liability
+	// holding, on the PSN batches (psnWebFold).
 	if err := r.appendWebMortgages(ctx, w, byTime); err != nil {
 		return nil, err
 	}
@@ -101,7 +104,7 @@ func (r *webReader) snapshotsForOverlap(
 // later than PSN's). Stamping PSN's pair keeps the cross-source upsert
 // idempotent on asset_class / vehicle while letting web win on Name.
 // ISINs PSN has never seen fall back to the description-template
-// classifier (taxonomyPairForWebDescription), then (other, other).
+// classifier, then (other, other) (webTaxonomyPair).
 func (r *webReader) appendWebInstruments(ctx context.Context, w canonical.Window, byTime map[int64]*canonical.SnapshotBatch, psnTaxPair map[string]taxPair) error {
 	const q = `
 SELECT snapshot_at, instrument_isin, currency_iso, description
@@ -123,14 +126,7 @@ SELECT snapshot_at, instrument_isin, currency_iso, description
 		if !ok {
 			return nil
 		}
-		acNew := canonical.AssetClassOther
-		vehicle := canonical.VehicleOther
-		if tp, ok := psnTaxPair[isin]; ok && tp.AssetClass != "" {
-			acNew = tp.AssetClass
-			vehicle = tp.Vehicle
-		} else if ac, veh, ok := taxonomyPairForWebDescription(description.String); ok {
-			acNew, vehicle = ac, veh
-		}
+		acNew, vehicle := webTaxonomyPair(psnTaxPair, isin, description.String)
 		isinCopy := isin
 		// UBS web descriptions encode the listing ticker in
 		// trailing parens — e.g. "Reg.shs Example AG
@@ -152,19 +148,6 @@ SELECT snapshot_at, instrument_isin, currency_iso, description
 			LastSeenAt:           snap,
 		})
 		return nil
-	}, w.Start, w.End)
-}
-
-// dumpRunTimesInWindow returns the chronologically-sorted set of
-// snapshot_at values in [w.Start, w.End] from dump_runs.
-func (r *webReader) dumpRunTimesInWindow(ctx context.Context, w canonical.Window) ([]int64, error) {
-	const q = `SELECT snapshot_at FROM dump_runs WHERE snapshot_at BETWEEN ? AND ? ORDER BY snapshot_at`
-	return silver.Query(ctx, r.db, "ubs-web dumpRunTimesInWindow", q, func(rows *sql.Rows) (int64, error) {
-		var t int64
-		if err := rows.Scan(&t); err != nil {
-			return 0, err
-		}
-		return t, nil
 	}, w.Start, w.End)
 }
 
@@ -259,16 +242,17 @@ SELECT snapshot_at, account_external_id, kind, currency_iso,
 }
 
 // appendWebMortgages projects ubs-web silver `mortgages` rows
-// into three canonical changes per row:
+// into two canonical changes per row:
 //
-//   - AccountChange{Kind: mortgage}           — one liability account
-//   - InstrumentChange{AssetClass: mortgage}  — synthetic instrument
-//     keyed by the same external ID (UBS doesn't expose a separate
-//     instrument-level identity for mortgages)
-//   - PositionChange{AssetClass: mortgage,
-//     MarketValue: outstanding_balance}       — already negative in
-//     the silver row; flows through to net-worth roll-ups as a
-//     negative contribution
+//   - AccountChange{Kind: mortgage} — one liability account
+//   - InstrumentChange{AssetClass: real_estate, Vehicle: mortgage} —
+//     a synthetic instrument keyed by the same external ID (UBS
+//     doesn't expose a separate instrument-level identity for
+//     mortgages)
+//
+// The position is not emitted here: the fold stream adds it on the
+// PSN batches (psnWebFold), with the outstanding balance, already
+// negative in the silver row, as its market value.
 //
 // No PSN cutoff: PSN doesn't surface mortgages at all, so every web
 // snapshot's mortgage rows pass through. A silver without the
@@ -336,59 +320,171 @@ SELECT snapshot_at, account_external_id, banking_relationship_id,
 	}, w.Start, w.End)
 }
 
-// latestMortgagePositions returns one PositionChange per mortgage
-// account in web silver, populated from the row with the largest
-// snapshot_at ≤ asOf for that account. Used by the fold stream to
-// carry web-only mortgage data forward into each PSN snapshot:
-// web dumps fire on login, PSN snapshots fire nightly. A PSN
-// snapshot without the mortgage would report every account the
-// mortgage was last observed beside, so gold's per-account reading
-// would end the mortgage there (DESIGN.md §10.7).
+// webMortgages is what the fold stream (psnWebFold) reads of the live
+// mortgages, which PSN does not carry: each mortgage's position as each
+// dump states it, and the dumps that are evidence about it.
+type webMortgages struct {
+	// series is each mortgage, in account order.
+	series []mortgageSeries
+	// psnDays are the PSN holdings days in time order. A repaid
+	// mortgage's zero row goes on the first of them at or after the
+	// first evidence dump that leaves it out.
+	psnDays []int64
+}
+
+// mortgageSeries is one mortgage over the dumps that are evidence about
+// it (mortgageRow.evidencedBy), in time order. byDump is its position at
+// each dump that lists it, a template with no SnapshotAt. last[i] is the
+// index of the newest evidence dump at or before evidence[i] that lists
+// it, -1 for none.
+type mortgageSeries struct {
+	evidence []int64
+	byDump   map[int64]canonical.PositionChange
+	last     []int
+}
+
+func (m webMortgages) any() bool { return len(m.series) > 0 }
+
+// at returns the mortgage positions of a PSN batch at snap.
 //
-// The returned templates have SnapshotAt = 0; the caller stamps
-// the right time per batch.
-func (r *webReader) latestMortgagePositions(ctx context.Context, asOf int64) ([]canonical.PositionChange, error) {
-	ok, err := r.hasTable(ctx, "mortgages")
-	if err != nil {
-		return nil, err
+// Each mortgage reads the newest dump at or before snap that is evidence
+// about it. A batch before the first such dump reads the first: no
+// earlier dump states a figure. A mortgage that dump lists takes its
+// principal. A mortgage it leaves out, which an earlier evidence dump
+// listed, is repaid. It takes one row of zero value, on the first PSN
+// holdings day at or after the first evidence dump that leaves it out,
+// which ends it in gold (docs/DESIGN.md §10.7). It has no row on any
+// other day, and neither has a mortgage no evidence dump up to the
+// batch's has listed.
+func (m webMortgages) at(snap int64) []canonical.PositionChange {
+	var out []canonical.PositionChange
+	for _, s := range m.series {
+		i := max(sort.Search(len(s.evidence), func(i int) bool { return s.evidence[i] > snap })-1, 0)
+		j := s.last[i]
+		if j < 0 {
+			continue
+		}
+		p := s.byDump[s.evidence[j]]
+		if j < i {
+			if m.firstPSNDayFrom(s.evidence[j+1]) != snap {
+				continue
+			}
+			zero := canonical.NewDecimalFromInt(0)
+			p.MarketValue, p.Payload = &zero, silver.ClosureMarkerPayload
+		}
+		p.SnapshotAt = snap
+		out = append(out, p)
 	}
-	if !ok {
-		return nil, nil
+	return out
+}
+
+// firstPSNDayFrom is the first PSN holdings day at or after t, -1 for
+// none.
+func (m webMortgages) firstPSNDayFrom(t int64) int64 {
+	if k := sort.Search(len(m.psnDays), func(k int) bool { return m.psnDays[k] >= t }); k < len(m.psnDays) {
+		return m.psnDays[k]
+	}
+	return -1
+}
+
+// mortgageRow is one `mortgages` row: the mortgage, the dump, the
+// banking relationship and portfolio it states, and its position.
+type mortgageRow struct {
+	account, rel, portfolio string
+	at                      int64
+	position                canonical.PositionChange
+}
+
+// evidencedBy reports whether a dump that holds row r is evidence about
+// mortgage m: it read the mortgages of m's banking relationship, so a
+// mortgage of it that the dump leaves out is repaid. A dump that read
+// another view, or positions alone, says nothing of m. The two compare
+// by banking relationship where both state one, else by portfolio where
+// both state one. A mortgage that states neither takes any row; one
+// that states either takes no row it cannot compare.
+func (m mortgageRow) evidencedBy(r mortgageRow) bool {
+	switch {
+	case m.rel != "" && r.rel != "":
+		return m.rel == r.rel
+	case m.portfolio != "" && r.portfolio != "":
+		return m.portfolio == r.portfolio
+	}
+	return m.rel == "" && m.portfolio == ""
+}
+
+// mortgages reads the live mortgages for the fold stream (webMortgages),
+// all but the PSN days: the whole table, unwindowed, so a batch reads
+// the same dump whichever window a load covers. A mortgage is known by
+// the relationship and portfolio its newest row states. A silver without
+// the `mortgages` table has none.
+func (r *webReader) mortgages(ctx context.Context) (webMortgages, error) {
+	var out webMortgages
+	ok, err := r.hasTable(ctx, "mortgages")
+	if err != nil || !ok {
+		return out, err
 	}
 	const q = `
-SELECT m.account_external_id, m.currency_iso, m.outstanding_balance, m.payload
-  FROM mortgages m
-  JOIN (
-        SELECT account_external_id, MAX(snapshot_at) AS s
-          FROM mortgages
-         WHERE snapshot_at <= ?
-         GROUP BY account_external_id
-       ) latest
-    ON latest.account_external_id = m.account_external_id
-   AND latest.s                    = m.snapshot_at`
-	var out []canonical.PositionChange
-	if err := silver.ScanRows(ctx, r.db, "latestMortgagePositions", q, func(rows *sql.Rows) error {
+SELECT account_external_id, snapshot_at, COALESCE(banking_relationship_id, ''),
+       COALESCE(portfolio_external_id, ''), currency_iso, outstanding_balance, payload
+  FROM mortgages
+ ORDER BY account_external_id, snapshot_at`
+	rows, err := silver.Query(ctx, r.db, "mortgages", q, func(rows *sql.Rows) (mortgageRow, error) {
 		var (
-			extID, currency, payload string
-			outstanding              *canonical.Decimal
+			row               mortgageRow
+			currency, payload string
+			outstanding       *canonical.Decimal
 		)
-		if err := rows.Scan(&extID, &currency, silver.Dec(&outstanding, silver.DecFloat), &payload); err != nil {
-			return err
+		if err := rows.Scan(&row.account, &row.at, &row.rel, &row.portfolio, &currency,
+			silver.Dec(&outstanding, silver.DecFloat), &payload); err != nil {
+			return row, err
 		}
-		idCopy := extID
-		out = append(out, canonical.PositionChange{
-			AccountExternalID:    extID,
-			PositionKey:          extID,
+		idCopy := row.account
+		row.position = canonical.PositionChange{
+			AccountExternalID:    row.account,
+			PositionKey:          row.account,
 			InstrumentExternalID: &idCopy,
 			AssetClass:           canonical.AssetClassRealEstate,
 			Vehicle:              canonical.VehicleMortgage,
 			Currency:             currency,
 			MarketValue:          outstanding,
 			Payload:              json.RawMessage(payload),
-		})
-		return nil
-	}, asOf); err != nil {
-		return nil, err
+		}
+		return row, nil
+	})
+	if err != nil {
+		return out, err
+	}
+	byDump := map[int64][]mortgageRow{}
+	for _, row := range rows {
+		byDump[row.at] = append(byDump[row.at], row)
+	}
+	dumps := slices.Sorted(maps.Keys(byDump))
+	for start := 0; start < len(rows); {
+		end := start + 1
+		for end < len(rows) && rows[end].account == rows[start].account {
+			end++
+		}
+		var known mortgageRow
+		s := mortgageSeries{byDump: map[int64]canonical.PositionChange{}}
+		for _, row := range rows[start:end] {
+			known.rel = cmp.Or(row.rel, known.rel)
+			known.portfolio = cmp.Or(row.portfolio, known.portfolio)
+			s.byDump[row.at] = row.position
+		}
+		j := -1
+		for _, t := range dumps {
+			_, listed := s.byDump[t]
+			if !listed && !slices.ContainsFunc(byDump[t], known.evidencedBy) {
+				continue
+			}
+			if listed {
+				j = len(s.evidence)
+			}
+			s.evidence = append(s.evidence, t)
+			s.last = append(s.last, j)
+		}
+		out.series = append(out.series, s)
+		start = end
 	}
 	return out, nil
 }

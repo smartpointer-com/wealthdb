@@ -3,15 +3,14 @@ package canonical
 import (
 	"math"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 )
 
 // CouponLine is what an interest line's description says of the bond
 // whose coupon it pays: the coupon, in percent a year, to half a unit of
-// its last printed place (Tolerance), the maturity, and whether the line
-// names a bond issue.
+// its last printed place (Tolerance; a fraction, 4 1/2, is exact), the
+// maturity, and whether the line names a bond issue.
 type CouponLine struct {
 	Coupon, Tolerance float64
 	Maturity          time.Time
@@ -21,9 +20,10 @@ type CouponLine struct {
 }
 
 var (
-	// A coupon, not part of a longer figure (100%), perhaps glued to
-	// the month and year of its maturity: 9.875%09/99.
-	lineCoupon = regexp.MustCompile(`(?:^|[^\d.])(\d{1,2}(?:\.\d+)?|\.\d+)%(?:(\d{2})/(\d{2})(?:[^\d/]|$))?`)
+	// A coupon (couponFigure), not part of a longer figure (100%, the 2
+	// of 1/2%), perhaps glued to the month and year of its maturity:
+	// 9.875%09/99.
+	lineCoupon = regexp.MustCompile(`(?:^|[^\d./])(` + couponFigure + `)%(?:(\d{2})/(\d{2})(?:[^\d/]|$))?`)
 	// The maturity after DUE: DUE 09/09/99.
 	lineMaturity = regexp.MustCompile(`\bDUE\s+(\d{1,2}/\d{1,2}/(?:\d{4}|\d{2}))\b`)
 )
@@ -44,24 +44,24 @@ func ReadCouponLine(desc string) (CouponLine, bool) {
 	if c == nil || m == nil {
 		return CouponLine{}, false
 	}
-	coupon, err := strconv.ParseFloat(c[1], 64)
-	maturity, ok := descriptionDate(m[1])
-	if err != nil || !ok {
+	coupon, ok := parseCoupon(c[1])
+	maturity, dated := descriptionDate(m[1])
+	if !ok || !dated {
 		return CouponLine{}, false
 	}
 	if c[2] != "" && (c[2] != maturity.Format("01") || c[3] != maturity.Format("06")) {
 		return CouponLine{}, false
 	}
-	places := 0
-	if i := strings.IndexByte(c[1], '.'); i >= 0 {
-		places = len(c[1]) - i - 1
+	tolerance := 0.0
+	if !strings.Contains(c[1], "/") {
+		_, decimals, _ := strings.Cut(c[1], ".")
+		tolerance = 0.5 * math.Pow(10, -float64(len(decimals)))
 	}
 	issue := false
 	for _, w := range strings.FieldsFunc(upper, func(r rune) bool { return r < 'A' || r > 'Z' }) {
 		issue = issue || issueWords[w]
 	}
-	return CouponLine{Coupon: coupon, Tolerance: 0.5 * math.Pow(10, -float64(places)), Maturity: maturity,
-		Issue: issue}, true
+	return CouponLine{Coupon: coupon, Tolerance: tolerance, Maturity: maturity, Issue: issue}, true
 }
 
 // Pays says the line pays the coupon of a bond of the coupon and the

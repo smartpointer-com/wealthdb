@@ -1293,7 +1293,7 @@ func TestMenuSummaries(t *testing.T) {
 		"MCP server                   on, port 3300",
 		"AI model                     example-model at 127.0.0.1:1",
 		"Report options               7 of 8 set",
-		"Ledger files                 1 of 4 set",
+		"Ledger files                 1 of 5 set",
 		"Settings edited in the file  10 of 12 set",
 		// The groups, each a heading above its items; the walk closes the
 		// basic one, and the check of the file the last.
@@ -2054,9 +2054,9 @@ func TestNoLoadActionNoOffer(t *testing.T) {
 		}
 		return out.String()
 	}
-	// n: not on the way in. a: the source, l is no answer there. b: the
-	// found file, registered with no question after it.
-	out := run(Actions{}, "n", "a", "l", "b", "")
+	// n: not on the way in. a: the source, l is no answer there, Enter
+	// goes back. b: the found file, registered with no question after it.
+	out := run(Actions{}, "n", "a", "l", "", "b", "")
 	if strings.Contains(out, "load its data now") || strings.Contains(out, "Load ") {
 		t.Errorf("a load is offered with no Load action:\n%s", out)
 	}
@@ -2178,5 +2178,52 @@ func TestDataFolderOfTheDefaultConfig(t *testing.T) {
 	}
 	if strings.Contains(out, "setup of its own") {
 		t.Errorf("the default config reads as a setup of its own:\n%s", out)
+	}
+}
+
+// A source the setup added by itself can be removed: the step that
+// removes the exchange rates or the yield curves does not add them
+// again, though the reason to have them stands. The next step that adds
+// a source does not either.
+func TestRemovedNeededSourceStaysRemoved(t *testing.T) {
+	for _, tc := range []struct {
+		id, adds string
+		after    []string
+	}{
+		{"ecb", "The setup adds ECB", []string{"viac", "chase", "curves"}},
+		{"curves", "The setup adds Government yield curves", []string{"viac", "chase", "ecb"}},
+	} {
+		h := newHarness(t)
+		h.write(fxConfig(h, "viac", "chase", "ecb", "curves"), 0o600)
+		h.section = "banks"
+		letter := map[string]string{"ecb": "c", "curves": "d"}[tc.id]
+		out, err := h.run(letter, "r", "y", "")
+		if err != nil {
+			t.Fatalf("%s: %v", tc.id, err)
+		}
+		if !strings.Contains(out, "Removed "+tc.id+".") || strings.Contains(flat(out), tc.adds) {
+			t.Errorf("%s: removed and added again:\n%s", tc.id, out)
+		}
+		if ids := sourceIDs(h.cfgOf()); !slices.Equal(ids, tc.after) {
+			t.Errorf("%s: sources = %v, want %v", tc.id, ids, tc.after)
+		}
+	}
+}
+
+// A source's own screen asks again on a letter it does not show, and
+// goes back on Enter alone.
+func TestEditEntryAsksAgain(t *testing.T) {
+	h := newHarness(t)
+	h.write(fxConfig(h, "viac"), 0o600)
+	h.section = "banks"
+	out, err := h.run("a", "x", "l", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out, "Type r, or press Enter to go back."); n != 2 {
+		t.Errorf("asked again %d times, want 2 (x, and l with nothing to load):\n%s", n, out)
+	}
+	if ids := sourceIDs(h.cfgOf()); !slices.Contains(ids, "viac") {
+		t.Errorf("sources = %v", ids)
 	}
 }

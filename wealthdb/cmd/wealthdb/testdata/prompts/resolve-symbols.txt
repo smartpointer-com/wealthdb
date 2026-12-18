@@ -25,7 +25,7 @@ schwab-test,instrument_external_id,EX00000002,EXAMPLE FUND 2,
 Output format:
 - CSV with columns: silver_source_id,lookup_kind,lookup_value,symbol
 - No header row. One row per resolved item.
-- Double-quote any field containing a comma; backslash-escape inner quotes.
+- Double-quote any field containing a comma or a quote, and write each quote inside it twice.
 - silver_source_id and lookup_kind must match the input row exactly.
 - lookup_value must appear verbatim in the input set above.
 - symbol must be the security's commonly-listed ticker (uppercase letters/digits/dots/hyphens, no spaces, 1-12 characters).
@@ -64,7 +64,7 @@ schwab-test,instrument_external_id,EX00000002,EXAMPLE FUND 2,
 Output format:
 - CSV with columns: silver_source_id,lookup_kind,lookup_value,symbol
 - No header row. One row per resolved item.
-- Double-quote any field containing a comma; backslash-escape inner quotes.
+- Double-quote any field containing a comma or a quote, and write each quote inside it twice.
 - silver_source_id and lookup_kind must match the input row exactly.
 - lookup_value must appear verbatim in the input set above.
 - symbol must be the security's commonly-listed ticker (uppercase letters/digits/dots/hyphens, no spaces, 1-12 characters).
@@ -108,7 +108,7 @@ schwab-test,name,DIVIDEND RECEIVED EXAMPLE COMPANY,,USD
 Output format:
 - CSV with columns: silver_source_id,lookup_kind,lookup_value,symbol
 - No header row. One row per resolved item.
-- Double-quote any field containing a comma; backslash-escape inner quotes.
+- Double-quote any field containing a comma or a quote, and write each quote inside it twice.
 - silver_source_id and lookup_kind must match the input row exactly.
 - lookup_value must appear verbatim in the input set above.
 - symbol must be the security's commonly-listed ticker (uppercase letters/digits/dots/hyphens, no spaces, 1-12 characters).
@@ -147,7 +147,7 @@ schwab-test,name,DIVIDEND RECEIVED EXAMPLE COMPANY,,USD
 Output format:
 - CSV with columns: silver_source_id,lookup_kind,lookup_value,symbol
 - No header row. One row per resolved item.
-- Double-quote any field containing a comma; backslash-escape inner quotes.
+- Double-quote any field containing a comma or a quote, and write each quote inside it twice.
 - silver_source_id and lookup_kind must match the input row exactly.
 - lookup_value must appear verbatim in the input set above.
 - symbol must be the security's commonly-listed ticker (uppercase letters/digits/dots/hyphens, no spaces, 1-12 characters).

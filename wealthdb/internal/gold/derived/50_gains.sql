@@ -7,6 +7,9 @@
 CREATE MACRO realized_effective_date(p_disposal, p_settlement, p_tax_year) AS
     COALESCE(p_disposal, p_settlement, make_date(p_tax_year, 12, 31));
 
+-- lot_key: what a realized lot keys on in gains_windows: its
+-- instrument, else its instrument hint, else its description, else ''
+-- (a lot that names nothing).
 CREATE MACRO lot_key(p_instrument, p_hint, p_description) AS
     COALESCE(p_instrument, p_hint, p_description, '');
 
@@ -192,8 +195,8 @@ CREATE MACRO realized_lots_in(p_from, p_to, p_ccy, p_all, p_missing := 'ignore')
 );
 
 -- report_gains_realized: the realized lots of the window under
--- p_missing, with what each lot realized: `disposal` is sell, fee, spend, tender, cash_in_lieu or
--- expiry.
+-- p_missing, with what each lot realized: `disposal` is sell, fee,
+-- spend, tender, cash_in_lieu or expiry.
 CREATE MACRO report_gains_realized(p_from, p_to, p_ccy, p_all, p_missing := 'ignore') AS TABLE (
     SELECT r.silver_source_id, r.account_external_id, a.display_name, a.nickname,
            CAST(r.effective_date AS VARCHAR) AS effective_date, r.undated,
@@ -486,7 +489,12 @@ CREATE MACRO report_gains_check(p_from, p_to, p_ccy) AS TABLE (
          GROUP BY ALL),
     -- What each move carried, from its own disposals: the receiving
     -- lots of one move can be many (one per lot, or an average pool
-    -- reopened per merge), so they only say where it went.
+    -- reopened per merge), so they only say where it went. A move's
+    -- disposals and its receiving lots name the receipt's transaction,
+    -- an id of the receiving source alone, so the two sides also name
+    -- one security: by one instrument id, or by its ISIN or CUSIP where
+    -- the two sources key it apart (a ticker on one side, an ISIN on the
+    -- other), as the lot feed pairs them.
     moves AS (
         SELECT d.disposal_transaction_external_id AS txn, g.silver_source_id AS from_src,
                g.instrument_external_id AS inst, MIN(d.disposed_at) AS at,
@@ -502,7 +510,10 @@ CREATE MACRO report_gains_check(p_from, p_to, p_ccy) AS TABLE (
                        origin_transaction_external_id
                   FROM lots WHERE origin = 'transfer_in') n
             ON n.origin_transaction_external_id = mv.txn AND n.silver_source_id <> mv.from_src
-           AND n.instrument_external_id = mv.inst
+          LEFT JOIN instruments si ON si.silver_source_id = mv.from_src AND si.instrument_external_id = mv.inst
+          LEFT JOIN instruments ri ON ri.silver_source_id = n.silver_source_id
+               AND ri.instrument_external_id = n.instrument_external_id
+         WHERE n.instrument_external_id = mv.inst OR si.isin = ri.isin OR si.cusip = ri.cusip
          GROUP BY ALL),
     first_stated AS (
         SELECT mv.silver_source_id, mv.account_external_id, mv.instrument_external_id,
@@ -604,7 +615,7 @@ CREATE MACRO gains_windows_all(p_from, p_to, p_period, p_ccys, p_readings) AS TA
                             COALESCE(ha.to_key, l.position_key) AS position_key)
           FROM gains_position_lines_all((SELECT l FROM instants), p_ccys, p_readings) l
           LEFT JOIN aliases ha ON ha.silver_source_id = l.silver_source_id
-               AND (ha.account_external_id = '' OR ha.account_external_id = l.account_external_id)
+               AND alias_applies(ha.account_external_id, ha.overridden, l.account_external_id)
                AND ha.from_key = holding_key(l.instrument_external_id, l.position_key)),
     -- Presence is the same under every currency and reading.
     lines1 AS (SELECT * FROM lines WHERE out_currency = p_ccys[1] AND missing_basis = p_readings[1]),
@@ -722,7 +733,7 @@ CREATE MACRO gains_windows_all(p_from, p_to, p_period, p_ccys, p_readings) AS TA
                COALESCE(ha.to_key, holding_key(p.instrument_external_id, p.position_key)) AS k
           FROM positions p
           LEFT JOIN aliases ha ON ha.silver_source_id = p.silver_source_id
-               AND (ha.account_external_id = '' OR ha.account_external_id = p.account_external_id)
+               AND alias_applies(ha.account_external_id, ha.overridden, p.account_external_id)
                AND ha.from_key = holding_key(p.instrument_external_id, p.position_key)),
     -- A holding's lots reach the sums in no fixed order. Floats added
     -- in another order can differ in the last bits. So each sum adds
@@ -772,7 +783,7 @@ CREATE MACRO gains_windows_all(p_from, p_to, p_period, p_ccys, p_readings) AS TA
                             FROM (SELECT *, lot_key(instrument_external_id, instrument_hint, description) AS k
                                     FROM realized_lots_in_all((SELECT MIN(b_from) FROM bk), p_to, p_ccys, FALSE, p_readings)) x0
                             LEFT JOIN aliases ha ON ha.silver_source_id = x0.silver_source_id
-                                 AND (ha.account_external_id = '' OR ha.account_external_id = x0.account_external_id)
+                                 AND alias_applies(ha.account_external_id, ha.overridden, x0.account_external_id)
                                  AND ha.from_key = x0.k) x
                     JOIN bk ON x.effective_at BETWEEN bk.b_from AND bk.b_to
                     LEFT JOIN instrument_aliases() al ON al.src = x.silver_source_id AND al.alias = x.k
@@ -794,7 +805,7 @@ CREATE MACRO gains_windows_all(p_from, p_to, p_period, p_ccys, p_readings) AS TA
           FROM gains_events((SELECT MIN(b_from) FROM bk), p_to) e
           JOIN bk ON e.occurred_at BETWEEN bk.b_from AND bk.b_to
           LEFT JOIN aliases ha ON ha.silver_source_id = e.silver_source_id
-               AND (ha.account_external_id = '' OR ha.account_external_id = e.account_external_id)
+               AND alias_applies(ha.account_external_id, ha.overridden, e.account_external_id)
                AND ha.from_key = e.instrument_external_id
          GROUP BY ALL),
     lot_src AS (SELECT * FROM lot_sources()),
@@ -809,7 +820,7 @@ CREATE MACRO gains_windows_all(p_from, p_to, p_period, p_ccys, p_readings) AS TA
           JOIN lot_src s ON s.silver_source_id = f.silver_source_id AND s.mode = 'fill'
           JOIN bk ON f.found_at BETWEEN bk.b_from AND bk.b_to
           LEFT JOIN aliases ha ON ha.silver_source_id = f.silver_source_id
-               AND (ha.account_external_id = '' OR ha.account_external_id = f.account_external_id)
+               AND alias_applies(ha.account_external_id, ha.overridden, f.account_external_id)
                AND ha.from_key = f.instrument_external_id
          WHERE f.finding IN ('seed', 'implied', 'blip', 'wash_sale_window', 'fee_unvalued')
          GROUP BY ALL),
@@ -820,7 +831,7 @@ CREATE MACRO gains_windows_all(p_from, p_to, p_period, p_ccys, p_readings) AS TA
                COALESCE(ha.to_key, l.instrument_external_id) AS k
           FROM lots l JOIN bk ON l.opened_at <= bk.b_to AND (l.closed_at IS NULL OR l.closed_at > bk.b_to)
           LEFT JOIN aliases ha ON ha.silver_source_id = l.silver_source_id
-               AND (ha.account_external_id = '' OR ha.account_external_id = l.account_external_id)
+               AND alias_applies(ha.account_external_id, ha.overridden, l.account_external_id)
                AND ha.from_key = l.instrument_external_id
          WHERE l.cost_origin = 'resolved'),
     acct_first AS (

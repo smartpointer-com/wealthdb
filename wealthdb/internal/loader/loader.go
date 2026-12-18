@@ -34,6 +34,10 @@ type SourceSpec struct {
 	// loads it whole. A load that fails leaves the source as it was. A
 	// declared reload (Reloads) sets it.
 	Fresh bool
+	// Reset is Fresh that drops the model verdicts too, as Reset does:
+	// an in-place reload, which starts the source over, sets it. A load
+	// that fails leaves the source as it was, verdicts included.
+	Reset bool
 	// Subsources, when set, replaces Path for adapters that merge
 	// several backing silvers under one logical source (UBS =
 	// ubs-web + ubs-psn). Passed through to silver.OpenSpec.
@@ -197,8 +201,8 @@ func (l *Loader) Load(ctx context.Context, spec SourceSpec) (*LoadResult, error)
 	// across back-to-back loads in the same wall-clock second).
 	nowSec := time.Now().UTC().Unix()
 	nowNano := time.Now().UTC().UnixNano()
-	if spec.Fresh {
-		if err := deleteSource(ctx, tx, spec.ID, true); err != nil {
+	if spec.Fresh || spec.Reset {
+		if err := deleteSource(ctx, tx, spec.ID, !spec.Reset); err != nil {
 			return nil, fmt.Errorf("Load(%s): reset: %w", spec.ID, err)
 		}
 	}

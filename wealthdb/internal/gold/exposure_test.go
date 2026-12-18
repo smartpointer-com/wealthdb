@@ -726,10 +726,20 @@ func TestExposureAliases(t *testing.T) {
 	    VALUES ('test-src', 'C1', 'public_equity', 'stock', '00000AA01', 0, 0)`); err != nil {
 		t.Fatal(err)
 	}
+	// Funds the config alone names, each in its own list.
+	execEach(t, db,
+		`INSERT INTO exposure_reference_funds (fund_ref) VALUES ('cusip:00000AA02')`,
+		`INSERT INTO exposure_size_funds (fund_ref, coverage_pct) VALUES ('cusip:00000AA03', 100)`,
+		`INSERT INTO benchmark_funds (benchmark, fund_ref, weight_pct, builtin) VALUES ('Test', 'cusip:00000AA04', 100, FALSE)`,
+		`INSERT INTO yield_rating_funds (fund_ref, rating, bucket_high, bucket_low) VALUES ('cusip:00000AA05', 'AA', 'AA', 'AA')`)
 	rebuildExposureThrough(t, db, ctx, "aliases")
 	for alias, want := range map[string]string{
 		"symbol:AAA":      "isin:XX0000000001",
-		"cusip:00000AA01": "isin:US00000AA01" + string(rune('0'+canonical.ISINCheckDigit("US00000AA01"))),
+		"cusip:00000AA01": "isin:" + canonical.ISINFromCUSIP("00000AA01"),
+		"cusip:00000AA02": "isin:" + canonical.ISINFromCUSIP("00000AA02"),
+		"cusip:00000AA03": "isin:" + canonical.ISINFromCUSIP("00000AA03"),
+		"cusip:00000AA04": "isin:" + canonical.ISINFromCUSIP("00000AA04"),
+		"cusip:00000AA05": "isin:" + canonical.ISINFromCUSIP("00000AA05"),
 	} {
 		var got string
 		if err := db.QueryRowContext(ctx, `SELECT security_key FROM security_aliases WHERE alias = ?`, alias).Scan(&got); err != nil {

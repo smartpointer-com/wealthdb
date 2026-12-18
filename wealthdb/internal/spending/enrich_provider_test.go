@@ -50,11 +50,11 @@ func hasEnrichment(t *testing.T, db *sql.DB, ctx context.Context, source, id str
 // a rail, not drift: it is not counted, where the same miss on a card
 // issuer's categorical vocabulary is. The tiers above still overrule it:
 // a narrative that names the machine is the rule's, and a leg the
-// matcher pairs is the matcher's. Of the FX spellings only the MT940
-// `NFEX` shape — a withdrawal whose narrative is a bare tag — reaches
-// the tier: the adapter classifies the web and PDF eras' FX bookings as
-// `fx` kinds, which the population excludes by kind, so such a row is
-// never enriched at all and the map's entry for it places nothing.
+// matcher pairs is the matcher's. Of the FX spellings only an MT940
+// `NFEX` reversal reaches the tier, as the withdrawal seeded here: the
+// adapter classifies every other FX booking as an `fx` kind, which the
+// population excludes by kind, so such a row is never enriched at all
+// and the map's entry for it places nothing.
 // Every value is synthetic.
 func TestPassProviderTierPlacesBankBookingTypes(t *testing.T) {
 	db, ctx := openGold(t)

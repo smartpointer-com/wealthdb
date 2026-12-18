@@ -104,6 +104,26 @@ func TestReadBondTerms(t *testing.T) {
 			Maturity: day(2029, 12, 1), Rating: RatingB, Default: true}},
 		{"EXAMPLE CORP 6% 12/01/2029 MOODYS (P)Aa2", BondTerms{Coupon: pct(6), Maturity: day(2029, 12, 1),
 			Rating: RatingAA}},
+		// A coupon with no digit before its dot, one glued to the month and
+		// year of the maturity, and a fraction with two digits above.
+		{"QLAND TREAS NT .375% 09/30/27", BondTerms{Coupon: pct(0.375), Maturity: day(2027, 9, 30)}},
+		{"QLAND TREASU NT 9.875%09/99UST NOTE DUE 09/09/99", BondTerms{Coupon: pct(9.875),
+			Maturity: day(2099, 9, 9)}},
+		{"EXAMPLE CORP 6 13/16% 05/15/2029", BondTerms{Coupon: pct(6.8125), Maturity: day(2029, 5, 15)}},
+		{"QLAND TREAS BD 3 7/8%02/43UST BOND DUE 02/15/43", BondTerms{Coupon: pct(3.875),
+			Maturity: day(2043, 2, 15)}},
+		// A fraction that is none, and one with no whole number before it.
+		{"EXAMPLE CORP 4 5/4% 12/01/2029", BondTerms{Maturity: day(2029, 12, 1)}},
+		{"EXAMPLE CORP NOTE 1/2% 12/01/2029", BondTerms{Maturity: day(2029, 12, 1)}},
+		// A leap day is a date.
+		{"EXAMPLE CORP 5% 02/29/2028", BondTerms{Coupon: pct(5), Maturity: day(2028, 2, 29)}},
+		{"EXAMPLE CORP 5% 02/29/2027", BondTerms{Coupon: pct(5)}},
+		// BILL and STRIP in a company's name are no kind of paper.
+		{"BILL EXAMPLE INC 4.25% 06/15/2031", BondTerms{Coupon: pct(4.25), Maturity: day(2031, 6, 15)}},
+		{"EXAMPLE STRIP MALLS LLC 5% 06/15/2031", BondTerms{Coupon: pct(5), Maturity: day(2031, 6, 15)}},
+		// A form a municipal issuer shares leaves them their meaning.
+		{"EXAMPLE FDG CORP STRIP 06/15/2031", BondTerms{Coupon: pct(0), Maturity: day(2031, 6, 15),
+			CouponKind: CouponZero}},
 	} {
 		checkTerms(t, c.desc, ReadBondTerms(c.desc), c.want)
 	}
@@ -125,6 +145,11 @@ func TestReadFigiTicker(t *testing.T) {
 		{"EXMP V4.565 06/14/30", BondTerms{Coupon: pct(4.565), Maturity: day(2030, 6, 14), CouponKind: CouponFloating}},
 		{"TII 0 1/8 01/15/30", BondTerms{Coupon: pct(0.125), Maturity: day(2030, 1, 15),
 			CouponKind: CouponInflationLinked}},
+		// A fraction with two digits above, and a coupon under one.
+		{"EXMP 6 13/16 05/15/29", BondTerms{Coupon: pct(6.8125), Maturity: day(2029, 5, 15)}},
+		{"EXMP .375 05/15/29", BondTerms{Coupon: pct(0.375), Maturity: day(2029, 5, 15)}},
+		// A word that is no coupon states no terms.
+		{"EXMP PERP 05/15/29", BondTerms{}},
 		{"EXMP", BondTerms{}},
 		{"", BondTerms{}},
 	} {

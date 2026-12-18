@@ -18,11 +18,15 @@ import (
 )
 
 // requiredTransferCols are the equity-transfer ledger CSV columns every
-// file must carry. Lookup is by header name, so the columns may come in
-// any order, and every row holds as many fields as the header;
-// `quantity`, `cost_basis`, `instrument`, `note`, `holding`,
-// `to_silver_source_id` and `to_account` are optional.
-var requiredTransferCols = []string{"silver_source_id", "account", "occurred_at", "direction", "value", "currency"}
+// file must carry, and optionalTransferCols those it may. Lookup is by
+// header name, so the columns may come in any order, and every row
+// holds as many fields as the header. Any other column is refused: a
+// misspelled optional one would drop its figure, or turn a whole move
+// into one leg, with no word.
+var (
+	requiredTransferCols = []string{"silver_source_id", "account", "occurred_at", "direction", "value", "currency"}
+	optionalTransferCols = []string{"quantity", "cost_basis", "instrument", "note", "holding", "to_silver_source_id", "to_account"}
+)
 
 // TransferEntry is one row of the equity-transfer ledger. Value is the market
 // value of the securities at the transfer date — the capital flow that the
@@ -79,7 +83,15 @@ func parseTransferLedger(r io.Reader) (map[string][]TransferEntry, error) {
 	if lr == nil { // no header: an empty ledger
 		return nil, nil
 	}
+	if name := lr.Unknown(append(append([]string(nil), requiredTransferCols...), optionalTransferCols...)); name != "" {
+		return nil, fmt.Errorf("equity_transfers: unknown column %q; the format is %v, and the optional %v",
+			name, requiredTransferCols, optionalTransferCols)
+	}
 	out := map[string][]TransferEntry{}
+	// A leg's id leaves its value out (syntheticID), so two legs that
+	// differ in nothing else would be one transaction twice: the line
+	// that states each leg, by its source and id.
+	stated := map[[2]string]int{}
 	for {
 		row, line, err := lr.Next()
 		if err == io.EOF {
@@ -106,6 +118,12 @@ func parseTransferLedger(r io.Reader) (map[string][]TransferEntry, error) {
 			return nil, fmt.Errorf("equity_transfers: line %d: %w", line, err)
 		}
 		for _, l := range legs {
+			k := [2]string{l.SilverSourceID, l.syntheticID()}
+			if first, ok := stated[k]; ok {
+				return nil, fmt.Errorf("equity_transfers: line %d states the transfer of line %d again: the same account, day, "+
+					"direction, instrument and quantity; join the two into one row, or tell them apart by quantity or instrument", line, first)
+			}
+			stated[k] = line
 			out[l.SilverSourceID] = append(out[l.SilverSourceID], l)
 		}
 	}
@@ -142,13 +160,13 @@ func transferFromRecord(row ledgercsv.Row) (TransferEntry, error) {
 	// value/quantity/cost_basis tolerate 0 / blank — a not-yet-known row is a
 	// 0-value placeholder (it books nothing) until filled in.
 	if e.Value, err = parseLedgerFloat(row.Get("value")); err != nil {
-		return e, fmt.Errorf("value: %w", err)
+		return e, fmt.Errorf("value %w", err)
 	}
 	if e.Quantity, err = parseLedgerFloat(row.Get("quantity")); err != nil {
-		return e, fmt.Errorf("quantity: %w", err)
+		return e, fmt.Errorf("quantity %w", err)
 	}
 	if e.CostBasis, err = parseLedgerFloat(row.Get("cost_basis")); err != nil {
-		return e, fmt.Errorf("cost_basis: %w", err)
+		return e, fmt.Errorf("cost_basis %w", err)
 	}
 	if e.Value < 0 {
 		return e, fmt.Errorf("value must be non-negative (direction sets the sign)")
@@ -180,12 +198,13 @@ func movementLegs(e TransferEntry, toSource, toAccount string) ([]TransferEntry,
 	return []TransferEntry{e, in}, nil
 }
 
+// parseLedgerFloat reads an optional figure of the ledger: blank is 0,
+// else an amount (ledgercsv.Amount).
 func parseLedgerFloat(s string) (float64, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
+	if strings.TrimSpace(s) == "" {
 		return 0, nil
 	}
-	return strconv.ParseFloat(strings.ReplaceAll(s, ",", ""), 64)
+	return ledgercsv.Amount(s)
 }
 
 // toChange converts a ledger entry to a canonical transfer transaction.

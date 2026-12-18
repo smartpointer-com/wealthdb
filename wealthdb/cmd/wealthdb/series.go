@@ -48,7 +48,8 @@ func seriesReport[T any](registry []columnSpec[T], defaults []string, points []s
 	fetch func(context.Context, *sql.DB, int64) ([]T, error)) *report {
 	reg := []columnSpec[seriesRow[T]]{asDate(strCol("period", func(r seriesRow[T]) string { return r.period }))}
 	for _, c := range registry {
-		col := columnSpec[seriesRow[T]]{Name: c.Name, Header: c.Header, Kind: c.Kind, Unit: c.Unit, Twin: c.Twin, Privacy: c.Privacy,
+		col := columnSpec[seriesRow[T]]{Name: c.Name, Header: c.Header, Kind: c.Kind, Unit: c.Unit, Twin: c.Twin, Balance: c.Balance,
+			Privacy: c.Privacy,
 			Extract: func(r seriesRow[T]) string { return c.Extract(r.row) }}
 		if c.PrivacyFunc != nil {
 			col.PrivacyFunc = func(r seriesRow[T]) PrivacyClass { return c.PrivacyFunc(r.row) }

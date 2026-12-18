@@ -17,12 +17,12 @@ import (
 // A UBS cash booking can stand on several records. A statement prints it,
 // the netbanking export lists it, a payment advice states it, the MT940
 // feed carries it, and an MT515 or MT566 confirms the trade or the
-// payment behind it. The adapter books
-// two records of its own where no feed carries the booking: a conversion's
-// other leg (conversionMirrors) and a corporate action's cash leg
-// (cashLeg). The portfolio transaction list states a managed portfolio's
-// trades once more. The records share no id, so one booking reaches gold
-// once only if something decides which record keeps it.
+// payment behind it. The adapter books two records of its own where no
+// feed carries the booking: a conversion's other leg (conversionMirrors)
+// and a corporate action's cash leg (cashLeg). The portfolio transaction
+// list states a managed portfolio's trades once more. The records share
+// no id, so one booking reaches gold once only if something decides
+// which record keeps it.
 //
 // That decision is one ordered table of rules (reconcileRules). Each
 // record is read once and becomes a candidate. Each rule names the
@@ -391,7 +391,8 @@ func transferBookingKeyOf(c *candidate) (any, bool) {
 // settlementKeyOf is a securities settlement as both PSN rails state it
 // (settlementKey): a confirmation's cash leg, and an MT940 line the bank
 // typed as one (NSEC, or NMSC, under which it books a fund redemption's
-// cash).
+// cash) and marked C or D. A line marked RC or RD undoes a settlement
+// and settles nothing, so it has no key.
 func settlementKeyOf(c *candidate, ibans map[string]string) (any, bool) {
 	switch c.kind {
 	case recFeed:
@@ -405,15 +406,19 @@ func settlementKeyOf(c *candidate, ibans map[string]string) (any, bool) {
 		default:
 			return nil, false
 		}
-		currency := p.Funds
-		if currency == "" && row.currency.Valid {
-			currency = row.currency.String
+		var credit bool
+		switch strings.ToUpper(strings.TrimSpace(p.CreditDebit)) {
+		case "C":
+			credit = true
+		case "D":
+		default:
+			return nil, false
 		}
-		return newSettlementKey(cashIBAN(ibans, row.bookedAccount()), currency, p.Amount, row.at)
+		return newSettlementKey(cashIBAN(ibans, row.bookedAccount()), row.currency.String, p.Amount, credit, row.at)
 	case recConfirmation:
 		p := c.feed.trade
 		return newSettlementKey(cashIBAN(ibans, p.CashAccountExternalID), c.confirmationCurrency(),
-			p.NetAmount, p.SettlementDateUnix)
+			p.NetAmount, isSellSide(p.Side), p.SettlementDateUnix)
 	}
 	return nil, false
 }
@@ -700,7 +705,11 @@ func readCandidates(ctx context.Context, web *webReader, psn *psnReader, rels []
 			if row.err != nil {
 				return nil, nil, fmt.Errorf("ubs trade confirmation payload (event_id=%s): %w", row.eventID, row.err)
 			}
-			rc.records = append(rc.records, &candidate{kind: recConfirmation, id: row.eventID, feed: row})
+			// A cancellation and the confirmation it withdraws record
+			// no trade, and excuse no line of another rail.
+			if !row.void {
+				rc.records = append(rc.records, &candidate{kind: recConfirmation, id: row.eventID, feed: row})
+			}
 		}
 	}
 	if web != nil {

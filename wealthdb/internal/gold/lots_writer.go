@@ -130,7 +130,7 @@ func (w *lotWriter) writeRealized(ctx context.Context) error {
 		t := ""
 		if l.AcqDay != lots.NoDay {
 			t = "short"
-			if on.After(dateOf(l.AcqDay).AddDate(1, 0, 0)) {
+			if on.After(yearAfter(*dateOf(l.AcqDay))) {
 				t = "long"
 			}
 		}
@@ -173,14 +173,26 @@ func (w *lotWriter) writeRealized(ctx context.Context) error {
 	return c.exec(ctx, w.tx, "lot_realized")
 }
 
+// yearAfter is the day one year after day, the last day a sale of a lot
+// acquired on day is short-term. 29 February reads as 28 February of
+// the next year, as DuckDB's INTERVAL 1 YEAR reads it in writeStated
+// and report_lots.
+func yearAfter(day time.Time) time.Time {
+	next := day.AddDate(1, 0, 0)
+	if next.Month() != day.Month() {
+		return next.AddDate(0, 0, -next.Day())
+	}
+	return next
+}
+
 // writeStated realizes the sales of the stated-mode sources against the
 // cost basis their positions state (docs/LOTS.md §5.3): the proceeds
 // less the basis of the units sold, as of the last snapshot before the
 // sale, pro rata by quantity where the sale and the position both state
 // one. A sale that states no quantity relieves what of the basis the
 // earlier such sales of the key left: an SPV's payout takes the whole
-// stake's basis, and a later tranche of the same exit none. A fee the
-// sale's own row names (payload fee_for) comes off the proceeds. A sale
+// stake's basis, and a later tranche of the same exit none. A fee whose
+// row names the sale (payload fee_for) comes off the proceeds. A sale
 // of a holding no snapshot shows before it writes nothing. The row is
 // primary unless a document covers the sale, as the engine's rows are.
 func (w *lotWriter) writeStated(ctx context.Context) error {
@@ -567,6 +579,9 @@ func (w *lotWriter) writeRuns(ctx context.Context, prints map[string]string) err
 	for _, e := range w.f.events {
 		w.sums[w.f.info[e.Key].src.id].Events++
 	}
+	const cols = `build_id, silver_source_id, built_at, mode, grain, methods, fees, events, lots, disposals,
+    realized_lots, positions_filled, seeds, implied_disposals, blips, anchors, anchors_kept, seeds_resolved,
+    fee_unvalued, keys_skipped, dated_by_settlement, input_fingerprint`
 	now := time.Now().Unix()
 	for _, id := range w.f.all() {
 		s := w.sums[id]
@@ -577,11 +592,7 @@ func (w *lotWriter) writeRuns(ctx context.Context, prints map[string]string) err
 		slices.Sort(ms)
 		s.Methods = strings.Join(ms, ",")
 		s.DatedBySettlement = w.f.policy(id).DatedBySettlement
-		if _, err := w.tx.ExecContext(ctx, `
-INSERT INTO lot_runs (build_id, silver_source_id, built_at, mode, grain, methods, fees, events, lots, disposals,
-    realized_lots, positions_filled, seeds, implied_disposals, blips, anchors, anchors_kept, seeds_resolved,
-    fee_unvalued, keys_skipped, dated_by_settlement, input_fingerprint)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		if _, err := w.tx.ExecContext(ctx, "\nINSERT INTO lot_runs ("+cols+")\nVALUES "+placeholders(cols),
 			w.build, id, now, s.Mode, s.Grain, s.Methods, s.Fees, s.Events, s.Lots, s.Disposals,
 			s.RealizedLots, s.PositionsFilled, s.Seeds, s.ImpliedDisposals, s.Blips, s.Anchors, s.AnchorsKept,
 			s.SeedsResolved, s.FeeUnvalued, s.KeysSkipped, s.DatedBySettlement, prints[id]); err != nil {

@@ -37,7 +37,14 @@ func TestReadBondDescription(t *testing.T) {
 		{"PUERTO RICO COMWLTH 3.33% 2041", true, muni, true},
 		{"GUAM GOVT LTD OBLIG 3.33% 2041", true, muni, true},
 		{"QLAND CNTY LTD TAX GO 3.33% 2041", true, muni, true},
-		{"GEORGIA QLAND POWER CO 3.21% 2043", true, corp, true},
+		// Under a US identifier AB, CO and LTD are no company's form: a
+		// series code, a county and a limited tax spell them.
+		{"GEORGIA QLAND POWER CO 3.21% 2043", true, BondReading{}, false},
+		{"QLAND ILL SER 2019AB 3.33% 2041", true, BondReading{}, false},
+		{"QLAND CO CALIF 5% 2041", true, BondReading{}, false},
+		{"QLAND UNLTD LTD TAX 5% 2041", true, BondReading{}, false},
+		{"QLAND POWER CO INC 3.21% 2043", true, corp, true},
+		{"GEORGIA QLAND POWER CO 3.21% 2043", false, corp, true},
 		// The same words under another identifier say nothing municipal.
 		{"QLAND CNTY GO BDS 03.33000% 07/01/2041", false, BondReading{}, false},
 		// A country's name, with nothing but the paper beside it.
@@ -48,6 +55,10 @@ func TestReadBondDescription(t *testing.T) {
 		{"UK TSY GILT 3.33% 2041", false, BondReading{Sector: SectorGovernment, Country: "GB"}, true},
 		{"UNITED STATES TREAS NTS 3.31% 08/31/2041", true, BondReading{Sector: SectorGovernment, Country: "US"}, true},
 		{"U.S. TREASURY 3.31% 08/31/2041", true, BondReading{Sector: SectorGovernment, Country: "US"}, true},
+		{"US TREASURY NT 4.25% 06/15/2031", true, BondReading{Sector: SectorGovernment, Country: "US"}, true},
+		{"US TREASU NT 9.875%09/99UST NOTE DUE 09/09/99", true, BondReading{Sector: SectorGovernment, Country: "US"},
+			true},
+		{"US UST BOND 3.31% 08/31/2041", false, BondReading{Sector: SectorGovernment, Country: "US"}, true},
 		// A foreign sovereign's bond sold in New York stays the sovereign's.
 		{"STATE OF ISRAEL 3.33% 2041", true, BondReading{Sector: SectorGovernment, Country: "IL"}, true},
 		// A company named after a country is a company.

@@ -42,6 +42,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/returns"
@@ -211,20 +212,24 @@ func textColumns(desc, cp, payload string) (description, counterparty *string) {
 // amount, the faithful classification for a deposit account. The full
 // category is preserved in `payload` for any later refinement.
 //
-// The long, unambiguous tokens (INTEREST, ZINS, ENTGELT, …) are matched as
-// substrings so a German compound (Kontoentgelt) or an inflection (Zinsen)
-// still hits; the short, ambiguous ones (FEE) are matched only as whole slug /
-// word tokens, so "coffee" is not mistaken for a fee. Rows from a supplied
+// The German tokens (ZINS, ENTGELT, …) are matched inside a word so a
+// compound (Kontoentgelt) or an inflection (Zinsen) still hits. A rent
+// (Mietzins) and a refund of travel costs (Reisespesen) hold ZINS and
+// SPESEN but are neither interest nor a fee, so a word holding those
+// compounds does not count (hasStem). The English and short tokens
+// (INTEREST, FEE) are matched only as whole slug / word tokens, so
+// "Pinterest" is not interest and "coffee" not a fee. Rows from a supplied
 // transaction listing carry no category, so their account-closing entries
 // are recognized from the booking text alone — "Kontoführung" (the account
 // maintenance charge) names no ENTGELT and needs its own token.
 func txKind(category, description string, amt canonical.Decimal) canonical.TxKind {
 	hay := strings.ToUpper(category + " " + description)
 	switch {
-	case containsAny(hay, "INTEREST", "ZINS"):
+	case silver.HasWord(hay, "INTEREST") || hasStem(hay, "ZINS", "MIETZINS"):
 		return canonical.TxKindInterest
-	case containsAny(hay, "ENTGELT", "SPESEN", "GEBÜHR", "GEBUEHR", "KONTOFÜHRUNG", "KONTOFUEHRUNG",
-		"SERVICE CHARGE", "SERVICE FEE"):
+	case hasStem(hay, "SPESEN", "REISESPESEN") ||
+		containsAny(hay, "ENTGELT", "GEBÜHR", "GEBUEHR", "KONTOFÜHRUNG", "KONTOFUEHRUNG",
+			"SERVICE CHARGE", "SERVICE FEE"):
 		return canonical.TxKindFee
 	case silver.HasWord(hay, "FEE", "FEES", "CHARGE", "CHARGES"):
 		return canonical.TxKindFee
@@ -233,6 +238,19 @@ func txKind(category, description string, amt canonical.Decimal) canonical.TxKin
 	default:
 		return canonical.TxKindDeposit
 	}
+}
+
+// hasStem reports whether a word of s holds stem, other than a word that
+// holds the compound not.
+func hasStem(s, stem, not string) bool {
+	for _, w := range strings.FieldsFunc(s, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if strings.Contains(w, stem) && !strings.Contains(w, not) {
+			return true
+		}
+	}
+	return false
 }
 
 func containsAny(s string, subs ...string) bool {

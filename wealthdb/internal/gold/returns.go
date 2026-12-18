@@ -427,7 +427,9 @@ func computeReturns(ds *returnsDataset, p ReturnParams) []ReturnRow {
 		// accounts grain they surface as their own n/a + nonpositive_base line.
 		if g.single {
 			for _, m := range e.liabilities {
-				out = append(out, liabilityRow(m, toDay))
+				if row, ok := liabilityRow(m, EpochDay(p.FromEpoch), toDay); ok {
+					out = append(out, row)
+				}
 			}
 		}
 		if len(e.assets) == 0 {

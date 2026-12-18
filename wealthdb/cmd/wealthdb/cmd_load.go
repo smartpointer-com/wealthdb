@@ -118,7 +118,7 @@ func (r loadRun) keepCollected(specs []loader.SourceSpec, registered []string, s
 		switch {
 		case len(missing) == 0:
 		case slices.Contains(registered, spec.ID):
-			msg := spec.ID + ": " + missingLine(missing)
+			msg := spec.ID + ": " + missingLine(r.configPath, missing)
 			if single {
 				return nil, errors.New(msg)
 			}
@@ -179,16 +179,23 @@ func missingFeeds(src *config.SilverSource) []config.Feed {
 }
 
 // missingLine says a loaded source's data file is missing, naming each
-// path.
-func missingLine(missing []config.Feed) string {
+// path, and, where a collector writes one, the command that collects
+// it, which reads the config at configPath (noDataLine).
+func missingLine(configPath string, missing []config.Feed) string {
 	paths := make([]string, len(missing))
+	collected := false
 	for i, f := range missing {
 		paths[i] = f.Path
+		collected = collected || f.Collector != ""
 	}
+	line := "its data files are missing: " + strings.Join(paths, ", ")
 	if len(paths) == 1 {
-		return "its data file is missing: " + paths[0]
+		line = "its data file is missing: " + paths[0]
 	}
-	return "its data files are missing: " + strings.Join(paths, ", ")
+	if collected {
+		line += ". Run: " + commandFor(configPath, "refresh")
+	}
+	return line
 }
 
 // goldHasTransactions says gold holds a transaction: whether a report
@@ -352,8 +359,9 @@ func holdsAccounts(spec loader.SourceSpec) bool {
 // loadLocked loads one source, after a reset when reset is set, with
 // its collectors' locks held, where a native engine takes them
 // (lockSilverForRead). The locks come first: a source whose collector
-// writes is skipped with its rows in gold as they were, never reset and
-// then left empty. stage names what failed, "reset" or "load", and is
+// writes is skipped with its rows in gold as they were. The reset is
+// the load's own (SourceSpec.Reset), so a load that fails leaves the
+// rows as they were too. stage is "load" when the load failed, and
 // empty for the locks.
 func (r loadRun) loadLocked(ctx context.Context, ld *loader.Loader, spec loader.SourceSpec, reset bool) (res *loader.LoadResult, stage string, err error) {
 	paths := []string{spec.Path}
@@ -365,11 +373,7 @@ func (r loadRun) loadLocked(ctx context.Context, ld *loader.Loader, spec loader.
 		return nil, "", err
 	}
 	defer unlock()
-	if reset {
-		if err := ld.Reset(ctx, spec.ID); err != nil {
-			return nil, "reset", err
-		}
-	}
+	spec.Reset = reset
 	res, err = ld.Load(ctx, spec)
 	return res, "load", err
 }
@@ -464,10 +468,10 @@ func sourceArg(fs *flag.FlagSet, all bool, cmd string) (string, error) {
 // are in: the FX source precedence, which the SQL FX layer (fx_daily)
 // reads, the declared accounts, the holding aliases, the exposure rows
 // (read, with the declarations ledger, before gold opened), the yield
-// rows and the benchmarks. The precedence re-stamps every source, so a single-source load
-// keeps it globally correct; failing to stamp it degrades a conversion
-// and is a warning.
-// A failure to sync the rows is an error (syncConfigRows).
+// rows and the benchmarks. The precedence re-stamps every source, so a
+// single-source load keeps it globally correct; failing to stamp it
+// degrades a conversion and is a warning. A failure to sync the rows is
+// an error (syncConfigRows).
 func stampConfig(ctx context.Context, db *sql.DB, cfg *config.Config, in loadInputs, verb string,
 	stdout, stderr io.Writer) error {
 	if err := gold.SetFxPriorities(ctx, db, cfg.FxSourceOrder()); err != nil {
@@ -509,11 +513,11 @@ func warnUnmatchedDeclarations(ctx context.Context, db *sql.DB, verb string, std
 // syncConfigRows stamps the config's declared accounts into the
 // accounts dimension, its holding aliases into holding_aliases, its
 // exposure block into the exposure tables, its yield block into the
-// yield tables and the benchmarks into theirs, after the per-source loads and before the passes that
-// read them. A failure is an error rather than a warning: a rule naming
-// a declared account the dimension does not hold would place its rows
-// onto a far account the statement cannot resolve, which is the hole
-// declared accounts exist to close.
+// yield tables and the benchmarks into theirs, after the per-source
+// loads and before the passes that read them. A failure is an error
+// rather than a warning: a rule naming a declared account the dimension
+// does not hold would place its rows onto a far account the statement
+// cannot resolve, which is the hole declared accounts exist to close.
 func syncConfigRows(ctx context.Context, db *sql.DB, cfg *config.Config, in loadInputs, verb string,
 	stdout io.Writer) error {
 	n, err := gold.SyncDeclaredAccounts(ctx, db, cfg.DeclaredAccountChanges(time.Now().Unix()))
@@ -744,9 +748,8 @@ func runEnrichmentPass(ctx context.Context, db *sql.DB, cfg *config.Config, ledg
 // either happened, so a test pins that both blocks print.
 //
 // The override ledger's line sits under spending because there is ONE
-// matcher and one ledger, and both families read its verdicts — printed
-// after income's block it read as a remark about the family it is not
-// about.
+// matcher and one ledger, and both families read its verdicts. After
+// income's block it would read as a remark about income.
 func printPassSummary(stdout io.Writer, res *spending.Result) {
 	printFamilySummary(stdout, "spending", "merchant", res.FamilyResult)
 	if res.UnmatchedTransferOverrides > 0 {

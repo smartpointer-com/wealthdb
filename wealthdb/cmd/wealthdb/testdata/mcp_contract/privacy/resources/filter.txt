@@ -18,7 +18,7 @@ Operators (a row is kept when the cell ...):
 Values:
 - Text compares in any case, an underscore read as a space. A list item that holds a comma goes in quotes.
 - Numbers and money are plain numbers, and money compares signed: spending lines are negative, so "over 500" is value <= -500.
-- Dates are YYYY, YYYY-Qn, YYYY-MM, YYYY-MM-DD, today, yesterday, this month, last month, this year, last year. A year, a quarter or a month is the whole period: maturity_date = 2027 keeps 2027, < 2027 what comes before it, >= 2027-07 from 1 July 2027 on.
+- Dates are YYYY, YYYY-Qn, YYYY-MM, YYYY-MM-DD, today, yesterday, this month, last month, this year, last year, N days ago, N months ago, N years ago. A year, a quarter or a month is the whole period: maturity_date = 2027 keeps 2027, < 2027 what comes before it, >= 2027-07 from 1 July 2027 on.
 - A blank cell meets only is empty and the negations (!=, not in, not contains).
 
 Read as meant and echoed in the form above: == <> ≠ ≥ ≤, is null, like '%x%', between a and b, in (a, b), a leading WHERE, quotes around a value, several conditions joined by and.

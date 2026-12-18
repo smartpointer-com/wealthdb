@@ -159,18 +159,9 @@ func parsePinLedger(r io.Reader, family, valueCol, investingValue string, valid 
 	// And every header must be one this format knows — see
 	// requiredPinCols on why an unknown one is an error rather than
 	// ignored. A wholly empty trailing cell is not a column.
-	known := map[string]struct{}{"note": {}, "asset_class": {}, valueCol: {}}
-	for _, c := range requiredPinCols {
-		known[c] = struct{}{}
-	}
-	for _, name := range lr.Columns() {
-		if name == "" {
-			continue
-		}
-		if _, ok := known[name]; !ok {
-			return nil, fmt.Errorf("%s.pins: unknown column %q; the format is %v plus %q, note and asset_class",
-				family, name, requiredPinCols, valueCol)
-		}
+	if name := lr.Unknown(append(append([]string(nil), requiredPinCols...), valueCol, "note", "asset_class")); name != "" {
+		return nil, fmt.Errorf("%s.pins: unknown column %q; the format is %v plus %q, note and asset_class",
+			family, name, requiredPinCols, valueCol)
 	}
 
 	// Two rows describing the same transactions must agree: the pass
@@ -238,8 +229,8 @@ func pinFromRecord(row ledgercsv.Row, valueCol, investingValue string, valid fun
 	if amount == "" {
 		return p, fmt.Errorf("amount is required")
 	}
-	if p.Amount, err = strconv.ParseFloat(strings.ReplaceAll(amount, ",", ""), 64); err != nil {
-		return p, fmt.Errorf("amount: %w", err)
+	if p.Amount, err = ledgercsv.Amount(amount); err != nil {
+		return p, fmt.Errorf("amount %w", err)
 	}
 	if len(p.Currency) != 3 {
 		return p, fmt.Errorf("currency must be a 3-letter ISO code, got %q", row.Get("currency"))

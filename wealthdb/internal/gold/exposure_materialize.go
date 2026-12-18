@@ -115,7 +115,7 @@ func MaterializeExposure(ctx context.Context, db *sql.DB, p MaterializeParams) (
 
 // exposureMaterialized are the tables MaterializeExposure rewrites.
 var exposureMaterialized = []string{"report_exposure", "report_exposure_debt", "report_exposure_issuer_ranks",
-	"report_exposure_security_slices"}
+	"report_exposure_security_slices", "benchmark_exposure"}
 
 // fillExposure writes MaterializeExposure's rows: report_exposure at
 // every month end from the first holding gold holds and at toEpoch, the

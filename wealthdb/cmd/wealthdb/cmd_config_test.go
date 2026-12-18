@@ -115,7 +115,7 @@ func TestConfigValidate(t *testing.T) {
 		}
 		if code, _, se := validate(); code != want {
 			t.Errorf("%s: exit %d, want %d; %s", body, code, want, se)
-		} else if want == 1 && (!strings.Contains(se, "the config is not valid: ") || !strings.Contains(se, "(line 3, column 4)")) {
+		} else if want == 1 && (!strings.Contains(se, "the config is not valid: ") || !strings.Contains(se, "(line 3, column 3)")) {
 			t.Errorf("%s: %s", body, se)
 		}
 	}
@@ -448,7 +448,9 @@ func TestLoadSkipsWhatHasNoData(t *testing.T) {
 	if code == 0 {
 		t.Errorf("load -a with a loaded source's feed missing exit 0\n%s%s", so, se)
 	}
-	if want := "load: schwab-test: its data file is missing: " + web; !strings.Contains(se, want) {
+	// The feed has a collector, so the line names the command that
+	// collects it.
+	if want := "load: schwab-test: its data file is missing: " + web + ". Run: " + refresh + "\n"; !strings.Contains(se, want) {
 		t.Errorf("load -a stderr lacks %q:\n%s", want, se)
 	}
 	if !strings.Contains(so, "load: viac: no data yet.") || !strings.Contains(so, "timing: enrichment") {
@@ -463,7 +465,7 @@ func TestLoadSkipsWhatHasNoData(t *testing.T) {
 		t.Errorf("status:\n%s", so)
 	}
 	so, _, _ = run(t, "-c", cfg, "status", "schwab-test")
-	if !strings.Contains(so, "  ERROR: its data file is missing: "+web) {
+	if !strings.Contains(so, "  ERROR: its data file is missing: "+web+". Run: "+refresh+"\n") {
 		t.Errorf("status schwab-test:\n%s", so)
 	}
 }
@@ -500,7 +502,8 @@ func TestLoadedSourceWhoseFileIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	so, se, code := run(t, "-c", cfg, "load", "-a")
-	if code == 0 || !strings.Contains(se, "load: two: its data file is missing: "+second) {
+	// No collector writes the file, so no command collects it.
+	if code == 0 || !strings.Contains(se, "load: two: its data file is missing: "+second+"\n") {
 		t.Errorf("load -a: exit %d\n%s%s", code, so, se)
 	}
 	if strings.Contains(so, "no data yet") || !strings.Contains(so, "load: one: up-to-date") {

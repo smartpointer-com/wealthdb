@@ -130,8 +130,10 @@ func (*Adapter) Open(ctx context.Context, spec silver.OpenSpec) (silver.Connecti
 }
 
 type Connection struct {
-	db     *sql.DB
-	schema schema
+	db      *sql.DB
+	schema  schema
+	removed silver.Lazy[silver.Removals]
+	k1      silver.Lazy[k1Figures]
 	silver.Advice
 }
 

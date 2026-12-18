@@ -265,6 +265,26 @@ func TestNoticeLeavesTheReportAlone(t *testing.T) {
 	}
 }
 
+// TestNoticeNamesACurrencyNoRateSourceCovers: a balance in a currency
+// outside the set a source of exchange rates converts is still a
+// currency, so the notice names it; a token beside it stays unnamed.
+func TestNoticeNamesACurrencyNoRateSourceCovers(t *testing.T) {
+	t.Parallel()
+	cfg, goldPath := fxFixture(t)
+	addCash(t, goldPath, "RON")
+	_, se, code := runToday(t, "-c", cfg, "holdings", "global", "-x", "USD")
+	want := "wealthdb: no exchange rate from RON to USD: amounts in RON are missing from every figure in USD. "
+	if code != 0 || !strings.HasPrefix(se, want) || strings.Count(se, "\n") != 1 {
+		t.Errorf("holdings global -x USD: exit %d, stderr = %q, want one line that starts %q", code, se, want)
+	}
+	// A report in that currency is a report in a currency: it names what
+	// does not convert to it.
+	if _, se, code := runToday(t, "-c", cfg, "holdings", "global", "-x", "RON"); code != 0 ||
+		!strings.HasPrefix(se, "wealthdb: no exchange rate from USD to RON: ") {
+		t.Errorf("holdings global -x RON: exit %d, stderr = %q", code, se)
+	}
+}
+
 // TestNoticeNamesTheSetup: the sentence names the setup command of the
 // config, with -c for a setup of its own, quoted for a shell, and plain
 // for the default config. A config that has the setup's exchange-rate

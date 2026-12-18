@@ -21,7 +21,8 @@ import (
 // cmd_income.go's shape, and the two families' idiom unchanged: the grain in a positional view, everything
 // else in a flag, the window positional with the trailing twelve months
 // as its default, `share_pct` rendered by the same percentage formatter.
-// What is its own is one flag — `--investing` — and three refusals.
+// What is its own is the `--investing` flag and the refusals below. The
+// projection view takes the forward options of income's projection.
 //
 // `coverage` is the odd one out: it does not aggregate, and it reports
 // each account against that account's OWN balances in that account's
@@ -102,7 +103,7 @@ var cashflowFamily = &family{
 						return gold.CashflowCoverage(ctx, db, req.from, req.to, part)
 					}), loadKinds)
 			}},
-		{name: "projection", window: parsePlanWindow, total: flowTotal, principal: fixedColumn("net"),
+		{name: "projection", window: parsePlanWindow, total: projectionTotal, principal: fixedColumn("net"),
 			header: func(req request) []string {
 				return append([]string{"period=" + req.period}, assumptionsHeader(req.assumptions)...)
 			},
@@ -123,17 +124,10 @@ var cashflowFamily = &family{
 	narrow:      "from/to or a filter",
 	configFirst: true,
 	settle: func(_ *family, in optionSource, req *request, _ *[]string) error {
-		// The three refusals (the head of this file) come before the
+		// sankey's two refusals (the head of this file) come before the
 		// values are checked: each is refused for what it means, not for
 		// being misspelled.
-		switch req.view {
-		case "coverage":
-			// MCP refuses the currency before the settle (refuseMCP).
-			if in.cli() && in.has("currency") {
-				return errs.Newf(errs.ExitUsage, "cashflow: coverage takes no -x/--currency — "+
-					"each account is measured against its own balances, in its own currency")
-			}
-		case "sankey":
+		if req.view == "sankey" {
 			if in.has("period") {
 				if in.cli() {
 					return errs.Newf(errs.ExitUsage, "cashflow: sankey takes no --period — a diagram is a window, not a series; "+
@@ -575,11 +569,14 @@ Notes
 
   operating_in and operating_out are NOT what 'wealthdb income' and
   'wealthdb spending' report, which is why they are not named after
-  them. Totals here are smaller than those reports', by four terms:
-  the vehicles' own income and spending, the reimbursements no road
-  links, which cashflow keeps and income drops, the verdicts cashflow
-  re-homes, and any account the families' own scopes exclude but the
-  pool keeps.
+  them. Totals here differ from those reports' by these terms:
+  - the vehicles' own income and spending, which cashflow leaves out;
+  - the reimbursements no road links, which cashflow keeps and income
+    drops;
+  - receipts from a giving vehicle, which cashflow counts and income
+    drops as own-account moves (on the outflow side, moves into a
+    giving vehicle);
+  - any account the families' own scopes exclude but the pool keeps.
 
   Tax a vehicle withheld before the household saw the money is on no
   node at all, so the Taxes node is the tax the household paid from its

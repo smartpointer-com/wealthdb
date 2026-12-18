@@ -44,7 +44,7 @@ func TestSupersedeStatementCashWithDistributions(t *testing.T) {
 	// a cash distribution books as a withdrawal, and a fixture holding the
 	// old kind would be testing a combination the build loop no longer
 	// produces. Pinned so it cannot drift back.
-	if got := webKind("Transfer Out", nil, nil, `{"transfer_kind":"cash"}`); got != canonical.TxKindWithdrawal {
+	if got := webKind("Transfer Out", "", nil, nil, `{"transfer_kind":"cash"}`); got != canonical.TxKindWithdrawal {
 		t.Fatalf("a cash distribution now kinds as %q; these fixtures are stale", got)
 	}
 
@@ -231,7 +231,7 @@ func TestWebKindTransferDirections(t *testing.T) {
 		{"Unknown", nil, "Journaled Funds JOURNAL TO 00000000", canonical.TxKindJournal},
 	}
 	for _, c := range cases {
-		if got := webKind(c.raw, c.amount, &c.descr, ""); got != c.want {
+		if got := webKind(c.raw, "", c.amount, &c.descr, ""); got != c.want {
 			t.Errorf("webKind(%q, %v, %q) = %q, want %q", c.raw, c.amount, c.descr, got, c.want)
 		}
 	}
@@ -261,7 +261,7 @@ func TestWebKindCashDistributionIsAWithdrawal(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := webKind("Transfer Out", &out, &descr, c.payload); got != c.want {
+			if got := webKind("Transfer Out", "", &out, &descr, c.payload); got != c.want {
 				t.Errorf("webKind(Transfer Out, payload=%s) = %q, want %q", c.payload, got, c.want)
 			}
 		})
@@ -272,7 +272,7 @@ func TestWebKindCashDistributionIsAWithdrawal(t *testing.T) {
 	// whatever its payload says, and re-kinding it on the same fact would
 	// turn every inbound ACAT leg into a phantom deposit.
 	in := canonical.NewDecimalFromInt(2500)
-	if got := webKind("Transfer In", &in, &descr, `{"transfer_kind":"cash"}`); got != canonical.TxKindTransferIn {
+	if got := webKind("Transfer In", "", &in, &descr, `{"transfer_kind":"cash"}`); got != canonical.TxKindTransferIn {
 		t.Errorf("webKind(Transfer In, cash payload) = %q, want %q", got, canonical.TxKindTransferIn)
 	}
 }

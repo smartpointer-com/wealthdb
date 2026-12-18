@@ -75,20 +75,52 @@ func (e *filterError) Error() string { return strings.Join(e.lines, "\n") }
 // betweenError refuses a between that lacks a bound, giving the whole
 // form and the two conditions it reads as.
 func betweenError(part string) error {
-	col := identRe.FindString(strings.TrimSpace(part))
-	lo := "5"
+	col, rest := identRe.FindString(strings.TrimSpace(part)), ""
 	if i := strings.Index(asciiLower(part), " between "); i >= 0 {
-		rest := strings.TrimSpace(part[i+len(" between "):])
-		if f := strings.Fields(rest); len(f) > 0 && !strings.EqualFold(f[0], "and") {
-			lo = f[0]
-		}
+		rest = part[i+len(" between "):]
 	}
-	hi := "10"
+	lo, hi := exampleBounds(rest)
+	return condSyntaxError{fmt.Sprintf("between takes two values joined by and; write %q, which reads as %q and %q",
+		col+" between "+lo+" and "+hi, col+" >= "+lo, col+" <= "+hi)}
+}
+
+// exampleBounds are two bounds for a between that lacks one: the first
+// value in rest, where it has one, and a larger one.
+func exampleBounds(rest string) (lo, hi string) {
+	lo, hi = "5", "10"
+	if f := strings.Fields(rest); len(f) > 0 && !strings.EqualFold(f[0], "and") {
+		lo = f[0]
+	}
 	if n, err := strconv.ParseFloat(lo, 64); err == nil && n >= 10 {
 		hi = strconv.FormatFloat(n*2, 'f', -1, 64)
 	}
-	return condSyntaxError{fmt.Sprintf("between takes two values joined by and; write %q, which reads as %q and %q",
-		col+" between "+lo+" and "+hi, col+" >= "+lo, col+" <= "+hi)}
+	return lo, hi
+}
+
+// notBetweenError refuses "col not between rest", the condition's
+// conjunct at i: it keeps two ranges, so the advice is one call per
+// range, each with the other conjuncts.
+func notBetweenError(parts []string, i int, col, rest string, front filterFront) error {
+	lo, hi := exampleBounds(rest)
+	if m := boundsRe.FindStringSubmatch(rest); m != nil {
+		lo, hi = m[1], m[2]
+	}
+	others := otherConjuncts(parts, i)
+	return condSyntaxError{"not between keeps two ranges, and every condition must hold; " +
+		front.alternatives([][]string{append([]string{col + " < " + lo}, others...), append([]string{col + " > " + hi}, others...)})}
+}
+
+// otherConjuncts are the conjuncts of a condition but the one at i, each
+// out of its parentheses.
+func otherConjuncts(parts []string, i int) []string {
+	var others []string
+	for j, p := range parts {
+		if j != i {
+			inner, _ := outerParens(p)
+			others = append(others, inner)
+		}
+	}
+	return others
 }
 
 func unclosedQuoteError(text string, pos int, q byte) error {
@@ -128,13 +160,7 @@ func noOperatorError(text string) error {
 // quotes; any other "or" is one call per branch, each with the other
 // conjuncts.
 func orError(parts []string, i int, branches []string, front filterFront) error {
-	var others []string
-	for j, p := range parts {
-		if j != i {
-			inner, _ := outerParens(p)
-			others = append(others, inner)
-		}
-	}
+	others := otherConjuncts(parts, i)
 	with := func(c string) []string { return append([]string{c}, others...) }
 	// One condition is written as itself, several as the parameter
 	// takes them.
@@ -399,7 +425,11 @@ func kindError(r rawCond, col reportColumn, k colKind) error {
 	return condSyntaxError{fmt.Sprintf("%q compares %s; %s is text, which takes %s", r.op.name, kindsOf(r.op), col.header, opsForKind(k))}
 }
 
-func valueError(r rawCond, col reportColumn, v string, err error) error {
+// valueError refuses the value v of a condition on col with the reason
+// and the condition that would read. with writes the condition's values
+// with v's place taken by a fix: the fix itself, or in a list the whole
+// list.
+func valueError(r rawCond, col reportColumn, v string, err error, with func(fix string) string) error {
 	var fe fixableValue
 	if e, ok := err.(fixableValue); ok {
 		fe = e
@@ -416,11 +446,11 @@ func valueError(r rawCond, col reportColumn, v string, err error) error {
 			msg += "; write a plain number, such as 1000 or -42.5"
 		}
 	case 1:
-		msg += fmt.Sprintf("; write %q", col.header+" "+r.op.name+" "+fe.fixes[0])
+		msg += fmt.Sprintf("; write %q", col.header+" "+r.op.name+" "+with(fe.fixes[0]))
 	default:
 		var opts []string
 		for _, f := range fe.fixes {
-			opts = append(opts, strconv.Quote(col.header+" "+r.op.name+" "+f))
+			opts = append(opts, strconv.Quote(col.header+" "+r.op.name+" "+with(f)))
 		}
 		msg += "; write " + strings.Join(opts, " or ")
 	}
@@ -489,10 +519,16 @@ func (t filterTarget) redacted(col reportColumn) error {
 // it.
 func columnElsewhere(cfg *config.Config, tool, view, col string, cli bool) string {
 	if col == "period" && (tool == "exposure" || tool == "yield") {
+		where := "period is a series' column: give period=quarterly with from and to"
 		if cli {
-			return "period is a series' column: give --period quarterly FROM TO"
+			where = "period is a series' column: give --period quarterly FROM TO"
 		}
-		return "period is a series' column: give period=quarterly with from and to"
+		for _, fam := range reportFamilies {
+			if views := fam.seriesViews(); fam.name == tool && !slices.Contains(views, view) {
+				where += " on the " + andList(views) + " views"
+			}
+		}
+		return where
 	}
 	prints := func(fam *family, v string) bool { return fam.defaultLookup(cfg, v, false).exactOrStem(col) >= 0 }
 	spell := func(t, v string) string {

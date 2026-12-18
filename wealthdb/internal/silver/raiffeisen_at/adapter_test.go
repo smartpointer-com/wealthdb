@@ -296,6 +296,11 @@ func TestTxKind(t *testing.T) {
 		{"listing closing entry, no category", "", "Kontoführung", neg, canonical.TxKindFee},
 		{"german interest", "other", "HABENZINSEN", pos, canonical.TxKindInterest},
 		{"interest category", "interest_income", "", pos, canonical.TxKindInterest},
+		{"a rent is not interest", "housing", "HAUPTMIETZINS JAENNER", neg, canonical.TxKindWithdrawal},
+		{"rent beside interest", "other", "MIETZINS ZINSEN", pos, canonical.TxKindInterest},
+		{"a travel refund is not a fee", "income_other", "REISESPESEN ERSATZ", pos, canonical.TxKindDeposit},
+		{"german fee", "other", "SPESEN", neg, canonical.TxKindFee},
+		{"a payee is not interest", "shopping", "PINTEREST", neg, canonical.TxKindWithdrawal},
 	}
 	for _, tc := range cases {
 		if got := txKind(tc.category, tc.desc, tc.amt); got != tc.want {

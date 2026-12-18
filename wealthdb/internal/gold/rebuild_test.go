@@ -130,3 +130,50 @@ func TestCarryModeTriesARefusedChmodAgain(t *testing.T) {
 		t.Errorf("chmod ran %d time(s) on a failure that waiting cannot mend, want 1", *calls)
 	}
 }
+
+// TestBuildFreshAndSwapRemovesLeftovers: a rebuild or a compact dry run
+// killed before its cleanup leaves a temporary file under a pid no
+// later run has. The next rebuild removes each, with its WAL, and
+// leaves every other file beside gold alone.
+func TestBuildFreshAndSwapRemovesLeftovers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	goldPath := filepath.Join(dir, "gold.db")
+	db, err := OpenFresh(goldPath)
+	if err != nil {
+		t.Fatalf("open live gold: %v", err)
+	}
+	db.Close()
+	left := []string{".rebuild-999999", ".rebuild-999999.wal", ".compact-dryrun-999999", ".compact-dryrun-999999.wal"}
+	kept := []string{".bak", ".wal-other", "-rebuild-1"}
+	for _, s := range append(append([]string(nil), left...), kept...) {
+		if err := os.WriteFile(goldPath+s, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "other.db.rebuild-1"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BuildFreshAndSwap(context.Background(), goldPath, func(tmp string) error {
+		d, err := OpenFresh(tmp)
+		if err != nil {
+			return err
+		}
+		return d.Close()
+	}); err != nil {
+		t.Fatalf("BuildFreshAndSwap: %v", err)
+	}
+	for _, s := range left {
+		if _, err := os.Stat(goldPath + s); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is left: %v", s, err)
+		}
+	}
+	for _, s := range kept {
+		if _, err := os.Stat(goldPath + s); err != nil {
+			t.Errorf("%s is gone: %v", s, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "other.db.rebuild-1")); err != nil {
+		t.Errorf("another database's file is gone: %v", err)
+	}
+}

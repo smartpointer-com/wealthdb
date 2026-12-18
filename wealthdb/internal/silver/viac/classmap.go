@@ -59,8 +59,9 @@ var reportSectionClass = map[string]string{
 // The returned pair always satisfies canonical.ValidTaxonomyPair.
 func taxonomyFor(rawClass, name string) (canonical.AssetClass, canonical.Vehicle) {
 	// Name-based special case first: a listed private-equity ETF,
-	// whether silver filed it under EQUITIES or ALTERNATIVES. Listed PE is private-equity exposure in an ETF
-	// wrapper (TAXONOMY.md §5.3).
+	// whether silver filed it under EQUITIES or ALTERNATIVES. Listed
+	// PE is private-equity exposure in an ETF wrapper (TAXONOMY.md
+	// §5.3).
 	if listedPrivateEquityRe.MatchString(name) {
 		return canonical.AssetClassPrivateEquity, canonical.VehicleETF
 	}

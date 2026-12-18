@@ -14,7 +14,9 @@ import (
 // A TRADE that moves no cash buys and sells nothing: Schwab books a
 // "System transfer" that way, restating a holding at its cost while the
 // shares stay put. It is other, which the lot engine leaves alone
-// (lotpolicy.go).
+// (lotpolicy.go). A TRADE whose security leg states a negative quantity
+// is a sale whatever its net amount: a sale whose fees exceed its
+// proceeds costs cash and still disposes of the shares.
 //
 // RECEIVE_AND_DELIVER carries a zero net amount, so it splits on the
 // description and on the security leg's quantity (nil when the row
@@ -41,10 +43,12 @@ func kindFor(rawType string, netAmount canonical.Decimal, quantity *canonical.De
 		// → positive cash. The kind inverts it because gold's TxKind is
 		// instrument-centric.
 		switch {
-		case netAmount.IsNegative():
-			return canonical.TxKindBuy
 		case netAmount.IsZero():
 			return canonical.TxKindOther
+		case quantity != nil && quantity.IsNegative():
+			return canonical.TxKindSell
+		case netAmount.IsNegative():
+			return canonical.TxKindBuy
 		}
 		return canonical.TxKindSell
 

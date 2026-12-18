@@ -124,16 +124,39 @@ func (w *WithholdingRates) UnmarshalJSON(b []byte) error {
 	w.Wrappers, w.Accounts = map[string]float64{}, nil
 	for _, k := range slices.Sorted(maps.Keys(raw)) {
 		if k == withholdingAccountsKey {
-			if err := json.Unmarshal(raw[k], &w.Accounts); err != nil {
+			// A rate reads through a pointer: null states no rate, and a
+			// rate that is not stated is unknown, never zero.
+			var accounts map[string]map[string]*float64
+			if err := json.Unmarshal(raw[k], &accounts); err != nil {
 				return &withholdingError{at: fmt.Sprintf("[%q]", k), want: "{source: {account: percent}}", err: err}
+			}
+			if accounts != nil {
+				w.Accounts = make(map[string]map[string]float64, len(accounts))
+			}
+			for _, source := range slices.Sorted(maps.Keys(accounts)) {
+				var rates map[string]float64
+				if accounts[source] != nil {
+					rates = make(map[string]float64, len(accounts[source]))
+				}
+				for _, account := range slices.Sorted(maps.Keys(accounts[source])) {
+					r := accounts[source][account]
+					if r == nil {
+						return &withholdingError{at: fmt.Sprintf("[%q][%q][%q]", k, source, account), want: "a percent, not null"}
+					}
+					rates[account] = *r
+				}
+				w.Accounts[source] = rates
 			}
 			continue
 		}
-		var r float64
+		var r *float64
 		if err := json.Unmarshal(raw[k], &r); err != nil {
 			return &withholdingError{at: fmt.Sprintf("[%q]", k), want: "a percent", err: err}
 		}
-		w.Wrappers[k] = r
+		if r == nil {
+			return &withholdingError{at: fmt.Sprintf("[%q]", k), want: "a percent, not null"}
+		}
+		w.Wrappers[k] = *r
 	}
 	return nil
 }

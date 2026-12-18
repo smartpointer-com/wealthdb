@@ -39,8 +39,13 @@ var companyWords = func() map[string]bool {
 // The words that may stand beside a country's name in its own bond's
 // description: the issuer's form and the kind of paper.
 var sovereignWords = WordSet("REP", "REPUBLIC", "KINGDOM", "GOVT", "GOVERNMENT", "FED", "FEDERAL", "FEDERATIVE",
-	"STATE", "BUNDESREPUB", "BUNDESREPUBLIK", "TREAS", "TREASURY", "TSY", "GILT", "GILTS", "NTS", "NOTE", "NOTES",
-	"BD", "BDS", "BOND", "BONDS", "BILL", "BILLS", "OF", "THE")
+	"STATE", "BUNDESREPUB", "BUNDESREPUBLIK", "TREAS", "TREASU", "TREASURY", "TSY", "UST", "GILT", "GILTS", "NT",
+	"NTS", "NOTE", "NOTES", "BD", "BDS", "BOND", "BONDS", "BILL", "BILLS", "OF", "THE")
+
+// The legal forms that say nothing under a US identifier, where a
+// municipal issuer's description spells them too: AB in a series code
+// (SER 2019AB), CO for a county, LTD for a limited tax or obligation.
+var usAmbiguousForms = WordSet("AB", "CO", "LTD")
 
 // The words that may stand beside a US state's or territory's name in
 // its own bond's description: a sovereign's, and these.
@@ -77,6 +82,8 @@ var usStates = WordSet("ALABAMA", "ALASKA", "ARIZONA", "ARKANSAS", "CALIFORNIA",
 //     that country.
 //   - A company's bond names its legal form (INC, CORP, LTD). It is
 //     corporate; where the company sits the description does not say.
+//     Under a US identifier AB, CO and LTD are no such form
+//     (usAmbiguousForms): a description with no other reads nothing.
 //
 // ok is false where the description says none of these.
 func ReadBondDescription(desc string, usID bool) (BondReading, bool) {
@@ -89,7 +96,11 @@ func ReadBondDescription(desc string, usID bool) (BondReading, bool) {
 	if code := names[named(lead, names, sovereignWords)]; code != "" {
 		return BondReading{Sector: SectorGovernment, Country: code}, true
 	}
-	if countIn(words, LegalForms) > 0 {
+	forms := countIn(words, LegalForms)
+	if usID {
+		forms -= countIn(words, usAmbiguousForms)
+	}
+	if forms > 0 {
 		return BondReading{Sector: SectorCorporate}, true
 	}
 	return BondReading{}, false

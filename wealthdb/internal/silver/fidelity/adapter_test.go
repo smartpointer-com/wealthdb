@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1181,5 +1182,181 @@ func TestAddCurrentCashSumsAndKeepsTheCorePayload(t *testing.T) {
 	usd := b.CashBalances[0]
 	if usd.Currency != "USD" || usd.Amount.String() != "125" || string(usd.Payload) != `{"row":"core-2"}` {
 		t.Errorf("USD balance = %s %s %s, want 125 with the last core row's payload", usd.Currency, usd.Amount.String(), usd.Payload)
+	}
+}
+
+// A run can add ledger rows dated before every snapshot the window
+// reaches: an activity backfill, or the month a supplied statement
+// covers before its as-of date. The window with changes reaches the
+// first transaction, so the load re-emits them.
+func TestTheChangeWindowReachesTheLedger(t *testing.T) {
+	t.Run("an activity backfill", func(t *testing.T) {
+		path, seed := newFixtureSilver(t)
+		silvertest.Exec(t, seed, `
+            INSERT INTO dump_runs(snapshot_at, silver_schema_version, run_dir, positions_present) VALUES
+                (5000, 3, '/x/1', 1), (6000, 3, '/x/2', 1);
+            INSERT INTO positions(snapshot_at, account_external_id, instrument_key, payload) VALUES
+                (5000, 'ACC1', 'XYZ', '{}'), (6000, 'ACC1', 'XYZ', '{}');
+            INSERT INTO transactions(activity_id, timestamp, account_external_id, kind, amount, payload) VALUES
+                ('backfill', 1000, 'ACC1', 'DIVIDEND', 3.00, '{}'),
+                ('new',      5500, 'ACC1', 'DIVIDEND', 4.00, '{}');`)
+		w, err := openAdapter(t, path).ChangeWindow(context.Background(), 5000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !w.HasChanges || w.Start != 1000 || w.End != 6000 {
+			t.Errorf("window = %+v, want [1000, 6000]", w)
+		}
+	})
+	t.Run("a supplied statement", func(t *testing.T) {
+		path, seed := newFixtureSilver(t)
+		silvertest.Exec(t, seed, `
+            INSERT INTO dump_runs(snapshot_at, silver_schema_version, run_dir, positions_present) VALUES
+                (5000, 3, '/x/1', 1), (7000, 3, '/x/2', 0);
+            INSERT INTO positions(snapshot_at, account_external_id, instrument_key, payload) VALUES
+                (5000, 'ACC1', 'XYZ', '{}');
+            INSERT INTO historical_position_snapshots(as_of_date, account_external_id, description, instrument_key,
+                quantity, market_value, payload) VALUES
+                (3000, 'ACC1', 'EXAMPLE CORP COM', 'XYZ', 1, 10.00, '{}');
+            INSERT INTO transactions(activity_id, timestamp, account_external_id, kind, amount, payload) VALUES
+                ('deposit', 2500, 'ACC1', 'DEPOSIT', 100.00, '{}');`)
+		w, err := openAdapter(t, path).ChangeWindow(context.Background(), 6000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !w.HasChanges || w.Start != 2500 || w.End != 7000 {
+			t.Errorf("window = %+v, want [2500, 7000]", w)
+		}
+	})
+}
+
+// The export's bank movements take their kind from the Action's first
+// word, which names no direction: the amount's sign gives it. Margin
+// interest is interest.
+func TestTheExportsBankMovementsHaveADirection(t *testing.T) {
+	dec := canonical.NewDecimalFromInt
+	for _, c := range []struct {
+		raw, action string
+		amount      int64
+		want        canonical.TxKind
+	}{
+		{"DIRECT", "DIRECT DEPOSIT EXAMPLE PAYROLL (Cash)", 100, canonical.TxKindDeposit},
+		{"DIRECT", "DIRECT DEBIT EXAMPLE CARD PAYMENT (Cash)", -50, canonical.TxKindWithdrawal},
+		{"CHECK", "CHECK RECEIVED (Cash)", 30, canonical.TxKindDeposit},
+		{"CHECK", "CHECK PAID # 0000 (Cash)", -20, canonical.TxKindWithdrawal},
+		{"ELECTRONIC", "ELECTRONIC FUNDS TRANSFER RECEIVED (Cash)", 40, canonical.TxKindDeposit},
+		{"ELECTRONIC", "ELECTRONIC FUNDS TRANSFER PAID (Cash)", -40, canonical.TxKindWithdrawal},
+		{"MARGIN", "MARGIN INTEREST (Margin)", -5, canonical.TxKindInterest},
+	} {
+		amount := dec(c.amount)
+		if got := kindFor(c.raw, nil, &amount, c.action, "ACC1"); got != c.want {
+			t.Errorf("kindFor(%q, %d) = %q, want %q", c.raw, c.amount, got, c.want)
+		}
+	}
+}
+
+// One security on two lines of a statement, as the svb loader keeps
+// them, is one position: gold keys a position by snapshot, account and
+// key, and two rows of one key would fail the load. A figure one line
+// leaves unstated leaves the sum unstated.
+func TestTwoStatementLinesOfOneSecurityAreOnePosition(t *testing.T) {
+	path, seed := newFixtureSilver(t)
+	silvertest.Exec(t, seed, `
+        INSERT INTO dump_runs(snapshot_at, silver_schema_version, run_dir) VALUES (2000, 3, '/x/1');
+        INSERT INTO historical_position_snapshots(as_of_date, account_external_id, description, instrument_key,
+            quantity, market_value, payload) VALUES
+            (1000, 'ACC1', 'EXAMPLE CORP COM [XYZ]',   'XYZ', 10, 100.00, '{}'),
+            (1000, 'ACC1', 'EXAMPLE CORP COM [XYZ#2]', 'XYZ', 5,  50.00,  '{}'),
+            (1000, 'ACC1', 'EXAMPLE TWO COM [ABC]',    'ABC', 2,  NULL,   '{}'),
+            (1000, 'ACC1', 'EXAMPLE TWO COM [ABC#2]',  'ABC', 3,  30.00,  '{}'),
+            (1000, 'ACC2', 'EXAMPLE CORP COM [XYZ]',   'XYZ', 1,  10.00,  '{}');`)
+	conn := openAdapter(t, path)
+	type key struct{ acct, pos string }
+	got := map[key][]canonical.PositionChange{}
+	for _, b := range silvertest.Snapshots(t, conn, silvertest.WindowSince0(t, conn)) {
+		for _, p := range b.Positions {
+			k := key{p.AccountExternalID, p.PositionKey}
+			got[k] = append(got[k], p)
+		}
+	}
+	str := func(d *canonical.Decimal) string {
+		if d == nil {
+			return "unstated"
+		}
+		return d.String()
+	}
+	for k, want := range map[key][2]string{
+		{"ACC1", "XYZ"}: {"15", "150"},
+		{"ACC1", "ABC"}: {"5", "unstated"},
+		{"ACC2", "XYZ"}: {"1", "10"},
+	} {
+		ps := got[k]
+		if len(ps) != 1 {
+			t.Errorf("%v: %d positions, want one", k, len(ps))
+			continue
+		}
+		if q, v := str(ps[0].Quantity), str(ps[0].MarketValue); q != want[0] || v != want[1] {
+			t.Errorf("%v: quantity %s, value %s, want %s and %s", k, q, v, want[0], want[1])
+		}
+	}
+}
+
+// The live export classes an option as a stock; its shape says it is a
+// contract. Fidelity prints the symbol with a leading "-", and the
+// statements' shape reads it so too.
+func TestAnOptionReadsAsAnOption(t *testing.T) {
+	for _, c := range []struct {
+		key, class, name string
+		want             canonical.Vehicle
+	}{
+		{"-XYZ250117C150", "equity", "CALL (XYZ) EXAMPLE CORP JAN 17 25 $150 (100 SHS)", canonical.VehicleOption},
+		{"-XYZ250117P140", "", "EXAMPLE CORP JAN 17 25 $140", canonical.VehicleOption},
+		{"XYZ250117C150", "equity", "EXAMPLE CORP", canonical.VehicleOption},
+		{"ABC", "equity", "PUT (ABC) EXAMPLE TWO JAN 17 25 $10", canonical.VehicleOption},
+		{"XYZ", "equity", "EXAMPLE CORP COM", canonical.VehicleStock},
+	} {
+		if ac, v := liveClassVehicle(c.key, c.class, c.name); v != c.want || !canonical.ValidTaxonomyPair(ac, v) {
+			t.Errorf("liveClassVehicle(%q, %q, %q) = (%q, %q), want vehicle %q", c.key, c.class, c.name, ac, v, c.want)
+		}
+	}
+	if _, v := classifyHistoricalPair("-XYZ250117C150", "EXAMPLE CORP JAN 17 25 $150"); v != canonical.VehicleOption {
+		t.Errorf("a statement's -XYZ250117C150 = %q, want option", v)
+	}
+}
+
+// A statement states its own account, at its own date: no other
+// account's statement and no later dump moves the account's first or
+// last sighting.
+func TestAStatementStatesItsOwnAccountOnly(t *testing.T) {
+	path, seed := newFixtureSilver(t)
+	silvertest.Exec(t, seed, `
+        INSERT INTO dump_runs(snapshot_at, silver_schema_version, run_dir) VALUES (4000, 3, '/x/1'), (5000, 3, '/x/2');
+        INSERT INTO accounts(snapshot_at, account_external_id, payload) VALUES
+            (4000, 'ACC1', '{}'), (4000, 'ACC2', '{}'), (4000, 'CLOSED', '{}'),
+            (5000, 'ACC1', '{}'), (5000, 'ACC2', '{}');
+        INSERT INTO historical_position_snapshots(as_of_date, account_external_id, description, instrument_key,
+            quantity, market_value, payload) VALUES
+            (1000, 'ACC1',   'EXAMPLE CORP COM', 'XYZ', 1, 10.00, '{}'),
+            (2000, 'ACC2',   'EXAMPLE CORP COM', 'XYZ', 1, 10.00, '{}'),
+            (3000, 'CLOSED', 'EXAMPLE CORP COM', 'XYZ', 1, 10.00, '{}');`)
+	conn := openAdapter(t, path)
+	seen := map[string][]int64{}
+	for _, b := range silvertest.Snapshots(t, conn, silvertest.WindowSince0(t, conn)) {
+		for _, a := range b.Accounts {
+			if !slices.Contains(seen[a.AccountExternalID], a.FirstSeenAt) {
+				seen[a.AccountExternalID] = append(seen[a.AccountExternalID], a.FirstSeenAt)
+			}
+		}
+	}
+	for acct, want := range map[string][]int64{
+		"ACC1":   {1000, 4000, 5000},
+		"ACC2":   {2000, 4000, 5000},
+		"CLOSED": {3000, 4000},
+	} {
+		got := seen[acct]
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s stated at %v, want %v", acct, got, want)
+		}
 	}
 }

@@ -1,9 +1,12 @@
 package relevate
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log"
+	"slices"
 
 	"github.com/shopspring/decimal"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
@@ -177,6 +180,11 @@ SELECT instrument_external_id,
 // allocations, not held quantities. The aggregate
 // `securities_balance` from silver equals the sum of the
 // derived per-fund market values exactly.
+//
+// A run that states a securities total above zero and no fund for the
+// account (its fund list failed to download) gets one unitemized
+// position at that total (appendUnitemized), so the account keeps its
+// worth rather than reading as sold.
 func (c *Connection) appendPositionsAndCash(ctx context.Context, w canonical.Window, byTime map[int64]*canonical.SnapshotBatch) error {
 	// Pull each account's `cash` (liquid) and `securities`
 	// (aggregate fund market value) balances in one pivot.
@@ -187,11 +195,7 @@ SELECT snapshot_at, account_external_id, currency,
   FROM cash_balances
  WHERE snapshot_at BETWEEN ? AND ?
  GROUP BY snapshot_at, account_external_id, currency`
-	type acctBal struct {
-		currency   string
-		securities decimal.Decimal
-	}
-	securitiesByAcct := make(map[[2]any]acctBal)
+	securitiesByAcct := make(map[acctAt]acctBal)
 	if err := silver.ScanRows(ctx, c.db, "appendPositionsAndCash (balances)", balQ, func(rows *sql.Rows) error {
 		var (
 			snap                   int64
@@ -216,7 +220,7 @@ SELECT snapshot_at, account_external_id, currency,
 			})
 		}
 		if securitiesAmt.Valid {
-			securitiesByAcct[[2]any{snap, acct}] = acctBal{
+			securitiesByAcct[acctAt{snap, acct}] = acctBal{
 				currency:   ccy,
 				securities: decimal.NewFromFloat(securitiesAmt.Float64),
 			}
@@ -228,6 +232,7 @@ SELECT snapshot_at, account_external_id, currency,
 
 	// Now walk positions; per row, derive market value =
 	// securities_balance * allocation.
+	itemized := map[acctAt]bool{}
 	const posQ = `
 SELECT snapshot_at, account_external_id,
        instrument_external_id,
@@ -260,7 +265,8 @@ SELECT snapshot_at, account_external_id,
 			AssetClass:           acNew,
 			Vehicle:              veh,
 		}
-		if bal, ok := securitiesByAcct[[2]any{snap, acct}]; ok {
+		itemized[acctAt{snap, acct}] = true
+		if bal, ok := securitiesByAcct[acctAt{snap, acct}]; ok {
 			change.Currency = bal.currency
 			if allocation.Valid {
 				alloc := decimal.NewFromFloat(allocation.Float64)
@@ -273,7 +279,79 @@ SELECT snapshot_at, account_external_id,
 	}, w.Start, w.End); err != nil {
 		return err
 	}
+	appendUnitemized(byTime, securitiesByAcct, itemized)
 	return nil
+}
+
+// acctAt is an account at one run.
+type acctAt struct {
+	snap int64
+	acct string
+}
+
+// acctBal is an account's securities total at one run.
+type acctBal struct {
+	currency   string
+	securities decimal.Decimal
+}
+
+// unitemizedKey is the position key, and the instrument, of an account's
+// securities total at a run that lists none of its funds.
+const unitemizedKey = "relevate:unitemized"
+
+// appendUnitemized adds one (multi_asset, fund) position, worth the
+// stated securities total, for each account a run states a total above
+// zero for and no fund. Its payload says the holdings are not itemized.
+// The next run that lists the funds replaces it, as any run replaces
+// the account's positions whole.
+func appendUnitemized(byTime map[int64]*canonical.SnapshotBatch, totals map[acctAt]acctBal, itemized map[acctAt]bool) {
+	var missing []acctAt
+	for at, bal := range totals {
+		if !itemized[at] && bal.securities.IsPositive() {
+			missing = append(missing, at)
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	slices.SortFunc(missing, func(a, b acctAt) int {
+		return cmp.Or(cmp.Compare(a.snap, b.snap), cmp.Compare(a.acct, b.acct))
+	})
+	name := "Unitemized holdings"
+	withInstrument := map[int64]bool{}
+	for _, at := range missing {
+		batch, ok := byTime[at.snap]
+		if !ok {
+			continue
+		}
+		bal := totals[at]
+		key := unitemizedKey
+		value := canonical.Decimal(bal.securities)
+		batch.Positions = append(batch.Positions, canonical.PositionChange{
+			SnapshotAt:           at.snap,
+			AccountExternalID:    at.acct,
+			PositionKey:          key,
+			InstrumentExternalID: &key,
+			AssetClass:           canonical.AssetClassMultiAsset,
+			Vehicle:              canonical.VehicleFund,
+			Currency:             bal.currency,
+			MarketValue:          &value,
+			Payload:              json.RawMessage(`{"basis":"unitemized"}`),
+		})
+		if !withInstrument[at.snap] {
+			withInstrument[at.snap] = true
+			batch.Instruments = append(batch.Instruments, canonical.InstrumentChange{
+				InstrumentExternalID: key,
+				AssetClass:           canonical.AssetClassMultiAsset,
+				Vehicle:              canonical.VehicleFund,
+				Name:                 &name,
+				FirstSeenAt:          at.snap,
+				LastSeenAt:           at.snap,
+				Payload:              json.RawMessage(`{}`),
+			})
+		}
+	}
+	log.Printf("relevate adapter: %d account run(s) state a securities total and no fund; each counts at that total as one unitemized position", len(missing))
 }
 
 // instrumentKey is the identity a security keeps across feeds: its

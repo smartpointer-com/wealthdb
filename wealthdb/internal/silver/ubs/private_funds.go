@@ -358,16 +358,9 @@ func isPrivateEquityFund(ac canonical.AssetClass, veh canonical.Vehicle) bool {
 // addName records a name of the ISIN, once, where the name test can use
 // it (fundName).
 func (f *privateFunds) addName(isin, name string) {
-	folded, ok := fundName(name)
-	if !ok {
-		return
+	if folded, ok := fundName(name); ok && !slices.Contains(f.names[isin], folded) {
+		f.names[isin] = append(f.names[isin], folded)
 	}
-	for _, n := range f.names[isin] {
-		if n == folded {
-			return
-		}
-	}
-	f.names[isin] = append(f.names[isin], folded)
 }
 
 // fundNames reads the feed's instrument dimension: each ISIN's pair, as
@@ -386,12 +379,7 @@ SELECT isin, payload FROM instruments GROUP BY isin, payload ORDER BY max(snapsh
 		if err := rows.Scan(&isin, &payload); err != nil {
 			return fmt.Errorf("ubs-psn fund names scan: %w", err)
 		}
-		var p struct {
-			instrumentPayload
-			InstrIdtfr struct {
-				Valor string `json:"Valor"`
-			} `json:"InstrIdtfr"`
-		}
+		var p instrumentPayload
 		_ = json.Unmarshal([]byte(payload), &p)
 		ac, veh := taxonomyPairForInstrument(p.InstrCtgyCFI, p.UacAsstClsCd, p.InstrNm.Best())
 		pairs[isin] = taxPair{AssetClass: ac, Vehicle: veh}

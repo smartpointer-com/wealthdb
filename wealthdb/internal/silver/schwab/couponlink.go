@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -17,11 +18,7 @@ func apiMaturity(i schwabInstrument) *time.Time {
 	if len(i.MaturityDate) < 10 {
 		return nil
 	}
-	d, err := time.Parse(time.DateOnly, i.MaturityDate[:10])
-	if err != nil {
-		return nil
-	}
-	return &d
+	return silver.ISODate(i.MaturityDate[:10])
 }
 
 // apiCoupon is a bond's coupon as the API states it, nil where it states
@@ -82,7 +79,10 @@ func (c *apiReader) readHeldBonds(ctx context.Context) (map[string][]heldBond, e
 			return err
 		}
 		p, err := h.holding()
-		if err != nil || isCashAssetType(p.Instrument.AssetType) {
+		if err != nil {
+			return fmt.Errorf("schwab held bonds row (account=%s): %w", acct, err)
+		}
+		if isCashAssetType(p.Instrument.AssetType) {
 			return nil
 		}
 		key := preferredInstrumentKey(p.Instrument)

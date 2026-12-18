@@ -11,19 +11,17 @@ import (
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
 )
 
-// transactionsBeforePSNStart emits web transactions strictly
-// before the per-relationship PSN-start cutover. A hard cut (not
-// an overlap merge) because the web and PSN sources use entirely
-// different transaction_external_id schemes — web uses UBS
-// Transaction No. (e.g. `0104030TXNNNNNNN`), PSN events use
-// MT-prefixed strings (e.g. `mt515:...`). Any cross-source
-// identity match would be heuristic and risk double-counting.
+// transactions emits the web ledger's rows: a day before the
+// relationship's PSN start, and a day on which the MT940 feed does not
+// carry the account (psnCut). Connection.Transactions says how the two
+// streams share a booking. The feeds share no id scheme: web uses the
+// UBS Transaction No. (e.g. `NNNNNNNTXNNNNNNN`), PSN events MT-prefixed
+// strings (e.g. `mt515:...`).
 //
-// Which is a statement about ROWS. The era text fold
-// (psnWebTextFold) does match one feed's entry to the other's,
-// on the bank's own transaction number, but only to fill a narrative
-// column the MT940 row left as a bare code: it emits no row, drops
-// none, and touches no amount, date, kind or id, so a false match
+// The era text fold (psnWebTextFold) matches one feed's entry to the
+// other's on the bank's own transaction number, but only to fill a
+// narrative column the MT940 row left as a bare code: it emits no row,
+// drops none, and touches no amount, date, kind or id, so a false match
 // costs one wrong narrative rather than a duplicated or vanished
 // booking.
 //
@@ -34,13 +32,12 @@ import (
 // reconstruction whose account, value day, signed amount and currency
 // match an export or feed record, an export copy of a confirmation's
 // cash leg, and a row the MT940 feed holds under the bank's own number
-// for the entry. Those
-// verdicts reach the offset veto, which must not count a row nothing
-// emits.
+// for the entry. Those verdicts reach the offset veto, which must not
+// count a row nothing emits.
 //
 // The second return value is what this pass decided that the PSN stream
 // needs (psnHints).
-func (r *webReader) transactionsBeforePSNStart(ctx context.Context, w canonical.Window, psn *psnReader, rc *reconciliation) (silver.TransactionStream, psnHints, error) {
+func (r *webReader) transactions(ctx context.Context, w canonical.Window, psn *psnReader, rc *reconciliation) (silver.TransactionStream, psnHints, error) {
 	if !w.HasChanges {
 		return silver.NewTransactionStream(canonical.TransactionBatch{}), psnHints{}, nil
 	}
@@ -240,7 +237,7 @@ func (p *webTxPass) project(row *webRow) (canonical.TransactionChange, bool) {
 	if returnsInternal {
 		rowPayload, kind = markReturnsInternal(rowPayload, kind)
 	}
-	if !webReversal(row.descKind.String, isStatementEraID(row.txID), row.debit, row.credit) {
+	if !webReversal(row.hint, isStatementEraID(row.txID), row.debit, row.credit) {
 		netAmount = canonical.ApplyCanonicalSign(kind, &netPtr)
 	}
 

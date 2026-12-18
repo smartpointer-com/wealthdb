@@ -9,14 +9,14 @@ import (
 
 // TestParsePinLedger pins the CSV contract: header-named columns in any
 // order, `note` accepted and ignored, blank lines skipped, currency
-// upper-cased, a thousands separator tolerated, the date folded to UTC
-// midnight, and the category kept in the spelling the taxonomy uses.
-// Every id and amount is invented.
+// upper-cased, a comma or an apostrophe grouping thousands, the date
+// folded to UTC midnight, and the category kept in the spelling the
+// taxonomy uses. Every id and amount is invented.
 func TestParsePinLedger(t *testing.T) {
 	csv := `silver_source_id,account,occurred_at,amount,currency,spend_detailed,note
 bank,Everyday Cash,2026-03-04,"-2,500.00",usd,investment,roll leg
 
-bank,CASH1,2026-03-05,-1200,USD,GENERAL_SERVICES_CONSULTING_AND_LEGAL,
+bank,CASH1,2026-03-05,-1'200,USD,GENERAL_SERVICES_CONSULTING_AND_LEGAL,
 `
 	got, err := parsePinLedger(strings.NewReader(csv), "spending", "spend_detailed", canonical.SpendDetailedInvestment, canonical.ValidSpendDetailed)
 	if err != nil {
@@ -33,7 +33,7 @@ bank,CASH1,2026-03-05,-1200,USD,GENERAL_SERVICES_CONSULTING_AND_LEGAL,
 	if p.Day != 1772582400 { // 2026-03-04T00:00:00Z
 		t.Errorf("row 0 day = %d, want UTC midnight of 2026-03-04", p.Day)
 	}
-	if got[1].Detailed != "GENERAL_SERVICES_CONSULTING_AND_LEGAL" {
+	if got[1].Detailed != "GENERAL_SERVICES_CONSULTING_AND_LEGAL" || got[1].Amount != -1200 {
 		t.Errorf("row 1 mis-parsed: %+v", got[1])
 	}
 
@@ -61,6 +61,8 @@ func TestParsePinLedgerErrors(t *testing.T) {
 		"bad date":                header + "bank,A,01/02/2026,-1,USD,other\n",
 		"missing amount":          header + "bank,A,2026-01-01,,USD,other\n",
 		"bad amount":              header + "bank,A,2026-01-01,ten,USD,other\n",
+		"decimal comma":           header + "bank,A,2026-01-01,\"-1200,50\",USD,other\n",
+		"no finite amount":        header + "bank,A,2026-01-01,-Inf,USD,other\n",
 		"bad currency":            header + "bank,A,2026-01-01,-1,US,other\n",
 		"missing account":         header + "bank,,2026-01-01,-1,USD,other\n",
 		"unknown category":        header + "bank,A,2026-01-01,-1,USD,NOT_A_CATEGORY\n",

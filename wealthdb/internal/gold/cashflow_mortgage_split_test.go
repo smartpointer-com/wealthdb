@@ -278,21 +278,19 @@ func planScans(t *testing.T, db *sql.DB, ctx context.Context, from string) int {
 	return n
 }
 
-// TestTheSplitPlantsNoThirdResolution is the regression for what the
-// split must not cost rather than for what it computes.
+// TestTheSplitPlantsNoThirdResolution pins what the split must not
+// cost rather than what it computes.
 //
 // A table macro is INLINED wherever it is named, so `cashflow_txn_nodes`
 // — a dozen joins over every transaction gold holds — lands in the plan
-// once per reference. The first version of the split named it four
-// times over: once for the lines, once inside a helper that found the
-// mortgage payments, and once per arm of a UNION ALL emitting the two
-// shares. Row counts stayed small the whole way, so no result set
-// showed it; the memory a single query needed tripled, and the
-// dashboard — six cards against one shared pool — ran out and failed on
-// every card.
+// once per reference. A split that named it again, inside a helper that
+// finds the mortgage payments or once per arm of a UNION ALL emitting
+// the two shares, keeps its row counts small, so no result set shows
+// it; the memory a single query needs multiplies, and a dashboard of six
+// cards against one shared pool runs out and fails on every card.
 //
 // Nothing about the arithmetic can catch that, because the arithmetic
-// was right. The shape is what has to be pinned. The base names the
+// is right either way. The shape is what has to be pinned. The base names the
 // resolution twice, once for the window's lines and once for every
 // installment there has ever been, and must plant no third copy. The
 // copies are counted by the scans of `transactions`, which the base
@@ -335,14 +333,14 @@ func seedFarMortgageRow(t *testing.T, db *sql.DB, ctx context.Context,
 		Provenance: "manual", FarSource: "cf", FarAccount: "MORT"})
 }
 
-// TestTheSplitDoesNotDependOnTheWindowAsked is the defect that reached
-// production: the payments competing for an interval's principal were
-// clipped to the REPORT RANGE, so an installment was split against
-// whichever of its siblings the reader happened to be looking at. The
-// same row reported one split over a year and another over the month
-// containing it — and the narrow window reported MORE principal than
-// the interval ever retired, because the payment that should have taken
-// it was outside the range.
+// TestTheSplitDoesNotDependOnTheWindowAsked: the payments competing for
+// an interval's principal are those of the interval, whatever window is
+// asked. Clipped to the REPORT RANGE, an installment would split against
+// whichever of its siblings the reader happens to be looking at. The
+// same row would report one split over a year and another over the
+// month containing it — and the narrow window would report MORE
+// principal than the interval ever retired, because the payment that
+// should take it lies outside the range.
 //
 // An interval's allocation is a property of the interval. The question
 // asked of it cannot change the answer.
@@ -420,13 +418,12 @@ func TestADrawdownIsNotSplitAndTakesNoPrincipal(t *testing.T) {
 	}
 }
 
-// TestOnlyAMortgageLineSpendsThePrincipal is the hole in the previous
-// migration's own safety argument. It drew the payments from the raw
-// tables — every row whose FAR account is a mortgage — and argued that
-// was safe because the share is only ever READ on a line the resolution
-// classed as mortgage. That is an argument about reading. A widened row
-// still ranked in the allocation and still SPENT the interval's
-// decline, and the share it took was then dropped, turning real
+// TestOnlyAMortgageLineSpendsThePrincipal: only a line the resolution
+// classes as mortgage ranks in the allocation. Payments drawn from the
+// raw tables — every row whose FAR account is a mortgage — would be
+// safe to READ, since the share is only ever read on a mortgage line,
+// but not to rank: a widened row would still SPEND the interval's
+// decline, and the share it took would then be dropped, turning real
 // amortization into interest with nothing to show for it.
 func TestOnlyAMortgageLineSpendsThePrincipal(t *testing.T) {
 	t.Parallel()
@@ -627,6 +624,27 @@ func TestAMortgageSeenIntradayStandsThroughALaterRunThatDay(t *testing.T) {
 					got, want, tc.repaid)
 			}
 		})
+	}
+}
+
+// TestAMortgageObservedTwiceInADaySplitsFromItsFirst is the day grain
+// against two runs that observe the mortgage on one day: at 02:00
+// before the installment posts and at 14:00 after it. A day's balance
+// is its first snapshot, so the interval from that day to the next
+// observation retired 8,000, and the installment of that day is 8,000
+// principal and 1,500 interest. The 14:00 balance starts no interval of
+// its own.
+func TestAMortgageObservedTwiceInADaySplitsFromItsFirst(t *testing.T) {
+	t.Parallel()
+	db, ctx := openMigrated(t)
+	seedResolutionFixture(t, db, ctx)
+	seedMortgageBalancesAt(t, db, ctx, 2*3600, map[int]float64{100: -88000, 200: -80000})
+	seedMortgageBalancesAt(t, db, ctx, 14*3600, map[int]float64{100: -87000})
+	seedMortgagePayment(t, db, ctx, "T-TWICE", 100, -9500, "MORT")
+
+	want := map[string]float64{"mortgage_interest": -1500, "mortgage_amortization": -8000}
+	if got := mortgageShares(t, db, ctx)["T-TWICE"]; !maps.Equal(got, want) {
+		t.Errorf("the installment splits as %v, want %v", got, want)
 	}
 }
 

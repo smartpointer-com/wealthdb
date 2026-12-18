@@ -13,10 +13,11 @@ import (
 // "DIVIDEND", "CASH_SWEEP_IN") to canonical TxKind values.
 // Some kinds need more than the raw verb. DISTRIBUTION reads the
 // quantity and the row's Action text, because Fidelity overloads it.
-// WIRE and DIRECT_DEBIT / DIRECT_DEPOSIT read the sign of `amount`,
-// because their verbs do not state the direction from this account's
-// side — WIRE carries none at all, and the DIRECT_* pair names the
-// leg the originating bank saw. TRANSFER reads the signs and the
+// WIRE, DIRECT_DEBIT / DIRECT_DEPOSIT and the export's bank movements
+// (DIRECT, CHECK, ELECTRONIC) read the sign of `amount`, because their
+// verbs do not state the direction from this account's side — WIRE
+// carries none at all, and the DIRECT_* pair names the leg the
+// originating bank saw. TRANSFER reads the signs and the
 // `account` the row is booked on (transferKind). TRANSFER and JOURNAL
 // both read the Action first, for a charge booked as a move
 // (chargeKind). See the cases below.
@@ -111,6 +112,20 @@ func kindFor(raw string, quantity, amount *canonical.Decimal, action, account st
 			return canonical.TxKindDeposit
 		}
 		return canonical.TxKindWithdrawal
+	case "DIRECT", "CHECK", "ELECTRONIC":
+		// The export's bank movements, which no pattern of the loader
+		// names, so their kind is the Action's first word: "DIRECT
+		// DEPOSIT …", "DIRECT DEBIT …", a check, an electronic funds
+		// transfer. The sign says which way the money went, as for
+		// the two above.
+		if amount != nil && amount.IsPositive() {
+			return canonical.TxKindDeposit
+		}
+		return canonical.TxKindWithdrawal
+	case "MARGIN":
+		// "MARGIN INTEREST …", the interest the account pays on its
+		// margin debit.
+		return canonical.TxKindInterest
 	case "WITHDRAWAL", "DEPOSIT":
 		// The statement's own two money sections, read out of the
 		// supplied PDFs because the scraped activity feed carries

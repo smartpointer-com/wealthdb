@@ -68,3 +68,43 @@ func TestAPaymentAdviceDebitIsAPrintedFigure(t *testing.T) {
 		t.Errorf("net = %v, want -200", tx.NetAmount)
 	}
 }
+
+// An export row whose booking-type column holds a reference marked as a
+// reversal, with the product in the counterparty, is the bank taking
+// its charge back: the credit stays a credit, a fee of the opposite
+// sign, and not a second charge.
+func TestAReversedChargeUnderAReferenceStaysACredit(t *testing.T) {
+	r := newWebTxFixture(t)
+	seedWebAccount(t, r, vetoAcctA)
+	if _, err := r.db.Exec(`
+        INSERT INTO transactions (transaction_external_id, account_external_id,
+            snapshot_at, value_date, currency_iso, amount_credit, counterparty, description_kind, payload)
+        VALUES ('EXPREV', ?, 1000, ?, 'CHF', 50, 'Rental Fee safe box; 000000', '000000      00;Reversal',
+                '{"Description1":"Rental Fee safe box; 000000","Description2":"000000      00;Reversal"}')`,
+		vetoAcctA, vetoDay1); err != nil {
+		t.Fatal(err)
+	}
+	tx := drainTx(t, connTransactions(t, r, nil, nil))["EXPREV@"+vetoAcctA]
+	if tx.NetAmount == nil || tx.NetAmount.String() != "50" {
+		t.Errorf("net = %v, want 50", tx.NetAmount)
+	}
+}
+
+// An advice's first detail line can be the payer's own words. A word
+// that is a booking type there does not decide the kind: the advice
+// stays a deposit.
+func TestAnAdvicePurposeDoesNotDecideItsKind(t *testing.T) {
+	r := newWebTxFixture(t)
+	seedWebAccount(t, r, vetoAcctA)
+	if _, err := r.db.Exec(`
+        INSERT INTO transactions (transaction_external_id, account_external_id,
+            snapshot_at, value_date, currency_iso, amount_credit, counterparty, payload)
+        VALUES ('ADVCREDIT', ?, 1000, ?, 'CHF', 200, 'Dividend', '{"source": "payment_advice_pdf", "continuation": []}')`,
+		vetoAcctA, vetoDay1); err != nil {
+		t.Fatal(err)
+	}
+	tx := drainTx(t, connTransactions(t, r, nil, nil))["ADVCREDIT@"+vetoAcctA]
+	if tx.Kind != "deposit" {
+		t.Errorf("kind = %q, want deposit", tx.Kind)
+	}
+}

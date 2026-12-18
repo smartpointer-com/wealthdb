@@ -10,8 +10,8 @@ import (
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
 )
 
-// transactionsBeforeAPIStart emits web transactions that are
-// strictly older than each account's api-coverage start. Web
+// transactionsBeforeAPIStart emits web transactions dated before the
+// day of each account's api-coverage start. Web
 // `activity_id`s are a synthetic SHA-256 prefix — they don't
 // collide with api's real activityIds. Rewrites web suffix to the
 // bridged account id so the row lands under the same gold account as
@@ -23,9 +23,9 @@ import (
 // is emitted only when:
 //
 //  1. its account bridges; AND
-//  2. its timestamp is strictly less than apiStartByHash[hash]
-//     (or hash has no api transactions at all, in which case
-//     everything from the web side passes).
+//  2. its timestamp is before the UTC day of apiStartByHash[hash]
+//     (webCutoff), or hash has no api transactions at all, in which
+//     case everything from the web side passes.
 //
 // Hard cut, not overlap-merge — per INTEROP §2 the two silvers'
 // transaction-id spaces are disjoint so any cross-source per-row
@@ -87,7 +87,7 @@ SELECT activity_id, timestamp, account_external_id, kind, instrument_key, payloa
 		if source == sourceTxHistoryJSON {
 			jsonThrough[hash] = max(jsonThrough[hash], ts/86400)
 		}
-		if cutoff, ok := apiStartByHash[hash]; ok && ts >= cutoff {
+		if start, ok := apiStartByHash[hash]; ok && ts >= webCutoff(start) {
 			return nil
 		}
 		var instrPtr *string
@@ -97,7 +97,7 @@ SELECT activity_id, timestamp, account_external_id, kind, instrument_key, payloa
 		}
 		netAmount := silver.DecimalPtrOrNil(amount)
 		security := silver.StrPtrIfNonEmpty(description.String)
-		txKind := webKind(kind, netAmount, security, payload)
+		txKind := webKind(kind, action.String, netAmount, security, payload)
 		built = append(built, builtWebTx{source: source, tx: canonical.TransactionChange{
 			TransactionExternalID: activityID,
 			OccurredAt:            ts,
@@ -110,7 +110,7 @@ SELECT activity_id, timestamp, account_external_id, kind, instrument_key, payloa
 			// the canonical TransactionChange.Currency field is
 			// NOT NULL.
 			Currency:    "USD",
-			NetAmount:   webSigned(kind, txKind, netAmount),
+			NetAmount:   webSigned(source, kind, txKind, netAmount),
 			Quantity:    silver.DecimalPtrOrNil(quantity),
 			Price:       silver.DecimalPtrOrNil(price),
 			Description: webNarrative(action.String, security),

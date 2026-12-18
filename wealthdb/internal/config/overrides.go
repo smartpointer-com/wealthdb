@@ -343,7 +343,7 @@ func (c *Config) validateAccountOverrides(seenIDs map[string]bool) error {
 				// The dimension carries the override's wrapper from the
 				// load on, so a day ahead would date it falsely; a day on
 				// or before the epoch is no day a wrapper changed on.
-				if from <= 0 || from > time.Now().Unix() {
+				if from <= 0 || !dayHasBegun(from, time.Now()) {
 					return fmt.Errorf("config: %s: tax_wrapper_from %s is after today or not after 1970-01-01", path, ov.TaxWrapperFrom)
 				}
 				ov.taxWrapperFrom = from
@@ -395,4 +395,12 @@ func (c *Config) validateTransactionInstruments(seenIDs map[string]bool) error {
 			}
 			return nil
 		})
+}
+
+// dayHasBegun reports whether the day that starts at day, a UTC
+// midnight, has begun somewhere at now: the earliest time zone is 14
+// hours ahead of UTC. So today's date is taken just after a local
+// midnight east of UTC, while it is still yesterday in UTC.
+func dayHasBegun(day int64, now time.Time) bool {
+	return day <= now.Add(14*time.Hour).Unix()
 }

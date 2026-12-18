@@ -47,24 +47,37 @@ func benchmarkParamDoc(doc string) string {
 	return doc + " One of " + strings.Join(names, ", ") + ", or a name from the config's benchmarks block."
 }
 
-// checkExposureBenchmark refuses --benchmark where it describes nothing:
+// knownBenchmarks follows the refusal of a benchmark gold does not hold:
+// the names it does, and the command that lists them with their funds,
+// with the run's config (commandFor).
+func knownBenchmarks(names []string, configPath string) string {
+	known := ""
+	if len(names) > 0 {
+		known = " (the names are " + strings.Join(names, ", ") + ")"
+	}
+	return fmt.Sprintf("%s; '%s' lists them", known, commandFor(configPath, "help benchmarks"))
+}
+
+// checkExposureBenchmark refuses a benchmark where it describes nothing:
 // a view with no such dimension, or a series, since a benchmark's
 // look-through is today's alone. A benchmark places a security in its
 // country of risk, so the domicile basis has nothing to compare with.
-func checkExposureBenchmark(fam *family, name, benchmark, country string, series []seriesPoint) error {
+func checkExposureBenchmark(fam *family, in optionSource, name, benchmark, country string, series []seriesPoint) error {
 	if benchmark == "" {
 		return nil
 	}
 	if country != exposureCountryBases[0] {
-		return errs.Newf(errs.ExitUsage, "exposure: a benchmark reads the country of risk; --benchmark takes no --country %s", country)
+		return errs.Newf(errs.ExitUsage, "exposure: a benchmark reads the country of risk; %s takes no %s %s",
+			in.spell("benchmark"), in.spell("country"), country)
 	}
 	if fam.view(name).benchmark == "" {
 		names := fam.namesWhere(func(v *view) bool { return v.benchmark != "" })
 		slices.Sort(names)
-		return errs.Newf(errs.ExitUsage, "exposure: --benchmark belongs to the %s views", strings.Join(names, ", "))
+		return errs.Newf(errs.ExitUsage, "exposure: %s belongs to the %s views", in.spell("benchmark"), strings.Join(names, ", "))
 	}
 	if len(series) > 0 {
-		return errs.Newf(errs.ExitUsage, "exposure: a benchmark's look-through is today's; --benchmark takes no --period")
+		return errs.Newf(errs.ExitUsage, "exposure: a benchmark's look-through is today's; %s takes no %s",
+			in.spell("benchmark"), in.spell("period"))
 	}
 	return nil
 }
@@ -89,8 +102,7 @@ func (w benchmarkWeights) load(name, dimension, configPath string) func(context.
 				return err
 			}
 			if !slices.Contains(names, name) {
-				return errs.Newf(errs.ExitUsage, "exposure: no benchmark named %q; '%s' lists them", name,
-					commandFor(configPath, "help benchmarks"))
+				return errs.Newf(errs.ExitUsage, "exposure: no benchmark named %q%s", name, knownBenchmarks(names, configPath))
 			}
 			return errs.Newf(errs.ExitUsage, "exposure: %q has no look-through yet; run '%s'", name, commandFor(configPath, "web refresh"))
 		}

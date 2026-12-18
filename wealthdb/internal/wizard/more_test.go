@@ -172,6 +172,30 @@ func TestAIModelChangeKeyRemove(t *testing.T) {
 	}
 }
 
+// A key typed again changes no byte of the file, and still keeps the
+// file to its owner.
+func TestAIModelSameKeyKeepsTheFileToItsOwner(t *testing.T) {
+	h := newHarness(t)
+	h.write(basics+"}", 0o644)
+	h.section = "model"
+	if _, err := h.run("c", "http://new:3/v1", "new", "sk-example", "n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(h.cfg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	text := h.read()
+	if _, err := h.run("c", "", "", "", "n"); err != nil {
+		t.Fatal(err)
+	}
+	if h.read() != text {
+		t.Errorf("the same answers changed the file:\n%s", h.read())
+	}
+	if fi, _ := os.Stat(h.cfg); fi.Mode().Perm() != 0o600 {
+		t.Errorf("a file with a key is %v", fi.Mode().Perm())
+	}
+}
+
 func TestAIModelTestFails(t *testing.T) {
 	h := newHarness(t)
 	h.write(basics+`, "symbol_resolution": {"model": {"baseUrl": "http://m:1/v1", "name": "m"}}}`, 0o600)
@@ -441,7 +465,10 @@ func TestCheck(t *testing.T) {
 		{`{"gold_db": "", "default_currency": "USD"}`, config.StateUnfinished, "is not finished: it has no gold_db"},
 		{`{"gold_db": "/x/g.db", "default_currency": ""}`, config.StateUnfinished, "is not finished: it has no default_currency"},
 		{`{"gold_db": "", "default_currency": ""}`, config.StateUnfinished, "it has no default_currency and no gold_db"},
-		{"{\n  \"gold_db\": \"/x/g.db\",\n  \"default_currency\": \"USD\",,\n}", config.StateRefused, "(line 3, column 30)"},
+		// The place is the byte the error is about: the second comma,
+		// and the line break in a string left open.
+		{"{\n  \"gold_db\": \"/x/g.db\",\n  \"default_currency\": \"USD\",,\n}", config.StateRefused, "(line 3, column 29)"},
+		{"{\"gold_db\": \"/x/g.db\n, \"default_currency\": \"USD\"}", config.StateRefused, "(line 1, column 21)"},
 		{`{"gold_db": "/x/g.db", "default_currency": "USD", "color": 1}`, config.StateRefused, `unknown field "color"`},
 		{basics + `, "symbol_resolution": {"model": {"baseUrl": "http://m/v1"}}}`, config.StateRefused,
 			"symbol_resolution.model.name is required"},

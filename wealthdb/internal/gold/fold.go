@@ -23,10 +23,14 @@ import (
 // makes attribute survival independent of emission order, so a full
 // rebuild folding an old attribute-bearing record after newer
 // attribute-less ones (schwab-web's statement-derived tax_wrapper vs
-// fresher api rows) keeps the attribute. Because every step is
-// symmetric-coalescing, folding first and upserting once is
-// equivalent to upserting record-by-record — see
-// TestChangeAccumulatorPreexistingRow.
+// fresher api rows) keeps the attribute.
+//
+// For an entity gold does not hold yet, folding first and upserting
+// once stores exactly what upserting record-by-record would. For one it
+// holds, one case differs: a load with a value older than the stored row
+// and a newer record without that value. The value then wins over the
+// stored one, since the fold never sees the stored row
+// (TestChangeAccumulatorPreexistingRow).
 //
 // An accumulator is single-use: Add batches, then Flush once.
 //

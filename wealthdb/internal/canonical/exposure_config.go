@@ -214,8 +214,8 @@ type ExposureSettings struct {
 	MaxGapDays int
 	// AgedDays is how old a composition may be before a row flags it.
 	AgedDays int
-	// PartialPct is how much of a fund, in percent, its weights may
-	// leave unexplained before a row flags it.
+	// PartialPct is how far, in percent, a fund's weights may stray from
+	// 100 either way before a row flags it.
 	PartialPct float64
 }
 
@@ -228,8 +228,8 @@ const (
 
 // DeclaredValueValid reports whether value is one a record may state in
 // the dimension dim: Unknown, or a name of the dimension's vocabulary (a
-// region or RegionOther, an ISO 3166 alpha-2 code, a 3-letter ISO 4217 code, a sector,
-// an asset class). Any other dim takes no value.
+// region or RegionOther, an ISO 3166 alpha-2 code, a 3-letter ISO 4217
+// code, a sector, an asset class). Any other dim takes no value.
 func DeclaredValueValid(dim, value string) bool {
 	if value == Unknown {
 		return slices.Contains(DeclarationDimensions, dim)

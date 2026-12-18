@@ -975,3 +975,28 @@ func TestRefdataWantedAssetClassOfATieDoesNotFollowTheLinesOrder(t *testing.T) {
 		}
 	}
 }
+
+// An instrument two accounts state in two currencies at one newest
+// snapshot reads one currency whatever order the rows are stored in: the
+// last by name. The US symbol the list states follows it.
+func TestHeldInstrumentOfATieDoesNotFollowTheRowsOrder(t *testing.T) {
+	t.Parallel()
+	day := time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC).Unix()
+	for _, order := range [][]string{{"CHF", "USD"}, {"USD", "CHF"}} {
+		db, ctx := openMigrated(t)
+		mustExec(t, db, `INSERT INTO instruments (silver_source_id, instrument_external_id, asset_class, vehicle, symbol,
+		    first_seen_at, last_seen_at) VALUES ('test-src', 'QTIE', 'public_equity', 'stock', 'QTIE', 0, 0)`)
+		for _, ccy := range order {
+			mustExec(t, db, `INSERT INTO positions (silver_source_id, snapshot_at, account_external_id, position_key,
+			    instrument_external_id, asset_class, vehicle, currency, market_value)
+			    VALUES ('test-src', ?, ?, 'QTIE', 'QTIE', 'public_equity', 'stock', ?, 1)`, day, "ACCT-"+ccy, ccy)
+		}
+		held, err := heldInstruments(ctx, db, time.Unix(day+86400, 0), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(held) != 1 || held[0].ccy.String != "USD" {
+			t.Errorf("rows stored %v: held %+v, want one instrument in USD", order, held)
+		}
+	}
+}

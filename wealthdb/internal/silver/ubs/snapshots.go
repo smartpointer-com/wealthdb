@@ -32,23 +32,8 @@ func (r *psnReader) Snapshots(ctx context.Context, w canonical.Window) (silver.S
 	if err := r.appendCashAccounts(ctx, w, byTime); err != nil {
 		return nil, err
 	}
-	mandatePortfolios, err := r.appendSafekeepingAccounts(ctx, w, byTime)
-	if err != nil {
+	if err := r.appendSafekeepingAccounts(ctx, w, byTime); err != nil {
 		return nil, err
-	}
-	// Propagate the safekeeping account's management_style to its
-	// sibling cash / overlay accounts within the same portfolio,
-	// gated on the portfolio being a "named mandate" (i.e. its
-	// safekeeping carries a non-empty AcctDesc — strategy name
-	// such as "STRATEGY ALPHA").
-	// Portfolios whose safekeeping has no AcctDesc are residuals
-	// in general-banking portfolios; the cash there is personal
-	// banking and should stay self_directed, not inherit the
-	// safekeeping's advisory tag.
-	// propagateManagementStyleByPortfolio states the discriminator's
-	// rationale.
-	for snap, batch := range byTime {
-		propagateManagementStyleByPortfolio(batch.Accounts, mandatePortfolios[snap])
 	}
 	if err := r.appendPortfolios(ctx, w, byTime); err != nil {
 		return nil, err
@@ -68,6 +53,16 @@ func (r *psnReader) Snapshots(ctx context.Context, w canonical.Window) (silver.S
 	if err := r.appendForwardContracts(ctx, w, byTime); err != nil {
 		return nil, err
 	}
+	// The cash and overlay accounts of a named mandate take its
+	// safekeeping account's management style (mandateStyles), the
+	// overlay's included, so this runs after the forwards.
+	styles, err := r.mandateStyles(ctx, w.End)
+	if err != nil {
+		return nil, err
+	}
+	for snap, batch := range byTime {
+		styles.propagate(batch.Accounts, snap)
+	}
 
 	return byTime.Stream(), nil
 }
@@ -82,9 +77,7 @@ func (r *psnReader) Snapshots(ctx context.Context, w canonical.Window) (silver.S
 // union, the byTime dispatch in Snapshots() silently drops
 // every content row.
 func (r *psnReader) snapshotTimesInWindow(ctx context.Context, w canonical.Window) ([]int64, error) {
-	return silver.SnapshotTimesOf(ctx, r.db, w, nil,
-		"dump_runs", "cash_accounts", "safekeeping_accounts", "portfolios", "holdings",
-		"cash_balances", "instruments", "fx_rates", "forward_contracts")
+	return silver.SnapshotTimesOf(ctx, r.db, w, nil, append([]string{"dump_runs"}, psnContent...)...)
 }
 
 // ---- accounts ------------------------------------------------------------
@@ -157,25 +150,46 @@ type safekeepingPayload struct {
 	// mandate (a strategy name such as "STRATEGY ALPHA"). Empty
 	// when the safekeeping is a residual sitting in a
 	// general-banking portfolio rather than a named mandate.
-	// Used by the cash-propagation pass
-	// to decide whether the sibling cash accounts in this
-	// portfolio inherit the safekeeping's management_style.
+	// mandateStyles reads it to decide whether the sibling
+	// accounts in this portfolio inherit the safekeeping's
+	// management_style.
 	AcctDesc string `json:"AcctDesc"`
 }
 
-// appendSafekeepingAccounts also returns a per-snapshot set of
-// "mandate portfolios" — those whose safekeeping carries a
-// non-empty AcctDesc (strategy name). Used by the cash-
-// propagation pass to gate which cash accounts inherit their
-// portfolio's safekeeping mandate.
-func (r *psnReader) appendSafekeepingAccounts(ctx context.Context, w canonical.Window, byTime map[int64]*canonical.SnapshotBatch) (map[int64]map[string]bool, error) {
+// mandateStyles reads every safekeeping row up to end, unwindowed: a
+// row from before the window still states the mandate of a batch in it.
+func (r *psnReader) mandateStyles(ctx context.Context, end int64) (mandateStyles, error) {
+	const q = `
+SELECT snapshot_at, account_external_id, COALESCE(portfolio_external_id, ''), payload
+  FROM safekeeping_accounts
+ WHERE snapshot_at <= ?
+ ORDER BY snapshot_at, account_external_id`
+	rows, err := silver.Query(ctx, r.db, "psn mandateStyles", q, func(rows *sql.Rows) (safekeepingState, error) {
+		var (
+			st      safekeepingState
+			payload string
+		)
+		if err := rows.Scan(&st.at, &st.account, &st.portfolio, &payload); err != nil {
+			return st, err
+		}
+		var p safekeepingPayload
+		_ = json.Unmarshal([]byte(payload), &p)
+		st.style, st.named = managementStyleForSafekeepingSubType(p.AcctSubTypeDesc), p.AcctDesc != ""
+		return st, nil
+	}, end)
+	if err != nil {
+		return nil, err
+	}
+	return newMandateStyles(rows), nil
+}
+
+func (r *psnReader) appendSafekeepingAccounts(ctx context.Context, w canonical.Window, byTime map[int64]*canonical.SnapshotBatch) error {
 	const q = `
 SELECT snapshot_at, relationship_id, account_external_id,
        portfolio_external_id, payload
   FROM safekeeping_accounts
  WHERE snapshot_at BETWEEN ? AND ?`
-	mandatePortfolios := map[int64]map[string]bool{}
-	if err := silver.ScanRows(ctx, r.db, "appendSafekeepingAccounts", q, func(rows *sql.Rows) error {
+	return silver.ScanRows(ctx, r.db, "appendSafekeepingAccounts", q, func(rows *sql.Rows) error {
 		var (
 			snap         int64
 			relID, extID string
@@ -215,18 +229,8 @@ SELECT snapshot_at, relationship_id, account_external_id,
 			change.ManagementStyle = &s
 		}
 		batch.Accounts = append(batch.Accounts, change)
-
-		if p.AcctDesc != "" && portfolioID.Valid && portfolioID.String != "" {
-			if mandatePortfolios[snap] == nil {
-				mandatePortfolios[snap] = map[string]bool{}
-			}
-			mandatePortfolios[snap][portfolioID.String] = true
-		}
 		return nil
-	}, w.Start, w.End); err != nil {
-		return nil, err
-	}
-	return mandatePortfolios, nil
+	}, w.Start, w.End)
 }
 
 func (r *psnReader) appendPortfolios(ctx context.Context, w canonical.Window, byTime map[int64]*canonical.SnapshotBatch) error {
@@ -286,6 +290,11 @@ type instrumentPayload struct {
 	// happens for non-listed custody items like gold-deposit
 	// receipts and private-market vehicles. See classmap.go.
 	UacAsstClsCd string `json:"UacAsstClsCd"`
+	// InstrIdtfr.Valor is the Swiss VALOR, read by the valor index
+	// (valor_index.go) and the fund names (private_funds.go).
+	InstrIdtfr struct {
+		Valor string `json:"Valor"`
+	} `json:"InstrIdtfr"`
 }
 
 // instrumentNames is the UBS InstrNm object — a multi-language
@@ -583,9 +592,8 @@ SELECT snapshot_at, account_external_id, balance_kind, currency_iso, payload
 // Runs after appendCashBalances and skips whatever that pass EMITTED,
 // which is why it takes the balances it wrote rather than re-reading
 // silver: the two would diverge on a balance kind the statement pass
-// declines. Gold's cash_balances has no uniqueness constraint and the
-// writer plain INSERTs, so a duplicate would not collide — it would
-// read as two observations of one day.
+// declines. A second row of the same kind would fail on gold's key, and
+// one of another kind would read as a second observation of the day.
 //
 // The skip key is deliberately (snapshot, account, currency) and not
 // the balance KIND: an account-day the statement rail spoke for at all
@@ -821,8 +829,9 @@ SELECT snapshot_at, contract_external_id, payload
 }
 
 // overlayAccountID returns the synthetic account_external_id that
-// holds a portfolio's direct positions (forward contracts, MMC,
-// OTC). One per portfolio.
+// holds a portfolio's direct positions: its forward contracts, and the
+// statement securities no safekeeping account matches. One per
+// portfolio.
 func overlayAccountID(portfolioID string) string {
 	return portfolioID + ":overlay"
 }

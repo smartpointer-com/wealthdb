@@ -242,6 +242,54 @@ func TestCheckCountsAHandoverOnce(t *testing.T) {
 	}
 }
 
+// A move between sources of two kinds that key one security apart, a
+// ticker on one side and its ISIN on the other, is a handover too: the
+// lot feed pairs the legs by the ISIN, and the check finds the lots
+// that arrived. The ISIN is an invented placeholder.
+func TestCheckFindsAHandoverKeyedApart(t *testing.T) {
+	t.Parallel()
+	db, ctx := lotFixture(t, `
+        INSERT INTO silver_sources (silver_source_id, silver_kind, silver_path, high_watermark, first_loaded_at, last_loaded_at)
+            VALUES ('lot-c', 'manual', '/tmp/c.db', -1, 0, 0);
+        INSERT INTO accounts (silver_source_id, account_external_id, account_kind, first_seen_at, last_seen_at)
+            VALUES ('lot-c', 'C', 'brokerage', 1, 1);
+        INSERT INTO instruments (silver_source_id, instrument_external_id, asset_class, symbol, name, currency, isin,
+                                 first_seen_at, last_seen_at) VALUES
+            ('lot-src', 'XYZ', 'public_equity', 'XYZ', 'Example Co', 'USD', 'XX0000000QX1', 1, 1),
+            ('lot-c', 'XX0000000QX1', 'public_equity', NULL, 'Example Co', 'USD', 'XX0000000QX1', 1, 1);
+        INSERT INTO transactions (silver_source_id, transaction_external_id, occurred_at, account_external_id,
+                                  instrument_external_id, kind, currency, quantity, net_amount) VALUES
+            ('lot-src', 'b1', 1*86400,  'A', 'XYZ', 'buy',          'USD', 5, -50),
+            ('lot-src', 'b2', 2*86400,  'A', 'XYZ', 'buy',          'USD', 5, -100),
+            ('lot-src', 'o1', 10*86400, 'A', 'XYZ', 'transfer_out', 'USD', -10, 0),
+            ('lot-c',   'i1', 11*86400, 'C', 'XX0000000QX1', 'transfer_in', 'USD', 10, 0);
+        INSERT INTO positions (silver_source_id, snapshot_at, account_external_id, position_key,
+                               instrument_external_id, asset_class, currency, quantity, market_value, book_value) VALUES
+            ('lot-c', 20*86400, 'C', 'XX0000000QX1', 'XX0000000QX1', 'public_equity', 'USD', 10, 200, 160);`)
+	cfg := fillCfg(lots.FIFO)
+	fill := lots.Fill
+	cfg.Sources["lot-c"] = lots.SourceConfig{Mode: &fill}
+	rebuild(t, db, ctx, cfg, false)
+	if n := queryFloat(t, db, `SELECT count(*) FROM lots WHERE silver_source_id = 'lot-c' AND origin = 'transfer_in'
+	    AND cost_origin = 'carried'`); n == 0 {
+		t.Fatal("the lot feed paired no move: the fixture tests nothing")
+	}
+	rows, err := GainsCheck(ctx, db, 0, 30*lotDay, "USD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var h *GainsCheckRow
+	for i := range rows {
+		if rows[i].Check == "handover" {
+			h = &rows[i]
+		}
+	}
+	if h == nil || h.SilverSourceID != "lot-c" || h.Items != 1 || !near(num(t, h.Quantity), 10) ||
+		!near(num(t, h.EngineCost), 150) || !near(num(t, h.StatedCost), 160) {
+		t.Fatalf("check rows %+v", rows)
+	}
+}
+
 func TestOpenLotsStandAtTheirPositionsSnapshot(t *testing.T) {
 	t.Parallel()
 	// A buy after the last snapshot is not in the lots of the position

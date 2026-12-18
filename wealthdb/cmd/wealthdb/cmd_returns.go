@@ -87,13 +87,8 @@ var returnsFamily = &family{
 	settle: func(_ *family, in optionSource, req *request, _ *[]string) error {
 		switch req.view {
 		case "stated":
-			// The document fixes the periods and the currency. Both front
-			// ends refuse the return options before the settle, MCP the
-			// currency with them (refuseMCP); the CLI refuses -x here.
-			if in.cli() && in.has("currency") {
-				return errs.Newf(errs.ExitUsage, "returns: stated takes no -x/--currency — "+
-					"every amount is in the currency the document states")
-			}
+			// The document fixes the periods and the currency, and both
+			// front ends refuse the options before the settle.
 			return nil
 		case "bridge":
 			var err error
@@ -117,7 +112,7 @@ var returnsFamily = &family{
 		}
 		req.netting = in.on("netting")
 		req.benchmark = in.str("benchmark")
-		return checkReturnsBenchmark(req.view, req.benchmark)
+		return checkReturnsBenchmark(in, req.view, req.benchmark)
 	},
 }
 
@@ -217,9 +212,12 @@ func returnsReport(req request, cfg *config.Config) *report {
 			return gold.RunReturns(ctx, db, p)
 		}
 		rows, err := gold.RunReturnsBenchmark(ctx, db, p, req.benchmark)
-		// The listing a hint names reads the run's config.
 		if errors.Is(err, gold.ErrUnknownBenchmark) {
-			err = fmt.Errorf("%w; '%s' lists them", err, commandFor(req.configPath, "help benchmarks"))
+			names, nerr := gold.BenchmarkNames(ctx, db)
+			if nerr != nil {
+				return nil, nerr
+			}
+			err = fmt.Errorf("%w%s", err, knownBenchmarks(names, req.configPath))
 		}
 		return rows, err
 	}
@@ -238,9 +236,9 @@ func returnsReport(req request, cfg *config.Config) *report {
 
 // checkReturnsBenchmark refuses a benchmark on a view other than global:
 // a benchmark stands beside the whole portfolio, as on the dashboard.
-func checkReturnsBenchmark(view, benchmark string) error {
+func checkReturnsBenchmark(in optionSource, view, benchmark string) error {
 	if benchmark != "" && !returnsWhole(view) {
-		return errs.Newf(errs.ExitUsage, "returns: --benchmark belongs to the global view")
+		return errs.Newf(errs.ExitUsage, "returns: %s belongs to the global view", in.spell("benchmark"))
 	}
 	return nil
 }
@@ -353,7 +351,7 @@ func buildReturnColumnRegistry(outCcy, level string, kindOf func(string) string,
 			}
 			return strings.Join(r.Benchmark.Quality, ";")
 		}),
-		strCol("quality", func(r gold.ReturnRow) string { return strings.Join(r.Quality, ";") }),
+		qualityCol(func(r gold.ReturnRow) string { return strings.Join(r.Quality, ";") }),
 	}
 }
 

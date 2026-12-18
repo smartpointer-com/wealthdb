@@ -153,11 +153,8 @@ func (c *apiReader) appendAccounts(ctx context.Context, w canonical.Window, byTi
 	if err != nil {
 		return err
 	}
-	hasNickname := s.nickname
-	q := `SELECT snapshot_at, account_external_id, payload, NULL FROM accounts WHERE snapshot_at BETWEEN ? AND ?`
-	if hasNickname {
-		q = `SELECT snapshot_at, account_external_id, payload, nickname FROM accounts WHERE snapshot_at BETWEEN ? AND ?`
-	}
+	q := `SELECT snapshot_at, account_external_id, payload, ` + silver.ColumnOr(s.nickname, "nickname") + `
+  FROM accounts WHERE snapshot_at BETWEEN ? AND ?`
 
 	return silver.ScanRows(ctx, c.db, "appendAccounts", q, func(rows *sql.Rows) error {
 		var (
@@ -280,8 +277,9 @@ type schwabInstrument struct {
 }
 
 // appendPositions emits InstrumentChange + PositionChange for each
-// non-cash position, or CashBalanceChange for CASH_EQUIVALENT and
-// CURRENCY positions. See docs/adapters/schwab.md §4. The
+// non-cash position. A CASH_EQUIVALENT or CURRENCY position adds to the
+// account's current cash balance (addCurrentCash), so it runs after
+// appendAccountBalances. See docs/adapters/schwab.md §4. The
 // optional instrumentNames map (latest-known per symbol from the
 // silver `instruments` table; empty when --with-instruments was
 // never used) fills in InstrumentChange.Name when Schwab's per-
@@ -373,14 +371,7 @@ SELECT snapshot_at, account_external_id, instrument_key, payload, %s, %s
 			if r.pp.MarketValue != nil {
 				amount = *r.pp.MarketValue
 			}
-			batch.CashBalances = append(batch.CashBalances, canonical.CashBalanceChange{
-				SnapshotAt:        r.snap,
-				AccountExternalID: r.extID,
-				Currency:          "USD",
-				BalanceKind:       canonical.BalanceKindCurrent,
-				Amount:            amount,
-				Payload:           json.RawMessage(r.payload),
-			})
+			addCurrentCash(batch, r.snap, r.extID, amount, r.payload)
 			continue
 		}
 
@@ -425,6 +416,29 @@ SELECT snapshot_at, account_external_id, instrument_key, payload, %s, %s
 		batch.Positions = append(batch.Positions, pos)
 	}
 	return nil
+}
+
+// addCurrentCash adds a cash-like position's value to the account's
+// current USD cash at snap: gold keeps one balance per account, currency
+// and kind, and the account's stated cashBalance and each such position
+// would otherwise be rows of one key. The stated balance's payload is
+// kept where there is one.
+func addCurrentCash(batch *canonical.SnapshotBatch, snap int64, acct string, amount canonical.Decimal, payload string) {
+	for i := range batch.CashBalances {
+		c := &batch.CashBalances[i]
+		if c.AccountExternalID == acct && c.Currency == "USD" && c.BalanceKind == canonical.BalanceKindCurrent {
+			c.Amount = c.Amount.Add(amount)
+			return
+		}
+	}
+	batch.CashBalances = append(batch.CashBalances, canonical.CashBalanceChange{
+		SnapshotAt:        snap,
+		AccountExternalID: acct,
+		Currency:          "USD",
+		BalanceKind:       canonical.BalanceKindCurrent,
+		Amount:            amount,
+		Payload:           json.RawMessage(payload),
+	})
 }
 
 // apiBookValue is a position's cost basis from its market value and the

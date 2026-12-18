@@ -94,13 +94,16 @@ func TestLedgerFiles(t *testing.T) {
 	t.Setenv("WEALTHDB_DATA_ROOT", h.root)
 	h.write(basics+"}\n", 0o600)
 	h.collect("ledgers", "pins.csv")
+	h.collect("ledgers", "overrides.csv")
 	h.section = "ledgers"
 	pins := fieldLetter(t, ledgerFiles, "Spending pins")
 	eq := fieldLetter(t, ledgerFiles, "Equity transfers")
+	overrides := fieldLetter(t, ledgerFiles, "Transfer overrides")
 	outside := filepath.Join(filepath.Dir(h.root), "elsewhere.csv")
 	out, err := h.run(
 		pins, outside, "${WEALTHDB_DATA_ROOT}/ledgers/pins.csv",
 		eq, filepath.Join(h.root, "ledgers", "equity.csv"),
+		overrides, filepath.Join(h.root, "ledgers", "overrides.csv"),
 		"",
 	)
 	if err != nil {
@@ -108,7 +111,8 @@ func TestLedgerFiles(t *testing.T) {
 	}
 	text := h.read()
 	for _, w := range []string{`"${WEALTHDB_DATA_ROOT}/ledgers/pins.csv"`,
-		`"equity_transfers": "${WEALTHDB_DATA_ROOT}/ledgers/equity.csv"`} {
+		`"equity_transfers": "${WEALTHDB_DATA_ROOT}/ledgers/equity.csv"`,
+		`"transfer_overrides": "${WEALTHDB_DATA_ROOT}/ledgers/overrides.csv"`} {
 		if !strings.Contains(text, w) {
 			t.Errorf("config lacks %s:\n%s", w, text)
 		}

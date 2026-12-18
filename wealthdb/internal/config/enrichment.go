@@ -25,8 +25,8 @@ type SpendingConfig struct {
 	// Absent ⇒ the defaults below.
 	InternalTransferMatching *SpendingTransferMatching `json:"internal_transfer_matching,omitempty"`
 	// Rules are the deployment's own entries in the rule tier: a
-	// case-insensitive pattern over a row's narrative (counterparty
-	// and description) and the category a match places. Nothing
+	// case-insensitive pattern over a row's counterparty, description
+	// and provider category, and the category a match places. Nothing
 	// here can be an engine constant, because what identifies these
 	// rows is personal text: the account holder's own name on a wire
 	// to their account at an untracked bank, an own account number,
@@ -376,8 +376,8 @@ func (c *Config) SpendPins() string {
 
 // SpendTransferOverrides returns the expanded
 // `spending.transfer_overrides` path, or "" when the ledger is not
-// configured. The matcher it steers is shared with returns, so the
-// ledger is read once and handed to both.
+// configured. The matcher stores its pairs, and returns reads them, so
+// one ledger serves both.
 func (c *Config) SpendTransferOverrides() string {
 	if c.Spending == nil {
 		return ""
@@ -930,9 +930,11 @@ func compileSpendScope(sc *SpendingRuleScope) (CompiledSpendScope, error) {
 	return out, nil
 }
 
-// validateMatchNames compiles each spending matcher name and checks that it
+// validateMatchNames compiles each spending matcher name as written, so
+// it is case-sensitive unless it opens with (?i), and checks that it
 // names a declared source: a name for a source that does not exist would
-// silently name nothing.
+// silently name nothing. A pattern that matches the empty string is
+// refused, as a rule's is: it would name every leg.
 func validateMatchNames(names []SpendingMatchName, seenIDs map[string]bool) error {
 	for i := range names {
 		n := &names[i]
@@ -946,6 +948,9 @@ func validateMatchNames(names []SpendingMatchName, seenIDs map[string]bool) erro
 		re, err := regexp.Compile(n.Match)
 		if err != nil {
 			return fmt.Errorf("config: %s: match %q: %w", at, n.Match, err)
+		}
+		if re.MatchString("") {
+			return fmt.Errorf("config: %s: match %q matches the empty string and would name every leg", at, n.Match)
 		}
 		n.re = re
 	}

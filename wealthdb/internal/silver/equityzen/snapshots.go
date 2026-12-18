@@ -56,18 +56,18 @@ func (c *Connection) Snapshots(ctx context.Context, w canonical.Window) (silver.
 	return silver.NewSnapshotStream(batches), nil
 }
 
-// removals are the open deals a complete dump no longer lists, each with
-// the time of the first such dump that omitted it (silver.Removals). A dump
-// stamps every deal it lists (offerings.last_seen_at), and its manifest
-// (dump_runs.payload) declares what it read: a dump is complete when its
-// status is complete, its scope has the offerings, and the deals known to
-// be listed around its time (bought by then, listed at or after it) number
-// what the manifest declares. A dump without a manifest, or whose listing
-// fell short, says nothing about the roster. A deal whose latest event
-// already closes it (is_open = 0) leaves at that event and needs no
-// removal; an offering with no last_seen_at predates the column and is
-// never read as removed.
-func (c *Connection) removals(ctx context.Context) (silver.Removals, error) {
+// readRemovals reads the open deals a complete dump no longer lists, each
+// with the time of the first such dump that omitted it (silver.Removals). A
+// dump stamps every deal it lists (offerings.last_seen_at), and its
+// manifest (dump_runs.payload) declares what it read: a dump is complete
+// when its status is complete, its scope has the offerings, and the deals
+// known to be listed around its time (bought by then, listed at or after
+// it) number what the manifest declares. A dump without a manifest, or
+// whose listing fell short, says nothing about the roster. A deal whose
+// latest event already closes it (is_open = 0) leaves at that event and
+// needs no removal; an offering with no last_seen_at predates the column
+// and is never read as removed.
+func (c *Connection) readRemovals(ctx context.Context) (silver.Removals, error) {
 	const q = `
 WITH bought AS (
     SELECT deal_external_id, MIN(CAST(strftime('%s', as_of_date) AS INTEGER)) AS t

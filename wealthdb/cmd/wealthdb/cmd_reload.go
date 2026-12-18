@@ -39,19 +39,21 @@ func init() {
 func cmdReload(ctx context.Context, g globalFlags, subargs []string, _ io.Reader, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("wealthdb reload", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	all := fs.Bool("a", false, "reload every registered silver source")
+	all := fs.Bool("a", false, "reload every silver source in the config")
 	inPlace := fs.Bool("in-place", false, "with -a: reset+load on the live DB instead of building a fresh file")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, `usage: wealthdb reload <silver_source_id>... | -a [--in-place]
 
-Reset then re-load one or more silver sources (or every registered
-silver source with -a). Equivalent to 'wealthdb reset <id>' followed
-by 'wealthdb load <id>' for each named source. The class, enrichment,
-lot, exposure and yield passes then run once.
+Reset then re-load one or more silver sources (or every silver source
+in the config with -a). For each named source this is 'wealthdb reset
+<id>' and then 'wealthdb load <id>', in one step: a load that fails
+leaves the source as it was. The class, enrichment, lot, exposure and
+yield passes then run once.
 
 With -a, the default builds a fresh gold file from every source and
 atomically swaps it over the live path — concurrent readers keep the
-old file until they close, and the rebuilt file is compact. Pass
+old file until they close, and the rebuilt file is compact. A source
+the config no longer names is not in the rebuilt file. Pass
 --in-place to reset+load on the live DB instead.
 
 Use case: after upgrading wealthdb to a binary whose adapter logic
@@ -317,12 +319,12 @@ func carryVerdictStore(ctx context.Context, db *sql.DB, livePath string, store p
 }
 
 // reloadInPlace resets and loads each source on the live DB, for
-// named sources and for 'reload -a --in-place'. The live file is never
-// replaced, so nothing is carried across. Reset keeps the two global
-// verdict stores and drops the source's symbol_resolutions, as
-// `reload <id>` always has (DESIGN.md §9). The gold passes run once,
-// after every named source has loaded. single says one source was named
-// alone (keepCollected).
+// named sources and for 'reload -a --in-place', each reset in its
+// load's own transaction (loader.SourceSpec.Reset). The live file is
+// never replaced, so nothing is carried across. Reset keeps the two
+// global verdict stores and drops the source's symbol_resolutions
+// (DESIGN.md §9). The gold passes run once, after every named source
+// has loaded. single says one source was named alone (keepCollected).
 func reloadInPlace(ctx context.Context, run loadRun, specs []loader.SourceSpec, single bool) error {
 	db, err := retryGoldLock(ctx, func() (*sql.DB, error) { return gold.Open(run.cfg.GoldDB, gold.ModeReadWrite) })
 	if err != nil {

@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -174,15 +177,19 @@ func TestConditionMessages(t *testing.T) {
 		{"maturity_date = 03/04/2027", `"03/04/2027" is not a date: dates are ISO, and day and month are ambiguous here; write "maturity_date = 2027-03-04" or "maturity_date = 2027-04-03"`, ""},
 		{"maturity_date = 03/03/2027", `"03/03/2027" is not a date: dates are ISO; write "maturity_date = 2027-03-03"`, ""},
 		{"maturity_date = 15.03.2027", `"15.03.2027" is not a date: dates are ISO; write "maturity_date = 2027-03-15"`, ""},
-		{"maturity_date = 31/02/2027", `"31/02/2027" is not a date: no such day; dates are YYYY, YYYY-Qn, YYYY-MM, YYYY-MM-DD, today, yesterday, this month, last month, this year, last year`, ""},
+		{"maturity_date = 31/02/2027", `"31/02/2027" is not a date: no such day; dates are YYYY, YYYY-Qn, YYYY-MM, YYYY-MM-DD, today, yesterday, this month, last month, this year, last year, N days ago, N months ago, N years ago`, ""},
 		{"maturity_date = 13/02/2027", `"13/02/2027" is not a date: dates are ISO; write "maturity_date = 2027-02-13"`, ""},
 		{"maturity_date = 2027/03/15", `"2027/03/15" is not a date: dates are ISO; write "maturity_date = 2027-03-15"`, ""},
 		{"maturity_date = March 2027", `"March 2027" is not a date: dates are ISO; write "maturity_date = 2027-03"`, ""},
 		{"maturity_date = Q1 2027", `"Q1 2027" is not a date: a quarter is written YYYY-Qn; write "maturity_date = 2027-Q1"`, ""},
-		{"maturity_date = 2027-02-30", `"2027-02-30" is not a date: no such day; dates are YYYY, YYYY-Qn, YYYY-MM, YYYY-MM-DD, today, yesterday, this month, last month, this year, last year`, ""},
-		{"maturity_date = 2027-13", `"2027-13" is not a date: no such month; dates are YYYY, YYYY-Qn, YYYY-MM, YYYY-MM-DD, today, yesterday, this month, last month, this year, last year`, ""},
-		{"maturity_date = soon", `"soon" is not a date, which maturity_date takes; dates are YYYY, YYYY-Qn, YYYY-MM, YYYY-MM-DD, today, yesterday, this month, last month, this year, last year`, ""},
+		{"maturity_date = 2027-02-30", `"2027-02-30" is not a date: no such day; dates are YYYY, YYYY-Qn, YYYY-MM, YYYY-MM-DD, today, yesterday, this month, last month, this year, last year, N days ago, N months ago, N years ago`, ""},
+		{"maturity_date = 2027-13", `"2027-13" is not a date: no such month; dates are YYYY, YYYY-Qn, YYYY-MM, YYYY-MM-DD, today, yesterday, this month, last month, this year, last year, N days ago, N months ago, N years ago`, ""},
+		{"maturity_date = soon", `"soon" is not a date, which maturity_date takes; dates are YYYY, YYYY-Qn, YYYY-MM, YYYY-MM-DD, today, yesterday, this month, last month, this year, last year, N days ago, N months ago, N years ago`, ""},
 		{"value > 1k", `"1k" is not money: a scale is not read; write "value_USD > 1000"`, ""},
+		// A list keeps its other items, each in its plain form.
+		{"value in 1k, 2000", `"1k" is not money: a scale is not read; write "value_USD in 1000, 2000"`, ""},
+		{"value in 500, 1k, 2k", `"1k" is not money: a scale is not read; write "value_USD in 500, 1000, 2000"`, ""},
+		{"maturity_date in 2027, 03/15/2028", `"03/15/2028" is not a date: dates are ISO; write "maturity_date in 2027, 2028-03-15"`, ""},
 		{"value > five", `"five" is not money: a number in words is not read; write "value_USD > 5"`, ""},
 		{"value > 1000 USD", `"1000 USD" is not money: a unit is not read; amounts are plain numbers in the result's currency; write "value_USD > 1000"`, ""},
 		// A value in parentheses reads as text, and fails as money.
@@ -218,6 +225,12 @@ func TestConditionMessages(t *testing.T) {
 		{"value between 5", `between takes two values joined by and; write "value between 5 and 10", which reads as "value >= 5" and "value <= 10"`, ""},
 		{"value between 5 and", `between takes two values joined by and; write "value between 5 and 10", which reads as "value >= 5" and "value <= 10"`, ""},
 		{"value between 50", `between takes two values joined by and; write "value between 50 and 100", which reads as "value >= 50" and "value <= 100"`, ""},
+		{"value not between 100 and 200", `not between keeps two ranges, and every condition must hold; make one call with filter ["value < 100"] and one with filter ["value > 200"]`,
+			`not between keeps two ranges, and every condition must hold; run the command once with -F "value < 100" and once with -F "value > 200"`},
+		{"country = US and value not between 100 and 200", `not between keeps two ranges, and every condition must hold; make one call with filter ["value < 100", "country = US"] and one with filter ["value > 200", "country = US"]`,
+			`not between keeps two ranges, and every condition must hold; run the command once with -F "value < 100" -F "country = US" and once with -F "value > 200" -F "country = US"`},
+		{"value not between 50", `not between keeps two ranges, and every condition must hold; make one call with filter ["value < 50"] and one with filter ["value > 100"]`,
+			`not between keeps two ranges, and every condition must hold; run the command once with -F "value < 50" and once with -F "value > 100"`},
 		{"name is", `"is" needs a word after it; write "name is empty", or "name = x" for a value`, ""},
 		{"name is not", `"is not" needs a word after it; write "name is not empty", or "name != x" for a value`, ""},
 		{"name in 'GOLD, Silver", `the ' before GOLD, never closes; close it: "name in 'GOLD, Silver'"`, ""},
@@ -398,24 +411,25 @@ func TestTotals(t *testing.T) {
 	cols := []int{colIndex(t, rs, "name"), colIndex(t, rs, "value"), colIndex(t, rs, "coupon")}
 	q1 := []int{0, 1}
 	both := []int{0, 1, 2}
-	got := totals(rs, q1, cols, "USD", balanceTotal)
-	if len(got) != 1 || got[0] != (columnTotal{"value_USD", "75210.50"}) {
-		t.Errorf("one period's balance = %v", got)
+	got, summed := totals(rs, q1, cols, "USD", balanceTotal)
+	if len(got) != 1 || got[0] != (columnTotal{"value_USD", "75210.50"}) || summed != 2 {
+		t.Errorf("one period's balance = %v over %d rows", got, summed)
 	}
-	if got := totals(rs, both, cols, "USD", balanceTotal); got != nil {
+	if got, _ := totals(rs, both, cols, "USD", balanceTotal); got != nil {
 		t.Errorf("a balance over two periods totals %v", got)
 	}
-	if got := totals(rs, both, cols, "USD", flowTotal); len(got) != 1 || got[0].sum != "95080.50" {
-		t.Errorf("a flow over two periods = %v", got)
+	if got, summed := totals(rs, both, cols, "USD", flowTotal); len(got) != 1 || got[0].sum != "95080.50" || summed != 3 {
+		t.Errorf("a flow over two periods = %v over %d rows", got, summed)
 	}
-	if got := totals(rs, both, cols, "USD", noTotal); got != nil {
+	if got, _ := totals(rs, both, cols, "USD", noTotal); got != nil {
 		t.Errorf("no total = %v", got)
 	}
 	// No currency: nothing to add up.
-	if got := totals(rs, both, cols, "", flowTotal); got != nil {
+	if got, _ := totals(rs, both, cols, "", flowTotal); got != nil {
 		t.Errorf("no currency totals %v", got)
 	}
-	p := page{idx: q1, totals: totals(rs, q1, cols, "USD", balanceTotal)}
+	p := page{idx: q1}
+	p.totals, p.summed = totals(rs, q1, cols, "USD", balanceTotal)
 	if line := p.totalLine(); line != "total of 2 rows: value_USD 75210.50\n" {
 		t.Errorf("total line = %q", line)
 	}
@@ -438,5 +452,49 @@ func TestFilterHelpListsEveryOperator(t *testing.T) {
 	help, err := callTool(t, newTestMCP("", false), "describe", map[string]any{"topic": "filter"})
 	if err != nil || help != filterHelp(false) {
 		t.Errorf("describe filter: %v", err)
+	}
+}
+
+// TestTotalsOfAMixedView: a flow view's balance column adds up within
+// one period only, beside flows that add up over all of them; a
+// projection's own total and average rows are never summed.
+func TestTotalsOfAMixedView(t *testing.T) {
+	t.Parallel()
+	type row struct {
+		period       string
+		flow, credit string
+	}
+	rows := []row{{"2026-01", "10.00", "100.00"}, {"2026-02", "5.50", "120.00"},
+		{projectionTotalRow, "15.50", "220.00"}, {projectionAverageRow, "7.75", "110.00"}}
+	reg := []columnSpec[row]{
+		asDate(strCol("period", func(r row) string { return r.period })),
+		outCcyCol("flow", "USD", func(r row) *string { return &r.flow }),
+		balanceCol(outCcyCol("balance", "USD", func(r row) *string { return &r.credit })),
+	}
+	rep := newReport(reg, columnNames(reg), func(context.Context, *sql.DB) ([]row, error) { return rows, nil })
+	fetched, err := rep.fetch(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := newResultSet(rep, fetched, false)
+	cols := rep.allColumns()
+	for _, c := range []struct {
+		name   string
+		idx    []int
+		rule   totalRule
+		want   []columnTotal
+		summed int
+	}{
+		{"a balance column over two periods", []int{0, 1}, flowTotal, []columnTotal{{"flow_USD", "15.50"}}, 2},
+		{"a balance column in one period", []int{1}, flowTotal, []columnTotal{{"flow_USD", "5.50"}, {"balance_USD", "120.00"}}, 1},
+		{"a projection with its total and average", []int{0, 1, 2, 3}, projectionTotal, []columnTotal{{"flow_USD", "15.50"}}, 2},
+		{"a projection's month and its total", []int{1, 2}, projectionTotal,
+			[]columnTotal{{"flow_USD", "5.50"}, {"balance_USD", "120.00"}}, 1},
+		{"a projection's total and average alone", []int{2, 3}, projectionTotal, nil, 0},
+	} {
+		got, summed := totals(rs, c.idx, cols, "USD", c.rule)
+		if !slices.Equal(got, c.want) || summed != c.summed {
+			t.Errorf("%s: %v over %d rows, want %v over %d", c.name, got, summed, c.want, c.summed)
+		}
 	}
 }

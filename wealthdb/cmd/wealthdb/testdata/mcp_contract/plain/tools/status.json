@@ -57,7 +57,7 @@
         "type": "string"
       },
       "source": {
-        "description": "One source id, for its detail and recent loads.",
+        "description": "One source id, for its detail and recent loads; takes verbose only.",
         "type": "string"
       },
       "to": {

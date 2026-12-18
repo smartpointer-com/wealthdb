@@ -635,6 +635,28 @@ func TestReloadIsResetThenLoad(t *testing.T) {
 	}
 }
 
+// TestAReloadThatFailsLeavesTheSource: the reset of a reload is its
+// load's own, so a silver that does not read leaves the source's rows
+// in gold as they were.
+func TestAReloadThatFailsLeavesTheSource(t *testing.T) {
+	t.Parallel()
+	cfg := setupCLITest(t)
+	freshGoldFor(t, cfg)
+	if _, _, code := run(t, "-c", cfg, "load", "schwab-test"); code != 0 {
+		t.Fatal("load failed")
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(cfg), "schwab.db"), []byte("not a database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if so, se, code := run(t, "-c", cfg, "reload", "schwab-test"); code == 0 || strings.Contains(so, "reset") {
+		t.Fatalf("a reload of a silver that does not read: code=%d so=%q se=%q", code, so, se)
+	}
+	so, _, code := run(t, "-c", cfg, "holdings", "positions")
+	if code != 0 || !strings.Contains(so, "(1 row)") {
+		t.Fatalf("after the failed reload: code=%d so=%q, want the position kept", code, so)
+	}
+}
+
 // TestReloadSeveralSourcesRunsThePassesOnce reloads two sources in one
 // command. Each is reset and loaded, and each gold pass runs once.
 func TestReloadSeveralSourcesRunsThePassesOnce(t *testing.T) {

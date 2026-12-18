@@ -128,16 +128,13 @@ func filterHoldsSecurities(accts []string, holdsSecurities map[string]bool) []st
 // statement per safekeeping account per day whether or not anything is
 // pending, so every account appears in it.
 func (r *psnReader) safekeepingAccountsWithHoldings(ctx context.Context) (map[string]bool, error) {
-	out := map[string]bool{}
-	if err := silver.ScanRows(ctx, r.db, "psn safekeepingAccountsWithHoldings", `SELECT DISTINCT safekeeping_external_id FROM holdings`, func(rows *sql.Rows) error {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return err
-		}
-		out[id] = true
-		return nil
-	}); err != nil {
+	pairs, err := r.holdingPairs(ctx)
+	if err != nil {
 		return nil, err
+	}
+	out := map[string]bool{}
+	for _, p := range pairs {
+		out[p.safekeeping] = true
 	}
 	return out, nil
 }
@@ -164,6 +161,16 @@ func (r *psnReader) holdingsSnapshotRange(ctx context.Context) (first, last int6
 		return 0, 0, false, nil
 	}
 	return lo.Int64, hi.Int64, true, nil
+}
+
+// holdingsDays are the days of PSN's securities-holdings batches, in
+// time order.
+func (r *psnReader) holdingsDays(ctx context.Context) ([]int64, error) {
+	return silver.Query(ctx, r.db, "psn holdingsDays", `SELECT DISTINCT snapshot_at FROM holdings ORDER BY 1`,
+		func(rows *sql.Rows) (int64, error) {
+			var t int64
+			return t, rows.Scan(&t)
+		})
 }
 
 // instrumentMetaByISIN is appendInstruments' isin→meta lookup on its

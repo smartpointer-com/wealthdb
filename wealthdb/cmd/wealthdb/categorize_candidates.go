@@ -68,7 +68,7 @@ func (c merchantCandidate) DominantSource() string {
 type skippedSignatures struct {
 	Fenced        int // transfer-shaped: a person or an account where a merchant would be
 	PersonShaped  int // a bare person's name on a non-card account, when the option is on
-	Uninformative int // nothing to name: no word at all, or nothing but the provider's own filing
+	Uninformative int // nothing to name: no word, only the provider's own filing, or only the mechanism
 	// PersonFenceOffKey is the config key that turned the person-shape
 	// arm off, or empty when it is on. The run report prints it so a
 	// reader can see which policy produced the list rather than infer
@@ -76,6 +76,9 @@ type skippedSignatures struct {
 	// resolved, which for an income run that inherited is spending's
 	// and for one with a block of its own is income's.
 	PersonFenceOffKey string
+	// Fence is the row fence candidacy read (rowFencedSignatures). The
+	// anchor block reads the same, so a run scans the population once.
+	Fence fencedSignatures
 }
 
 // merchantAnchor is one verdict already in the store, shown to the
@@ -115,10 +118,11 @@ type merchantAnchor struct {
 // narrative and names no payee, so a reduction that prefers the
 // counterparty can leave a key that is a private individual's name and
 // nothing else. So is a signature with no word in it
-// (spending.Uninformative), and one that is nothing but the provider's
-// own filing of the row (spending.FilingOnly): there is nothing to
-// name, and a round-trip spent on it ends in the gauntlet every time.
-// Both counts are returned so the run report can show each gate doing
+// (spending.Uninformative), one that is nothing but the provider's own
+// filing of the row (spending.FilingOnly), and one that names only how
+// the money moved (spending.MechanismOnly): there is nothing to name,
+// and a round-trip spent on it ends in the gauntlet every time. The
+// counts are returned so the run report can show each gate doing
 // something rather than silently doing nothing.
 func collectMerchantCandidates(ctx context.Context, db *sql.DB, fam categorizeFamily, level string, samples int, which backlog, fencePersonNames bool, czKey string) ([]merchantCandidate, skippedSignatures, error) {
 	// The backlog is the RESOLVED value being NULL, which on the income
@@ -195,7 +199,7 @@ SELECT c.` + fam.signatureColumn + `,
 		// level. A person-bearing narrative is not a merchant, and the
 		// reading is over the whole row (rowFencedSignatures): a rail
 		// the reduction dropped is still written in the provider's
-		// filing and in the raw narrative.
+		// filing, the raw counterparty and the raw narrative.
 		if refused.Transfer[sig] {
 			fencedSigs[sig] = true
 			continue
@@ -243,10 +247,13 @@ SELECT c.` + fam.signatureColumn + `,
 			// narrative. A signature is a folded, truncated view of
 			// the narrative it came from, so a narrative can carry an
 			// account number or a person in its tail that the
-			// signature dropped. Fencing the sample drops the
-			// narrative, never the candidate — candidacy stays
-			// identical across context levels, which is what makes the
-			// knob a description setting rather than a scope setting.
+			// signature dropped. The row fence reads this counterparty
+			// and this narrative already, and refuses the candidate
+			// for it; this test keeps the sample clean should the two
+			// readings ever part. It drops the narrative, never the
+			// candidate, so candidacy stays identical across context
+			// levels, which is what makes the knob a description
+			// setting rather than a scope setting.
 			if spending.TransferShaped(descriptor) {
 				descriptor = ""
 			}
@@ -284,12 +291,13 @@ SELECT c.` + fam.signatureColumn + `,
 		PersonShaped:      len(personSigs),
 		Uninformative:     len(uninformativeSigs),
 		PersonFenceOffKey: off,
+		Fence:             refused,
 	}, nil
 }
 
 // printNeverSent reports what candidacy refused, one line per gate
-// that fired. It prints beside the plan, so why a
-// row will stay uncategorized before deciding to wait on the run.
+// that fired. It prints beside the plan, so it is known why a row stays
+// uncategorized before the run is waited for.
 func printNeverSent(w io.Writer, skipped skippedSignatures) {
 	if skipped.Fenced > 0 {
 		fmt.Fprintf(w, "categorize: %d signature(s) fenced as transfer-shaped and never sent\n", skipped.Fenced)
@@ -331,8 +339,9 @@ func (f fencedSignatures) Refuses(sig string) bool {
 }
 
 // rowFencedSignatures reads the fence over the WHOLE of a family's
-// population — every row, its provider filing, its narrative and its
-// account kind — and returns every signature at least one row refuses.
+// population — every row, its provider filing, its counterparty, its
+// narrative and its account kind — and returns every signature at least
+// one row refuses.
 //
 // It is a signature-level answer to a row-level question, and
 // deliberately so. The reduction is many-to-one: several narratives
@@ -366,7 +375,7 @@ func rowFencedSignatures(ctx context.Context, db *sql.DB, fam categorizeFamily, 
 	out := fencedSignatures{Transfer: map[string]bool{}, Person: map[string]bool{}}
 	rows, err := db.QueryContext(ctx, `
 SELECT c.`+fam.signatureColumn+`, p.account_kind,
-       COALESCE(p.provider_category, ''), COALESCE(p.description, '')
+       COALESCE(p.provider_category, ''), COALESCE(p.counterparty, ''), COALESCE(p.description, '')
   FROM `+fam.populationMacro+`(?, ?) p
   JOIN `+fam.resolutionMacro+` c
     ON c.silver_source_id        = p.silver_source_id
@@ -378,11 +387,11 @@ SELECT c.`+fam.signatureColumn+`, p.account_kind,
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var sig, accountKind, providerCategory, description string
-		if err := rows.Scan(&sig, &accountKind, &providerCategory, &description); err != nil {
+		var sig, accountKind, providerCategory, counterparty, description string
+		if err := rows.Scan(&sig, &accountKind, &providerCategory, &counterparty, &description); err != nil {
 			return fencedSignatures{}, fmt.Errorf("categorize: scan the row fence: %w", err)
 		}
-		if !out.Transfer[sig] && spending.RowTransferShaped(sig, providerCategory, description) {
+		if !out.Transfer[sig] && spending.RowTransferShaped(sig, providerCategory, counterparty, description) {
 			out.Transfer[sig] = true
 		}
 		if fencePersonNames && !out.Person[sig] &&
@@ -500,9 +509,9 @@ SELECT p.silver_source_id, p.occurred_at, c.`+fam.signatureColumn+`
 //
 // Two readings of it, because a stored key may have no row left in
 // gold at all: the key on its own, which is all an orphaned verdict
-// offers, and the row fence over the population
-// (rowFencedSignatures), which catches the key whose rail is written
-// in the rows rather than in the reduction.
+// offers, and refused, the row fence over the population that
+// candidacy read (rowFencedSignatures), which catches the key whose
+// rail is written in the rows rather than in the reduction.
 //
 // The PERSON arm is read only in the second of those, and deliberately
 // so. It is exempt on card rows, and a key with no row left carries no
@@ -512,13 +521,9 @@ SELECT p.silver_source_id, p.occurred_at, c.`+fam.signatureColumn+`
 // orphaned verdict on a person-shaped key, bought before the arm
 // existed or before it was turned on; `categorizations --forget` is
 // what removes one.
-func collectMerchantAnchors(ctx context.Context, db *sql.DB, fam categorizeFamily, maxAnchors int, exclude map[string]bool, fencePersonNames bool) ([]merchantAnchor, error) {
+func collectMerchantAnchors(ctx context.Context, db *sql.DB, fam categorizeFamily, maxAnchors int, exclude map[string]bool, refused fencedSignatures) ([]merchantAnchor, error) {
 	if maxAnchors <= 0 {
 		return nil, nil
-	}
-	refused, err := rowFencedSignatures(ctx, db, fam, fencePersonNames)
-	if err != nil {
-		return nil, err
 	}
 	rows, err := db.QueryContext(ctx, `
 SELECT `+fam.signatureColumn+`, `+fam.storeNameColumn+`, `+fam.valueColumn+`

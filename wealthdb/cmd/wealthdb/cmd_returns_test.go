@@ -235,14 +235,14 @@ func TestReturnsCfgSettingsTransferMatching(t *testing.T) {
 func TestCheckReturnsBenchmarkWholeOnly(t *testing.T) {
 	t.Parallel()
 	for _, v := range []string{"accounts", "portfolios", "sources", "stated", "bridge"} {
-		if checkReturnsBenchmark(v, "spx") == nil {
+		if checkReturnsBenchmark(mcpOptions{}, v, "spx") == nil {
 			t.Errorf("%s: a benchmark is accepted", v)
 		}
 	}
-	if err := checkReturnsBenchmark("global", "spx"); err != nil {
+	if err := checkReturnsBenchmark(mcpOptions{}, "global", "spx"); err != nil {
 		t.Errorf("global: %v", err)
 	}
-	if err := checkReturnsBenchmark("sources", ""); err != nil {
+	if err := checkReturnsBenchmark(mcpOptions{}, "sources", ""); err != nil {
 		t.Errorf("no benchmark: %v", err)
 	}
 }

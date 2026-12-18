@@ -61,3 +61,44 @@ func TestALinesShareOfTheWholeFund(t *testing.T) {
 		t.Errorf("shares %+v", s)
 	}
 }
+
+// The shares of the lines with a yield, with a duration, that float, are
+// in default or are paid in kind are of the whole fund too: a composition
+// that lists 30% of its fund, a yield on each line, covers 30% of it, not
+// all. A composition that lists the whole fund, or more, reads its lines
+// over their sum.
+func TestACoveredShareIsOfTheWholeFund(t *testing.T) {
+	t.Parallel()
+	m := date(2031, 6, 15)
+	lines := []FundLine{{Weight: 20, Maturity: m}, {Weight: 4, Floats: true}, {Weight: 3, Defaulted: true},
+		{Weight: 3, InKind: true}}
+	infos := []LineInfo{{Yield: num(5), Duration: num(4)}, {}, {}, {}}
+	s := summarizeLines(lines, infos, day, false)
+	if s.CoveredPct != 20 || s.DurationPct != 20 || s.FloatingPct != 4 || s.DefaultPct != 3 || s.PaidInKindPct != 3 {
+		t.Errorf("30%% of the fund listed: shares %+v", s)
+	}
+	near(t, "the yield of the lines that have one", s.Yield, 5, 1e-12)
+	for i := range lines {
+		lines[i].Weight *= 4
+	}
+	s = summarizeLines(lines, infos, day, false)
+	if s.CoveredPct != 100*80.0/120 || s.FloatingPct != 100*16.0/120 || s.DefaultPct != 10 || s.PaidInKindPct != 10 {
+		t.Errorf("120%% of the fund listed: shares %+v", s)
+	}
+}
+
+// A line counts in each share that names it: a floating line in default
+// is in default too, and a defaulted line paid in kind is paid in kind
+// too. None of them implies a yield.
+func TestAFloatingLineInDefaultCountsInBoth(t *testing.T) {
+	t.Parallel()
+	m := date(2031, 6, 15)
+	lines := []FundLine{{Weight: 70, Maturity: m}, {Weight: 20, Maturity: m, Floats: true, Defaulted: true},
+		{Weight: 10, Maturity: m, Defaulted: true, InKind: true}}
+	infos := []LineInfo{{Yield: num(5), Duration: num(4)}, {Yield: num(9), Duration: num(1)}, {Yield: num(9), Duration: num(1)}}
+	s := summarizeLines(lines, infos, day, false)
+	if s.FloatingPct != 20 || s.DefaultPct != 30 || s.PaidInKindPct != 10 || s.CoveredPct != 70 {
+		t.Errorf("shares %+v", s)
+	}
+	near(t, "the yield, of the first line alone", s.Yield, 5, 1e-12)
+}

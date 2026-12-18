@@ -92,7 +92,7 @@ func ReadStatedRates(payload []byte) []StatedRate {
 	if len(payload) == 0 || json.Unmarshal(payload, &top) != nil {
 		return nil
 	}
-	if raw, ok := top[PayloadInterestConditions]; ok {
+	if raw, ok := top[PayloadInterestConditions]; ok && string(raw) != "null" {
 		var list []map[string]json.RawMessage
 		if json.Unmarshal(raw, &list) != nil {
 			return nil

@@ -660,6 +660,17 @@ func openCategorizeGold(t *testing.T) (*sql.DB, context.Context) {
 	return db, ctx
 }
 
+// spendingFence is the spending family's row fence over db, the person
+// arm on: what a run's candidacy reads and hands the anchor block.
+func spendingFence(ctx context.Context, t *testing.T, db *sql.DB) fencedSignatures {
+	t.Helper()
+	f, err := rowFencedSignatures(ctx, db, spendingCategorizeFamily, true)
+	if err != nil {
+		t.Fatalf("rowFencedSignatures: %v", err)
+	}
+	return f
+}
+
 // seedSpendTxn inserts one transaction and is deliberately positional —
 // the tests below read better as a table than as a struct literal per
 // row.
@@ -917,34 +928,30 @@ func TestCollectMerchantCandidatesContextDepth(t *testing.T) {
 	}
 }
 
-// TestCollectMerchantCandidatesFencesTheRawNarrative covers the second
-// place the fence runs. A signature is a folded, capped view of the
-// narrative it came from, so a rail token past the cap survives in the
-// narrative and not in the key. Candidacy is unaffected — that stays
-// identical across levels — but the narrative itself must not be sent.
+// TestCollectMerchantCandidatesFencesTheRawNarrative: a signature is a
+// folded, capped view of the counterparty it came from, so a rail token
+// past the cap survives in the counterparty and not in the key. The
+// row fence reads the counterparty as written, so the signature is
+// fenced at every level and never sent.
 func TestCollectMerchantCandidatesFencesTheRawNarrative(t *testing.T) {
 	t.Parallel()
 	const long = "Northwind Hardware Supply Depot International Trading Company Wire"
 	db, ctx := openCategorizeGold(t)
 	seedSpendTxn(t, db, ctx, "T1", "CARD1", "purchase", 10, -40, long, "")
 	runEnrichment(t, db, ctx)
-
-	cands, skipped, err := collectMerchantCandidates(ctx, db, spendingCategorizeFamily, config.SpendContextDescriptor, 3, backlogUnplaced, true, "spending.categorization")
-	if err != nil {
-		t.Fatalf("collectMerchantCandidates: %v", err)
-	}
-	if skipped.Fenced != 0 || len(cands) != 1 {
-		t.Fatalf("candidates = %v (fenced %d); the signature itself is not transfer-shaped",
-			signaturesOf(cands), skipped.Fenced)
-	}
-	if spending.TransferShaped(cands[0].Signature) {
+	if spending.TransferShaped(spending.Normalize(long, "")) {
 		t.Fatal("fixture is wrong: the signature should have dropped the rail token past the cap")
 	}
-	if len(cands[0].Samples) != 1 || cands[0].Samples[0].Descriptor != "" {
-		t.Errorf("the raw narrative must be fenced away, got %q", cands[0].Samples[0].Descriptor)
-	}
-	if p := buildCategorizeUserPrompt(spendingCategorizeFamily, cands, nil, config.SpendContextDescriptor, nil); strings.Contains(p, "Wire") {
-		t.Errorf("a fenced narrative must never reach the prompt:\n%s", p)
+
+	for _, level := range []string{config.SpendContextMerchant, config.SpendContextDescriptor, config.SpendContextTransaction} {
+		cands, skipped, err := collectMerchantCandidates(ctx, db, spendingCategorizeFamily, level, 3, backlogUnplaced, true, "spending.categorization")
+		if err != nil {
+			t.Fatalf("%s: collectMerchantCandidates: %v", level, err)
+		}
+		if skipped.Fenced != 1 || len(cands) != 0 {
+			t.Errorf("%s: candidates = %v (fenced %d); the rail in the counterparty fences the row", level,
+				signaturesOf(cands), skipped.Fenced)
+		}
 	}
 }
 
@@ -963,7 +970,7 @@ func TestCollectMerchantAnchorsExcludesDeltasAndCandidates(t *testing.T) {
 		t.Fatalf("seed merchant store: %v", err)
 	}
 
-	anchors, err := collectMerchantAnchors(ctx, db, spendingCategorizeFamily, 10, map[string]bool{"BLUE HARBOR CAFE": true}, true)
+	anchors, err := collectMerchantAnchors(ctx, db, spendingCategorizeFamily, 10, map[string]bool{"BLUE HARBOR CAFE": true}, spendingFence(ctx, t, db))
 	if err != nil {
 		t.Fatalf("collectMerchantAnchors: %v", err)
 	}
@@ -972,7 +979,7 @@ func TestCollectMerchantAnchorsExcludesDeltasAndCandidates(t *testing.T) {
 			"(the delta row and the current candidate are both excluded)", anchors)
 	}
 
-	none, err := collectMerchantAnchors(ctx, db, spendingCategorizeFamily, 0, nil, true)
+	none, err := collectMerchantAnchors(ctx, db, spendingCategorizeFamily, 0, nil, fencedSignatures{})
 	if err != nil || len(none) != 0 {
 		t.Errorf("--max-anchors 0 must ask for nothing, got %+v (%v)", none, err)
 	}
@@ -995,7 +1002,7 @@ func TestCollectMerchantAnchorsFencesTransferShaped(t *testing.T) {
 		t.Fatalf("seed merchant store: %v", err)
 	}
 
-	anchors, err := collectMerchantAnchors(ctx, db, spendingCategorizeFamily, 10, nil, true)
+	anchors, err := collectMerchantAnchors(ctx, db, spendingCategorizeFamily, 10, nil, spendingFence(ctx, t, db))
 	if err != nil {
 		t.Fatalf("collectMerchantAnchors: %v", err)
 	}
@@ -1757,7 +1764,7 @@ func TestCollectMerchantCandidatesFencesTheWholeRow(t *testing.T) {
 		key); err != nil {
 		t.Fatalf("seed merchant store: %v", err)
 	}
-	anchors, err := collectMerchantAnchors(ctx, db, spendingCategorizeFamily, 10, nil, true)
+	anchors, err := collectMerchantAnchors(ctx, db, spendingCategorizeFamily, 10, nil, spendingFence(ctx, t, db))
 	if err != nil {
 		t.Fatalf("collectMerchantAnchors: %v", err)
 	}
@@ -1766,6 +1773,45 @@ func TestCollectMerchantCandidatesFencesTheWholeRow(t *testing.T) {
 	}
 	if csv := formatAnchorSignatureCSV(anchors); strings.Contains(csv, "EXAMPLE") {
 		t.Errorf("the payee reached the anchor CSV:\n%s", csv)
+	}
+}
+
+// TestCollectMerchantCandidatesFencesTheCounterparty: a source that
+// keeps the counterparty apart from a plain purpose line can mark the
+// payee there alone, with a masked phone number. The fold that makes
+// the key drops the mark, so the fence reads the counterparty as the
+// source wrote it, and the key never leaves the machine.
+func TestCollectMerchantCandidatesFencesTheCounterparty(t *testing.T) {
+	t.Parallel()
+	const (
+		payee   = "EXAMPLE PERSON 079***1234"
+		purpose = "RENT MARCH"
+	)
+	db, ctx := openCategorizeGold(t)
+	if _, err := db.ExecContext(ctx, `
+        INSERT INTO transactions (silver_source_id, transaction_external_id, occurred_at,
+                                  account_external_id, kind, currency, net_amount,
+                                  counterparty, description)
+             VALUES ('bank', 'T-PAYEE', ?, 'CASH1', 'withdrawal', 'USD', -900, ?, ?)`,
+		10*gold.SecondsPerDay, payee, purpose); err != nil {
+		t.Fatalf("seed the payee's row: %v", err)
+	}
+	seedSpendTxn(t, db, ctx, "T-SHOP", "CARD1", "purchase", 10, -12.50, "Blue Harbor Cafe", "")
+	runEnrichment(t, db, ctx)
+	key := spending.Normalize(payee, purpose)
+	if spending.TransferShaped(key) {
+		t.Fatalf("fixture is wrong: the key %q is fenced on its own, so the test would pass vacuously", key)
+	}
+	cands, skipped, err := collectMerchantCandidates(ctx, db, spendingCategorizeFamily, config.SpendContextDescriptor, 3,
+		backlogUnplaced, false, "spending.categorization")
+	if err != nil {
+		t.Fatalf("collectMerchantCandidates: %v", err)
+	}
+	if slices.Contains(signaturesOf(cands), key) || skipped.Fenced != 1 {
+		t.Errorf("candidates %v, %d fenced; want the payee fenced", signaturesOf(cands), skipped.Fenced)
+	}
+	if !slices.Contains(signaturesOf(cands), "BLUE HARBOR CAFE") {
+		t.Errorf("candidates %v; want the shop", signaturesOf(cands))
 	}
 }
 

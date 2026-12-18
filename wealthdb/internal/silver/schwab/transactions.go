@@ -100,14 +100,18 @@ SELECT DISTINCT asset_type, cusip, symbol, description
 }
 
 // scanInstrumentDescriptions adds the instruments table's descriptions
-// the positions do not state, keyed by CUSIP else symbol; the first
-// row wins.
+// the positions do not state, keyed by CUSIP else symbol. A symbol's
+// newest row speaks for it. A description two symbols state under two
+// keys (two share classes, whose class letter the normalization strips)
+// gets the "" sentinel, as one the positions state under two keys does.
 func (c *apiReader) scanInstrumentDescriptions(ctx context.Context, out map[string]string) error {
 	s, err := c.schema(ctx)
 	if err != nil || !s.instruments {
 		return err
 	}
-	const q = `SELECT symbol, payload FROM instruments`
+	const q = `SELECT symbol, payload FROM instruments ORDER BY symbol, snapshot_at DESC`
+	type source struct{ symbol, key string }
+	added := map[string]source{} // description → the row that added it
 	return silver.ScanRows(ctx, c.db, "schwab descToInstrument instruments", q, func(rows *sql.Rows) error {
 		var sym, payload string
 		if err := rows.Scan(&sym, &payload); err != nil {
@@ -130,7 +134,9 @@ func (c *apiReader) scanInstrumentDescriptions(ctx context.Context, out map[stri
 			return nil
 		}
 		if _, present := out[norm]; !present {
-			out[norm] = key
+			out[norm], added[norm] = key, source{sym, key}
+		} else if first, ok := added[norm]; ok && first.symbol != sym && first.key != key {
+			out[norm] = "" // ambiguous; sentinel
 		}
 		return nil
 	})
@@ -139,15 +145,15 @@ func (c *apiReader) scanInstrumentDescriptions(ctx context.Context, out map[stri
 // normalizeSchwabDescription folds the formatting differences
 // between Schwab's various description surfaces (statements,
 // transaction-history JSON, positions API) so an exact-equal
-// comparison works between, say, "VANGUARD TOTAL STOCK MKT ETF"
-// and "Vanguard Total Stock Market".
+// comparison works between, say, "EXAMPLE TOTAL STOCK ETF"
+// and "Example Total Stock".
 //
 //   - Uppercase the entire string.
 //   - Strip everything that's not an ASCII letter or digit
 //     (whitespace, ampersands, punctuation, parens).
 //   - Strip common asset-class / type suffixes so they don't
 //     perturb the match: ETF, FUND, TRUST, INC, CO, LTD,
-//     CORP, COMPANY, CL[A-Z], CLASS[A-Z].
+//     CORP, COMPANY, CLA to CLD, CLASSA to CLASSD.
 //
 // Empty input returns "". The function is symmetric — the
 // caller normalizes both sides before comparing.

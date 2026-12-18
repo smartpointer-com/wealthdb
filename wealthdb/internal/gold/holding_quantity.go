@@ -2,6 +2,7 @@ package gold
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math"
 
@@ -303,22 +304,21 @@ type instrumentFacts struct{ isin, cusip, class, vehicle string }
 // loadInstrumentFacts reads every instrument's facts, keyed acctKey(source,
 // instrument id).
 func loadInstrumentFacts(ctx context.Context, q querier) (map[string]instrumentFacts, error) {
-	rows, err := q.QueryContext(ctx, `
+	out := map[string]instrumentFacts{}
+	err := scanAll(ctx, q, `
 		SELECT silver_source_id, instrument_external_id, COALESCE(isin, ''), COALESCE(cusip, ''), asset_class,
 		       COALESCE(vehicle, '')
-		  FROM instruments`)
-	if err != nil {
-		return nil, fmt.Errorf("instrument facts: %w", err)
-	}
-	defer rows.Close()
-	out := map[string]instrumentFacts{}
-	for rows.Next() {
+		  FROM instruments`, func(rows *sql.Rows) error {
 		var src, id string
 		var f instrumentFacts
 		if err := rows.Scan(&src, &id, &f.isin, &f.cusip, &f.class, &f.vehicle); err != nil {
-			return nil, fmt.Errorf("instrument facts scan: %w", err)
+			return err
 		}
 		out[acctKey(src, id)] = f
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("instrument facts: %w", err)
 	}
-	return out, rows.Err()
+	return out, nil
 }

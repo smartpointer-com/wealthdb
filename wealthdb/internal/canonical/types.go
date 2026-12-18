@@ -259,10 +259,10 @@ type TransactionChange struct {
 	// is what keeps the separator unambiguous in gold.
 	Memo *string
 	// Counterparty is the merchant / payee the event settled with.
-	// Card adapters populate it; other sources leave it nil. It is
-	// not merely informational — it is the input to the merchant
-	// signature that groups spend, so the formatting an adapter
-	// emits is a stated contract: drift re-keys merchants. Gold
+	// An adapter sets it where its source names one, and leaves it nil
+	// otherwise. It is not merely informational — it is the input to
+	// the merchant signature that groups spend, so the formatting an
+	// adapter emits is a stated contract: drift re-keys merchants. Gold
 	// migration 0038.
 	Counterparty *string
 	// ProviderCategory is the provider's own filing of the row,
@@ -425,9 +425,9 @@ type Span struct{ Start, End int64 }
 
 // The kinds of reference record a window bounds on spans of their own:
 // the fund-days (a fund's compositions and their lines, attributes,
-// counterparties, risk rows and characteristics of one day), the security
-// identities, the security facts, the period facts and the dividend
-// events.
+// counterparties, risk rows, returns and characteristics of one day),
+// the security identities, the security facts, the period facts and the
+// dividend events.
 const (
 	RefFundDays       = "fund_days"
 	RefSecurities     = "securities"

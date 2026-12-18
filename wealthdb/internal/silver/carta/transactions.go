@@ -120,10 +120,11 @@ func (c *Connection) Transactions(ctx context.Context, w canonical.Window) (silv
 			if !isZero {
 				emit(canonical.TxKindWithdrawal, false)
 			}
-		// Side-loaded explicit legs (collector `<account_id>-transactions.csv`)
-		// → one canonical transaction each; the CSV provides both halves (e.g.
-		// a sale plus the withdrawals it splits into), so they net to 0
-		// without auto-pairing.
+		// Side-loaded explicit legs (collector
+		// `<entity_external_id>-transactions.csv`) → one canonical
+		// transaction each; the CSV provides both halves (e.g. a sale plus
+		// the withdrawals it splits into), so they net to 0 without
+		// auto-pairing.
 		case "sell":
 			emit(canonical.TxKindSell, true)
 		case "withdrawal":

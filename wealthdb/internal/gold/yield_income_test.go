@@ -314,3 +314,62 @@ func TestALineBookedInAnotherPortfolio(t *testing.T) {
 		t.Errorf("%d received lines name CUST's sold position: %+v", named, got)
 	}
 }
+
+// Last year's window is the same window a year earlier, by its days: one
+// that ends on a February 28 holds the 29th a year before, and one that
+// ends on a February 29 ends with February a year before, not on March 1.
+func TestLastYearsWindowAroundALeapDay(t *testing.T) {
+	t.Parallel()
+	at := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	for _, c := range []struct{ from, next, wantFrom, wantNext time.Time }{
+		{at(2025, 2, 1), at(2025, 3, 1), at(2024, 2, 1), at(2024, 3, 1)},
+		{at(2028, 2, 1), at(2028, 3, 1), at(2027, 2, 1), at(2027, 3, 1)},
+		{at(2026, 1, 1), at(2027, 1, 1), at(2025, 1, 1), at(2026, 1, 1)},
+		{at(2026, 7, 1), at(2026, 10, 1), at(2025, 7, 1), at(2025, 10, 1)},
+	} {
+		got := lastYear(yield.Window{From: c.from, To: c.next.Add(-time.Second)})
+		if !got.From.Equal(c.wantFrom) || !got.To.Equal(c.wantNext.Add(-time.Second)) {
+			t.Errorf("the year before %s to %s: %s to %s, want %s to %s", c.from.Format(time.DateOnly),
+				c.next.Add(-time.Second).Format(time.DateTime), got.From.Format(time.DateOnly),
+				got.To.Format(time.DateTime), c.wantFrom.Format(time.DateOnly),
+				c.wantNext.Add(-time.Second).Format(time.DateTime))
+		}
+	}
+}
+
+// The twelve months to the instant start the day after the same day a
+// year earlier, at any time of the day a line keeps: an account's
+// interest paid at noon on that day is outside them, and the one paid at
+// noon on the day of the instant is inside. The book is invented.
+func TestALineAYearAgoAtNoonIsOutsideTheYear(t *testing.T) {
+	t.Parallel()
+	db, ctx := openMigrated(t)
+	snap := ymd(2026, 6, 30).Unix()
+	noon := int64(12 * 3600)
+	execEach(t, db,
+		`INSERT INTO accounts (silver_source_id, account_external_id, account_kind, display_name, base_currency,
+		    first_seen_at, last_seen_at) VALUES ('src', 'B', 'brokerage', 'Brokerage', 'USD', 0, 0)`,
+		`INSERT INTO cash_balances (silver_source_id, snapshot_at, account_external_id, currency, balance_kind, amount)
+		    VALUES ('src', `+itoa(ymd(2025, 6, 1).Unix())+`, 'B', 'USD', 'current', 2000),
+		    ('src', `+itoa(snap)+`, 'B', 'USD', 'current', 2000)`,
+		`INSERT INTO transactions (silver_source_id, transaction_external_id, occurred_at, account_external_id, kind,
+		    currency, net_amount, description) VALUES
+		    ('src', 'T1', `+itoa(ymd(2025, 6, 30).Unix()+noon)+`, 'B', 'interest', 'USD', 30, 'INTEREST'),
+		    ('src', 'T2', `+itoa(ymd(2025, 7, 1).Unix()+noon)+`, 'B', 'interest', 'USD', 4, 'INTEREST'),
+		    ('src', 'T3', `+itoa(snap+noon)+`, 'B', 'interest', 'USD', 30, 'INTEREST')`,
+		`INSERT INTO income_txn_enrichment (silver_source_id, transaction_external_id, payer_signature,
+		    signature_version, income_detailed, provenance, assigned_at) VALUES
+		    ('src', 'T1', 'sig-T1', 1, 'INCOME_INTEREST_EARNED', 'rule', 100),
+		    ('src', 'T2', 'sig-T2', 1, 'INCOME_INTEREST_EARNED', 'rule', 100),
+		    ('src', 'T3', 'sig-T3', 1, 'INCOME_INTEREST_EARNED', 'rule', 100)`)
+	rebuildExposureWithDefaults(t, db, ctx)
+	in, err := YieldInputs(ctx, db, snap+86399, "USD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ac := yield.AccountCurrency{AccountKey: yield.AccountKey{Source: "src", Account: "B"}, Currency: "USD"}
+	if got := in.AccountIncome[ac][yield.TypeInterest]; got != 34 || len(in.AccountPayments) != 2 {
+		t.Errorf("the year's interest %v, from %+v; want 34 from the lines of 1 July and 30 June", got,
+			in.AccountPayments)
+	}
+}

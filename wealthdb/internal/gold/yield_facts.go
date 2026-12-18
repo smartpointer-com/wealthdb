@@ -1,6 +1,7 @@
 package gold
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -61,13 +62,14 @@ func (b *yieldBase) readSecurities(ctx context.Context, db querier) error {
 // yieldSecurityFacts gives each security of keys its trailing twelve
 // months of each reported figure (yield.Facts), into in.Securities. A
 // figure counts by its period's end: one a later filing restated reads
-// restated, on any day.
+// restated, on any day. The figures per share are in the currency their
+// unit names: that of diluted earnings, else that of the dividends.
 func yieldSecurityFacts(ctx context.Context, db querier, in *yield.Inputs, keys map[string]bool) error {
 	if len(keys) == 0 {
 		return nil
 	}
 	facts := map[string]map[string][]yield.Period{}
-	units := map[string]string{}
+	units := map[string]map[string]string{}
 	// The key column is named by its table: exposure_key's subquery
 	// would read a bare security_key in a WHERE condition as
 	// security_aliases' own.
@@ -89,8 +91,11 @@ SELECT exposure_key(f.security_key) AS key, f.field, f.period_start, f.as_of, f.
 			facts[key] = map[string][]yield.Period{}
 		}
 		facts[key][field] = append(facts[key][field], yield.Period{Start: start.UTC(), End: time.Unix(end, 0).UTC(), Value: v})
-		if field == "eps_diluted" && unit != "" {
-			units[key] = unit
+		if unit != "" {
+			if units[key] == nil {
+				units[key] = map[string]string{}
+			}
+			units[key][field] = unit
 		}
 		return nil
 	}, args(in.AsOf)...); err != nil {
@@ -104,7 +109,7 @@ SELECT exposure_key(f.security_key) AS key, f.field, f.period_start, f.as_of, f.
 			}
 			return nil
 		}
-		f.Currency, _, _ = strings.Cut(units[key], "/")
+		f.Currency, _, _ = strings.Cut(cmp.Or(units[key]["eps_diluted"], units[key]["dividends_per_share"]), "/")
 		if f.EPS = ttm("eps_diluted", 0); f.EPS != nil {
 			f.EPSYearAgo = ttm("eps_diluted", 1)
 		}

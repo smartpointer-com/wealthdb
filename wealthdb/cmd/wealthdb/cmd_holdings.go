@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"database/sql"
+	"slices"
+	"strings"
 
+	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/config"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/gold"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/lots"
@@ -103,8 +106,9 @@ var holdingsFamily = &family{
 		// The views that do not take with_cash know no such option: the
 		// CLI registers no flag there, MCP refuses it (refuseMCP).
 		req.withCash = in.on("with_cash")
-		// Cash is a position only when asked for; a filter for the cash
-		// class has asked.
+		// Cash is a position only when asked for. Over MCP, a filter
+		// for the cash class has asked: the asset_class option has no
+		// CLI flag, so a CLI call needs --with-cash.
 		if fam.view(req.view).takesOption("with_cash") && !req.withCash && normalizeCell(in.str("asset_class")) == "cash" {
 			req.withCash = true
 			*notes = append(*notes, "with_cash on for the cash filter")
@@ -129,6 +133,20 @@ var holdingsFamily = &family{
 		}
 		return h
 	},
+}
+
+// cashLeftOut reports whether a call asks for the cash class, by a
+// condition or by the named filter asset_class, of a view that lists the
+// cash balances only when asked to (with_cash) and was not.
+func cashLeftOut(fam *family, req request, conds []condition, named rowFilter) bool {
+	if req.withCash || !fam.view(req.view).takesOption("with_cash") {
+		return false
+	}
+	const cash = string(canonical.AssetClassCash)
+	return slices.ContainsFunc(named.needles, func(n string) bool { return n == cash || !named.exact && strings.Contains(cash, n) }) ||
+		slices.ContainsFunc(conds, func(c condition) bool {
+			return c.header == "asset_class" && slices.Contains([]string{"=", "in", "contains"}, c.op.name) && c.keeps(cash)
+		})
 }
 
 const holdingsUsage = `wealthdb holdings — what is held, where, and what it is worth, as of a date

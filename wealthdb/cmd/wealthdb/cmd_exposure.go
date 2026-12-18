@@ -152,7 +152,7 @@ var exposureFamily = &family{
 			if err := in.series("exposure", fam.seriesViews(), req, notes); err != nil {
 				return err
 			}
-			if err := checkExposureBenchmark(fam, req.view, req.benchmark, req.country, req.series); err != nil {
+			if err := checkExposureBenchmark(fam, in, req.view, req.benchmark, req.country, req.series); err != nil {
 				return err
 			}
 			if err := country(); err != nil {
@@ -167,7 +167,7 @@ var exposureFamily = &family{
 		if err := in.series("exposure", fam.seriesViews(), req, notes); err != nil {
 			return err
 		}
-		return checkExposureBenchmark(fam, req.view, req.benchmark, req.country, req.series)
+		return checkExposureBenchmark(fam, in, req.view, req.benchmark, req.country, req.series)
 	},
 	header: func(req request) []string {
 		var h []string
@@ -599,7 +599,7 @@ var exposureQualityTags = []tagNote{
 	{"declared", "a declaration states it"},
 	{"aged", fmt.Sprintf("the composition is older than %d days", canonical.DefaultAgedDays)},
 	{"forward", "the composition is dated after the day"},
-	{"partial", fmt.Sprintf("the weights leave more than %g%% unexplained, a forward states no legs, "+
+	{"partial", fmt.Sprintf("the weights stray from 100 by more than %g%% either way, a forward states no legs, "+
 		"or a fund lies deeper than three levels", canonical.DefaultPartialPct)},
 	{"unmapped", "a provider's label has no place in the vocabulary"},
 	{"by_name", "a receipt's or a report line's sector or country comes from a share matched by name " +

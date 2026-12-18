@@ -478,8 +478,11 @@ func fillFromKey(key string, isin, cusip, symbol **string) {
 // instrument. It is still held when its account's latest active snapshot
 // (pos_active_at at the open end) lists it and its source was observed
 // within stillHeldDays of now; a source that stopped reporting ends it
-// at its last snapshot. On a gold below wantedSchema (migrated false), a
-// source's newest snapshot is every account's.
+// at its last snapshot. Its asset class, vehicle and currency are its
+// newest snapshot's; where two accounts state them differently there,
+// each is the last by name, so no run picks another. On a gold below
+// wantedSchema (migrated false), a source's newest snapshot is every
+// account's.
 func heldInstruments(ctx context.Context, db *sql.DB, now time.Time, migrated bool) ([]heldInstrument, error) {
 	active := `SELECT src, acct, snap FROM pos_active_at([` + latestArg + `])`
 	if !migrated {
@@ -504,9 +507,9 @@ held AS (
     SELECT p.silver_source_id AS src, p.iid,
            MIN(p.snapshot_at) AS first_at, MAX(p.snapshot_at) AS last_at,
            BOOL_OR(a.snap IS NOT NULL AND l.seen >= ?) AS open,
-           arg_max(p.asset_class, p.snapshot_at) AS asset_class,
-           arg_max(p.vehicle, p.snapshot_at) AS vehicle,
-           arg_max(p.currency, p.snapshot_at) AS ccy
+           arg_max(p.asset_class, (p.snapshot_at, p.asset_class)) AS asset_class,
+           arg_max(p.vehicle, (p.snapshot_at, p.vehicle)) AS vehicle,
+           arg_max(p.currency, (p.snapshot_at, p.currency)) AS ccy
       FROM pos p JOIN observed l ON l.silver_source_id = p.silver_source_id
       LEFT JOIN active a ON a.src = p.silver_source_id AND a.acct = p.account_external_id
            AND a.snap = p.snapshot_at
@@ -823,9 +826,8 @@ func fundWants(f *WantedFund, classes []string, fund bool) []string {
 
 // addFundFacts lists the days gold holds each fact for, per wanted fund,
 // the fund read through its aliases as its compositions are. A dividend
-// calendar's days
-// are those its rows were stated on, and its monthly returns' days are
-// the filings' that state them.
+// calendar's days are those its rows were stated on, and its monthly
+// returns' days are the filings' that state them.
 func addFundFacts(ctx context.Context, db *sql.DB, funds map[string]*WantedFund, keys keyReader) error {
 	err := scanAll(ctx, db, `
 WITH f AS (
@@ -950,10 +952,10 @@ func stalePeriods(periods map[string]string, now time.Time) []string {
 // so a lookup may still tie it to its share (exposure_receipts.go). A
 // security held directly stays direct. Its identifiers are those its key
 // and its aliases state: a US symbol only from a fund line on a US
-// listing or a lookup, never from a broker's local ticker. A gold
-// without the exposure macros has none. A share's sums are exact
-// decimals, so it does not follow the order the leaves come in, and nor
-// does its asset class: the biggest leaf's, the last by name of a tie.
+// listing or a lookup, never from a broker's local ticker. A share's
+// sums are exact decimals, so it does not follow the order the leaves
+// come in, and nor does its asset class: the biggest leaf's, the last by
+// name of a tie.
 func addConstituents(ctx context.Context, db *sql.DB, securities map[string]*WantedSecurity, held []string,
 	now time.Time, ids map[string]aliasIDs, periods map[string]map[string]string) error {
 	if len(held) == 0 {

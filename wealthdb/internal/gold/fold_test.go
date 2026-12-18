@@ -374,8 +374,8 @@ func TestChangeAccumulatorPreexistingRow(t *testing.T) {
 
 // TestChangeAccumulatorRejectsSupersededInvalid pins the validation
 // tripwire: an invalid emission fails at AddBatch even though a
-// later valid record would supersede it in the fold, matching the
-// old write path where every emission hit the upsert's checks.
+// later valid record would supersede it in the fold, so an invalid
+// record never hides behind a later valid one.
 func TestChangeAccumulatorRejectsSupersededInvalid(t *testing.T) {
 	t.Parallel()
 	bad := canonical.SnapshotBatch{Instruments: []canonical.InstrumentChange{{

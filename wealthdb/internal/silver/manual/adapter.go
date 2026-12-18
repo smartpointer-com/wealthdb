@@ -130,19 +130,4 @@ func (s *schema) optional() []silver.Optional {
 	}
 }
 
-// eventDates is the SQL that lists every holding event date, as unix
-// seconds in column t: each position's acquired_at and closed_at, each
-// valuation's as_of_date, and each cost_basis entry's as_of_date.
-func (c *Connection) eventDates() string {
-	q := `
-    SELECT CAST(strftime('%s', acquired_at) AS INTEGER) AS t FROM positions
-    UNION ALL SELECT CAST(strftime('%s', closed_at)  AS INTEGER) FROM positions WHERE closed_at IS NOT NULL
-    UNION ALL SELECT CAST(strftime('%s', as_of_date) AS INTEGER) FROM valuations`
-	if c.schema.costBasis {
-		q += `
-    UNION ALL SELECT CAST(strftime('%s', as_of_date) AS INTEGER) FROM cost_basis`
-	}
-	return q
-}
-
 func (c *Connection) Close() error { return silver.CloseDB(&c.db) }

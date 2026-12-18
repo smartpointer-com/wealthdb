@@ -134,10 +134,12 @@ func (c *Connection) Transactions(ctx context.Context, w canonical.Window) (silv
 				emit(invest, withLot)
 				return
 			}
-			funded := canonical.NewDecimalFromFloat(amount.Float64 + feeAmt)
+			// Each figure converts on its own, so the legs net to zero
+			// exactly: the float sum can carry a tail past the cent.
+			charged := canonical.NewDecimalFromFloat(feeAmt)
+			funded := canonical.NewDecimalFromFloat(amount.Float64).Add(charged)
 			emitLeg(canonical.TxKindDeposit, &funded, false, nil)
 			emit(invest, withLot)
-			charged := canonical.NewDecimalFromFloat(feeAmt)
 			emitLeg(canonical.TxKindFee, &charged, false,
 				feePayload(cfID, invest, "acquisition"))
 		}
@@ -151,9 +153,9 @@ func (c *Connection) Transactions(ctx context.Context, w canonical.Window) (silv
 			case feeAmt <= 0 || feeAmt >= amount.Float64:
 				emit(canonical.TxKindWithdrawal, false)
 			default:
-				paid := canonical.NewDecimalFromFloat(amount.Float64 - feeAmt)
-				emitLeg(canonical.TxKindWithdrawal, &paid, false, nil)
 				charged := canonical.NewDecimalFromFloat(feeAmt)
+				paid := canonical.NewDecimalFromFloat(amount.Float64).Sub(charged)
+				emitLeg(canonical.TxKindWithdrawal, &paid, false, nil)
 				emitLeg(canonical.TxKindFee, &charged, false,
 					feePayload(cfID, proceeds, "disposal"))
 			}

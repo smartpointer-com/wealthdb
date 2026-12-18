@@ -800,6 +800,8 @@ func assertAccountNames(t *testing.T, batches []canonical.SnapshotBatch, cases m
 // An Item linked without investments records its holdings `not_linked`,
 // and one whose institution holds no investment account records them
 // `absent`. Both settle the holdings, so the run carries its balances.
+// An investment account the first still lists, with no holding, counts at
+// its balance as one unitemized position.
 func TestABankOrCardItemCarriesItsBalances(t *testing.T) {
 	for _, holdings := range []string{"not_linked", "absent"} {
 		t.Run(holdings, func(t *testing.T) {
@@ -808,7 +810,22 @@ func TestABankOrCardItemCarriesItsBalances(t *testing.T) {
 				"investment_transactions": holdings})
 			acct(t, db, runAt(10), "acct-checking", "depository", "checking", "1200.50")
 			acct(t, db, runAt(10), "acct-card", "credit", "credit card", "410.25")
+			if holdings == "not_linked" {
+				acct(t, db, runAt(10), "acct-brokerage", "investment", "brokerage", "3100.75")
+			}
 			batches := collectSnapshots(t, openConn(t, path))
+			if holdings == "not_linked" {
+				var got []canonical.PositionChange
+				for _, p := range positionsAt(batches, runAt(10)) {
+					if p.AccountExternalID == "acct-brokerage" {
+						got = append(got, p)
+					}
+				}
+				if len(got) != 1 || got[0].PositionKey != unitemizedKey ||
+					got[0].MarketValue == nil || !got[0].MarketValue.Equal(dec(t, "3100.75")) {
+					t.Errorf("acct-brokerage positions = %+v, want one unitemized at 3100.75", got)
+				}
+			}
 			for id, want := range map[string]string{"acct-checking": "1200.50", "acct-card": "-410.25"} {
 				got := cashAt(batches, runAt(10), id, canonical.BalanceKindCurrent)
 				if len(got) != 1 || !got[0].Amount.Equal(dec(t, want)) {

@@ -251,7 +251,8 @@ type Dated struct {
 
 // LineSummary is what a fund's lines say, weighted by their value: the
 // yield and duration their prices imply, their maturity, and the shares
-// of the fund each reading covers.
+// of the fund each reading covers. A share is of the whole fund, in
+// percent: a part its composition leaves out counts in none.
 type LineSummary struct {
 	AsOf  time.Time
 	Aged  bool
@@ -259,13 +260,11 @@ type LineSummary struct {
 	// Duration is modified duration in years, over the lines that have
 	// one; MaturityYears the years to maturity.
 	Duration, MaturityYears *float64
-	// The shares of the fund's value, in percent: lines with an implied
-	// yield, lines with a duration, floating lines, lines in default,
-	// paid-in-kind lines.
+	// Lines with an implied yield, lines with a duration, floating
+	// lines, lines in default, paid-in-kind lines.
 	CoveredPct, DurationPct, FloatingPct, DefaultPct, PaidInKindPct float64
-	// The shares of the whole fund, in percent, a part its composition
-	// leaves out counting as neither: debt lines, the debt lines that
-	// mature within a year, equity lines.
+	// Debt lines, the debt lines that mature within a year, equity
+	// lines.
 	DebtPct, ShortDebtPct, EquityPct float64
 	// Derivatives says a line is a derivative: a future, a swap, an
 	// option or a forward.

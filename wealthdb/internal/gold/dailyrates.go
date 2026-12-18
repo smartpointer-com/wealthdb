@@ -30,43 +30,38 @@ type dayRate struct {
 const marketRateMaxAge = 7
 
 // LoadDailyRates reads fx_daily into memory.
-func LoadDailyRates(ctx context.Context, db rowQuerier) (*DailyRates, error) {
+func LoadDailyRates(ctx context.Context, db querier) (*DailyRates, error) {
 	return loadDailyRates(ctx, db, "")
 }
 
 // loadCoinUSD reads the USD rates of coins from fx_daily, for CoinUSD. Nil
 // for no coins.
-func loadCoinUSD(ctx context.Context, db rowQuerier, coins []string) (*DailyRates, error) {
+func loadCoinUSD(ctx context.Context, db querier, coins []string) (*DailyRates, error) {
 	if len(coins) == 0 {
 		return nil, nil
 	}
 	return loadDailyRates(ctx, db, "WHERE to_ccy = 'USD' AND list_contains(?, from_ccy)", coins)
 }
 
-// rowQuerier is what reads fx_daily: a database or a transaction.
-type rowQuerier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-}
-
 // loadDailyRates reads the rows of fx_daily that where, a WHERE clause or
 // "" for all, admits.
-func loadDailyRates(ctx context.Context, db rowQuerier, where string, args ...any) (*DailyRates, error) {
-	rows, err := db.QueryContext(ctx, `SELECT from_ccy, to_ccy, day, rate FROM fx_daily `+where+` ORDER BY 1, 2, 3`, args...)
+func loadDailyRates(ctx context.Context, db querier, where string, args ...any) (*DailyRates, error) {
+	r := &DailyRates{pairs: map[[2]string][]dayRate{}}
+	err := scanAll(ctx, db, `SELECT from_ccy, to_ccy, day, rate FROM fx_daily `+where+` ORDER BY 1, 2, 3`,
+		func(rows *sql.Rows) error {
+			var from, to string
+			var d dayRate
+			if err := rows.Scan(&from, &to, &d.day, &d.rate); err != nil {
+				return err
+			}
+			k := [2]string{from, to}
+			r.pairs[k] = append(r.pairs[k], d)
+			return nil
+		}, args...)
 	if err != nil {
 		return nil, fmt.Errorf("gold: read fx_daily: %w", err)
 	}
-	defer rows.Close()
-	r := &DailyRates{pairs: map[[2]string][]dayRate{}}
-	for rows.Next() {
-		var from, to string
-		var d dayRate
-		if err := rows.Scan(&from, &to, &d.day, &d.rate); err != nil {
-			return nil, fmt.Errorf("gold: read fx_daily: %w", err)
-		}
-		k := [2]string{from, to}
-		r.pairs[k] = append(r.pairs[k], d)
-	}
-	return r, rows.Err()
+	return r, nil
 }
 
 // AtOrBefore is the direct pair's rate on the latest day at or before

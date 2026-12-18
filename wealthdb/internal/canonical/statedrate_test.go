@@ -48,6 +48,7 @@ func TestReadStatedRates(t *testing.T) {
 		   {"interest_rate": 3, "interest_valid_from": "2026-09-01"}]}`,
 			"credit interest_conditions[0].interest_rate 1; credit interest_conditions[2].interest_rate from 2026-09-01 3"},
 		{`{"interest_tiers": null, "interest_rate": 1}`, "credit interest_rate 1"},
+		{`{"interest_conditions": null, "interest_rate": 0.75}`, "credit interest_rate 0.75"},
 		{`{"interest_rate": 3, "interest_term_end": "2027-03-31", "interest_day_count": "ACT/365"}`,
 			"credit interest_rate until 2027-03-31 ACT/365 3"},
 		{`{"interest_rate": 3, "interest_term_end": null, "interest_day_count": null}`, "credit interest_rate 3"},

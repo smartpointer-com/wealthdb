@@ -188,9 +188,9 @@ CREATE MACRO spend_match_amount(p_net, p_quantity, p_instrument, p_currency) AS 
 --     bookkeeping entry"; `fx*` and `corporate_action` are unsigned for
 --     the same reason; `contribution` and `distribution` are booked
 --     from the funding account's own perspective, so neither can ever
---     be the RECEIVING half of a movement out of it. Admitting any of them buys false
---     pairs, and a false pair does not surface as a wrong category —
---     it silently deletes a real spending line.
+--     be the RECEIVING half of a movement out of it. Admitting any of
+--     them buys false pairs, and a false pair does not surface as a
+--     wrong category — it silently deletes a real spending line.
 --
 -- One consequence outside spending: report_transactions LEFT JOINs
 -- spend_txn_categories() onto every transaction, so a paired leg on an
@@ -326,15 +326,14 @@ CREATE MACRO income_scoped_accounts() AS TABLE (
 --     way.
 --     `deposit` is in that list for the same reason, though it takes
 --     an argument to see. Its canonical sign is positive and
---     ApplyCanonicalSign forces it (canonical/sign.go), so the only
---     route to a negative `deposit` is an adapter that deliberately
---     bypassed that helper on a reversal marker — the protocol
---     sign.go documents and the ubs-web reader implements, mapping a
---     reversed counter deposit to `deposit` with the source's sign
---     intact. A negative `deposit` is therefore a reversal by
---     construction, not money leaving: money leaving has a kind of its
---     own, `withdrawal`. Excluding it would drop the correction and
---     leave the booking it corrects standing.
+--     ApplyCanonicalSign forces it (canonical/sign.go), so a negative
+--     `deposit` comes from an adapter that keeps the source's sign: one
+--     whose source signs each row from the account's side, or the
+--     ubs-web reader on a row the bank marks as a reversal. A negative
+--     `deposit` is therefore a correction the source states, not money
+--     leaving: money leaving has a kind of its own, `withdrawal`.
+--     Excluding it would drop the correction and leave the booking it
+--     corrects standing.
 --   * `interest` is the ONE kind here with a sign guard, and the guard
 --     is not a policy about reversals. One canonical kind carries two
 --     opposite events — interest credited and interest charged — and
@@ -477,7 +476,7 @@ CREATE MACRO income_withheld_outccy(p_from, p_to, p_ccy, p_period) AS TABLE (
 --
 -- Why it matters, concretely. A payer signature is shared across every
 -- row that folds to it, so an employer whose shares are also held would
--- carry one verdict onto both: the salary deposit's INCOME_WAGES would
+-- carry one verdict onto both: the salary deposit's INCOME_SALARY would
 -- re-type that employer's dividends. Under this ordering the dividend
 -- keeps INCOME_DIVIDENDS with provenance `kind` and the deposit keeps
 -- the store's verdict with provenance `model`. The same ordering is
@@ -655,85 +654,6 @@ CREATE MACRO cashflow_section_rank(p_section) AS (
     END
 );
 
--- The reconciliation memo: the one check that can catch a wrong
--- POPULATION rather than wrong arithmetic.
---
--- The cash section is computed, never measured. That is what makes the
--- diagram balance by construction, and it is also its weakness: an
--- unpaired transfer, a distribution promoted wrongly, a bank that books
--- a wire under a catch-all kind — each lands in the residual and looks
--- like cash saved or spent. The two families' honesty surfaces cannot
--- catch that: their summary-equals-categories identity is structural,
--- and their canary counts only rows nothing placed.
---
--- Cashflow has something they lack: the pool's balances are OBSERVED.
---
---   cash_measured  the pool's CASH BALANCES at the bucket's end minus
---                  at its start, in the output currency at each
---                  boundary day's own rate. Balances, not the pool's
---                  whole cash: a money-market fund is in the pool by
---                  asset class and is a POSITION, so buying one leaves
---                  this spine. That is handled on the flow side rather
---                  than by a second spine whose snapshot series would
---                  diverge from this one.
---   fx_effect      the revaluation part of that change. TWO terms, and
---                  both are needed: the opening balances revalued from
---                  the opening rate to the closing one, AND every line
---                  in the bucket revalued from its own day's rate to
---                  the closing one. Without the second term, a salary
---                  received mid-year and held to the year's end — a
---                  flow counted at its own day's rate and a balance
---                  counted at the year's end — would masquerade as an
---                  error.
---   unexplained    cash_measured − fx_effect − net cash flow, a
---                  native-currency mismatch. Zero when every line is
---                  placed and every own-account move paired. The flow it
---                  subtracts is the statement's, over the accounts the
---                  memo can measure — see the restrictions below.
---
--- The arithmetic closes exactly in a world with no misfiling. Writing
--- B for a native opening balance and a for a native line amount, and
--- r(d) for the rate on day d:
---
---   cash_measured = Σ(B+Σa)·r(close) − Σ B·r(open)
---                 = Σ B·(r(close) − r(open))          [the first term]
---                 + Σ a·(r(close) − r(a's day))       [the second]
---                 + Σ a·r(a's day)                    [net_cash_flow]
---
--- NEAR ZERO, NOT ZERO, and this says so rather than promising an
--- identity it cannot keep. Balances are snapshot-grain and carried
--- forward, so a bucket boundary falling between two snapshots reads a
--- stale balance and the miss reverses next bucket. It is a diagnostic
--- with a stated tolerance, never an input: net_cash_flow does not read
--- it, and the columns are off by default.
---
--- FOUR RESTRICTIONS, each closing a way the memo would be wrong about
--- itself rather than about the statement:
---
---   * only POOLED accounts. A vehicle's balance change is not the
---     household's cash.
---   * only accounts that contribute TRANSACTIONS. An account loaded for
---     balances alone has a real balance change and no lines by
---     construction, and would read as a permanent hole.
---   * only accounts that HAVE a balance history, and the synthetic
---     per-portfolio `overlay` accounts never — one balance must not be
---     counted twice. An account with lines and no balances anywhere is
---     unmeasurable rather than unexplained, and is left out of both
---     sides of the subtraction so the diagnostic stays a diagnostic.
---   * the balance KIND is pinned to the same precedence `cash_chosen`
---     applies (current > closing > available > aggregated > opening >
---     initial > projected), but WITHOUT its non-zero filter: an account
---     whose balance went to zero has not stopped existing, and dropping
---     it would report the whole balance as a disappearance.
---
--- An account whose balance history has not started by a boundary is
--- not measured across it: it joins the memo at its first snapshot, and
--- the lines it contributed before that are outside the comparison. A
--- bucket in which nothing is measurable, or whose amounts no rate can
--- value, reports BLANK rather than a number computed from part of the
--- pool. So the memo covers the SLICE it can measure rather than the
--- whole statement, and `status -v` counts what it cannot reach.
-
 -- ============================================================
 -- cashflow_period_end: the last second of the bucket a period_start
 -- opens, clamped to the window.
@@ -882,11 +802,10 @@ CREATE MACRO report_income_summary(p_from, p_to, p_ccy, p_period) AS TABLE (
 -- `share` is over net-income magnitudes, as spending's is over net
 -- spend.
 --
--- No `withheld` here, and that is a correction to the first draft of
--- the design rather than an omission: a tax row names the security it
--- was withheld from, not the income TYPE, so there is no honest way to
--- attribute it to one row of this report. The memo lives on the summary,
--- where the window is the only grain it needs.
+-- No `withheld` here: a tax row names the security it was withheld
+-- from, not the income TYPE, so there is no honest way to attribute it
+-- to one row of this report. The memo lives on the summary, where the
+-- window is the only grain it needs.
 CREATE MACRO report_income_types(p_from, p_to, p_ccy, p_period, p_level) AS TABLE (
     WITH labeled AS (
         SELECT spend_period_bucket(p_period, occurred_at) AS period_start,
@@ -1323,10 +1242,9 @@ CREATE MACRO report_spending_summary(p_from, p_to, p_ccy, p_period) AS TABLE (
      ORDER BY period_start
 );
 
--- The category reports gain `category_label` beside `category`. The
--- key keeps its old spelling and its old name, so a caller that groups
--- or joins on it is untouched; the label is what a reader sees. A line
--- no tier placed reads "(uncategorized)" in both, as it did.
+-- The category reports carry `category_label` beside `category`.
+-- `category` is the key to group or join on; the label is what a reader
+-- sees. A line no tier placed reads "(uncategorized)" in both.
 CREATE MACRO report_spending_categories(p_from, p_to, p_ccy, p_period, p_level) AS TABLE (
     WITH labeled AS (
         SELECT spend_period_bucket(p_period, occurred_at) AS period_start,
@@ -1736,6 +1654,12 @@ CREATE MACRO cashflow_txn_nodes(p_from, p_to) AS TABLE (
                    --   investing      capital deployed to, or returned
                    --                  from, a destination the product
                    --                  does not track.
+                   -- A distribution from an instrument whose class is
+                   -- cash is cash becoming cash, pool-internal ahead of
+                   -- the income floor's capital_return, unless a rule or
+                   -- a pin promotes it to an income type.
+                   WHEN f.kind = 'distribution' AND f.asset_class = 'cash'
+                        AND vc.spend_primary IS DISTINCT FROM 'INCOME' THEN 'internal'
                    WHEN vc.flow_place IS NOT NULL THEN vc.flow_place
                    -- A private fund's distribution is returned capital
                    -- until something proves otherwise — the income
@@ -1744,9 +1668,7 @@ CREATE MACRO cashflow_txn_nodes(p_from, p_to) AS TABLE (
                    -- holder's word should. Read off the dimension's own
                    -- primary rather than off the value's spelling.
                    WHEN f.kind = 'distribution' THEN
-                        CASE WHEN vc.spend_primary = 'INCOME' THEN 'in'
-                             WHEN f.asset_class = 'cash'      THEN 'internal'
-                             ELSE 'investing' END
+                        CASE WHEN vc.spend_primary = 'INCOME' THEN 'in' ELSE 'investing' END
                    -- Trades and private capital. An instrument whose
                    -- class is cash — a money-market fund, a time deposit
                    -- — is cash becoming cash, so the trade is
@@ -2092,14 +2014,23 @@ CREATE MACRO cashflow_lines_base(p_from, p_to) AS TABLE (
          WHERE a.account_kind = 'mortgage'
          GROUP BY 1, 2, 3
     ),
+    -- One observation a day. The day's first snapshot is its balance,
+    -- read as the balance before the day's installment posts; the day's
+    -- last says whether the mortgage ends there (until). Two runs of one
+    -- day thus make no interval shorter than a day.
+    days AS (
+        SELECT msrc, macct, snapshot_at // 86400 AS day,
+               first(mv ORDER BY snapshot_at) AS mv, max(snapshot_at) AS last_snap
+          FROM bal
+         GROUP BY 1, 2, 3
+    ),
     obs AS (
-        SELECT b.msrc, b.macct,
-               b.snapshot_at // 86400 AS from_day,
-               COALESCE(LEAD(b.snapshot_at) OVER w // 86400, 99999999) AS to_day,
-               b.mv, LEAD(b.mv) OVER w AS next_mv, s.until
-          FROM bal b
-          JOIN pos_key_spans() s ON s.src = b.msrc AND s.acct = b.macct AND s.snap = b.snapshot_at
-        WINDOW w AS (PARTITION BY b.msrc, b.macct ORDER BY b.snapshot_at)
+        SELECT d.msrc, d.macct, d.day AS from_day,
+               COALESCE(LEAD(d.day) OVER w, 99999999) AS to_day,
+               d.mv, LEAD(d.mv) OVER w AS next_mv, s.until
+          FROM days d
+          JOIN pos_key_spans() s ON s.src = d.msrc AND s.acct = d.macct AND s.snap = d.last_snap
+        WINDOW w AS (PARTITION BY d.msrc, d.macct ORDER BY d.day)
     ),
     -- A mortgage's last observation retires what was left where it
     -- ends, by the ending every reader takes (pos_key_spans): a later
@@ -2505,6 +2436,87 @@ CREATE MACRO cashflow_cash_balances() AS TABLE (
      GROUP BY 1, 2, 3, 4
 );
 
+-- The reconciliation memo: the one check that can catch a wrong
+-- POPULATION rather than wrong arithmetic.
+--
+-- The cash section is computed, never measured. That is what makes the
+-- diagram balance by construction, and it is also its weakness: an
+-- unpaired transfer, a distribution promoted wrongly, a bank that books
+-- a wire under a catch-all kind — each lands in the residual and looks
+-- like cash saved or spent. The two families' honesty surfaces cannot
+-- catch that: their summary-equals-categories identity is structural,
+-- and their canary counts only rows nothing placed.
+--
+-- Cashflow has something they lack: the pool's balances are OBSERVED.
+--
+--   cash_measured  the pool's CASH BALANCES at the bucket's end minus
+--                  at its start, in the output currency at each
+--                  boundary day's own rate. Balances, not the pool's
+--                  whole cash: a money-market fund is in the pool by
+--                  asset class and is a POSITION, so buying one leaves
+--                  this spine. That is handled on the flow side rather
+--                  than by a second spine whose snapshot series would
+--                  diverge from this one.
+--   fx_effect      the revaluation part of that change. TWO terms, and
+--                  both are needed: the opening balances revalued from
+--                  the opening rate to the closing one, AND every line
+--                  in the bucket revalued from its own day's rate to
+--                  the closing one. Without the second term, a salary
+--                  received mid-year and held to the year's end — a
+--                  flow counted at its own day's rate and a balance
+--                  counted at the year's end — would masquerade as an
+--                  error.
+--   cash_flow_measured
+--                  the net cash flow over the slice the memo measures,
+--                  its pool-internal moves included, so not the
+--                  statement's net_cash_flow — see the restrictions
+--                  below.
+--   unexplained    cash_measured − fx_effect − cash_flow_measured, a
+--                  native-currency mismatch. Zero when every line is
+--                  placed and every own-account move paired.
+--
+-- The arithmetic closes exactly in a world with no misfiling. Writing
+-- B for a native opening balance and a for a native line amount, and
+-- r(d) for the rate on day d:
+--
+--   cash_measured = Σ(B+Σa)·r(close) − Σ B·r(open)
+--                 = Σ B·(r(close) − r(open))          [the first term]
+--                 + Σ a·(r(close) − r(a's day))       [the second]
+--                 + Σ a·r(a's day)                    [net_cash_flow]
+--
+-- NEAR ZERO, NOT ZERO, and this says so rather than promising an
+-- identity it cannot keep. Balances are snapshot-grain and carried
+-- forward, so a bucket boundary falling between two snapshots reads a
+-- stale balance and the miss reverses next bucket. It is a diagnostic
+-- with a stated tolerance, never an input: net_cash_flow does not read
+-- it, and the columns are off by default.
+--
+-- THE RESTRICTIONS, each closing a way the memo would be wrong about
+-- itself rather than about the statement:
+--
+--   * only POOLED accounts. A vehicle's balance change is not the
+--     household's cash.
+--   * only accounts that contribute TRANSACTIONS. An account loaded for
+--     balances alone has a real balance change and no lines by
+--     construction, and would read as a permanent hole.
+--   * only accounts that HAVE a balance history, and the synthetic
+--     per-portfolio `overlay` accounts never — one balance must not be
+--     counted twice. An account with lines and no balances anywhere is
+--     unmeasurable rather than unexplained, and is left out of both
+--     sides of the subtraction so the diagnostic stays a diagnostic.
+--   * the balance KIND is pinned to the same precedence `cash_chosen`
+--     applies (current > closing > available > aggregated > opening >
+--     initial > projected), but WITHOUT its non-zero filter: an account
+--     whose balance went to zero has not stopped existing, and dropping
+--     it would report the whole balance as a disappearance.
+--
+-- An account whose balance history has not started by a boundary is
+-- not measured across it: it joins the memo at its first snapshot, and
+-- the lines it contributed before that are outside the comparison. A
+-- bucket in which nothing is measurable, or whose amounts no rate can
+-- value, reports BLANK rather than a number computed from part of the
+-- pool. So the memo covers the SLICE it can measure rather than the
+-- whole statement, and `status -v` counts what it cannot reach.
 CREATE MACRO cashflow_balance_pool() AS TABLE (
     SELECT p.silver_source_id, p.account_external_id
       FROM cashflow_pool_accounts() p
@@ -2705,9 +2717,9 @@ CREATE MACRO report_cashflow_reconciliation(p_from, p_to, p_ccy, p_period) AS TA
 );
 
 -- ============================================================
--- report_cashflow_summary, with the memo trio.
+-- report_cashflow_summary, with the reconciliation memo.
 --
--- The memo's three columns are joined on the bucket and come after
+-- The memo's columns are joined on the bucket and come after
 -- `savings_rate`. The projection order is a contract:
 -- gold.CashflowSummaryRow scans this macro POSITIONALLY.
 --

@@ -23,6 +23,28 @@ var paidInBasis = canonical.Basis{
 	Origin: canonical.BasisStated, Method: canonical.BasisMethodPaidIn, Fees: canonical.BasisFeesIncluded,
 }
 
+// removals and inKind are the reads that Status, ChangeWindow and
+// Snapshots each need, read once per connection (silver.Lazy). The
+// connection opens one silver read-only for one load.
+func (c *Connection) removals(ctx context.Context) (silver.Removals, error) {
+	return c.removed.Get(func() (silver.Removals, error) { return c.readRemovals(ctx) })
+}
+
+func (c *Connection) inKind(ctx context.Context) (*silver.InKind, map[string]int64, error) {
+	f, err := c.k1.Get(func() (k1Figures, error) {
+		k, dropped, err := c.readInKind(ctx)
+		return k1Figures{k, dropped}, err
+	})
+	return f.k, f.dropped, err
+}
+
+// k1Figures is what readInKind reads: the figures placed on a position,
+// and the funds that name none.
+type k1Figures struct {
+	k       *silver.InKind
+	dropped map[string]int64
+}
+
 // readInKind reads every K-1 Line 19(c) figure (silver migration 0008)
 // and places it on the position the collector paired the K-1's fund to:
 // the offering whose fund_name it stamped. A K-1 covers a calendar tax

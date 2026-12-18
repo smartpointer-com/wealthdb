@@ -16,13 +16,13 @@ func init() {
 func cmdSnapshots(ctx context.Context, g globalFlags, subargs []string, _ io.Reader, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("wealthdb snapshots", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	all := fs.Bool("a", false, "list snapshots for every registered silver source")
+	all := fs.Bool("a", false, "list snapshots for every silver source gold has loaded")
 	latest := fs.Bool("latest", false, "print only the newest snapshot per source")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, `usage: wealthdb snapshots <silver_source_id> | -a  [--latest]
 
 List every distinct snapshot_at that gold has data for under the
-given silver source (or under every configured silver with -a).
+given silver source (or under every source gold has loaded, with -a).
 Oldest first, formatted YYYY-MM-DD. With --latest, only the newest
 snapshot line per source is printed.
 

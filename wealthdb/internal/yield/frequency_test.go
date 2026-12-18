@@ -388,6 +388,26 @@ func TestABondFundsTrailingYield(t *testing.T) {
 	}
 }
 
+// A bond fund that paid nothing distributes the yield its page states,
+// and that income reads stated, also where a ledger record states the
+// fund's implied yield: the record says nothing of the page's figure.
+func TestABondFundsPageYieldReadsStated(t *testing.T) {
+	t.Parallel()
+	in := inputs()
+	h := etf("A", "EXBF", 1000)
+	in.Holdings = []Holding{h}
+	in.Funds[h.SecurityID] = &Fund{DistributionYield: &Dated{Value: 4, Day: day}}
+	in.Terms[InstrumentKey{h.Source, h.Instrument}] = Terms{Yield: num(5), TermsAsOf: date(2026, 4, 30)}
+	b := Compute(in)
+	near(t, "the ledger's yield", position(b, h.HoldingKey).Implied, 5, 0)
+	near(t, "income 12m", position(b, h.HoldingKey).Income12, 2000, 1e-6)
+	for _, a := range b.Amounts(nil, b.NextMonths(12), DefaultAssumptions) {
+		if a.Basis != BasisStated {
+			t.Errorf("an amount %+v", a)
+		}
+	}
+}
+
 // A pay day a year on that drifted into the month before is the same
 // payment. A payer twice a year that paid on 1 July 2025, 10 December
 // 2025 and 12 June 2026 pays its interim and its final; a yearly payer

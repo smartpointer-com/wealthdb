@@ -168,8 +168,8 @@ func TestLoadExpandsDataRootByConfig(t *testing.T) {
 		if unset {
 			os.Unsetenv("WEALTHDB_DATA_ROOT")
 		}
-		if _, err := Load(def); err == nil || !strings.Contains(err.Error(), "undefined environment variable(s) WEALTHDB_DATA_ROOT") {
-			t.Errorf("the default config, unset=%v: err = %v, want the variable named as undefined", unset, err)
+		if _, err := Load(def); err == nil || !strings.Contains(err.Error(), "environment variable WEALTHDB_DATA_ROOT is not set, in \"${WEALTHDB_DATA_ROOT}/") {
+			t.Errorf("the default config, unset=%v: err = %v, want the variable named as not set, in the path as written", unset, err)
 		}
 		check("another config, no variable", own, filepath.Dir(own))
 	}

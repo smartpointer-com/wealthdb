@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -199,6 +203,13 @@ func TestMCPExposureRefusals(t *testing.T) {
 		{map[string]any{"view": "classes", "period": "quarterly", "filter": "issuer contains a"},
 			"period belongs to the " + andList(exposureFamily.seriesViews()) + " views (view issuers chosen for the issuer condition)"},
 		{map[string]any{"view": "classes", "filter": "period >= 2026-05"}, "period is a series' column: give period=quarterly with from and to"},
+		// A view that takes no series names those that do.
+		{map[string]any{"view": "securities", "filter": "period >= 2026-05"},
+			"give period=quarterly with from and to on the " + andList(exposureFamily.seriesViews()) + " views"},
+		// A refusal spells the parameters as the tool takes them.
+		{map[string]any{"view": "funds", "benchmark": "Test mix"}, "exposure: benchmark belongs to the "},
+		{map[string]any{"view": "countries", "benchmark": "Test mix", "country": "domicile"}, "benchmark takes no country domicile"},
+		{map[string]any{"view": "classes", "benchmark": "Test mix", "period": "quarterly"}, "benchmark takes no period"},
 	} {
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "exposure", Arguments: c.args})
 		if err != nil {
@@ -836,4 +847,213 @@ func TestDescribeNamesEveryTopic(t *testing.T) {
 		return
 	}
 	t.Fatal("no describe tool")
+}
+
+// TestMCPReturnsBenchmarkRefusals: a benchmark off the global view is
+// refused by the parameter's name, and an unknown one with the names
+// gold holds.
+func TestMCPReturnsBenchmarkRefusals(t *testing.T) {
+	t.Parallel()
+	cs := connect(t, newTestMCP(setupBenchmarkGold(t), false), time.Now())
+	refusals(t, cs, "returns", []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"view": "sources", "benchmark": "Test mix"}, "returns: benchmark belongs to the global view"},
+		{map[string]any{"benchmark": "Nope"}, `no benchmark named "Nope" (the names are Test mix)`},
+	})
+}
+
+// TestMCPProjectionTotalLine: a projection ends with a total and an
+// average row of its own, and the total line of a filtered one sums the
+// periods alone.
+func TestMCPProjectionTotalLine(t *testing.T) {
+	t.Parallel()
+	s := onFixtureToday(newTestMCP(setupYieldGold(t), false))
+	for _, c := range []struct{ tool, column string }{{"income", "expected_USD"}, {"cashflow", "investment_income_USD"}} {
+		text, err := callTool(t, s, c.tool, map[string]any{"view": "projection", "format": "json", "columns": "all",
+			"filter": []any{"period is not empty"}})
+		if err != nil {
+			t.Fatalf("%s: %v", c.tool, err)
+		}
+		var res jsonResult
+		if err := json.Unmarshal([]byte(text), &res); err != nil {
+			t.Fatalf("%s: %v\n%s", c.tool, err, text)
+		}
+		var own float64
+		for _, r := range res.Rows {
+			if r["period"] == projectionTotalRow {
+				own, _ = strconv.ParseFloat(r[c.column], 64)
+			}
+		}
+		line, _ := strconv.ParseFloat(res.Totals[c.column], 64)
+		// Each row rounds to cents, so the sum may differ from the total
+		// row by a cent a period.
+		if own == 0 || math.Abs(line-own) > 0.01*float64(len(res.Rows)) {
+			t.Errorf("%s: the total line states %s %v, the total row %v", c.tool, c.column, res.Totals[c.column], own)
+		}
+		table, err := callTool(t, s, c.tool, map[string]any{"view": "projection", "filter": []any{"period is not empty"}})
+		if want := fmt.Sprintf("total of %d rows: ", len(res.Rows)-2); err != nil || !strings.Contains(table, want) {
+			t.Errorf("%s: no %q: %v\n%s", c.tool, want, err, table)
+		}
+	}
+}
+
+// lockedBuffer is a log sink the server's goroutines write and a test
+// reads.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// TestMCPLogKeepsArgumentsAtDebug: a refusal quotes what the call sent,
+// so the log names it at debug level only; a failure of the database is
+// logged whole.
+func TestMCPLogKeepsArgumentsAtDebug(t *testing.T) {
+	t.Parallel()
+	cfg := setupSpendingGold(t)
+	logged := func(level slog.Level, cfg, tool string, args map[string]any) string {
+		t.Helper()
+		var log lockedBuffer
+		s := newTestMCP(cfg, false)
+		s.log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: level}))
+		res, err := connect(t, s, time.Now()).CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err != nil || !res.IsError {
+			t.Fatalf("%s %v: want a tool error: %v %s", tool, args, err, resultText(res))
+		}
+		return log.String()
+	}
+	for _, args := range []map[string]any{
+		{"view": "transactions", "filter": []any{"merchant => Example Bakery"}},
+		{"view": "transactions", "filter": map[string]any{"merchant": "Example Bakery"}},
+		{"view": "transactions", "source": "Example Bakery", "nosuch": 1},
+	} {
+		info := logged(slog.LevelInfo, cfg, "spending", args)
+		if strings.Contains(info, "Bakery") || !strings.Contains(info, `msg="call failed"`) || !strings.Contains(info, callRefused) {
+			t.Errorf("%v at info:\n%s", args, info)
+		}
+		if debug := logged(slog.LevelDebug, cfg, "spending", args); !strings.Contains(debug, "Bakery") {
+			t.Errorf("%v at debug:\n%s", args, debug)
+		}
+	}
+	dir := t.TempDir()
+	none := filepath.Join(dir, "wealthdb.cfg")
+	body := `{"gold_db": "` + filepath.Join(dir, "none.db") + `", "default_currency": "USD", "silver_sources": []}`
+	if err := os.WriteFile(none, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if info := logged(slog.LevelInfo, none, "spending", map[string]any{}); !strings.Contains(info, "there is no database yet") {
+		t.Errorf("a missing database at info:\n%s", info)
+	}
+}
+
+// TestMCPStatusForOneSource: status with a source answers one detail
+// block, verbose with every counter status -v prints, and refuses the
+// parameters a block cannot honor.
+func TestMCPStatusForOneSource(t *testing.T) {
+	t.Parallel()
+	// The fixture's config with its source in it, which status reads.
+	goldPath := goldPathFromCfg(setupReturnsGold(t))
+	cfg := filepath.Join(filepath.Dir(goldPath), "status.cfg")
+	body := fmt.Sprintf(`{"gold_db": %q, "default_currency": "USD", "silver_sources": [{"id": "schwab", "kind": "schwab", "path": %q}]}`,
+		goldPath, filepath.Join(filepath.Dir(goldPath), "schwab.db"))
+	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestMCP(cfg, false)
+	text, err := callTool(t, s, "status", map[string]any{"source": "schwab", "verbose": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"status schwab", "| cashflow_excluded_by_kind |", "| cashflow_no_tax_wrapper |",
+		"| cashflow_no_far_account |"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the detail lacks %q:\n%s", want, text)
+		}
+	}
+	for name, value := range map[string]any{"format": "json", "columns": "kind", "filter": "kind = schwab", "sort": "kind",
+		"limit": 5, "search": "schwab", "from": "2026", "currency": "CHF", "marks": false} {
+		args := map[string]any{"source": "schwab", name: value}
+		_, err := callTool(t, s, "status", args)
+		if want := "status: with source, the answer is one detail block; it takes no " + name; err == nil || err.Error() != want {
+			t.Errorf("%v: %v, want %s", args, err, want)
+		}
+	}
+}
+
+// TestCashFilterNamesWithCash: positions lists the cash balances only
+// with with_cash. The named filter for the cash class alone turns it on;
+// a condition, or a list that names cash, says what would.
+func TestCashFilterNamesWithCash(t *testing.T) {
+	t.Parallel()
+	cfg := setupReturnsGold(t)
+	s := newTestMCP(cfg, false)
+	const note = "cash balances are listed with with_cash=true"
+	for _, c := range []struct {
+		args map[string]any
+		want bool
+	}{
+		{map[string]any{"filter": []any{"asset_class = cash"}}, true},
+		{map[string]any{"filter": []any{"asset_class in cash, public_equity"}}, true},
+		{map[string]any{"asset_class": "cash, public_equity"}, true},
+		{map[string]any{"asset_class": "cash"}, false},
+		{map[string]any{"filter": []any{"asset_class = cash"}, "with_cash": true}, false},
+		{map[string]any{"filter": []any{"asset_class != cash"}}, false},
+		{map[string]any{"filter": []any{"asset_class = public_equity"}}, false},
+	} {
+		c.args["view"] = "positions"
+		text, err := callTool(t, s, "holdings", c.args)
+		if err != nil {
+			t.Fatalf("%v: %v", c.args, err)
+		}
+		if head, _, _ := strings.Cut(text, "\n"); strings.Contains(head, note) != c.want {
+			t.Errorf("%v: header %q", c.args, head)
+		}
+	}
+	const line = "cash balances are listed with --with-cash\n"
+	out, se, code := runToday(t, "-c", cfg, "holdings", "positions", "-F", "asset_class = cash")
+	if code != 0 || !strings.HasSuffix(out, line) {
+		t.Errorf("exit %d (%s):\n%s", code, se, out)
+	}
+	out, se, code = runToday(t, "-c", cfg, "holdings", "positions", "-F", "asset_class = cash", "--with-cash")
+	if code != 0 || strings.Contains(out, line) {
+		t.Errorf("with cash: exit %d (%s):\n%s", code, se, out)
+	}
+}
+
+// TestOwnCurrencyViewsRefuseACurrency: a view whose amounts are in their
+// own currencies takes no output currency, and both front ends give the
+// view's reason.
+func TestOwnCurrencyViewsRefuseACurrency(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		setup      func(*testing.T) string
+		tool, view string
+		why        string
+	}{
+		{setupCashflowGold, "cashflow", "coverage", " — each account is measured against its own balances, in its own currency"},
+		{setupReturnsGold, "returns", "stated", " — the periods and the currency are the document's"},
+	} {
+		cfg := c.setup(t)
+		_, se, code := runToday(t, "-c", cfg, c.tool, c.view, "--currency", "CHF")
+		if want := c.tool + ": " + c.view + " takes no -x" + c.why; code != 2 || !strings.Contains(se, want) {
+			t.Errorf("CLI: exit %d, want %q: %s", code, want, se)
+		}
+		_, err := callTool(t, newTestMCP(cfg, false), c.tool, map[string]any{"view": c.view, "currency": "CHF"})
+		if want := c.tool + ": " + c.view + " takes no currency" + c.why; err == nil || err.Error() != want {
+			t.Errorf("MCP: %v, want %q", err, want)
+		}
+	}
 }

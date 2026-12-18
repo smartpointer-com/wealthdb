@@ -61,7 +61,7 @@ var incomeFamily = &family{
 						return gold.IncomeTransactions(ctx, db, req.from, req.to, req.currency)
 					}), loadKinds)
 			}},
-		{name: "projection", window: parseForwardWindow, total: flowTotal, principal: fixedColumn("total"),
+		{name: "projection", window: parseForwardWindow, total: projectionTotal, principal: fixedColumn("total"),
 			header: func(req request) []string {
 				return append([]string{"period=" + req.period}, assumptionsHeader(req.assumptions)...)
 			},

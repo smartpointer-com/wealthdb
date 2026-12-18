@@ -3,6 +3,7 @@ package gold
 import (
 	"context"
 	"database/sql"
+	"maps"
 	"math"
 	"strings"
 	"testing"
@@ -65,8 +66,9 @@ func TestRunReturnsDisappearingAccountReconciles(t *testing.T) {
 // account whose source ran again WITHOUT being in a position to report it —
 // a run covering a different account entirely — keeps its last value instead
 // of reading 0. Partial runs are routine, and must not zero what they never
-// looked at. The engine's terminal value therefore equals the spine's, which
-// is above the point-in-time GlobalAsOf for such a source (gold DESIGN §10.7).
+// looked at. The engine's terminal value therefore equals the spine's, as
+// the point-in-time reports, which take each account's active snapshot by
+// the same rule, read it too (gold DESIGN §10.7).
 func TestRunReturnsUncoveredAccountCarries(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
@@ -375,5 +377,54 @@ func TestRunReturnsSparseSnapshotNoChainCollapse(t *testing.T) {
 	}
 	if *s.TWR <= -1.0 {
 		t.Errorf("summary TWR = %.2f collapsed below -100%% (monthly-bucket regression)", *s.TWR)
+	}
+}
+
+// A liability's line reads the report's window as an asset account's
+// does: it starts at FROM where the account is older, and an account
+// first seen after TO has no line. Since inception it starts on the
+// account's first day.
+func TestRunReturnsLiabilityLineKeepsToTheWindow(t *testing.T) {
+	t.Parallel()
+	db, ctx := openMigrated(t)
+	seedReturnsSource(t, db, ctx, "bank", "ubs")
+	jan, apr, jul := dy(2024, time.January, 2), dy(2024, time.April, 2), dy(2024, time.July, 2)
+	seedAcct(t, db, ctx, "bank", "BROK", canonical.AccountKindBrokerage, nil, []snap{{jan, 1000}, {apr, 1050}, {jul, 1100}}, nil)
+	seedAcct(t, db, ctx, "bank", "MORT", canonical.AccountKindMortgage, nil, []snap{{jan, -500}, {apr, -490}, {jul, -480}}, nil)
+	seedAcct(t, db, ctx, "bank", "LATE", canonical.AccountKindMortgage, nil, []snap{{dy(2024, time.June, 3), -200}, {jul, -190}}, nil)
+	day := func(d int64) string { return time.Unix(d*SecondsPerDay, 0).UTC().Format(time.DateOnly) }
+	value := func(v *string) string {
+		if v == nil {
+			return "-"
+		}
+		return *v
+	}
+	line := func(from, to int64) map[string]string {
+		rows, err := RunReturns(ctx, db, params("accounts", from, to))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, r := range rows {
+			if r.EntityID != "BROK" {
+				out[r.EntityID] = day(r.StartDay) + " " + day(r.EndDay) + " " + value(r.StartValue) + " " + value(r.EndValue)
+			}
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		from, to int64
+		want     map[string]string
+	}{
+		"since inception": {0, eod(2024, time.July, 2),
+			map[string]string{"MORT": "2024-01-02 2024-07-02 -500.00 -480.00", "LATE": "2024-06-03 2024-07-02 -200.00 -190.00"}},
+		"from a day inside": {eod(2024, time.April, 2), eod(2024, time.July, 2),
+			map[string]string{"MORT": "2024-04-02 2024-07-02 -490.00 -480.00", "LATE": "2024-06-03 2024-07-02 -200.00 -190.00"}},
+		"to a day before the later one starts": {0, eod(2024, time.April, 2),
+			map[string]string{"MORT": "2024-01-02 2024-04-02 -500.00 -490.00"}},
+	} {
+		if got := line(c.from, c.to); !maps.Equal(got, c.want) {
+			t.Errorf("%s: liability lines %v, want %v", name, got, c.want)
+		}
 	}
 }

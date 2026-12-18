@@ -117,9 +117,7 @@ func open(path string, mode Mode, audit bool, options map[string]string) (*sql.D
 	for k, v := range options {
 		params.Set(k, v)
 	}
-	if len(params) > 0 {
-		dsn += "?" + params.Encode()
-	}
+	dsn += "?" + params.Encode()
 
 	// duckconn.Open attaches the file, and Ping takes the first
 	// connection. Failures here are the user-visible "the file is

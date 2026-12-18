@@ -103,7 +103,9 @@ var fundFields = map[string]func(f *yield.Fund) **yield.Dated{
 
 // readFundFigures is readYieldFunds' figures and rate sensitivities
 // alone: neither the filing's lines nor the composition's. list and args
-// are keys' sqlList.
+// are keys' sqlList. The rows come in a fixed order, so two fields of one
+// day that fill one figure, or two refs of one key, read the same on
+// every run.
 func readFundFigures(ctx context.Context, db querier, in *yield.Inputs, keys []string, list string,
 	args func(...any) []any) (map[string]*fundRead, error) {
 	out := make(map[string]*fundRead, len(keys))
@@ -116,7 +118,8 @@ SELECT exposure_key(fund_ref) AS key, field, value::DOUBLE, as_of
   FROM fund_characteristics, exposure_settings_row() s
  WHERE label = '' AND list_contains(`+list+`, exposure_key(fund_ref)) AND as_of <= ?
    AND (? // 86400) - (as_of // 86400) <= s.max_gap_days AND field IN ('`+strings.Join(fields, "', '")+`')
-QUALIFY row_number() OVER (PARTITION BY key, field ORDER BY as_of DESC, provider) = 1`, func(rows *sql.Rows) error {
+QUALIFY row_number() OVER (PARTITION BY key, field ORDER BY as_of DESC, provider, fund_ref, silver_source_id) = 1
+ ORDER BY key, field`, func(rows *sql.Rows) error {
 		var key, field string
 		var v float64
 		var asOf int64
@@ -145,7 +148,8 @@ SELECT r.key, r.as_of, r.currency, r.tenor, r.dv01, MAX(c.net_assets)::DOUBLE
   FROM r
   LEFT JOIN fund_compositions c ON c.silver_source_id = r.silver_source_id AND c.fund_ref = r.fund_ref
        AND c.as_of = r.as_of
- GROUP BY ALL`, func(rows *sql.Rows) error {
+ GROUP BY ALL
+ ORDER BY r.key, r.currency, r.tenor, r.dv01`, func(rows *sql.Rows) error {
 		var key, ccy, tenor string
 		var asOf int64
 		var dv01 float64

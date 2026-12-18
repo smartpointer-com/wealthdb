@@ -184,7 +184,7 @@ CREATE TABLE realized_lots (
 
 -- The reference records: what each fund holds and states of itself,
 -- what each security is and reports, and what each pays
--- (canonical/refdata.go). The ten tables repeat the refdata collector's
+-- (canonical/refdata.go). The eleven tables repeat the refdata collector's
 -- silver shape column for column (collectors/refdata/migrations), so one
 -- reader serves both kinds (silver.ReferenceSchema.Stream). as_of is the UTC
 -- midnight of the day a row describes (for a period fact, its period's

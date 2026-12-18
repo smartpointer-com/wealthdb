@@ -77,6 +77,8 @@ func TestLotsBlock(t *testing.T) {
 		`{"basis": [{"source": "nope", "instrument": "X", "per_unit": 1}]}`:                                                   "no silver_sources[].id matches source",
 		`{"basis": [{"source": "ct", "per_unit": 1}]}`:                                                                        "instrument is required",
 		`{"basis": [{"source": "ct", "instrument": "X", "per_unit": -1}]}`:                                                    "0 or more",
+		`{"basis": [{"source": "ct", "instrument": "X"}]}`:                                                                    "lots.basis[0]: per_unit is required",
+		`{"basis": [{"source": "ct", "instrument": "X", "per_unit": null}]}`:                                                  "lots.basis[0]: per_unit is required",
 		`{"basis": [{"source": "ct", "instrument": "X", "per_unit": 1, "acquired": "yesterday"}]}`:                            "lots.basis[0].acquired",
 		`{"basis": [{"source": "ct", "instrument": "X", "per_unit": 1}, {"source": "ct", "instrument": "X", "per_unit": 2}]}`: "a second basis",
 	} {

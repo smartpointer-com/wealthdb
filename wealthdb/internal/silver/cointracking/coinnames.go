@@ -8,10 +8,8 @@ package cointracking
 // Unknown tickers fall back to the ticker itself; gold's instruments
 // view will still display something sensible.
 //
-// Fiat tickers (USD, EUR, CHF, …) are included so cash balances
-// held inside crypto wallets get a proper display label too;
-// asset_class for those rows stays `crypto` because the gold
-// layer's account_kind=crypto already segregates them.
+// Fiat tickers (USD, EUR, CHF, …) are included, so a cash balance
+// held in a crypto wallet gets a display label too.
 var coinNames = map[string]string{
 	// Majors.
 	"BTC":   "Bitcoin",

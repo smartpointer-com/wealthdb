@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
+	"github.com/smartpointer-com/wealthdb/wealthdb/internal/jsonedit"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/lots"
 )
 
@@ -313,8 +314,9 @@ func Parse(data []byte, absPath string) (*Config, error) {
 }
 
 // decode reads the text of the config at absPath into a Config. It
-// refuses a member the struct does not name, and checks and expands
-// nothing else.
+// refuses a member the struct does not name, text after the object, and
+// a key written twice in one object, which encoding/json would merge or
+// read the last of. It checks and expands nothing else.
 func decode(data []byte, absPath string) (*Config, error) {
 	var c Config
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -322,7 +324,31 @@ func decode(data []byte, absPath string) (*Config, error) {
 	if err := dec.Decode(&c); err != nil {
 		return nil, fmt.Errorf("config: parse %q: %w", absPath, err)
 	}
+	if rest := bytes.TrimLeft(data[dec.InputOffset():], " \t\r\n"); len(rest) > 0 {
+		return nil, fmt.Errorf("config: parse %q: text follows the config's closing brace (%s)",
+			absPath, LineColumn(data, len(data)-len(rest)))
+	}
+	if doc, err := jsonedit.Parse(data); err == nil {
+		if r, ok := doc.Repeated(); ok {
+			return nil, fmt.Errorf("config: parse %q: the key %q is written twice (%s and %s)",
+				absPath, r.Key, LineColumn(data, r.First), LineColumn(data, r.Second))
+		}
+	}
 	return &c, nil
+}
+
+// LineColumn names the place of the byte at off in a config's text
+// data: "line N, column M", both counted from 1.
+func LineColumn(data []byte, off int) string {
+	line, col := 1, 1
+	for _, c := range data[:off] {
+		if c == '\n' {
+			line, col = line+1, 1
+		} else {
+			col++
+		}
+	}
+	return fmt.Sprintf("line %d, column %d", line, col)
 }
 
 // State is where a config file stands on the way to a working setup.

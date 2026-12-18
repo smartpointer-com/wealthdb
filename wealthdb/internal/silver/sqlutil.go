@@ -22,7 +22,7 @@ import (
 // adapter opens its backing DB through here; cointracking is the
 // lone exception (DuckDB, opened with its own driver).
 func OpenReadOnlySQLite(path, label string) (*sql.DB, error) {
-	dsn := fmt.Sprintf("file:%s?mode=ro&_pragma=query_only(true)", path)
+	dsn := fmt.Sprintf("file:%s?mode=ro&_pragma=query_only(true)", uriPath.Replace(path))
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open %s %q: %w", label, path, err)
@@ -33,6 +33,10 @@ func OpenReadOnlySQLite(path, label string) (*sql.DB, error) {
 	}
 	return db, nil
 }
+
+// uriPath escapes the characters a SQLite URI reads in a file name: a
+// `?` would start the query, a `#` the fragment, and a `%` an escape.
+var uriPath = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
 
 // CloseDB closes the handle *db holds and clears it, so a second call is a
 // no-op; a nil handle closes nothing. Every adapter's Close runs it on its
@@ -510,19 +514,24 @@ func JSONOrNil(s sql.NullString) json.RawMessage {
 }
 
 // PayloadWith returns a silver payload with `extra`'s keys merged in — an
-// adapter's own annotations beside the collector's. A payload that does not
-// decode as a JSON object (no loader writes one, but the column is free text)
-// is replaced by the annotations alone rather than losing them.
+// adapter's own annotations beside the collector's. The collector's values
+// pass through as raw JSON, so a long number keeps its digits. A payload that
+// does not decode as a JSON object (no loader writes one, but the column is
+// free text) is replaced by the annotations alone rather than losing them.
 func PayloadWith(payload string, extra map[string]any) json.RawMessage {
 	if len(extra) == 0 {
 		return json.RawMessage(payload)
 	}
-	var m map[string]any
+	var m map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(payload), &m); err != nil || m == nil {
-		m = map[string]any{}
+		m = map[string]json.RawMessage{}
 	}
 	for k, v := range extra {
-		m[k] = v
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return json.RawMessage(payload)
+		}
+		m[k] = raw
 	}
 	blob, err := json.Marshal(m)
 	if err != nil {

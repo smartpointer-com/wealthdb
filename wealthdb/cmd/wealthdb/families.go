@@ -607,6 +607,12 @@ func runReport(ctx context.Context, g globalFlags, fam *family, view string, arg
 	if err := refused(); err != nil {
 		return err
 	}
+	// MCP refuses the currency of such a view in refuseMCP.
+	if v.ownCurrency != "" {
+		if err := refuseOptions(in, fam.name, view, []string{"currency"}, v.refuseWhy); err != nil {
+			return err
+		}
+	}
 	skeletons := fam.skeletons != nil && *rf.format == skeletonFormat
 	if skeletons {
 		if err := checkSkeletonFlags(fam.name, fs, view, in.str("period"), *rf.privacy); err != nil {

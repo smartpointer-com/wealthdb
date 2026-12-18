@@ -14,7 +14,7 @@ import (
 // amount the report_positions / report_cash macro computed in SQL.
 func buildColumnRegistry(outCcy string, kindOf func(string) string, categories typedCategories) []columnSpec[gold.PositionRow] {
 	ref := func(r gold.PositionRow) accountRef {
-		return accountRef{source: r.SilverSourceID, name: r.DisplayName, nickname: r.Nickname, id: r.AccountExternalID}
+		return refOf(r.SilverSourceID, r.DisplayName, r.Nickname, r.AccountExternalID)
 	}
 	// position_key is the gold-side instrument identifier (CUSIP /
 	// ISIN / ticker); a public one stays legible under -p / --privacy,
@@ -104,7 +104,8 @@ Flags:
                            names stay, and an ID typed into a manual holding's name
                            or key masks
                            (table: visible placeholders; csv: empty cells; json: keys omitted)
-      --with-cash          also emit one row per account+currency with non-zero cash
+      --with-cash          also emit one row per account+currency with non-zero cash;
+                           a filter for asset_class cash needs it
       --missing-basis M    ignore (default) | zero: how a missing cost basis counts;
                            zero takes the part the lots know and counts the rest as 0
                            (default: lots.missing_basis in the config, else ignore)

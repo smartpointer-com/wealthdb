@@ -198,11 +198,8 @@ func (r *psnReader) readConversionMirrors(ctx context.Context, coverage psnCashC
 			MirrorOf:        row.eventID,
 			CounterAccount:  source,
 			BankRef:         p.BankRef,
-			CounterCurrency: strings.ToUpper(strings.TrimSpace(p.Funds)),
+			CounterCurrency: strings.ToUpper(strings.TrimSpace(row.currency.String)),
 			CounterAmount:   p.Amount.Abs().String(),
-		}
-		if payload.CounterCurrency == "" && row.currency.Valid {
-			payload.CounterCurrency = strings.ToUpper(strings.TrimSpace(row.currency.String))
 		}
 		if m := kursInNarrative.FindStringSubmatch(p.Narrative); m != nil {
 			payload.Rate = m[1] + " " + m[2]

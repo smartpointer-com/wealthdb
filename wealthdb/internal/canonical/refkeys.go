@@ -171,7 +171,9 @@ func normalizeID(s string) string {
 }
 
 // normalizeName folds a name to lower-case letters and digits separated
-// by single spaces, so two spellings of one name hash alike.
+// by single spaces, so two spellings of one name that differ in case,
+// spacing or punctuation hash alike. A letter keeps its accent, and an
+// accent written as a mark of its own reads as a space.
 func normalizeName(s string) string {
 	var b strings.Builder
 	space := false

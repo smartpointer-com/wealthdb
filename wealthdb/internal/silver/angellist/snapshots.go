@@ -36,7 +36,7 @@ func (c *Connection) Snapshots(ctx context.Context, w canonical.Window) (silver.
 	if !w.HasChanges {
 		return silver.NewSnapshotStream(nil), nil
 	}
-	k, dropped, err := c.readInKind(ctx)
+	k, dropped, err := c.inKind(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -148,17 +148,17 @@ SELECT o.position_external_id, COALESCE(o.company_name, ''), COALESCE(o.kind, ''
 	})
 }
 
-// removals are the open positions a complete dump no longer lists, each
-// with the time of the first such dump that omitted it (silver.Removals).
-// A dump stamps every position it lists (offerings.last_seen_at), and its
-// portfolio summary declares how many investments the portfolio holds: a
-// dump is complete when the positions known to be listed around its time
-// (first_seen_at ≤ dump ≤ last_seen_at) number what its summary declares.
-// A dump that captured no summary, or whose listing fell short of the
-// count, says nothing about the roster. A position whose latest row
-// already closes it (is_open = 0) leaves at that row's date and needs no
-// removal.
-func (c *Connection) removals(ctx context.Context) (silver.Removals, error) {
+// readRemovals reads the open positions a complete dump no longer lists,
+// each with the time of the first such dump that omitted it
+// (silver.Removals). A dump stamps every position it lists
+// (offerings.last_seen_at), and its portfolio summary declares how many
+// investments the portfolio holds: a dump is complete when the positions
+// known to be listed around its time (first_seen_at ≤ dump ≤ last_seen_at)
+// number what its summary declares. A dump that captured no summary, or
+// whose listing fell short of the count, says nothing about the roster. A
+// position whose latest row already closes it (is_open = 0) leaves at that
+// row's date and needs no removal.
+func (c *Connection) readRemovals(ctx context.Context) (silver.Removals, error) {
 	const q = `
 WITH complete AS (
     SELECT d.snapshot_at AS t

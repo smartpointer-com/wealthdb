@@ -320,8 +320,11 @@ func Run(keys []KeySpec, events []Event) Result {
 	}
 	e.applyPatches()
 	// A finding the replay undid in full (a seed an implied disposal
-	// took back, an implied disposal a blip restored) says nothing.
-	e.res.Findings = slices.DeleteFunc(e.res.Findings, func(f Finding) bool { return f.Qty <= epsOf(f.Qty) })
+	// took back, an implied disposal a blip restored) says nothing. A
+	// skipped snapshot stays whatever it shows, none of the key included.
+	e.res.Findings = slices.DeleteFunc(e.res.Findings, func(f Finding) bool {
+		return f.Kind != FindSkipped && f.Qty <= epsOf(f.Qty)
+	})
 	return e.res
 }
 

@@ -235,20 +235,28 @@ func TestAPrivateMarketSettlementIsNotAReturnsFlow(t *testing.T) {
 }
 
 // TestWebKindHintReadsThePromotedHeadWhenTheBookingTypeIsNotOne pins the
-// four shapes a CSV-feed row can take: a booking type the vocabulary
-// knows is used as is; an empty one, or a reference in its place, yields
-// to the promoted counterparty's first segment when that names a
-// product; and when neither text is a type the booking type is returned
-// as given, so the direction decides as before.
+// shapes a row can take: a booking type the vocabulary files is used as
+// is, a rail decided by direction included; on an export row an empty
+// one, or a reference in its place, yields to the promoted
+// counterparty's first segment when that names a product, and keeps its
+// reversal suffix; when neither text is a type the booking type is
+// returned as given, so the direction decides as before. A row that is
+// no export row, an advice's, is classified by its own type.
 func TestWebKindHintReadsThePromotedHeadWhenTheBookingTypeIsNotOne(t *testing.T) {
 	ns := func(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
-	for _, tc := range []struct{ name, descKind, counterparty, want string }{
-		{"a known booking type stands", "e-banking payment order", "EXAMPLE PAYEE", "e-banking payment order"},
-		{"an empty one yields to the product", "", "Custody Price; 000-000000.S0", "Custody Price"},
-		{"a reference yields to the product", "000000      00", "Rental Fee safe box", "Rental Fee safe box"},
-		{"neither a type: as given", "000000      00", "EXAMPLE PAYEE", "000000      00"},
+	for _, tc := range []struct {
+		name, descKind, counterparty, want string
+		export                             bool
+	}{
+		{"a known booking type stands", "e-banking payment order", "EXAMPLE PAYEE", "e-banking payment order", true},
+		{"a filed rail stands over a type-named payee", "e-banking payment order", "Interest; EXAMPLE PAYEE", "e-banking payment order", true},
+		{"an empty one yields to the product", "", "Custody Price; 000-000000.S0", "Custody Price", true},
+		{"a reference yields to the product", "000000      00", "Rental Fee safe box", "Rental Fee safe box", true},
+		{"a reversed reference keeps its suffix", "000000      00;Reversal", "Rental Fee safe box; 000000", "Rental Fee safe box;Reversal", true},
+		{"neither a type: as given", "000000      00", "EXAMPLE PAYEE", "000000      00", true},
+		{"an advice reads its own type", "", "Dividend", "", false},
 	} {
-		if got := webKindHint(ns(tc.descKind), ns(tc.counterparty)); got != tc.want {
+		if got := webKindHint(ns(tc.descKind), ns(tc.counterparty), tc.export); got != tc.want {
 			t.Errorf("%s: hint = %q, want %q", tc.name, got, tc.want)
 		}
 	}

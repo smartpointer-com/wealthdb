@@ -5,8 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
 	"strings"
+
+	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
 )
 
 // The valor index: a Swiss VALOR resolved to the instrument gold holds
@@ -110,11 +111,7 @@ func (r *psnReader) addInstrumentValors(ctx context.Context, x *valorIndex) erro
 		if err := rows.Scan(&isin, &payload); err != nil {
 			return fmt.Errorf("psn addInstrumentValors scan: %w", err)
 		}
-		var p struct {
-			InstrIdtfr struct {
-				Valor string `json:"Valor"`
-			} `json:"InstrIdtfr"`
-		}
+		var p instrumentPayload
 		_ = json.Unmarshal([]byte(payload), &p)
 		x.add(normalizeValor(p.InstrIdtfr.Valor), isin)
 		x.add(valorFromSwissISIN(isin), isin)

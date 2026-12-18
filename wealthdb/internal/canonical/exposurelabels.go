@@ -95,7 +95,7 @@ var genericAssetTypes = map[AssetClass][]string{
 		"other shares", "stammaktien", "vorzugsaktien", "inhaberaktien", "namenaktien", "partizipationsscheine",
 		"aktien und sonstige beteiligungswertpapiere und -rechte", "equity_ordinary", "equity_preferred"},
 	AssetClassFixedIncome: {"fixed income", "bond", "bonds", "debt", "dbt", "fixed-income", "government bond",
-		"corporate bond", "note", "notes", "abs-mbs", "abs-cbdo", "abs-o", "abs-app", "sn", "lon", "loan",
+		"corporate bond", "note", "notes", "abs-mbs", "abs-cbdo", "abs-o", "abs-apcp", "sn", "lon", "loan",
 		"corporate bonds", "government bonds", "asset and mortgage backed"},
 	AssetClassCash: {"cash", "cash and/or derivatives", "money market", "cash collateral and margins",
 		"cash & equivalents", "cash equivalents", "stiv", "ra", "repo", "repurchase agreement", "deposit", "currency",
@@ -128,6 +128,13 @@ const openFigiProvider = "openfigi"
 var openFigiBondTypes = map[string]Sector{
 	"govt": SectorGovernment, "muni": SectorMunicipal, "corp": SectorCorporate,
 	"mtge": SectorSecuritized, "pool": SectorSecuritized,
+}
+
+// OpenFIGIBondSector is the bond sector an OpenFIGI type or market
+// sector names (Govt, Muni, Corp, Mtge, Pool), case aside; "" for any
+// other and for none.
+func OpenFIGIBondSector(securityType string) Sector {
+	return openFigiBondTypes[normalizeLabel(securityType)]
 }
 
 // The types that place a bond in a country: a municipal bond is a US

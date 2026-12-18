@@ -54,9 +54,12 @@ func ExposureCycles(ctx context.Context, db *sql.DB, asOf int64, ccy string) ([]
 // ExposureIssuerRow is one issuer after look-through: its stock, bonds
 // and deposits together.
 type ExposureIssuerRow struct {
-	Issuer string
-	LEI    *string
-	Value  *string
+	// issuerKey is the report's issuer_key, the key the rows group by:
+	// two issuers may share a name.
+	issuerKey string
+	Issuer    string
+	LEI       *string
+	Value     *string
 	// SharePct is a share of net worth; CumulativeSharePct the running
 	// share down to this issuer; EquityPct, DebtPct and CashPct the parts
 	// of the issuer's value.
@@ -70,11 +73,11 @@ type ExposureIssuerRow struct {
 // first, then by issuer key, the (none) row last.
 func ExposureIssuers(ctx context.Context, db *sql.DB, asOf int64, ccy string) ([]ExposureIssuerRow, error) {
 	return scanRows(ctx, db, "ExposureIssuers", `
-SELECT issuer, lei, CAST(value::DECIMAL(28,4) AS VARCHAR), share_pct, cumulative_share_pct, equity_pct, debt_pct,
+SELECT issuer_key, issuer, lei, CAST(value::DECIMAL(28,4) AS VARCHAR), share_pct, cumulative_share_pct, equity_pct, debt_pct,
        cash_pct, securities, quality
   FROM report_exposure_issuers(?, ?)
  ORDER BY issuer_key = '(none)', `+exposureValueOrder+`, issuer_key`, []any{asOf, ccy}, func(r *ExposureIssuerRow) []any {
-		return []any{&r.Issuer, str(&r.LEI), dec(&r.Value), flt(&r.SharePct), flt(&r.CumulativeSharePct),
-			flt(&r.EquityPct), flt(&r.DebtPct), flt(&r.CashPct), &r.Securities, &r.Quality}
+		return []any{&r.issuerKey, &r.Issuer, str(&r.LEI), dec(&r.Value), flt(&r.SharePct),
+			flt(&r.CumulativeSharePct), flt(&r.EquityPct), flt(&r.DebtPct), flt(&r.CashPct), &r.Securities, &r.Quality}
 	})
 }

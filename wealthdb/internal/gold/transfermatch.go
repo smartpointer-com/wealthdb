@@ -458,10 +458,7 @@ func (b banded) reversals(debits []TransferLeg) []TransferMatchPair {
 				!b.agree(d, c) || b.opts.Overrides.blocks(d, c) {
 				continue
 			}
-			dist := c.Day - d.Day
-			if dist < 0 {
-				dist = -dist
-			}
+			dist := absDay(c.Day - d.Day)
 			if best < 0 || dist < bestDist {
 				best, bestDist = i, dist
 			}
@@ -740,7 +737,7 @@ func assertedPairHolds(d, c TransferLeg, creditUsed bool, maxDays int64, opts Tr
 	if creditUsed || sameAccount(d, c) {
 		return false
 	}
-	if dist := c.Day - d.Day; dist > maxDays || dist < -maxDays {
+	if absDay(c.Day-d.Day) > maxDays {
 		return false
 	}
 	return !opts.Overrides.blocks(d, c)

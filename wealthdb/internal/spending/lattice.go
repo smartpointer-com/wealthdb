@@ -130,8 +130,8 @@ func (r candidate) ruleRow() RuleRow {
 //     currency accounts, a bill paid to a card — the tier places the
 //     matching delta, and every tier above still overrules it.
 //   - a RULE beats it because a rule encodes something structural
-//     about the product's own account graph — that the mortgage being
-//     paid is itself tracked, that cash out of an ATM is
+//     about the product's own account graph — that a narrative
+//     naming a mortgage is debt service, that cash out of an ATM is
 //     unattributable — which no issuer can know. The config's rules
 //     sit inside this tier, AFTER the built-ins: a config rule is
 //     consulted only for a row no built-in rule placed, so it can mark

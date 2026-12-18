@@ -10,7 +10,9 @@ import (
 // the issue; a cash balance's interest names neither. A figure that is
 // no coupon (100%), an impossible or unmarked date, and a month and year
 // that are not the maturity's read nothing; a CD's line reads, but names
-// no bond issue. The lines are invented, in a broker's shapes.
+// no bond issue. A coupon written as a whole number and a fraction reads
+// whole; a fraction alone reads nothing, so its lower figure is never
+// the coupon. The lines are invented, in a broker's shapes.
 func TestReadCouponLine(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -33,6 +35,10 @@ func TestReadCouponLine(t *testing.T) {
 		{"BANK INTEREST BANK INT 010100-020100 SCHWAB BANK", false, false, 0, ""},
 		{"BANK INT 010100-020100 SCHWAB BANK", false, false, 0, ""},
 		{"EXAMPLE CORP 9.5% NOTE", false, false, 0, ""},
+		{"US TREASURY NOTE 4 1/2% DUE 02/15/2096", true, true, 4.5, "2096-02-15"},
+		{"3 7/8%02/97UST BOND DUE 02/15/97", true, true, 3.875, "2097-02-15"},
+		{"US TREASURY NOTE 6 13/16% DUE 02/15/2096", true, true, 6.8125, "2096-02-15"},
+		{"US TREASURY NOTE 1/2% DUE 02/15/2096", false, false, 0, ""},
 	} {
 		got, ok := ReadCouponLine(c.desc)
 		if ok != c.ok || (ok && (got.Coupon != c.coupon || got.Issue != c.issue ||
@@ -49,10 +55,13 @@ func TestACouponLinePaysOneBond(t *testing.T) {
 	t.Parallel()
 	line, _ := ReadCouponLine("US TREASU NT 9.875%09/99UST NOTE DUE 09/09/99")
 	short, _ := ReadCouponLine("US TREASU NT 9.87%09/99UST NOTE DUE 09/09/99")
+	// A fraction is exact: it pays its own coupon and none beside it.
+	fraction, _ := ReadCouponLine("US TREASU NT 9 7/8%09/99UST NOTE DUE 09/09/99")
 	coupon, other := 9.875, 9.75
 	maturity, later := time.Date(2099, 9, 9, 0, 0, 0, 0, time.UTC), time.Date(2099, 9, 10, 0, 0, 0, 0, time.UTC)
 	if !line.Pays(&coupon, &maturity) || line.Pays(&other, &maturity) || line.Pays(&coupon, &later) ||
-		line.Pays(nil, &maturity) || line.Pays(&coupon, nil) || !short.Pays(&coupon, &maturity) {
+		line.Pays(nil, &maturity) || line.Pays(&coupon, nil) || !short.Pays(&coupon, &maturity) ||
+		!fraction.Pays(&coupon, &maturity) || fraction.Pays(&other, &maturity) || fraction.Tolerance != 0 {
 		t.Error("pays the wrong bonds")
 	}
 	type bond struct {

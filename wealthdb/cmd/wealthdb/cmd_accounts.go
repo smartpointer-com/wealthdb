@@ -13,7 +13,7 @@ import (
 // the account's own base_currency and in the output currency.
 func buildAccountColumnRegistry(outCcy string, kindOf func(string) string, categories typedCategories) []columnSpec[gold.AccountRow] {
 	ref := func(a gold.AccountRow) accountRef {
-		return accountRef{source: a.SilverSourceID, name: a.DisplayName, nickname: a.Nickname, id: a.AccountExternalID}
+		return refOf(a.SilverSourceID, a.DisplayName, a.Nickname, a.AccountExternalID)
 	}
 	return []columnSpec[gold.AccountRow]{
 		strCol("silver_source", func(a gold.AccountRow) string { return a.SilverSourceID }),

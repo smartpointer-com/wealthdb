@@ -235,19 +235,133 @@ func TestWebSignedKeepsAMinusOnAnInflow(t *testing.T) {
 		{canonical.TxKindTransferOut, "100.00", "-100", "a distribution's market value is money out"},
 		{canonical.TxKindWithdrawal, "-50.00", "-50", "an outflow printed negative stays negative"},
 	} {
-		got := webSigned("Dividend", c.kind, dec(c.amount))
+		got := webSigned(sourceStatementPDF, "Dividend", c.kind, dec(c.amount))
 		if got == nil || got.String() != c.want {
 			t.Errorf("webSigned(%s, %s) = %v, want %s: %s", c.kind, c.amount, got, c.want, c.why)
 		}
 	}
-	if webSigned("Dividend", canonical.TxKindDividend, nil) != nil {
+	if webSigned(sourceStatementPDF, "Dividend", canonical.TxKindDividend, nil) != nil {
 		t.Error("a row with no figure gained one")
 	}
 	// The statement parser's catch-all prints its own sign, and a shape
 	// read out of it keeps that sign: a withholding reclaimed is a tax
 	// row with a credit.
-	if got := webSigned("Unknown", canonical.TxKindTax, dec("14.50")); got == nil || got.String() != "14.5" {
+	if got := webSigned(sourceStatementPDF, "Unknown", canonical.TxKindTax, dec("14.50")); got == nil || got.String() != "14.5" {
 		t.Errorf("a reclaimed withholding = %v, want 14.5", got)
+	}
+}
+
+// The transaction history export states a signed amount, which is kept:
+// a withholding returned or a fee refunded is a credit, and the kind's
+// sign would book it as a second charge. A statement's figure of the
+// same kind is a magnitude and takes the kind's sign.
+func TestWebSignedKeepsTheExportsSign(t *testing.T) {
+	dec := func(s string) *canonical.Decimal {
+		d, err := canonical.NewDecimalFromString(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &d
+	}
+	for _, c := range []struct {
+		source, silverKind string
+		kind               canonical.TxKind
+		amount, want       string
+	}{
+		{sourceTxHistoryJSON, "NRA Tax Adj", canonical.TxKindTax, "12.00", "12"},
+		{sourceTxHistoryJSON, "NRA Tax Adj", canonical.TxKindTax, "-12.00", "-12"},
+		{sourceTxHistoryJSON, "ADR Mgmt Fee", canonical.TxKindFee, "1.50", "1.5"},
+		{sourceTxHistoryJSON, "Buy", canonical.TxKindBuy, "-600.50", "-600.5"},
+		{sourceStatementPDF, "Tax", canonical.TxKindTax, "12.00", "-12"},
+		{sourceThirdPartyDistribution, "Transfer Out", canonical.TxKindTransferOut, "100.00", "-100"},
+	} {
+		got := webSigned(c.source, c.silverKind, c.kind, dec(c.amount))
+		if got == nil || got.String() != c.want {
+			t.Errorf("webSigned(%s, %s, %s) = %v, want %s", c.source, c.silverKind, c.amount, got, c.want)
+		}
+	}
+}
+
+// The words of the statement parsers and of the export that webKind
+// reads by more than the kind: a reinvestment's dividend side, the
+// withholding a statement prints under "Dividend", the corporate actions
+// in the statements' spelling, and a short sale.
+func TestWebKindReadsTheRowsOwnWords(t *testing.T) {
+	in, out := canonical.NewDecimalFromInt(50), canonical.NewDecimalFromInt(-50)
+	for _, c := range []struct {
+		kind, action, description string
+		amount                    *canonical.Decimal
+		want                      canonical.TxKind
+	}{
+		// A legacy statement files both sides of a reinvestment under
+		// "Reinvest"; the description leads with the phrase, a footnote
+		// letter glued to it or not.
+		{"Reinvest", "Reinvest", "Div For Reinvest EXAMPLE FUND: XMPL", &in, canonical.TxKindDividend},
+		{"Reinvest", "Reinvest", "Div For ReinvestX EXAMPLE FUND: XMPL", &in, canonical.TxKindDividend},
+		{"Reinvest", "Reinvest", "Reinvested Shares EXAMPLE FUND: XMPL", &out, canonical.TxKindBuy},
+		{"Reinvest", "Reinvest", "Reinvestment Adjustment EXAMPLE FUND: XMPL", &out, canonical.TxKindBuy},
+		// The newer statements print the phrase as the action.
+		{"Reinvestment", "DivForReinvest", "EXAMPLE FUND", &in, canonical.TxKindDividend},
+		{"Reinvestment", "ReinvestedShares", "EXAMPLE FUND", &out, canonical.TxKindBuy},
+		{"Reinvest Shares", "Reinvest Shares", "EXAMPLE FUND", &out, canonical.TxKindBuy},
+		// Withholding under the dividend category.
+		{"Dividend", "NRATax", "EXAMPLE FUND", &out, canonical.TxKindTax},
+		{"Dividend", "NRA Tax", "EXAMPLE FUND", &out, canonical.TxKindTax},
+		{"Dividend", "CashDividend", "EXAMPLE FUND", &in, canonical.TxKindDividend},
+		{"Dividend", "Dividend", "Cash Dividend EXAMPLE FUND: XMPL", &in, canonical.TxKindDividend},
+		// Corporate actions as the statements spell them.
+		{"Spin-Off", "Spin-Off", "Spin-Off EXAMPLE INC", nil, canonical.TxKindCorporateAction},
+		{"Spin-off", "Spin-off", "EXAMPLE INC", nil, canonical.TxKindCorporateAction},
+		{"Merger", "Merger", "Merger EXAMPLE INC", &in, canonical.TxKindCorporateAction},
+		{"Sell Short", "Sell Short", "EXAMPLE INC", &in, canonical.TxKindSell},
+	} {
+		if got := webKind(c.kind, c.action, c.amount, &c.description, ""); got != c.want {
+			t.Errorf("webKind(%q, action %q, %q) = %q, want %q", c.kind, c.action, c.description, got, c.want)
+		}
+	}
+}
+
+// Every kind word the statement parsers of the schwab-web collector
+// write (stmt_legacy.py's phrases, stmt_2025.py's categories) has a
+// canonical kind, but for the two that state neither an asset nor a
+// direction and the catch-all, which reads by description.
+func TestWebKindCoversTheStatementVocabulary(t *testing.T) {
+	mayFallThrough := map[string]bool{"Adjustment": true, "Distribution": true, "Unknown": true}
+	in := canonical.NewDecimalFromInt(50)
+	for _, word := range []string{
+		"Reinvest", "Reinvestment", "Dividend", "Interest", "Split", "Deposit", "Withdrawal",
+		"Transfer", "Journal", "Spin-Off", "Merger", "Tax", "Purchase", "Sale", "Redemption",
+		"Distribution", "Exchange", "Adjustment", "Fee", "Unknown",
+	} {
+		got := webKind(word, "", &in, nil, "")
+		if (got == canonical.TxKindOther) != mayFallThrough[word] {
+			t.Errorf("webKind(%q) = %q; falls through = %v, want %v", word, got,
+				got == canonical.TxKindOther, mayFallThrough[word])
+		}
+	}
+}
+
+// A statement or an export loaded late adds rows dated before the
+// watermark. The web window with changes reaches the first transaction,
+// so the load re-emits them. The 1099-B rows still widen nothing.
+func TestWebChangeWindowReachesALateRow(t *testing.T) {
+	f := newMergedFixture(t)
+	early, late, dump1, dump2 := utcDay("2019-05-01"), utcDay("2021-03-03"), utcDay("2024-01-10"), utcDay("2024-02-10")
+	if _, err := f.web.Exec(`
+        INSERT INTO dump_runs(snapshot_at, silver_schema_version, run_dir) VALUES (?3, 1, '/x/1'), (?4, 1, '/x/2');
+        INSERT INTO transactions(activity_id, timestamp, account_external_id, kind, instrument_key,
+            source, source_sha256, payload, amount) VALUES
+            ('LATE',  ?2, '5678', 'Buy',  'VTI', 'statement_pdf', 'sha-s', '{"amount":-100}', '-100'),
+            ('F-OLD', ?1, '5678', 'Sale', NULL,  'form_1099b',    'sha-f', '{"tax_year":2019}', NULL);
+    `, early, late, dump1, dump2); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	w, err := (&webReader{db: f.web}).ChangeWindow(context.Background(), dump1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !w.HasChanges || w.Start != late || w.End != dump2 {
+		t.Errorf("window = %+v, want [%d, %d]: from the first ledger row to the new dump", w, late, dump2)
 	}
 }
 

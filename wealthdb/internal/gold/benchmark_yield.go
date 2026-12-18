@@ -39,9 +39,11 @@ func benchmarkFundFigures(f *yield.Fund, day time.Time) (yieldPct, duration *flo
 		duration = f64(f.Duration.Value)
 	} else if f.NetAssets != nil && *f.NetAssets > 0 && len(f.Risk) > 0 {
 		var dv01 float64
-		for _, tenors := range f.Risk {
-			for _, v := range tenors {
-				dv01 += v
+		// In key order, as yield's fundRisk adds them: one sum every run.
+		for _, ccy := range slices.Sorted(maps.Keys(f.Risk)) {
+			tenors := f.Risk[ccy]
+			for _, tenor := range slices.Sorted(maps.Keys(tenors)) {
+				dv01 += tenors[tenor]
 			}
 		}
 		duration = f64(dv01 * 10_000 / *f.NetAssets)

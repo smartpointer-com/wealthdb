@@ -39,6 +39,14 @@
 {"AskRate":null,"BaseCurrency":"USD","BidRate":null,"MidRate":"16","Payload":null,"QuoteCurrency":"SOL","SilverSourceID":"","SnapshotAt":1704326400}
 {"AskRate":null,"BaseCurrency":"USD","BidRate":null,"MidRate":"18","Payload":null,"QuoteCurrency":"SOL","SilverSourceID":"","SnapshotAt":1705017600}
 {"AskRate":null,"BaseCurrency":"USD","BidRate":null,"MidRate":"33000","Payload":null,"QuoteCurrency":"BTC","SilverSourceID":"","SnapshotAt":1705017600}
+== covers 7
+{"AccountExternalID":"cu1:Cold","SilverSourceID":"","SnapshotAt":1704326400}
+{"AccountExternalID":"cu1:Cold","SilverSourceID":"","SnapshotAt":1705017600}
+{"AccountExternalID":"cu1:Exchange","SilverSourceID":"","SnapshotAt":1704326400}
+{"AccountExternalID":"cu1:Exchange","SilverSourceID":"","SnapshotAt":1705017600}
+{"AccountExternalID":"cu2:Exchange","SilverSourceID":"","SnapshotAt":1704153600}
+{"AccountExternalID":"cu2:Exchange","SilverSourceID":"","SnapshotAt":1704326400}
+{"AccountExternalID":"cu2:Exchange","SilverSourceID":"","SnapshotAt":1705017600}
 == transactions 33
 {"AccountExternalID":"cu1:Cold","Action":"in","AssetClass":"","CheckNumber":null,"Counterparty":null,"Currency":"BTC","Description":null,"GrossAmount":"0.2","InstrumentExternalID":"BTC","InstrumentHint":"","Kind":"transfer_in","Memo":null,"NetAmount":"0.2","OccurredAt":1704704400,"Payload":{"buy_currency":"BTC","type":"Income (non taxable)"},"Price":null,"ProviderCategory":null,"Quantity":"0.2","SilverSourceID":"","TransactionExternalID":"in-nt","Vehicle":""}
 {"AccountExternalID":"cu1:Cold","Action":"in","AssetClass":"","CheckNumber":null,"Counterparty":null,"Currency":"BTC","Description":null,"GrossAmount":"0.5","InstrumentExternalID":"BTC","InstrumentHint":"","Kind":"transfer_in","Memo":null,"NetAmount":"0.5","OccurredAt":1704103200,"Payload":{"buy_currency":"BTC","comment":"from elsewhere","tx_hash":"0xinvented","type":"Deposit"},"Price":null,"ProviderCategory":null,"Quantity":"0.5","SilverSourceID":"","TransactionExternalID":"d-coin","Vehicle":""}

@@ -524,7 +524,7 @@ func (pj *projector) projectBondFund(h Holding, _ Terms, m *working) {
 		pj.floatingFundIncome(h, m)
 	case pj.indicated(h, m, TypeDistributions):
 	case m.Stated != nil:
-		pj.fixed(h, TypeDistributions, basisOf(m), h.Amount, *m.Stated, nil)
+		pj.fixed(h, TypeDistributions, BasisStated, h.Amount, *m.Stated, nil)
 	case m.DividendYield != nil:
 		pj.fixed(h, TypeDistributions, BasisStated, h.Amount, *m.DividendYield, nil)
 	default:
@@ -832,22 +832,24 @@ type nextPay struct {
 // schedule is a dividend's next payments before end, in time order. A
 // payer twice a year pays each half on its own day a year after its
 // newest (halves), so a half keeps its month; any other dividend pays its
-// rate every 12/frequency months from the last pay day. A day before the
-// first day expected is among them.
+// rate every 12/frequency months from the last pay day. A pay day past
+// the end of a shorter month is that month's last day
+// (fixedincome.AddMonths), so each payment stays in its month. A day
+// before the first day expected is among them.
 func (d *dividend) schedule(end time.Time) []nextPay {
 	var out []nextPay
 	if len(d.halves) > 0 {
 		for i, newest := range d.halves {
-			for y := 1; newest.AddDate(y, 0, 0).Before(end); y++ {
-				out = append(out, nextPay{newest.AddDate(y, 0, 0), d.payments[i]})
+			for y := 1; fixedincome.AddMonths(newest, 12*y).Before(end); y++ {
+				out = append(out, nextPay{fixedincome.AddMonths(newest, 12*y), d.payments[i]})
 			}
 		}
 		slices.SortFunc(out, func(a, b nextPay) int { return a.day.Compare(b.day) })
 		return out
 	}
 	step := 12 / d.frequency
-	for i := 1; d.last.AddDate(0, step*i, 0).Before(end); i++ {
-		out = append(out, nextPay{d.last.AddDate(0, step*i, 0), d.payments[0]})
+	for i := 1; fixedincome.AddMonths(d.last, step*i).Before(end); i++ {
+		out = append(out, nextPay{fixedincome.AddMonths(d.last, step*i), d.payments[0]})
 	}
 	return out
 }
@@ -890,13 +892,14 @@ func (m *working) indicatedDividend(in *Inputs, h Holding) *dividend {
 
 // indicatedDividend is a holding's indicated dividend per share, in its
 // own currency: its instrument's, which every holding of it shares
-// (docs/YIELD.md §4). A ledger record's comes first; one in a currency no
-// rate converts counts nothing. Else the last month's rate of its pay
-// days (payDays, monthRate), specials aside, where it lies within 400
-// days, at the frequency of the year's pay months (payFrequency). A payer
-// twice a year pays that rate and its other half's, each in its own month
-// a year after its half's newest pay day. With the other half's rate lost
-// and two months of the calendar paid, the one rate pays once a year
+// (docs/YIELD.md §4). A ledger record's comes first, for the source and
+// the instrument it names alone; one in a currency no rate converts
+// counts nothing. Else the last month's rate of its pay days (payDays,
+// monthRate), specials aside, where it lies within 400 days, at the
+// frequency of the year's pay months (payFrequency). A payer twice a
+// year pays that rate and its other half's, each in its own month a year
+// after its half's newest pay day. With the other half's rate lost and
+// two months of the calendar paid, the one rate pays once a year
 // (partial). Else the filings' dividends per share serve, quarterly. The
 // payments go on from the last pay day that is no special; the one rate
 // of a payer twice a year, from its own.
@@ -935,7 +938,7 @@ func indicatedDividend(in *Inputs, h Holding) *dividend {
 			whole[m] = *all
 		}
 		r, ru := monthRate(regular)
-		if in.withinYear(days[i-1].day) && (len(regular) > 0 || paid[m-12]) {
+		if in.WithinYear(days[i-1].day) && (len(regular) > 0 || paid[m-12]) {
 			months[m] = true
 			switch {
 			case len(regular) == 0 && all != nil:
@@ -1125,11 +1128,11 @@ type accountPay struct {
 // the day that gives the entitlement began (Payment.Record), where that
 // held steady across the record window (Payment.steady), else over what
 // it held on its pay day, within two thirds to one and a half times the
-// quantity that guards it (Payment.Before). A payment whose quantity is unknown, or fails these
-// tests, has no rate, though its day still pays. A day's rate is the
-// median of its accounts'. A rate above the bar (below) is a special, a
-// special dividend or a return of capital, unless it holds the level of
-// the newest pay days (newestLevel).
+// quantity that guards it (Payment.Before). A payment whose quantity is
+// unknown, or fails these tests, has no rate, though its day still pays.
+// A day's rate is the median of its accounts'. A rate above the bar
+// (below) is a special, a special dividend or a return of capital,
+// unless it holds the level of the newest pay days (newestLevel).
 func payDays(in *Inputs, h Holding) []payDay {
 	type paid struct {
 		day     time.Time
@@ -1193,7 +1196,7 @@ func payDays(in *Inputs, h Holding) []payDay {
 		if len(rates) > 0 {
 			d.per = ptr(median(rates))
 			all = append(all, *d.per)
-			if in.withinYear(d.day) {
+			if in.WithinYear(d.day) {
 				year = append(year, *d.per)
 			}
 		}
@@ -1333,23 +1336,31 @@ func nearestFrequency(n, most float64) int {
 	return best
 }
 
-// withinYear says day lies in the year to the instant: after the same
-// day a year before, as gold's received income counts it.
-func (in *Inputs) withinYear(day time.Time) bool {
-	return day.After(in.Day.AddDate(-1, 0, 0))
+// YearStart is the first day of the twelve months to the instant: the
+// day after the same day a year earlier, and March 1 for a February 29.
+func (in *Inputs) YearStart() time.Time {
+	return fixedincome.AddMonths(in.Day, -12).AddDate(0, 0, 1)
+}
+
+// WithinYear says day lies in the twelve months to the instant: on
+// YearStart or after it, at any time of the day. Gold's received income
+// counts a payment by it too.
+func (in *Inputs) WithinYear(day time.Time) bool {
+	return !day.Before(in.YearStart())
 }
 
 // paidWithinYear says one of ps falls in the twelve months to the
 // instant.
 func (in *Inputs) paidWithinYear(ps []Payment) bool {
-	return slices.ContainsFunc(ps, func(p Payment) bool { return in.withinYear(p.Day) })
+	return slices.ContainsFunc(ps, func(p Payment) bool { return in.WithinYear(p.Day) })
 }
 
 // repeat adds a payment of the twelve months to the instant again on its
-// day of every later year the projection reaches.
+// day of every later year the projection reaches, a February 29 on
+// February 28.
 func (pj *projector) repeat(p Part, day time.Time) {
 	for y := 1; ; y++ {
-		next := day.AddDate(y, 0, 0)
+		next := fixedincome.AddMonths(day, 12*y)
 		if !next.Before(pj.out.End()) {
 			return
 		}
@@ -1364,7 +1375,7 @@ func (pj *projector) repeat(p Part, day time.Time) {
 func (pj *projector) realizedPattern(h Holding) bool {
 	found := false
 	for _, pay := range pj.in.Payments[h.HoldingKey] {
-		if !pj.in.withinYear(pay.Day) {
+		if !pj.in.WithinYear(pay.Day) {
 			continue
 		}
 		amount, ok := pj.in.inOwn(h, pay.Amount, pay.Currency)
@@ -1387,7 +1398,7 @@ func (pj *projector) repeatInterest(h Holding) bool {
 	found := false
 	for _, r := range pj.in.AccountPayments {
 		if r.Type != TypeInterest || r.Source != h.Source || r.Account != h.Account || r.Currency != h.Currency ||
-			!pj.in.withinYear(r.Day) {
+			!pj.in.WithinYear(r.Day) {
 			continue
 		}
 		found = true

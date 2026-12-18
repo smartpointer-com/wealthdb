@@ -312,6 +312,11 @@ func TestTheKindTable(t *testing.T) {
 			why: "a rule promoting it to an income type moves it to operating in, as the holder's word should"},
 		{id: "K-MMF-BUY", account: "BROK", kind: "buy", amount: -50000, instrument: "MMF",
 			want: "internal", why: "an instrument whose class is cash is pool-internal"},
+		{id: "K-MMF-DIST", account: "BROK", kind: "distribution", amount: 40, instrument: "MMF", incomeClass: "cash",
+			want: "internal", why: "a distribution from a cash-class instrument is cash becoming cash, its floor aside"},
+		{id: "K-MMF-DIST-PROMOTED", account: "BROK", kind: "distribution", amount: 41, instrument: "MMF",
+			income: "INCOME_INTEREST_EARNED", want: "operating_in.yield.INCOME_INTEREST_EARNED",
+			why: "a rule promoting it to an income type moves it to operating in"},
 		{id: "K-NOINST", account: "BROK", kind: "sell", amount: 400,
 			want: "investing.elsewhere.trades", why: "a trade gold cannot name still moved cash"},
 

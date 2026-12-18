@@ -9,15 +9,12 @@ import (
 // Manual overrides on transfer matching.
 //
 // The matcher decides from amount, day, the rail a leg demands, a reference
-// the source stamped on both legs, and a narrative on one leg stating the
-// other's currency and figure. That is everything the data says, and it is
-// sometimes not enough: two unrelated rows of the same size land in the
-// window and are fused, or the two halves of one real movement sit further
-// apart than any window a person would dare set, because a bank posted its
-// side of an ACH a week after the other side credited.
-// Neither is a rule that can be tightened into existence — one is a
-// coincidence, the other is a fact about a particular pair — so both need a
-// place for a person to say what happened.
+// both legs carry, the account a narrative names, and the other side's
+// amount where a narrative states it. Sometimes that is not enough. Two
+// unrelated rows of one size can land in the window and pair. The two
+// halves of one movement can sit further apart than the window, where a
+// bank posts its side of an ACH a week after the other side credits. No
+// rule fixes either, so a person can say what happened.
 //
 // The ledger binds EVERY phase, reference pairs included. An identity the bank
 // asserted is the strongest evidence in the data, and it is still weaker than

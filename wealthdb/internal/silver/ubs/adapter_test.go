@@ -511,32 +511,27 @@ func TestSnapshotsForwardContract(t *testing.T) {
 
 func TestKindMapping(t *testing.T) {
 	cases := []struct {
-		silverKind, narrative, creditDebit string
-		want                               canonical.TxKind
+		narrative, creditDebit string
+		want                   canonical.TxKind
 	}{
-		{"trade_confirmation", "", "", canonical.TxKindBuy},
-		{"corporate_action_confirmation", "", "", canonical.TxKindCorporateAction},
-		{"fx_confirmation", "", "", canonical.TxKindFx},
-		{"charges_advice", "", "", canonical.TxKindFee},
-		{"cash_movement", "Salary deposit", "C", canonical.TxKindDeposit},
-		{"cash_movement", "Wire", "D", canonical.TxKindWithdrawal},
-		{"cash_movement", "INTERETS Q1", "C", canonical.TxKindInterest},
-		{"cash_movement", "ZINSEN BANK", "C", canonical.TxKindInterest},
-		{"cash_movement", "FRAIS BANCAIRES", "D", canonical.TxKindFee},
-		{"cash_movement", "IMPOT ANTICIPE", "D", canonical.TxKindTax},
-		{"cash_movement", "DIVIDENDE ACME", "C", canonical.TxKindDividend},
-		{"securities_movement", "", "C", canonical.TxKindTransferIn},
-		{"securities_movement", "", "D", canonical.TxKindTransferOut},
-		{"debit_credit_confirmation", "", "DBIT", canonical.TxKindWithdrawal},
-		{"debit_credit_confirmation", "", "CRDT", canonical.TxKindDeposit},
-		{"unknown-bank-kind", "", "", canonical.TxKindOther},
+		{"Salary deposit", "C", canonical.TxKindDeposit},
+		{"Wire", "D", canonical.TxKindWithdrawal},
+		{"INTERETS Q1", "C", canonical.TxKindInterest},
+		{"ZINSEN BANK", "C", canonical.TxKindInterest},
+		{"FRAIS BANCAIRES", "D", canonical.TxKindFee},
+		{"IMPOT ANTICIPE", "D", canonical.TxKindTax},
+		{"DIVIDENDE ACME", "C", canonical.TxKindDividend},
 	}
 	for _, c := range cases {
-		got := kindFor(c.silverKind, c.narrative, c.creditDebit, "")
-		if got != c.want {
-			t.Errorf("kindFor(%q, %q, %q) = %q, want %q",
-				c.silverKind, c.narrative, c.creditDebit, got, c.want)
+		if got := cashMovementKind(c.narrative, c.creditDebit, ""); got != c.want {
+			t.Errorf("cashMovementKind(%q, %q) = %q, want %q", c.narrative, c.creditDebit, got, c.want)
 		}
+	}
+	// An event kind the collector does not write books as other.
+	row := feedRow{eventID: "E1", kind: "fx_confirmation", payload: "{}"}
+	row.decode()
+	if tx, err := row.transaction(nil); err != nil || tx.Kind != canonical.TxKindOther {
+		t.Errorf("an unknown kind = %q (%v), want other", tx.Kind, err)
 	}
 }
 
@@ -640,6 +635,8 @@ func TestTaxonomyPairForInstrument(t *testing.T) {
 		{"etf bond refined", "CEOIXX", "", "Short Treasury Bond Fund", canonical.AssetClassFixedIncome, canonical.VehicleETF},
 		{"fund equity default", "CIOGXX", "", "Global Equity SICAV", canonical.AssetClassPublicEquity, canonical.VehicleFund},
 		{"fund uac 0100 money market", "CIOGXX", "0100", "Liquidity Placeholder", canonical.AssetClassCash, canonical.VehicleFund},
+		// A money-market name reads as cash where no UAC marks it.
+		{"fund money market by name", "CIOGXX", "", "Example Money Market Fund CHF", canonical.AssetClassCash, canonical.VehicleFund},
 		{"fund uac 0400 private equity", "CIMGXX", "0400", "Buyout Feeder", canonical.AssetClassPrivateEquity, canonical.VehicleFund},
 		{"fund uac 0400 infrastructure", "CIMGXX", "0400", "Global Infrastructure Feeder", canonical.AssetClassInfrastructure, canonical.VehicleFund},
 		{"fund uac 0400 hedge", "CIMGXX", "0400", "Multi-Strategy Hedge Feeder", canonical.AssetClassHedgeFund, canonical.VehicleFund},

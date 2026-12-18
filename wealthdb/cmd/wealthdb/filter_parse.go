@@ -108,8 +108,11 @@ func splitCondition(written string, front filterFront) ([]rawCond, error) {
 			return nil, orError(parts, i, branches, front)
 		}
 	}
-	for _, part := range parts {
+	for i, part := range parts {
 		if len(wordPositions(" "+part+" ", "between")) > 0 && betweenRe.FindStringSubmatch(part) == nil {
+			if m := notBetweenRe.FindStringSubmatch(part); m != nil {
+				return nil, notBetweenError(parts, i, m[1], m[2], front)
+			}
 			return nil, betweenError(part)
 		}
 	}
@@ -241,8 +244,15 @@ func splitOne(written, text string, front filterFront) ([]rawCond, error) {
 	return []rawCond{{written: written, col: col, op: op, value: unquote(value)}}, nil
 }
 
-// betweenRe reads "col between a and b".
-var betweenRe = regexp.MustCompile(`(?i)^\s*([A-Za-z_][A-Za-z0-9_]*)\s+between\s+(.+?)\s+and\s+(.+?)\s*$`)
+var (
+	// betweenRe reads "col between a and b".
+	betweenRe = regexp.MustCompile(`(?i)^\s*([A-Za-z_][A-Za-z0-9_]*)\s+between\s+(.+?)\s+and\s+(.+?)\s*$`)
+	// notBetweenRe reads "col not between" and what follows it, whole or
+	// not.
+	notBetweenRe = regexp.MustCompile(`(?i)^\s*([A-Za-z_][A-Za-z0-9_]*)\s+not\s+between\b\s*(.*?)\s*$`)
+	// boundsRe reads the two values of a between.
+	boundsRe = regexp.MustCompile(`(?i)^(.+?)\s+and\s+(.+)$`)
+)
 
 // conjuncts splits text at each "and" outside quotes and parentheses
 // whose right side starts a condition of its own (a column, then an
@@ -267,7 +277,7 @@ func conjuncts(text string) []string {
 }
 
 // startsCondition reports whether text opens with a column and then an
-// operator of the table or between.
+// operator of the table, between or not between.
 func startsCondition(text string) bool {
 	text = strings.TrimLeft(strings.TrimSpace(text), "( ")
 	col := identRe.FindString(text)
@@ -275,7 +285,7 @@ func startsCondition(text string) bool {
 		return false
 	}
 	rest := " " + strings.TrimSpace(text[len(col):])
-	if strings.HasPrefix(asciiLower(rest), " between ") {
+	if lower := asciiLower(rest); strings.HasPrefix(lower, " between ") || strings.HasPrefix(lower, " not between ") {
 		return true
 	}
 	pos, sp, ok := findOperator(rest)

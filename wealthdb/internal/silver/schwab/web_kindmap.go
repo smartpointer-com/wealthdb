@@ -7,83 +7,50 @@ import (
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 )
 
-// webKind maps the web silver's `kind` discriminator (the
-// space-separated text Schwab uses on statements and in
-// transaction-history exports) to canonical TxKind. Conservative
-// — unmapped strings route to TxKindOther so no semantics are
-// invented. Schwab uses different vocab on statements vs the
-// Trader API; the api-side mapping is in kindmap.go.
+// webKind maps a web row's kind to the canonical one. A word it does not
+// know is TxKindOther. The api side's mapping is in kindmap.go.
 //
-// Reinvested dividends land as two separate transactions on
-// Schwab statements: the cash-income side ("Reinvest Dividend")
-// and the share-purchase side ("Reinvest" / "Reinvest Shares").
-// They map to dividend and buy respectively so the canonical
-// single-entry sums stay correct (the two cancel out, net zero
-// cash impact). See canonical/sign.go for the per-kind sign rules.
+// A reinvested dividend is two rows: the dividend and the purchase. A
+// legacy statement files both under "Reinvest", and the row's own words
+// say which it is (dividendForReinvest).
 //
-// Options trades use Schwab's open/close legs: Buy to Open and
-// Buy to Close both leave cash (acquiring a long position or
-// closing a short); Sell to Open and Sell to Close both add
-// cash (receiving premium or closing a long). All four collapse
-// to plain buy/sell at the canonical layer.
+// The four option words are plain buys and sells, and so is a short sale.
 //
-// Corporate actions (Spin-off, Split, Reverse Split, Exchange,
-// Reorganized Issue, Return Of Capital, Cash In Lieu, etc.)
-// collapse to TxKindCorporateAction. The canonical sign helper
-// passes source-supplied signs through for that kind because
-// the cash impact varies: cash-in-lieu yields cash, a plain
-// split is zero, a cash merger pays out.
+// A statement prints the tax withheld from a dividend under "Dividend",
+// with the action "NRATax". It is a tax row.
 //
-// "Transfer Out" is directional, and what it gets wrong is not the
-// direction but the KIND. One word covers two movements: a securities
-// delivery, which is an in-kind leg, and a CASH distribution, which is
-// money leaving the household. Mapped alike they are read alike, and
-// TxKindTransferOut is the wrong half of that pair to be read as — the
-// cash flow statement excludes an unmatched one as "an in-kind ledger leg
-// or a source's own tagging", and neither family's population admits the
-// kind, so a cash row lands beyond every tier, the matcher and the pins
-// ledger at once. It leaves the pool and nothing draws it. The payload
-// already separates the two for the dedupe below (distributionIsCash), so
-// the same fact decides the kind here, and a cash row books as the
-// withdrawal the API era books the same movement as. The SIGN is not read:
-// unlike the undirected words below this one states its direction, and
-// ApplyCanonicalSign enforces it.
+// A corporate action keeps the source's sign, because its cash can go
+// either way.
 //
-// THREE OF THE TRANSFER WORDS TAKE THEIR DIRECTION FROM THE AMOUNT rather
-// than from the word, which states none. A journal is invisible to the
-// internal-transfer matcher — which admits no such kind — and excluded from
-// the cash flow statement outright, so an undirected word leaves the leg
-// waiting at the other end unpairable and drawn as money arriving from, or
-// vanishing into, nowhere.
+// "Transfer Out" covers a delivery of securities and a payment of cash.
+// The payload says which; cash books as a withdrawal, so that the
+// spending reports see it.
 //
-// Two of them name an OUTSIDE bank: "MoneyLink Transfer" and the undirected
-// "Transfer". The API era books those as withdrawals and deposits, so reading
-// the sign is continuity across the feed cutover rather than invented
-// semantics. The third is a funds journal inside the statement parser's
-// "Unknown" catch-all, matched by narrative rather than by kind because that
-// bucket is heterogeneous on purpose (see the case below).
+// "MoneyLink Transfer", "Transfer" and a funds journal state no
+// direction, so the amount's sign gives it. Whether such a move stays in
+// the household is for gold to decide.
 //
-// What stays a journal is narrower than "the holder's own accounts", and the
-// distinction is the point: "Journal" and the two SHARE journals move
-// securities, or move cash the boundary has no interest in, while a funds
-// journal can reach an account outside the household. Whether a move
-// between two accounts one person can log into crosses the household boundary
-// is gold's question, not this adapter's — which is why the answer here is a
-// DIRECTION and never a verdict.
+// A share journal, and a row without an amount, stay a journal.
 //
-// A row with no amount, or a zero one, stays a journal either way: the
-// sign is the whole of the evidence, and a directionless row has no right
-// answer.
-func webKind(s string, netAmount *canonical.Decimal, description *string, payload string) canonical.TxKind {
+// "Adjustment" and "Distribution" stay TxKindOther: neither word says
+// whether the row moves cash or shares, or which way.
+func webKind(s, action string, netAmount *canonical.Decimal, description *string, payload string) canonical.TxKind {
 	switch s {
-	case "Buy", "Buy to Open", "Buy to Close", "Purchase",
-		"Reinvest", "Reinvest Shares":
+	case "Reinvest", "Reinvest Shares", "Reinvestment":
+		if dividendForReinvest(action, description) {
+			return canonical.TxKindDividend
+		}
 		return canonical.TxKindBuy
-	case "Sell", "Sell to Open", "Sell to Close", "Sale", "Redemption":
+	case "Buy", "Buy to Open", "Buy to Close", "Purchase":
+		return canonical.TxKindBuy
+	case "Sell", "Sell to Open", "Sell to Close", "Sell Short", "Sale", "Redemption":
 		return canonical.TxKindSell
 	case "Cash Dividend", "Dividend", "Non-Qualified Div",
 		"Qualified Dividend", "Reinvest Dividend",
 		"Pr Yr Cash Div", "Special Dividend", "Special Qual Div":
+		if withholdingAction.MatchString(action) {
+			return canonical.TxKindTax
+		}
 		return canonical.TxKindDividend
 	case "Bond Interest", "Credit Interest", "Interest",
 		"Bank Interest", "Bank Interest Adj", "Margin Interest":
@@ -97,13 +64,7 @@ func webKind(s string, netAmount *canonical.Decimal, description *string, payloa
 	case "Withdrawal", "Wire Sent":
 		return canonical.TxKindWithdrawal
 	case "Transfer Out":
-		// Directional third_party_distribution rows (INTEROP §8.2);
-		// distinct from the undirected "Transfer" below, whose
-		// direction is read off the amount rather than the word.
-		// A cash distribution under this word is money out of the
-		// household rather than an in-kind leg, and books as a
-		// withdrawal so that it reaches the spending population at
-		// all (see above).
+		// The third_party_distribution rows (INTEROP §8.2).
 		if distributionIsCash(payload) {
 			return canonical.TxKindWithdrawal
 		}
@@ -114,25 +75,16 @@ func webKind(s string, netAmount *canonical.Decimal, description *string, payloa
 		return webTransferSide(netAmount)
 	case "Security Transfer", "Journal", "Journaled Shares":
 		return canonical.TxKindJournal
-	case "Exchange", "Reorganized Issue", "Spin-off", "Split",
-		"Reverse Split", "Return Of Capital", "Cash In Lieu",
+	case "Exchange", "Reorganized Issue", "Spin-off", "Spin-Off", "Merger",
+		"Split", "Reverse Split", "Return Of Capital", "Cash In Lieu",
 		"Litigation", "Unissued Rights Redemption":
 		return canonical.TxKindCorporateAction
 	case "Unknown":
-		// The statement parser's catch-all, and it is heterogeneous on
-		// purpose: option legs, ADR fees, corporate actions, share
-		// journals. The shapes in it that are plainly cash are read by
-		// the name the statement gives them (catchAllShapes); remapping
-		// the catch-all wholesale would re-kind everything else in it.
-		//
-		// One of them is a funds journal between two of the holder's
-		// accounts, which the statement narrates as a direction and a
-		// partner account. Such a journal is NOT automatically
-		// internal: the partner can be an account outside the
-		// household. Making the row directional is what lets the
-		// household boundary decide — kept as an unsigned catch-all
-		// it could decide nothing, and a move out of the household
-		// would draw as no movement at all.
+		// The statement parser's catch-all holds option legs, ADR fees,
+		// corporate actions and share journals. Its cash shapes are read
+		// by the name the statement prints first (catchAllShapes); the
+		// rest stays TxKindOther. A funds journal takes its direction
+		// from the amount, as the undirected transfer words do.
 		if description == nil {
 			break
 		}
@@ -147,6 +99,22 @@ func webKind(s string, netAmount *canonical.Decimal, description *string, payloa
 	}
 	return canonical.TxKindOther
 }
+
+// divForReinvest names the dividend side of a reinvestment: the legacy
+// statements open the description with it, and the newer ones print it
+// as the action, with or without its spaces.
+var divForReinvest = regexp.MustCompile(`(?i)^Div\s*For\s*Reinvest`)
+
+// dividendForReinvest reports whether a reinvestment row is the dividend
+// and not the purchase it pays for.
+func dividendForReinvest(action string, description *string) bool {
+	return divForReinvest.MatchString(action) ||
+		description != nil && divForReinvest.MatchString(*description)
+}
+
+// withholdingAction is the action of a withholding row a statement
+// prints in its "Dividend" category: "NRATax", or the words apart.
+var withholdingAction = regexp.MustCompile(`(?i)^NRA\s*Tax`)
 
 // fundsJournalDescription names the funds journal inside the statement
 // parser's "Unknown" bucket. Anchored, because the word has to lead: a
@@ -186,20 +154,23 @@ func webTransferSide(netAmount *canonical.Decimal) canonical.TxKind {
 	}
 }
 
-// webSigned orients a web row's figure by its kind. The web feeds print
-// most figures as magnitudes and leave the direction to the section or
-// the word — a reinvestment, a distribution's market value — so the
-// kind's canonical sign is applied. A minus printed on an inflow is the
-// exception and is kept: the statements print one only on a correction
-// (a dividend clawed back), which the canonical sign would book as a
-// second dividend.
+// webSigned orients a web row's figure. The transaction history export
+// states a signed amount, which is kept: a tax or a fee refunded is a
+// credit, and the kind's sign would book it as a second charge.
+//
+// A statement and a distribution letter print most figures as magnitudes
+// and leave the direction to the section or the word — a reinvestment, a
+// distribution's market value — so the kind's canonical sign is applied.
+// A minus printed on an inflow is the exception and is kept: the
+// statements print one only on a correction (a dividend clawed back),
+// which the canonical sign would book as a second dividend.
 //
 // The statement parser's "Unknown" bucket keeps its sign whole. Its rows
 // carry the figure as printed, a debit in parentheses, and the kind a
 // shape in it is read as does not state a direction the row lacks: a
 // withholding reclaimed is a tax row with a credit.
-func webSigned(silverKind string, kind canonical.TxKind, amount *canonical.Decimal) *canonical.Decimal {
-	if silverKind == "Unknown" {
+func webSigned(source, silverKind string, kind canonical.TxKind, amount *canonical.Decimal) *canonical.Decimal {
+	if source == sourceTxHistoryJSON || silverKind == "Unknown" {
 		return amount
 	}
 	signed := canonical.ApplyCanonicalSign(kind, amount)

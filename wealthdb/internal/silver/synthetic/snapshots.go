@@ -385,7 +385,7 @@ func (c *Connection) readCashBalances(ctx context.Context, w canonical.Window,
 		kind         canonical.BalanceKind
 	}
 	taken := map[cashKey]string{}
-	if err := silver.ScanRows(ctx, c.db, "synthetic cash balances", `
+	return silver.ScanRows(ctx, c.db, "synthetic cash balances", `
 SELECT snapshot_at, account_id, currency, balance_kind, amount, payload
   FROM cash_balances
  WHERE snapshot_at BETWEEN ? AND ?
@@ -427,17 +427,14 @@ SELECT snapshot_at, account_id, currency, balance_kind, amount, payload
 			Payload:           payloadWith(payload, extra),
 		})
 		return nil
-	}, w.Start, w.End); err != nil {
-		return err
-	}
-	return nil
+	}, w.Start, w.End)
 }
 
 // readFxRates reads the window's fx rates, in gold's direction already (the
 // schema's). The mid rate is required, as a cash balance's amount is.
 func (c *Connection) readFxRates(ctx context.Context, w canonical.Window,
 	at func(int64) *canonical.SnapshotBatch) error {
-	if err := silver.ScanRows(ctx, c.db, "synthetic fx rates", `
+	return silver.ScanRows(ctx, c.db, "synthetic fx rates", `
 SELECT snapshot_at, base_currency, quote_currency, mid_rate, bid_rate, ask_rate, payload
   FROM fx_rates
  WHERE snapshot_at BETWEEN ? AND ?
@@ -466,10 +463,7 @@ SELECT snapshot_at, base_currency, quote_currency, mid_rate, bid_rate, ask_rate,
 			Payload:       payloadWith(payload, nil),
 		})
 		return nil
-	}, w.Start, w.End); err != nil {
-		return err
-	}
-	return nil
+	}, w.Start, w.End)
 }
 
 // ---- dimensions -------------------------------------------------------------
@@ -547,7 +541,7 @@ func (c *Connection) readDimensions(ctx context.Context) (*dimensions, error) {
 }
 
 func (c *Connection) readPortfolios(ctx context.Context, d *dimensions) error {
-	if err := silver.ScanRows(ctx, c.db, "synthetic portfolios", `
+	return silver.ScanRows(ctx, c.db, "synthetic portfolios", `
 SELECT portfolio_id, display_name, base_currency, nickname, payload FROM portfolios`, func(rows *sql.Rows) error {
 		var (
 			id, payload         string
@@ -564,10 +558,7 @@ SELECT portfolio_id, display_name, base_currency, nickname, payload FROM portfol
 			Payload:             payloadWith(payload, nil),
 		}
 		return nil
-	}); err != nil {
-		return err
-	}
-	return nil
+	})
 }
 
 // readAccounts reads the accounts table. The three taxonomy columns are taken
@@ -575,7 +566,7 @@ SELECT portfolio_id, display_name, base_currency, nickname, payload FROM portfol
 // `other`, which the column cannot do without, and tax_wrapper /
 // management_style to absent, which they can — with the raw value kept.
 func (c *Connection) readAccounts(ctx context.Context, d *dimensions) error {
-	if err := silver.ScanRows(ctx, c.db, "synthetic accounts", `
+	return silver.ScanRows(ctx, c.db, "synthetic accounts", `
 SELECT account_id, account_kind, display_name, base_currency, nickname,
        account_category, tax_wrapper, management_style, portfolio_id, payload
   FROM accounts`, func(rows *sql.Rows) error {
@@ -620,14 +611,11 @@ SELECT account_id, account_kind, display_name, base_currency, nickname,
 		a.Payload = payloadWith(payload, extra)
 		d.accounts[id] = a
 		return nil
-	}); err != nil {
-		return err
-	}
-	return nil
+	})
 }
 
 func (c *Connection) readInstruments(ctx context.Context, d *dimensions) error {
-	if err := silver.ScanRows(ctx, c.db, "synthetic instruments", `
+	return silver.ScanRows(ctx, c.db, "synthetic instruments", `
 SELECT instrument_id, valid_from, asset_class, vehicle,
        isin, cusip, symbol, name, currency, payload
   FROM instruments
@@ -658,8 +646,5 @@ SELECT instrument_id, valid_from, asset_class, vehicle,
 			},
 		})
 		return nil
-	}); err != nil {
-		return err
-	}
-	return nil
+	})
 }

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
@@ -65,15 +67,18 @@ var reportRegions = map[string]canonical.Region{
 	"rest of world": canonical.RegionOther, "row": canonical.RegionOther,
 }
 
-// reportSectors maps a printed sector onto a sector by the first word
-// stem it contains, in this order: "Healthcare Technology" is health
-// care, "Industrial supplies wholesale & retail" industrials, "Consumer
-// / Retail" consumer cyclical. A label no stem matches reads as unknown.
+// reportSectors maps a printed sector onto a sector by the first stem,
+// in this order, that opens a word of it: "Healthcare Technology" is
+// health care, "Industrial supplies wholesale & retail" industrials,
+// "Consumer / Retail" consumer cyclical. A stem inside a word does not
+// count, so "Biotechnology" is no technology and "Intermediates" no
+// media. A label no stem matches reads as unknown.
 var reportSectors = []struct {
 	stem   string
 	sector canonical.Sector
 }{
-	{"health", canonical.SectorHealthCare},
+	{"health", canonical.SectorHealthCare}, {"biotech", canonical.SectorHealthCare},
+	{"pharma", canonical.SectorHealthCare},
 	{"software", canonical.SectorTechnology}, {"technolog", canonical.SectorTechnology},
 	{"financ", canonical.SectorFinancials}, {"insurance", canonical.SectorFinancials},
 	{"consumer staples", canonical.SectorConsumerStaples},
@@ -95,11 +100,28 @@ func reportRegion(label string) string {
 func reportSector(label string) string {
 	l := strings.ToLower(label)
 	for _, s := range reportSectors {
-		if strings.Contains(l, s.stem) {
+		if opensWord(l, s.stem) {
 			return string(s.sector)
 		}
 	}
 	return canonical.Unknown
+}
+
+// opensWord reports whether stem occurs in s where a word begins: at
+// its start, or after a rune that is no letter.
+func opensWord(s, stem string) bool {
+	for from := 0; from <= len(s); {
+		i := strings.Index(s[from:], stem)
+		if i < 0 {
+			return false
+		}
+		at := from + i
+		if r, _ := utf8.DecodeLastRuneInString(s[:at]); at == 0 || !unicode.IsLetter(r) {
+			return true
+		}
+		from = at + 1
+	}
+	return false
 }
 
 // reportLine is one investment line: its labels and its residual value.

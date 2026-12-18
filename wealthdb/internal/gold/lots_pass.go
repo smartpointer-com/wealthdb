@@ -13,7 +13,7 @@ import (
 // lotsEngineVersion enters every input fingerprint. A change to what the
 // engine, the feed or a registered policy makes of the same input bumps
 // it, so the next pass replays.
-const lotsEngineVersion = 6
+const lotsEngineVersion = 7
 
 // LotsOptions configure a lot pass.
 type LotsOptions struct {
@@ -105,9 +105,15 @@ func RebuildLots(ctx context.Context, db *sql.DB, opt LotsOptions) (*LotsSummary
 // lotFingerprints is one fingerprint per replayed or stated source: its
 // rows in every table the feed reads, the rows that tie sources together
 // (the rates, the portfolios), its policy and methods, and the engine
-// version. A row the engine itself wrote does not count. The in-kind
+// version. A row the engine itself wrote does not count: a position's
+// basis and its stamp enter only where its source states them. The in-kind
 // links count only where a source has any, so a source without one
 // keeps the fingerprint it had without them.
+//
+// Every hash ends in a constant. hash() mixes each argument into the
+// next and adds the last one as it is, so the same change to the last
+// column of two rows would cancel in bit_xor. The constant takes that
+// place, and every column is mixed with the rest of its row.
 func lotFingerprints(ctx context.Context, db *sql.DB, f *lotFeed, cfg lots.Config) (map[string]string, error) {
 	out := map[string]string{}
 	ids := f.all()
@@ -118,25 +124,26 @@ func lotFingerprints(ctx context.Context, db *sql.DB, f *lotFeed, cfg lots.Confi
 WITH ids AS (SELECT unnest(?::VARCHAR[]) id),
      t AS (SELECT silver_source_id s, count(*) n, bit_xor(hash(transaction_external_id, occurred_at, account_external_id,
                   instrument_external_id, instrument_hint, kind, currency, quantity, net_amount, description, action,
-                  payload::VARCHAR, asset_class, vehicle)) h
+                  payload::VARCHAR, asset_class, vehicle, 0)) h
              FROM transactions WHERE silver_source_id IN (SELECT id FROM ids) GROUP BY 1),
      p AS (SELECT silver_source_id s, count(*) n, bit_xor(hash(snapshot_at, account_external_id, position_key,
-                  instrument_external_id, currency, quantity, asset_class, vehicle,
-                  CASE WHEN stated_basis(book_value, basis_origin) THEN book_value END)) h
+                  instrument_external_id, currency, quantity, asset_class, vehicle, acquisition_date,
+                  CASE WHEN stated_basis(book_value, basis_origin)
+                       THEN (book_value, basis_origin, basis_method, basis_fees) END, 0)) h
              FROM positions WHERE silver_source_id IN (SELECT id FROM ids) GROUP BY 1),
      l AS (SELECT silver_source_id s, count(*) n, bit_xor(hash(snapshot_at, account_external_id, position_key, lot_key,
-                  quantity, book_value, acquisition_date)) h
+                  quantity, book_value, acquisition_date, 0)) h
              FROM position_lots WHERE silver_source_id IN (SELECT id FROM ids) GROUP BY 1),
      r AS (SELECT silver_source_id s, count(*) n, bit_xor(hash(realized_lot_external_id, account_external_id,
                   instrument_external_id, instrument_hint, description, quantity, book_value, disposal_date,
-                  settlement_date, acquisition_date, tax_year, is_primary)) h
+                  settlement_date, acquisition_date, tax_year, is_primary, 0)) h
              FROM realized_lots WHERE silver_source_id IN (SELECT id FROM ids) GROUP BY 1),
-     i AS (SELECT silver_source_id s, bit_xor(hash(instrument_external_id, cusip, symbol, asset_class, vehicle)) h
+     i AS (SELECT silver_source_id s, bit_xor(hash(instrument_external_id, isin, cusip, symbol, asset_class, vehicle, 0)) h
              FROM instruments WHERE silver_source_id IN (SELECT id FROM ids) GROUP BY 1),
-     a AS (SELECT src s, bit_xor(hash(acct, pid)) h FROM portfolio_acct_map() GROUP BY 1),
-     x AS (SELECT count(*) n, bit_xor(hash(from_ccy, to_ccy, day, rate)) h FROM fx_daily),
+     a AS (SELECT src s, bit_xor(hash(acct, pid, 0)) h FROM portfolio_acct_map() GROUP BY 1),
+     x AS (SELECT count(*) n, bit_xor(hash(from_ccy, to_ccy, day, rate, 0)) h FROM fx_daily),
      k AS (SELECT silver_source_id s, bit_xor(hash(transaction_external_id, far_silver_source_id,
-                  far_transaction_external_id)) h
+                  far_transaction_external_id, 0)) h
              FROM transfer_links WHERE measure = ? AND silver_source_id IN (SELECT id FROM ids) GROUP BY 1)
 SELECT ids.id, concat_ws('/', t.n, t.h, p.n, p.h, l.n, l.h, r.n, r.h, i.h, a.h, x.n, x.h, 'k' || k.h)
   FROM ids

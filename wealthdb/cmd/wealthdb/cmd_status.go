@@ -28,10 +28,10 @@ func cmdStatus(ctx context.Context, g globalFlags, subargs []string, _ io.Reader
 		fmt.Fprintln(stderr, `usage: wealthdb status [<silver_source_id>] [-v]
        wealthdb status --marks [FROM [TO]] [-f FORMAT] [-C COLS] [-F COND]... [-x CCY] [-p]
 
-Without <id>: one line per silver source in the config — kind,
-path, gold-side counts, the date its holdings were last observed,
-watermark, silver-side change number, and a * if a
-`+"`wealthdb load`"+` would bring in new data.
+Without <id>: one line per silver source in the config — kind, how
+many position rows and transactions gold holds, the date its holdings
+were last observed, watermark, and a * if a `+"`wealthdb load`"+` would
+bring in new data.
 
 With <id>: a detailed per-source block — counts per gold table,
 silver Status() extrema, when the source's holdings and its ledger
@@ -54,9 +54,8 @@ be quietly wrong, and — for a source holding more than one account
 kind — how fresh each kind's data is, so a card population that
 stops updating behind a current deposit population is visible.
 
---marks answers how far a monthly return can be trusted. One row per
-month end in gold's history, whatever FROM and TO keep, the whole
-history by default:
+--marks answers how far a monthly return can be trusted: one row per
+month end from FROM to TO, by default over the whole history:
 
   marked_pct    the share of value marked within five days, by USD value
                 in every currency, so the figure has one definition
@@ -197,7 +196,7 @@ func runStatusDetailed(ctx context.Context, db *sql.DB, cfg *config.Config, conf
 
 	fmt.Fprintf(stdout, "%s [%s] %s\n", id, st.Kind, st.Path)
 	if missing := missingFeeds(src); len(missing) > 0 {
-		fmt.Fprintf(stdout, "  ERROR: %s\n", missingLine(missing))
+		fmt.Fprintf(stdout, "  ERROR: %s\n", missingLine(configPath, missing))
 	}
 	fmt.Fprintf(stdout, "  high_watermark:  %s%s\n", formatWatermark(st.HighWatermark), advancedHint)
 	fmt.Fprintf(stdout, "  first_loaded:    %s\n", formatDateTime(st.FirstLoadedAt))
@@ -267,7 +266,7 @@ func printOneLineStatus(ctx context.Context, r gold.SourceStatusResult, src *con
 	}
 
 	if missing := missingFeeds(src); len(missing) > 0 {
-		fmt.Fprintf(stdout, "%-20s [%s] ERROR: %s\n", src.ID, src.Kind, missingLine(missing))
+		fmt.Fprintf(stdout, "%-20s [%s] ERROR: %s\n", src.ID, src.Kind, missingLine(configPath, missing))
 		return
 	}
 

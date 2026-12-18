@@ -42,6 +42,7 @@ type reportColumn struct {
 	kind    ColumnKind
 	unit    MoneyUnit
 	twin    string
+	balance bool
 	privacy PrivacyClass
 }
 
@@ -101,7 +102,8 @@ func newReport[T any](registry []columnSpec[T], defaults []string, fetch func(co
 	cols := make([]reportColumn, len(registry))
 	index := make(map[string]int, len(registry))
 	for i, c := range registry {
-		cols[i] = reportColumn{name: c.Name, header: c.header(), kind: c.Kind, unit: c.Unit, twin: c.Twin, privacy: c.class()}
+		cols[i] = reportColumn{name: c.Name, header: c.header(), kind: c.Kind, unit: c.Unit, twin: c.Twin, balance: c.Balance,
+			privacy: c.class()}
 		index[c.Name] = i
 	}
 	return &report{
@@ -313,6 +315,9 @@ func writeReport(ctx context.Context, rep *report, out reportOutput, open func()
 			strings.Join(canonicalForms(conds), " · "))
 		if len(idx) == 0 && len(all) > 0 {
 			line = "0 rows match: " + emptiedNote(rs.cells, all, conds)
+		}
+		if cashLeftOut(out.filter.fam, out.filter.req, conds, rowFilter{}) {
+			line += "\ncash balances are listed with --with-cash"
 		}
 		_, err = fmt.Fprintln(w, line)
 	}

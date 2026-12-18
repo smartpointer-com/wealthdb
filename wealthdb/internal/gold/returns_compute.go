@@ -309,8 +309,15 @@ func summaryRow(base ReturnRow, winFrom, winTo int64, av func(int64) (float64, b
 
 // ---- liability + identity -----------------------------------------------
 
-func liabilityRow(a *accountData, toDay int64) ReturnRow {
-	from := a.firstDay()
+// liabilityRow is a liability's line on the accounts grain: its balance
+// at the window's two ends and no return. The window starts on fromDay,
+// or on the account's first day where that is later. ok is false for an
+// account whose first day is after toDay: it has no line in the window.
+func liabilityRow(a *accountData, fromDay, toDay int64) (row ReturnRow, ok bool) {
+	from := max(a.firstDay(), fromDay)
+	if from > toDay {
+		return ReturnRow{}, false
+	}
 	v0, ok0 := a.valueAt(from)
 	v1, ok1 := a.valueAt(toDay)
 	return ReturnRow{
@@ -318,7 +325,7 @@ func liabilityRow(a *accountData, toDay int64) ReturnRow {
 		Period: "total", IsSummary: true, StartDay: from, EndDay: toDay,
 		StartValue: decStrOrNil(v0, ok0), EndValue: decStrOrNil(v1, ok1),
 		Quality: []string{"nonpositive_base", "after_tax"},
-	}
+	}, true
 }
 
 // NoPortfolioLabel names the accounts of a source outside any

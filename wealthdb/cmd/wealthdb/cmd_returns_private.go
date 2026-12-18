@@ -49,7 +49,7 @@ var defaultPrivateColumns = []string{"silver_source", "account", "holding", "ass
 // and the account, never what is held.
 func buildPrivateColumnRegistry(outCcy string, kindOf func(string) string) []columnSpec[gold.PrivateRow] {
 	ref := func(r gold.PrivateRow) accountRef {
-		return accountRef{source: r.SilverSourceID, name: r.DisplayName, nickname: r.Nickname, id: r.AccountExternalID}
+		return refOf(r.SilverSourceID, r.DisplayName, r.Nickname, r.AccountExternalID)
 	}
 	holding := func(r gold.PrivateRow) (string, string) { return r.SilverSourceID, r.InstrumentID }
 	return []columnSpec[gold.PrivateRow]{
@@ -176,7 +176,8 @@ What the figures miss:
     old and sparse for one.
 
 The quality column says what a row misses:
-  no_mark                  no value but 0 was ever recorded and nothing
+  no_mark                  gold never held a line of the holding, or its
+                           lines never stated a value but 0 and nothing
                            came back: nav, tvpi and irr_pct are blank
   no_cost                  no call and no stated cost: paid_in, dpi,
                            tvpi and irr_pct are blank

@@ -105,8 +105,9 @@ SELECT e.position_id, e.t,
 }
 
 // positionEvents is the SQL that lists every holding event date of each
-// position, as unix seconds in column t beside position_id: the dates
-// eventDates lists.
+// position, as unix seconds in column t beside position_id: each
+// position's acquired_at and closed_at, each valuation's as_of_date, and
+// each cost_basis entry's as_of_date.
 func (c *Connection) positionEvents() string {
 	q := `
     SELECT id AS position_id, CAST(strftime('%s', acquired_at) AS INTEGER) AS t FROM positions
@@ -266,9 +267,10 @@ SELECT id, COALESCE(display_name, ''), COALESCE(account_kind, ''),
 // accountsFor is one AccountChange per account holding something at t,
 // by id.
 //
-// The declared taxonomy wins over accountChange's defaults. No base_currency on any of them: a manual book's
-// positions may span currencies, and the account is a sleeve rather than a
-// denominated container.
+// The declared taxonomy wins over accountChange's defaults. No
+// base_currency on any of them: a manual book's positions may span
+// currencies, and the account is a sleeve rather than a denominated
+// container.
 func accountsFor(declared map[string]declaredAccount, held map[string]bool, t int64) []canonical.AccountChange {
 	if len(held) == 0 {
 		return nil

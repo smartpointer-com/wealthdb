@@ -15,17 +15,17 @@ import (
 // phase of the loader already saves under bronze.
 //
 // These tables live in PARALLEL to the live `positions` /
-// `cash_balances` paths. The identity model differs:
+// `cash_balances` paths. What they state differs:
 //
 //   - Live `positions` rows are derived from the modelportfolio
 //     endpoint and carry only a TARGET allocation (0..1 fraction);
 //     market value is computed at adapter time as
-//     securities_balance × allocation. Instrument identity uses
-//     Relevate's internal numeric security.id.
+//     securities_balance × allocation.
 //   - Historical PDF rows carry ACTUAL units held + the CHF market
-//     value verbatim. The PDF doesn't expose the internal
-//     security.id, only ISIN — so historical positions use ISIN
-//     as the instrument key.
+//     value verbatim.
+//
+// Both use the ISIN as the instrument key (`instrumentKey`); a live
+// row without one keeps Relevate's internal id.
 //
 // The historical readers do NOT spawn their own SnapshotStream.
 // The caller (Connection.Snapshots) merges historical rows into the

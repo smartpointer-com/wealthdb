@@ -64,7 +64,7 @@ type dayWindow struct {
 }
 
 func newDayWindow(in *yield.Inputs) dayWindow {
-	start := in.Day.AddDate(-1, 0, 0).AddDate(0, 0, 1)
+	start := in.YearStart()
 	return dayWindow{first: start.Unix() + 86399, asOf: in.AsOf, days: int(in.Day.Sub(start).Hours()/24) + 1}
 }
 

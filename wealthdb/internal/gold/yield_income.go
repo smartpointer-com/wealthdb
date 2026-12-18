@@ -105,12 +105,14 @@ func (b *yieldBase) attribution(in *yield.Inputs) *incomeAttribution {
 // the lines' order: each to its holding or sold position (lineHolding),
 // else, where it names no instrument, to its account; and the payments
 // of the 24 months to the instant the same way, in the line's currency.
-// A dividend or a distribution comes with the quantities yield.Payment
-// documents, read under its account's keys (yield.Holders.KeysOf, quantity,
-// span, firstHeld), else under its holder's where those keys leave the
-// holder out (yield.Inputs.Placed), its record day the one the dividend calendar states
-// or derives, else the one its issuer's learned gap gives, else the one
-// its market's lag gives (yield.RecordOf, recordOf, gapOf).
+// A line is of the twelve months to the instant by its calendar day
+// (yield.Inputs.WithinYear). A dividend or a distribution comes with the
+// quantities yield.Payment documents, read under its account's keys
+// (yield.Holders.KeysOf, quantity, span, firstHeld), else under its
+// holder's where those keys leave the holder out (yield.Inputs.Placed),
+// its record day the one the dividend calendar states or derives, else
+// the one its issuer's learned gap gives, else the one its market's lag
+// gives (yield.RecordOf, recordOf, gapOf).
 // Where the calendar gives the days, the quantity reads as the ex day
 // began, and that day is its record window alone; where a learned gap
 // gives them, it reads the same way across the gap's window
@@ -118,12 +120,11 @@ func (b *yieldBase) attribution(in *yield.Inputs) *incomeAttribution {
 func (b *yieldBase) attribute(in *yield.Inputs, ids []holdingID) *incomeAttribution {
 	a := &incomeAttribution{holdings: ids, fates: make([]lineFate, len(b.lines)),
 		payments: map[yield.HoldingKey][]yield.Payment{}}
-	yearAgo := in.Day.AddDate(-1, 0, 0)
 	for i := range b.lines {
 		l := b.lines[i]
 		key, held := lineHolding(in, &l)
 		day := time.Unix(l.At, 0).UTC()
-		recent := day.After(yearAgo)
+		recent := in.WithinYear(day)
 		switch {
 		case held:
 			a.fates[i] = lineFate{key: key, typ: l.Type, held: true, recent: recent}
@@ -465,8 +466,8 @@ type Forward struct {
 }
 
 // ForwardIncome is the Forward of p. What the window holds is received
-// up to p.At and expected after it. Last year's window counts only once
-// it is over: before, LastYear is nil.
+// up to p.At and expected after it. Last year's window (lastYear) counts
+// only once it is over: before, LastYear is nil.
 func ForwardIncome(ctx context.Context, db querier, p ForwardParams) (*Forward, error) {
 	b, w, err := forwardBook(ctx, db, p)
 	if err != nil {
@@ -477,7 +478,7 @@ func ForwardIncome(ctx context.Context, db querier, p ForwardParams) (*Forward, 
 		return nil, err
 	}
 	f := &Forward{Book: b, Window: w, Amounts: b.Amounts(received, w, p.Assumptions)}
-	lw := yield.Window{From: w.From.AddDate(-1, 0, 0), To: w.To.AddDate(-1, 0, 0)}
+	lw := lastYear(w)
 	if lw.To.Unix() <= p.At {
 		prior, err := incomeReceived(ctx, db, b.In, lw.From.Unix(), lw.To.Unix())
 		if err != nil {
@@ -487,4 +488,11 @@ func ForwardIncome(ctx context.Context, db querier, p ForwardParams) (*Forward, 
 	}
 	f.Next12 = b.Amounts(nil, b.NextMonths(12), p.Assumptions)
 	return f, nil
+}
+
+// lastYear is window w a year earlier. Its last second is the one before
+// the day a year before w's next day, so a window that ends with
+// February ends with February there too, a 29th included.
+func lastYear(w yield.Window) yield.Window {
+	return yield.Window{From: w.From.AddDate(-1, 0, 0), To: w.To.Add(time.Second).AddDate(-1, 0, 0).Add(-time.Second)}
 }

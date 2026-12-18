@@ -162,3 +162,35 @@ func TestTheWindowReachesAFundCallBeforeAnyStatement(t *testing.T) {
 		t.Errorf("%d legs on the first call's day, want the deposit + contribution pair", legs)
 	}
 }
+
+// A metrics row that states no NAV values nothing: it neither ends the
+// carry at called capital nor hides the last NAV stated.
+func TestAMetricsRowWithoutANAVKeepsTheValue(t *testing.T) {
+	noNAV := func(day string) string {
+		return fmt.Sprintf(`
+INSERT INTO fund_metrics(snapshot_at, entity_external_id, currency, net_asset_value,
+    capital_contributed, payload) VALUES (%d, 300, 'USD', NULL, '150000', '{}');`, silvertest.ISO(t, day))
+	}
+	byDay, _ := fundPositions(t, fundBookFixture(t, false, noNAV("2024-03-31"), noNAV("2024-12-31")))
+	for day, p := range byDay {
+		if p.MarketValue == nil {
+			t.Errorf("%d: fund position without a value: %+v", day, p)
+		}
+	}
+	for _, c := range []struct{ day, mv string }{
+		{"2024-06-30", "150000"},
+		{"2024-09-30", "140000"},
+	} {
+		p, ok := byDay[silvertest.ISO(t, c.day)]
+		if !ok {
+			t.Errorf("%s: no fund position", c.day)
+			continue
+		}
+		if p.MarketValue == nil || p.MarketValue.String() != c.mv {
+			t.Errorf("%s: market value %v, want %s", c.day, p.MarketValue, c.mv)
+		}
+	}
+	if p, ok := byDay[silvertest.ISO(t, "2024-12-31")]; ok && (p.MarketValue == nil || p.MarketValue.String() != "140000") {
+		t.Errorf("2024-12-31: market value %v, want the last NAV 140000", p.MarketValue)
+	}
+}

@@ -53,7 +53,10 @@ const webTxNot1099B = `transactions WHERE source <> '` + sourceFORM1099B + `'`
 // A dump or a transaction past the watermark opens a window over the new
 // rows, widened to the historical content so the loader's windowed
 // delete covers the historical gold rows before they are re-inserted.
-// The form_1099b rows reach no stream, so they widen no window.
+// It is widened to the whole ledger too: a statement or an export loaded
+// late adds rows dated before the watermark, and no row names the dump
+// that wrote it. The form_1099b rows reach no stream, so they widen no
+// window.
 func (r *webReader) clock() silver.Clock {
 	return silver.Clock{
 		Kind: "schwab-web",
@@ -68,6 +71,7 @@ func (r *webReader) clock() silver.Clock {
 				`SELECT MIN(snapshot_at), MAX(snapshot_at) FROM dump_runs WHERE snapshot_at > ?`,
 				`SELECT MIN(timestamp), MAX(timestamp) FROM ` + webTxNot1099B + ` AND timestamp > ?`,
 			},
+			Widen: []string{`SELECT MIN(timestamp), MAX(timestamp) FROM ` + webTxNot1099B},
 			Extra: r.historicalDates,
 		},
 	}

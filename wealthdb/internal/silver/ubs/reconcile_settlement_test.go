@@ -292,3 +292,102 @@ func TestOneConfirmationFoldsOneCashLeg(t *testing.T) {
 		t.Errorf("want exactly one cash leg folded, got C1=%v C2=%v", c1, c2)
 	}
 }
+
+// seedTradeMessage inserts a trade confirmation of the given message
+// function and reference, the linkage block naming prev where it is set.
+func seedTradeMessage(t *testing.T, db *sql.DB, eventID, action, seme, prev, amount string) {
+	t.Helper()
+	link := `[]`
+	if prev != "" {
+		link = `[["16R","LINK"],["20C",":PREV//` + prev + `"],["16S","LINK"]]`
+	}
+	if _, err := db.Exec(`
+        INSERT INTO events (event_external_id, timestamp, relationship_id,
+            account_external_id, kind, currency_iso, payload)
+        VALUES (?, ?, 'R1', ?, 'trade_confirmation', 'CHF',
+                json_object('action', ?, 'seme', ?, 'raw_fields', json(?),
+                            'side', 'BUY', 'isin', ?, 'net_amount', ?,
+                            'net_currency', 'CHF', 'quantity', 10, 'price', 1,
+                            'cash_account_external_id', ?,
+                            'settlement_date_unix', ?))`,
+		eventID, foldTradeDay, foldSafeAcct, action, seme, link, foldISIN, amount,
+		foldCashAcctID, foldSettleDay); err != nil {
+		t.Fatalf("seed trade message %s: %v", eventID, err)
+	}
+}
+
+// A cancellation books nothing, and nor does the confirmation it
+// withdraws: the one its linkage block names, else the one of the same
+// account, security, side, quantity, net amount and trade day. Neither
+// excuses the settlement line of the trade that did not happen. A
+// confirmation nothing cancels books its trade.
+func TestACancelledTradeBooksNothing(t *testing.T) {
+	_, db := newFixtureSilver(t)
+	seedFoldCashAccount(t, db)
+	seedTradeMessage(t, db, "mt515:T1", "NEWM", "S1", "", "1000.00")
+	seedTradeMessage(t, db, "mt515:T1C", "CANC", "S1C", "S1", "1000.00")
+	seedTradeMessage(t, db, "mt515:T2", "NEWM", "S2", "", "500.00")
+	seedTradeMessage(t, db, "mt515:T2C", "CANC", "S2C", "", "500.00")
+	seedTradeMessage(t, db, "mt515:T3", "NEWM", "S3", "", "700.00")
+	seedSettlementLeg(t, db, "mt940:C1", "1000.00", "D", foldSettleDay)
+
+	got := psnRowsWith(t, db, psnHints{})
+	if len(got) != 2 {
+		t.Errorf("emitted %d row(s), want 2: %v", len(got), got)
+	}
+	for _, id := range []string{"mt515:T3", "mt940:C1"} {
+		if _, ok := got[id]; !ok {
+			t.Errorf("%s missing: %v", id, got)
+		}
+	}
+}
+
+// A line that undoes a settlement (RD, RC), or moves the cash the other
+// way, settles no confirmation: the confirmation excuses the line of its
+// own direction, whichever the feed's row order puts first.
+func TestAReversedSettlementLineIsNotTheTradesCashLeg(t *testing.T) {
+	_, db := newFixtureSilver(t)
+	seedFoldCashAccount(t, db)
+	seedSettlementLeg(t, db, "mt940:C0", "1000.00", "RD", foldSettleDay)
+	seedSettlementLeg(t, db, "mt940:C2", "1000.00", "C", foldSettleDay)
+	seedSettlementLeg(t, db, "mt940:C1", "1000.00", "D", foldSettleDay)
+	seedTradeConfirmation(t, db, "mt515:T1", "BUY", "1000.00", foldSettleDay)
+
+	got := psnRowsWith(t, db, psnHints{})
+	for _, id := range []string{"mt515:T1", "mt940:C0", "mt940:C2"} {
+		if _, ok := got[id]; !ok {
+			t.Errorf("%s missing: %v", id, got)
+		}
+	}
+	if _, ok := got["mt940:C1"]; ok || len(got) != 3 {
+		t.Errorf("emitted %v, want the debit line to give way to the confirmation", got)
+	}
+}
+
+// The `:61:` funds code is one letter, the third of the currency. The
+// currency is the event's: a line that states a funds code books in it,
+// and settles its confirmation.
+func TestTheFundsCodeIsNotTheCurrency(t *testing.T) {
+	_, db := newFixtureSilver(t)
+	seedFoldCashAccount(t, db)
+	seedTradeConfirmation(t, db, "mt515:T1", "BUY", "1000.00", foldSettleDay)
+	for _, l := range []struct{ id, amount, txnType string }{{"mt940:C1", "1000.00", "NSEC"}, {"mt940:C2", "40.00", "NTRF"}} {
+		if _, err := db.Exec(`
+        INSERT INTO events (event_external_id, timestamp, relationship_id,
+            account_external_id, kind, currency_iso, payload)
+        VALUES (?, ?, 'R1', ?, 'cash_movement', 'CHF',
+                json_object('amount', ?, 'credit_debit', 'D', 'funds', 'F', 'narrative', 'B00?',
+                            'account', ?, 'txn_type', ?))`,
+			l.id, foldSettleDay, foldCashIBAN, l.amount, foldCashIBAN, l.txnType); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := psnRowsWith(t, db, psnHints{})
+	if _, ok := got["mt940:C1"]; ok {
+		t.Errorf("the settlement line did not give way to its confirmation: %v", got)
+	}
+	if tx, ok := got["mt940:C2"]; !ok || tx.Currency != "CHF" {
+		t.Errorf("line currency = %q, want CHF", tx.Currency)
+	}
+}

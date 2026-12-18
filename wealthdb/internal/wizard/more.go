@@ -676,29 +676,23 @@ func sourceCount(n int) string {
 }
 
 // position is where in data a JSON error that names only a byte offset
-// sits, as " (line N, column M)"; empty for any other error.
+// sits, as " (line N, column M)"; empty for any other error. A syntax
+// error's offset counts the byte it failed on, so that byte is the one
+// named.
 func position(data []byte, err error) string {
 	var syn *json.SyntaxError
 	var typ *json.UnmarshalTypeError
 	off := int64(-1)
 	switch {
 	case errors.As(err, &syn):
-		off = syn.Offset
+		off = syn.Offset - 1
 	case errors.As(err, &typ):
 		off = typ.Offset
 	}
 	if off < 0 || off > int64(len(data)) {
 		return ""
 	}
-	line, col := 1, 1
-	for _, c := range data[:off] {
-		if c == '\n' {
-			line, col = line+1, 1
-		} else {
-			col++
-		}
-	}
-	return fmt.Sprintf(" (line %d, column %d)", line, col)
+	return " (" + config.LineColumn(data, int(off)) + ")"
 }
 
 // validate is the menu's check of the file.

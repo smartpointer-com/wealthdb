@@ -78,10 +78,12 @@ CREATE MACRO hist_days() AS TABLE (
 --     the source could re-cover, so it is not required — otherwise two
 --     accounts closing in one nightly dump would each hold the other's
 --     ending open. A nightly full dump therefore ends a closed account
---     on the very next dump, whether one account closed or several; a
---     card-only or deposit-only run covers none of the other run's keys
---     and ends nothing. A key observed alone has no company to re-cover
---     and is never ended this way.
+--     at its next dump, whether one account closed or several, once
+--     the source has run one and a half of the key's cadences past its
+--     last observation (key_grace); a card-only or deposit-only run
+--     covers none of the other run's keys and ends nothing. A key
+--     observed alone has no company to re-cover and is never ended this
+--     way.
 --
 --   * THE SOURCE'S CLOCK BOUNDS THE REST. The backstop for a key
 --     observed alone: it stops contributing once its source has
@@ -100,23 +102,19 @@ CREATE MACRO hist_days() AS TABLE (
 --     every day up to its next observation. Where a slow key's last
 --     observation DOES share a run with a faster sibling, that
 --     sibling's next run covers the whole peer set and ends the slow
---     key the next day: at this grain that shape is indistinguishable
---     from closure.
+--     key, once the slow key's own grace has passed: at this grain that
+--     shape is indistinguishable from closure.
 --
 -- What follows for readers:
 --
---   * `history@today` TOTALS equal `report_*(MAX)` totals for a source
---     that writes every account in one run — the two reconcile on
---     values, not on rows. The point-in-time reports carry a row for
---     every account in the dimension (0 when the source's latest
---     snapshot gave it no lines); the history emits rows only for
---     entity-days that have lines, including a day whose only line is
---     a zero balance.
---   * For a source whose runs are partial the two differ by design: the
---     history carries every account, while the point-in-time reports
---     show only the accounts of the source's last run. `wealthdb
---     global` reads the point-in-time macros, so its headline can sit
---     below a chart built on the history for such a source (DESIGN.md
+--   * A point-in-time read at a day's last second equals the history's
+--     day in value, for every source whose lines all have a rate: both
+--     take each key's active snapshot by the rules above, whether the
+--     source's runs are whole or partial. They reconcile on values, not
+--     on rows: the point-in-time reports carry a row for every account
+--     in the dimension (0 when its active snapshot gave it no lines);
+--     the history emits rows only for entity-days that have lines,
+--     including a day whose only line is a zero balance (DESIGN.md
 --     §10.7).
 --   * `report_positions_history_multi.snapshot_at` varies per account within
 --     a source-day: it is the account's own active snapshot, not the

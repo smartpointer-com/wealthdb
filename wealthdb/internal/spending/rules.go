@@ -37,7 +37,7 @@ import (
 // them would place a delta from the payer's vocabulary — "mortgage"
 // typed on a wire to a lender the product does not track, "bancomat"
 // on a payment to a shop — with this tier's provenance and, for
-// internal_transfer, by deleting the row from the base, which is the
+// mortgage_transfer, by taking the row out of the base, which is the
 // failure that is invisible in a report. A config rule reads the memo
 // (ConfigRuleCategory); the built-ins never do.
 
@@ -380,9 +380,8 @@ var builtinRules = []spendRule{
 // signature and the two raw narrative fields it was built from, each
 // tested on its own — the description up to its memo separator, never
 // the memo behind it. It returns the detailed category, the issuer
-// label a card bill carries, the cashflow class a rule stands for
-// where it places an own-account move it did not pair, and whether any
-// rule fired; which rule fired is not carried, because provenance in
+// label a card bill carries, and whether any rule fired; which rule
+// fired is not carried, because provenance in
 // gold is the tier rather than the individual rule. Rule order
 // outranks field order — a row whose signature fits a later rule and
 // whose description fits an earlier one gets the earlier verdict — and
@@ -420,8 +419,8 @@ func rulePlacement(rules []spendRule, signature, counterparty, description, prov
 //
 // The asymmetry is the design rather than an omission. A built-in rule
 // encodes something STRUCTURAL about the product's own account graph
-// that no provider and no model can know — that the mortgage being
-// paid is itself tracked, that cash out of a machine is
+// that no provider and no model can know — that a narrative naming a
+// mortgage is debt service, that cash out of a machine is
 // unattributable. On the inflow side almost every such fact is the
 // matcher's already: a pension contribution arriving at a tracked
 // pension account, a funding wire's receiving leg and a card bill's
@@ -618,7 +617,7 @@ func (s RuleScope) Admits(source, portfolio, account string, occurredAt int64) b
 // RulePlacement is what a matching config rule places: the verdict,
 // and — beside an investing one — what the capital went into. A struct
 // rather than a third bare return value, because the built-in hook
-// beside it already returns four and is at the edge of readable.
+// beside it already returns three and is at the edge of readable.
 type RulePlacement struct {
 	Category   string
 	AssetClass string

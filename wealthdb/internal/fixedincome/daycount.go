@@ -101,6 +101,12 @@ func lastOfFebruary(t time.Time) bool {
 	return t.Month() == time.February && lastOfMonth(t)
 }
 
+// AddMonths is t's day moved by n months, at UTC midnight: the same day
+// of the month, or the month's last day where the month is shorter. So
+// a pay day on the 31st stays in its month, where time.Time.AddDate
+// rolls it into the next.
+func AddMonths(t time.Time, n int) time.Time { return addMonths(t, n, false) }
+
 // addMonths is t moved by n months. The day is t's, or the month's last
 // day when the month is shorter or eom is set.
 func addMonths(t time.Time, n int, eom bool) time.Time {

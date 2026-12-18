@@ -53,10 +53,10 @@ func newWebRow(row webTxRow) webRow {
 	out := webRow{webTxRow: row}
 	out.pl, out.decoded = decodeWebTxPayload(row.payload)
 	out.pdfBackfill = !out.decoded || isPDFCashBackfill(out.pl)
-	out.hint = webKindHint(row.descKind, row.counterparty)
 	statementEra := isStatementEraID(row.txID)
-	out.kind, out.net, out.signed = webProjectedNet(out.hint, statementEra, exportCells(statementEra, row.payload),
-		row.debit, row.credit)
+	export := exportCells(statementEra, row.payload)
+	out.hint = webKindHint(row.descKind, row.counterparty, export)
+	out.kind, out.net, out.signed = webProjectedNet(out.hint, statementEra, export, row.debit, row.credit)
 	return out
 }
 
@@ -137,6 +137,8 @@ type feedRow struct {
 	decoded bool
 	trade   tradeConfirmationPayload
 	err     error
+	// void is whether a trade confirmation books nothing (voidTrades).
+	void bool
 	// tx is a cash movement as feedRow.transaction projects it;
 	// projected is false where it projects to no transaction with an
 	// amount.
@@ -182,6 +184,7 @@ SELECT event_external_id, timestamp, account_external_id, kind, currency_iso, pa
 			out.cash = append(out.cash, &out.events[i])
 		}
 	}
+	voidTrades(out.events)
 	return out, nil
 }
 

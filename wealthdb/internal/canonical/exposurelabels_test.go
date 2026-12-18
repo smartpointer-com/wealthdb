@@ -54,6 +54,7 @@ func TestExposureLabelsAreConsistent(t *testing.T) {
 		{"asset_type", "ec"}:                 "public_equity",
 		{"asset_type", "stiv"}:               "cash",
 		{"asset_type", "dfe"}:                "foreign_exchange",
+		{"asset_type", "abs-apcp"}:           "fixed_income",
 		// A report's sections, and an issuer API's types.
 		{"asset_type", "stammaktien"}:                "public_equity",
 		{"asset_type", "registered shares"}:          "public_equity",
@@ -149,6 +150,12 @@ func TestOpenFIGIVehicle(t *testing.T) {
 	} {
 		if got := OpenFIGIVehicle(typ); got != want {
 			t.Errorf("OpenFIGIVehicle(%q) = %q, want %q", typ, got, want)
+		}
+	}
+	for typ, want := range map[string]Sector{"Govt": SectorGovernment, "Muni": SectorMunicipal, "Corp": SectorCorporate,
+		"Mtge": SectorSecuritized, " pool ": SectorSecuritized, "Equity": "", "": ""} {
+		if got := OpenFIGIBondSector(typ); got != want {
+			t.Errorf("OpenFIGIBondSector(%q) = %q, want %q", typ, got, want)
 		}
 	}
 	for label := range openFigiVehicleTypes {

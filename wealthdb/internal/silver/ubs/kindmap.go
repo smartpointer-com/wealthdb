@@ -1,66 +1,15 @@
 package ubs
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 )
 
-// kindFor maps a UBS events.kind value (with optional narrative
-// for cash_movement disambiguation) to a canonical TxKind.
-//
-// See docs/adapters/ubs.md §5 and §6.
-func kindFor(silverKind, narrative string, creditDebit, txnType string) canonical.TxKind {
-	switch silverKind {
-	case "trade_confirmation":
-		// `side` discrimination happens in the caller; default
-		// here to TxKindBuy as a safe fallback.
-		return canonical.TxKindBuy
-
-	case "corporate_action_confirmation",
-		"corporate_action_notification",
-		"corporate_action_narrative":
-		return canonical.TxKindCorporateAction
-
-	case "fx_confirmation":
-		return canonical.TxKindFx
-
-	case "fx_option_confirmation":
-		// No dedicated fx_option TxKind in the canonical
-		// taxonomy; the option settlement is effectively an fx
-		// conversion at expiry, so it routes to the generic fx
-		// kind. Revisit if a distinct kind becomes useful for
-		// analytics.
-		return canonical.TxKindFx
-
-	case "loan_deposit_confirmation":
-		return canonical.TxKindOther // future: money_market-related
-
-	case "securities_movement",
-		"securities_settlement_advice":
-		return signedTransfer(creditDebit)
-
-	case "precious_metal_trade":
-		// Treat as buy or sell depending on credit/debit; default
-		// buy when sign is unclear.
-		if creditDebit == "C" || creditDebit == "CRDT" {
-			return canonical.TxKindSell
-		}
-		return canonical.TxKindBuy
-
-	case "charges_advice":
-		return canonical.TxKindFee
-
-	case "debit_credit_confirmation":
-		return signedDepositWithdrawal(creditDebit)
-
-	case "cash_movement":
-		return cashMovementKind(narrative, creditDebit, txnType)
-
-	default:
-		return canonical.TxKindOther
-	}
-}
+// stampDutyRe matches the phrases a Swiss transfer stamp duty is booked
+// under (cashMovementKind).
+var stampDutyRe = regexp.MustCompile(`(?i)\b(DROITS? DE TIMBRE|TIMBRE DE NEGOCIATION|STAMP DUTY|STEMPELSTEUER|STEMPELABGABE|UMSATZABGABE)\b`)
 
 // txnTypeKind reads the MT940 :61: transaction type identification
 // code — the bank's own structured statement of what an entry is,
@@ -172,22 +121,16 @@ func isOwnChargeCode(txnType, creditDebit string) bool {
 // the only one, except on the reversal of a dividend credit
 // (txnTypeKind).
 func cashMovementKind(narrative, creditDebit, txnType string) canonical.TxKind {
-	upper := strings.ToUpper(narrative)
-
 	// Swiss transfer stamp duty (Umsatzabgabe / droit de timbre /
-	// Stempelsteuer) is a transaction TAX, but its narratives ("DROIT DE
-	// TIMBRE", "UMSATZABGABE", "STEMPELSTEUER", "STAMP DUTY") don't begin with
-	// the IMP/IMPOT/STEUER/TAX prefixes, so a first-word match misses them and
-	// the row would fall through to deposit/withdrawal — a capital-movement
-	// kind that a returns calculation would wrongly strip out as external
-	// capital instead of a cost inside the return. Match the distinctive
-	// stamp-duty terms anywhere in the narrative so the duty always lands in
-	// tax. (Defensive: no live UBS stamp-duty sample to confirm the exact
-	// wording, so the standard FR/DE/EN forms are all covered.)
-	if strings.Contains(upper, "TIMBRE") ||
-		strings.Contains(upper, "UMSATZABGABE") ||
-		strings.Contains(upper, "STEMPEL") ||
-		strings.Contains(upper, "STAMP") {
+	// Stempelsteuer) is a transaction TAX, but its narratives don't begin
+	// with the IMP/IMPOT/STEUER/TAX prefixes. Read as a deposit or a
+	// withdrawal, a capital-movement kind, a returns calculation would
+	// strip it out as external capital instead of a cost inside the
+	// return. The duty's own phrases match as whole words anywhere in the
+	// narrative, in their French, German and English forms, and so does
+	// a narrative that is the bare word TIMBRE. A payee, a street or a
+	// town that merely holds one of the words does not.
+	if stampDutyRe.MatchString(narrative) || strings.EqualFold(strings.TrimSpace(narrative), "TIMBRE") {
 		return canonical.TxKindTax
 	}
 
@@ -219,15 +162,6 @@ func signedDepositWithdrawal(creditDebit string) canonical.TxKind {
 		return canonical.TxKindDeposit
 	}
 	return canonical.TxKindWithdrawal
-}
-
-// signedTransfer is the equivalent for securities movements.
-func signedTransfer(creditDebit string) canonical.TxKind {
-	switch strings.ToUpper(creditDebit) {
-	case "C", "CR", "CRDT", "CREDIT":
-		return canonical.TxKindTransferIn
-	}
-	return canonical.TxKindTransferOut
 }
 
 // firstWord returns the leading run of letters from s, or the

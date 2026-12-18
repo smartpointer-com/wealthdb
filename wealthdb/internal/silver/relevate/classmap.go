@@ -19,8 +19,9 @@ import (
 // Exposure follows the sleeve label: Stocks → public_equity, Bonds →
 // fixed_income, Real Estate → real_estate (the fund column preserves
 // the fact that it's an indirect listed vehicle, not directly-held
-// property), and within Alternatives a physical-bullion fund reads as
-// metal while everything else is a manager-strategy sleeve →
+// property), and within Alternatives (the live site's label;
+// the quarterly reports print "Alternative") a physical-bullion fund
+// reads as metal while everything else is a manager-strategy sleeve →
 // hedge_fund. An unrecognized label defaults to multi_asset: a
 // blended robo strategy sleeve is the most likely thing a new
 // Relevate label denotes, and (multi_asset, fund) is a valid pair.
@@ -34,7 +35,7 @@ func taxonomyFor(raw, name string) (canonical.AssetClass, canonical.Vehicle) {
 		return canonical.AssetClassCash, canonical.VehicleDemandDeposit
 	case "Real Estate":
 		return canonical.AssetClassRealEstate, canonical.VehicleFund
-	case "Alternatives":
+	case "Alternative", "Alternatives":
 		if silver.NamesPhysicalMetal(name) {
 			return canonical.AssetClassMetal, canonical.VehicleFund
 		}

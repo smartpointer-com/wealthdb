@@ -2,10 +2,30 @@ package fidelity
 
 import (
 	"regexp"
+	"strings"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/silver"
 )
+
+// isOption reports whether a holding is an option contract, by its key
+// or its description: an OCC symbol, which Fidelity prints with a
+// leading "-", or a "CALL …" / "PUT …" line. The live export's class
+// names no options, so both paths read the shapes.
+func isOption(instrumentKey, description string) bool {
+	key := strings.TrimPrefix(strings.TrimSpace(instrumentKey), "-")
+	return silver.StmtOptionKeyRe.MatchString(key) || silver.StmtOptionDescRe.MatchString(description)
+}
+
+// liveClassVehicle is the pair of a live position: an option contract
+// by its shape (isOption), else by the silver class
+// (assetClassVehicleFor).
+func liveClassVehicle(instrumentKey, silverClass, name string) (canonical.AssetClass, canonical.Vehicle) {
+	if isOption(instrumentKey, name) {
+		return canonical.AssetClassPublicEquity, canonical.VehicleOption
+	}
+	return assetClassVehicleFor(silverClass, name)
+}
 
 // assetClassVehicleFor maps fidelity-web's silver
 // `positions.asset_class` (the silver-side classification: 'equity' /
@@ -123,8 +143,7 @@ func classifyHistoricalPair(instrumentKey, description string) (canonical.AssetC
 		return canonical.AssetClassCash, canonical.VehicleDemandDeposit
 	case histMortgageRe.MatchString(description):
 		return canonical.AssetClassRealEstate, canonical.VehicleMortgage
-	case silver.StmtOptionKeyRe.MatchString(instrumentKey),
-		silver.StmtOptionDescRe.MatchString(description):
+	case isOption(instrumentKey, description):
 		return canonical.AssetClassPublicEquity, canonical.VehicleOption
 	case histMoneyMktRe.MatchString(description),
 		histNetCashRe.MatchString(description),

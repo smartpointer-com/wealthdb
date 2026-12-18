@@ -217,9 +217,10 @@ func TestTransactions(t *testing.T) {
 }
 
 // TestSideLoadedLegsEmit1to1 verifies that side-loaded canonical kinds
-// (sell / withdrawal / …, from `<account_id>-transactions.csv`) are emitted as
-// single transactions (NOT auto-paired) — the CSV supplies both halves, so the
-// sale + its withdrawals net to 0 on the custody account.
+// (sell / withdrawal / …, from `<entity_external_id>-transactions.csv`)
+// are emitted as single transactions (NOT auto-paired) — the CSV supplies
+// both halves, so the sale + its withdrawals net to 0 on the custody
+// account.
 func TestSideLoadedLegsEmit1to1(t *testing.T) {
 	path, db := newFixtureSilver(t)
 	d := silvertest.ISO(t, "2025-09-09")

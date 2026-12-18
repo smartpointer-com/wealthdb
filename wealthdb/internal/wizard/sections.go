@@ -277,12 +277,14 @@ func (w *setup) editSources() error {
 		if err != nil {
 			return err
 		}
-		if hint == "" {
+		// A source the list held before the step is never added after it:
+		// the step that removed it leaves it removed.
+		if fx, _ := FXSource(); hint == "" && !named[fx.Name] {
 			if err := w.addFX(); err != nil {
 				return err
 			}
 		}
-		if !curved {
+		if curves, _, _ := curvesSource(); !curved && !named[curves.Name] {
 			if err := w.addCurves(); err != nil {
 				return err
 			}
@@ -481,7 +483,8 @@ func (w *setup) register(f found) error {
 	return w.afterAdd(filepath.Clean(f.file))
 }
 
-// editEntry shows one configured source and what can be done with it.
+// editEntry shows one configured source and what can be done with it,
+// and asks until the answer is one of the letters shown or Enter.
 func (w *setup) editEntry(e entry, loaded map[string]bool) error {
 	st := stateOf(e, loaded)
 	w.out.title(fmt.Sprintf("%s (%s)", e.display, e.src.ID))
@@ -499,21 +502,26 @@ func (w *setup) editEntry(e entry, loaded map[string]bool) error {
 		return nil
 	}
 	w.out.options(opts...)
-	ans, err := w.p.line("Type a letter, or press Enter to go back: ")
-	if err != nil {
-		return err
+	keys := make([]string, len(opts))
+	for i, o := range opts {
+		keys[i] = o[0]
 	}
-	switch strings.ToLower(ans) {
-	case "l", "load":
-		if canLoad {
-			w.load(e.src.ID)
+	for {
+		ans, err := w.p.line("Type a letter, or press Enter to go back: ")
+		if err != nil {
+			return err
 		}
-	case "r", "remove":
-		if !e.hand {
+		switch ans = strings.ToLower(ans); {
+		case ans == "":
+			return nil
+		case canLoad && (ans == "l" || ans == "load"):
+			w.load(e.src.ID)
+			return nil
+		case !e.hand && (ans == "r" || ans == "remove"):
 			return w.remove(e, loaded)
 		}
+		w.out.fail("  Type %s, or press Enter to go back.", strings.Join(keys, " or "))
 	}
-	return nil
 }
 
 // ---- Dashboards and MCP server ----

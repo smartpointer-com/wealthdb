@@ -241,6 +241,17 @@ func TestMoveCarriesCostAndDate(t *testing.T) {
 	}
 }
 
+// A snapshot taken while a move is in flight is a finding whatever it
+// shows, none of the key included.
+func TestASkippedSnapshotThatShowsNoneIsAFinding(t *testing.T) {
+	ev := append([]Event{buy(0, 1, "b1", 10, 100)}, moveAt(0, 1, 401, 400, "t1", 10, 1)...)
+	ev = append(ev, obs(0, 400, 0, 1))
+	r := run(t, []Method{FIFO, FIFO}, ev...)
+	if len(r.Findings) != 1 || r.Findings[0].Kind != FindSkipped || r.Findings[0].Qty != 0 {
+		t.Errorf("findings %+v, want the skipped snapshot alone", r.Findings)
+	}
+}
+
 func TestReorgAndSplit(t *testing.T) {
 	r := run(t, []Method{FIFO, FIFO},
 		buy(0, 1, "b1", 10, 100),

@@ -353,15 +353,14 @@ func (w *Writer) InsertPositions(ctx context.Context, batch []canonical.Position
 			return fmt.Errorf("InsertPositions row %d (%s): %w", i, batch[i].PositionKey, err)
 		}
 	}
-	const head = `
-INSERT INTO positions (
+	const cols = `
     silver_source_id, snapshot_at, valued_at, account_external_id, position_key,
     instrument_external_id, asset_class, vehicle, currency,
     quantity, market_value, book_value, basis_origin, basis_method, basis_fees,
     accrued_interest, acquisition_date, payload
-) VALUES `
-	return InsertChunked(ctx, w.tx, "InsertPositions", head,
-		`(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, len(batch),
+`
+	return InsertChunked(ctx, w.tx, "InsertPositions", "\nINSERT INTO positions ("+cols+") VALUES ",
+		placeholders(cols), len(batch),
 		func(i int, args []any) []any {
 			r := &batch[i]
 			return append(args,
@@ -391,14 +390,13 @@ func (w *Writer) InsertPositionLots(ctx context.Context, batch []canonical.Posit
 			return fmt.Errorf("InsertPositionLots row %d: %w", i, err)
 		}
 	}
-	const head = `
-INSERT INTO position_lots (
+	const cols = `
     silver_source_id, snapshot_at, account_external_id, position_key, lot_key,
     instrument_external_id, currency, quantity, book_value, market_value,
     acquisition_date, term, covered, basis_origin, source_document, payload
-) VALUES `
-	return InsertChunked(ctx, w.tx, "InsertPositionLots", head,
-		`(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, len(batch),
+`
+	return InsertChunked(ctx, w.tx, "InsertPositionLots", "\nINSERT INTO position_lots ("+cols+") VALUES ",
+		placeholders(cols), len(batch),
 		func(i int, args []any) []any {
 			r := &batch[i]
 			return append(args,
@@ -606,16 +604,15 @@ func (w *Writer) InsertTransactions(ctx context.Context, batch []canonical.Trans
 			return err
 		}
 	}
-	const head = `
-INSERT INTO transactions (
+	const cols = `
     silver_source_id, transaction_external_id, occurred_at,
     account_external_id, instrument_external_id, asset_class, vehicle,
     instrument_hint, kind, currency,
     gross_amount, net_amount, quantity, price, description,
     counterparty, provider_category, check_number, action, payload
-) VALUES `
-	return InsertChunked(ctx, w.tx, "InsertTransactions", head,
-		`(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, len(batch),
+`
+	return InsertChunked(ctx, w.tx, "InsertTransactions", "\nINSERT INTO transactions ("+cols+") VALUES ",
+		placeholders(cols), len(batch),
 		func(i int, args []any) []any {
 			r := &batch[i]
 			return append(args,

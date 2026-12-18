@@ -48,11 +48,11 @@ func (c *Connection) clock() silver.Clock {
 
 // reach is the latest removal and K-1 period end, -1 where there is none.
 func (c *Connection) reach(ctx context.Context) (int64, error) {
-	removals, err := c.memo.removals(ctx, c)
+	removals, err := c.removals(ctx)
 	if err != nil {
 		return -1, err
 	}
-	inKind, err := c.memo.inKind(ctx, c)
+	inKind, err := c.inKind(ctx)
 	if err != nil {
 		return -1, err
 	}
@@ -61,7 +61,7 @@ func (c *Connection) reach(ctx context.Context) (int64, error) {
 
 // snapshotDates are the carry dates, the removals and the K-1 period ends.
 func (c *Connection) snapshotDates(ctx context.Context) (lo, hi int64, err error) {
-	ledger, err := c.memo.ledger(ctx, c)
+	ledger, err := c.ledger(ctx)
 	if err != nil {
 		return -1, -1, err
 	}
@@ -76,47 +76,20 @@ func (c *Connection) snapshotDates(ctx context.Context) (lo, hi int64, err error
 	return lo, max(hi, r), err
 }
 
-// memo holds the reads that Status, ChangeWindow and Snapshots each need,
-// read once per connection: the removals, the K-1 distributions and the
-// fund ledger. The connection opens one silver read-only for one load. A
-// nil field is not read yet; a failed read is read again.
-type memo struct {
-	removed silver.Removals
-	k1      *silver.InKind
-	funds   fundLedger
+// removals, inKind and ledger are the reads that Status, ChangeWindow and
+// Snapshots each need, read once per connection (silver.Lazy): the
+// removals, the K-1 distributions and the fund ledger. The connection
+// opens one silver read-only for one load.
+func (c *Connection) removals(ctx context.Context) (silver.Removals, error) {
+	return c.removed.Get(func() (silver.Removals, error) { return c.readRemovals(ctx) })
 }
 
-func (m *memo) removals(ctx context.Context, c *Connection) (silver.Removals, error) {
-	if m.removed == nil {
-		r, err := c.removals(ctx)
-		if err != nil {
-			return nil, err
-		}
-		m.removed = r
-	}
-	return m.removed, nil
+func (c *Connection) inKind(ctx context.Context) (*silver.InKind, error) {
+	return c.k1.Get(func() (*silver.InKind, error) { return c.readInKind(ctx) })
 }
 
-func (m *memo) inKind(ctx context.Context, c *Connection) (*silver.InKind, error) {
-	if m.k1 == nil {
-		k, err := c.readInKind(ctx)
-		if err != nil {
-			return nil, err
-		}
-		m.k1 = k
-	}
-	return m.k1, nil
-}
-
-func (m *memo) ledger(ctx context.Context, c *Connection) (fundLedger, error) {
-	if m.funds == nil {
-		l, err := c.loadFundLedger(ctx)
-		if err != nil {
-			return nil, err
-		}
-		m.funds = l
-	}
-	return m.funds, nil
+func (c *Connection) ledger(ctx context.Context) (fundLedger, error) {
+	return c.funds.Get(func() (fundLedger, error) { return c.loadFundLedger(ctx) })
 }
 
 // Status and ChangeWindow are the clock's (silver.Clock).

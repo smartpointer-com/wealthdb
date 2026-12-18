@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/duckconn"
@@ -79,8 +78,10 @@ then discards it without touching the live DB.`)
 
 	if *dryRun {
 		// Build into a private temp, measure, then discard without
-		// swapping. Honest number, live DB untouched.
-		tmp := cfg.GoldDB + ".compact-dryrun-" + strconv.Itoa(os.Getpid())
+		// swapping. Honest number, live DB untouched. The write mutex
+		// is held, so what an earlier run left goes first.
+		gold.RemoveLeftovers(cfg.GoldDB)
+		tmp := gold.DryRunPath(cfg.GoldDB)
 		defer func() {
 			_ = os.Remove(tmp)
 			_ = os.Remove(tmp + ".wal")

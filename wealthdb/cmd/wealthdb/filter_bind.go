@@ -83,7 +83,17 @@ func (t filterTarget) bindOne(r rawCond) (condition, error) {
 	}
 	var canon []string
 	var ranges []string
-	for _, v := range values {
+	for i, v := range values {
+		// with is the list with the item at i fixed, and every other item
+		// that has one reading of its own.
+		with := func(fix string) string {
+			fixed := make([]string, len(values))
+			for j, w := range values {
+				fixed[j] = t.plainValue(w, col)
+			}
+			fixed[i] = fix
+			return strings.Join(fixed, ", ")
+		}
 		switch c.kind {
 		case kindNumber, kindMoney:
 			if other, ok := t.columnNamed(v); ok {
@@ -91,7 +101,7 @@ func (t filterTarget) bindOne(r rawCond) (condition, error) {
 			}
 			n, plain, err := parseNumberValue(v, col.kind == PercentColumn)
 			if err != nil {
-				return c, valueError(r, col, v, err)
+				return c, valueError(r, col, v, err, with)
 			}
 			c.nums = append(c.nums, n)
 			canon = append(canon, plain)
@@ -101,7 +111,7 @@ func (t filterTarget) bindOne(r rawCond) (condition, error) {
 			}
 			lo, hi, err := parseDateValue(v, t.now)
 			if err != nil {
-				return c, valueError(r, col, v, err)
+				return c, valueError(r, col, v, err, with)
 			}
 			c.days = append(c.days, [2]int64{lo, hi})
 			canon = append(canon, v)
@@ -121,6 +131,21 @@ func (t filterTarget) bindOne(r rawCond) (condition, error) {
 		c.canon += " (" + strings.Join(ranges, ", ") + ")"
 	}
 	return c, nil
+}
+
+// plainValue is v, a number, money or date value for col, in its plain
+// form where it does not read and has one plain form alone; else v.
+func (t filterTarget) plainValue(v string, col reportColumn) string {
+	var err error
+	if col.filterKind() == kindDate {
+		_, _, err = parseDateValue(v, t.now)
+	} else {
+		_, _, err = parseNumberValue(v, col.kind == PercentColumn)
+	}
+	if fe, ok := err.(fixableValue); ok && len(fe.fixes) == 1 {
+		return fe.fixes[0]
+	}
+	return v
 }
 
 // redactedClass is a privacy class whose cells the privacy endpoint

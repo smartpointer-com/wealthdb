@@ -1428,6 +1428,14 @@ func TestLoadSpendingMatchNames(t *testing.T) {
 	if !names[0].Pattern().MatchString("TRANSFER TO EXAMPLE BANK") {
 		t.Error("compiled pattern does not match")
 	}
+	// A pattern that matches the empty string would name every leg.
+	for _, match := range []string{"example|", ".*", "(?i)x?"} {
+		_, err := Load(writeConfig(t, base+`"spending":{"internal_transfer_matching":{"names":[{"source":"bank","match":"`+match+`"}]}}}`))
+		if want := `names[0]: match "` + match + `" matches the empty string and would name every leg`; err == nil ||
+			!strings.Contains(err.Error(), want) {
+			t.Errorf("match %q: err = %v, want %q", match, err, want)
+		}
+	}
 
 	cases := map[string]string{
 		"undeclared source": `"spending":{"internal_transfer_matching":{"names":[{"source":"other","match":"x"}]}}}`,
@@ -1486,6 +1494,18 @@ func TestTaxWrapperFromDatesAWrapper(t *testing.T) {
 		!strings.Contains(err.Error(), "after today") {
 		t.Errorf("a day ahead: %v, want a refusal", err)
 	}
+	// Today's date loads wherever the day has begun: just after midnight
+	// east of UTC it is still yesterday in UTC.
+	midnight := time.Date(2026, time.March, 2, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		now  time.Time
+		want bool
+	}{{midnight.Add(-90 * time.Minute), true}, {midnight.Add(-14 * time.Hour), true}, {midnight.Add(-15 * time.Hour), false},
+		{midnight, true}} {
+		if got := dayHasBegun(midnight.Unix(), c.now); got != c.want {
+			t.Errorf("dayHasBegun(%s at %s) = %v", midnight.Format(time.DateOnly), c.now.Format(time.RFC3339), got)
+		}
+	}
 	if _, err := load(`{"tax_wrapper": "trust_non_grantor", "tax_wrapper_from": "1970-01-01"}`); err == nil ||
 		!strings.Contains(err.Error(), "not after 1970-01-01") {
 		t.Errorf("the epoch: %v, want a refusal", err)
@@ -1518,5 +1538,49 @@ func TestAnOverrideRestatesTheAccountKind(t *testing.T) {
 		if err := load(bad); err == nil {
 			t.Errorf("%s accepted, want a refusal", bad)
 		}
+	}
+}
+
+// A config is one object and nothing after it: text after its closing
+// brace is refused with its place, since every block there would be
+// ignored. White space after it is no text.
+func TestLoadRefusesTextAfterTheConfig(t *testing.T) {
+	const base = `{"gold_db": "/tmp/g.db", "default_currency": "USD", "silver_sources": []}`
+	for name, tc := range map[string]struct{ body, want string }{
+		"a block after an early brace": {base + `, "spending": {"rules": []}}`, "text follows the config's closing brace (line 1, column 74)"},
+		"a comma":                      {base + "\n,\n", "text follows the config's closing brace (line 2, column 1)"},
+		"a second object":              {base + "\n  {}", "text follows the config's closing brace (line 2, column 3)"},
+	} {
+		if _, err := Load(writeConfig(t, tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+	if _, err := Load(writeConfig(t, base+" \n\t\r\n")); err != nil {
+		t.Errorf("white space after the config: %v", err)
+	}
+}
+
+// A key written twice in one object is refused with both places: the
+// decoder would merge two blocks, or keep the last of two values, and
+// the setup edits the last one alone.
+func TestLoadRefusesAKeyWrittenTwice(t *testing.T) {
+	for name, tc := range map[string]struct{ body, want string }{
+		"a block": {"{\"gold_db\": \"/tmp/g.db\", \"default_currency\": \"USD\", \"silver_sources\": [],\n" +
+			" \"spending\": {\"pins\": \"pins.csv\"},\n \"spending\": {\"rules\": []}}",
+			`the key "spending" is written twice (line 2, column 2 and line 3, column 2)`},
+		"a value": {`{"gold_db": "/tmp/g.db", "default_currency": "USD", "default_currency": "CHF", "silver_sources": []}`,
+			`the key "default_currency" is written twice (line 1, column 26 and line 1, column 53)`},
+		"inside a source": {`{"gold_db": "/tmp/g.db", "default_currency": "USD",` + "\n" +
+			`"silver_sources": [{"id": "bank", "kind": "chase", "path": "/tmp/a.db", "path": "/tmp/b.db"}]}`,
+			`the key "path" is written twice (line 2, column 52 and line 2, column 73)`},
+	} {
+		if _, err := Load(writeConfig(t, tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+	// The same key in two objects is written once in each.
+	if _, err := Load(writeConfig(t, `{"gold_db": "/tmp/g.db", "default_currency": "USD", "silver_sources": [
+        {"id": "a", "kind": "chase", "path": "/tmp/a.db"}, {"id": "b", "kind": "chase", "path": "/tmp/b.db"}]}`)); err != nil {
+		t.Errorf("one key in two objects: %v", err)
 	}
 }

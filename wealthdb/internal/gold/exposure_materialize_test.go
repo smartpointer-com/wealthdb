@@ -317,9 +317,18 @@ func TestExposureMonthEndsIgnoreTheirStatement(t *testing.T) {
 func TestMaterializeExposureOnAnEmptyGold(t *testing.T) {
 	t.Parallel()
 	db, ctx := openMigrated(t)
+	// The rows of a run before the holdings went.
+	mustExec(t, db, `INSERT INTO benchmark_exposure (computed_at, benchmark, dimension, bucket, share_pct)
+	    VALUES (1, 'Test', 'asset_class', 'public_equity', 100)`)
 	n, err := MaterializeExposure(ctx, db, MaterializeParams{ToEpoch: exAsOf, ComputedAt: 1})
 	if err != nil || n != 0 {
 		t.Errorf("empty gold: %d rows, %v", n, err)
+	}
+	for _, table := range []string{"report_exposure", "report_exposure_debt", "report_exposure_issuer_ranks",
+		"report_exposure_security_slices", "benchmark_exposure"} {
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 0 {
+			t.Errorf("%s holds %d rows, %v; want none", table, n, err)
+		}
 	}
 }
 

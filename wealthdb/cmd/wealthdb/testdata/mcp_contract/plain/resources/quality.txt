@@ -30,7 +30,7 @@ The returns quality column gives the reason for every n/a and tags every approxi
 - debt_unpriced: (view=bridge) a debt has no rate to the currency; its fall is left to gain.
 - bridge_gap: (view=bridge) net worth less returns' value is not the mortgages and cards; gain holds the difference.
 - tracking_netted: (view=bridge) net_flow and onboarded had opposite signs, so the smaller size reads as a move into or out of tracking, in neither column.
-- no_mark: (view=private) the holding never had a value but 0 and nothing came back, so nav, tvpi and irr_pct are blank.
+- no_mark: (view=private) gold never held a line of the holding, or its lines never stated a value but 0 and nothing came back, so nav, tvpi and irr_pct are blank.
 - no_cost: (view=private) no call and no stated cost, so paid_in, dpi, tvpi and irr_pct are blank.
 - paid_in_from_cost: (view=private) paid_in is the holding's stated cost on its acquisition day, not a cash leg.
 - exited: (view=private) the status is exited: nav is 0 after something came back, or the holding left the holdings.
@@ -76,7 +76,7 @@ The exposure quality column names what a figure rests on, each tag with the shar
 - declared: a declaration states it.
 - aged: the composition is older than 35 days.
 - forward: the composition is dated after the day.
-- partial: the weights leave more than 3% unexplained, a forward states no legs, or a fund lies deeper than three levels.
+- partial: the weights stray from 100 by more than 3% either way, a forward states no legs, or a fund lies deeper than three levels.
 - unmapped: a provider's label has no place in the vocabulary.
 - by_name: a receipt's or a report line's sector or country comes from a share matched by name among all shares.
 - opaque: a private equity fund nothing looks through; it reads diversified.

@@ -87,7 +87,7 @@ func TestReturnsBenchmarkNamesTheFixForAnUnknownName(t *testing.T) {
 	t.Parallel()
 	cfg := setupBenchmarkGold(t)
 	_, se, code := runToday(t, "-c", cfg, "returns", "global", "--benchmark", "Nope")
-	if code == 0 || !strings.Contains(se, `no benchmark named "Nope"; '`+commandFor(cfg, "help benchmarks")+"' lists them") {
+	if code == 0 || !strings.Contains(se, `no benchmark named "Nope" (the names are Test mix); '`+commandFor(cfg, "help benchmarks")+"' lists them") {
 		t.Errorf("exit %d: %s", code, se)
 	}
 }
@@ -100,8 +100,11 @@ func TestExposureBenchmarkWeights(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, se)
 	}
-	if !strings.Contains(so, "benchmark_pct") || !strings.Contains(so, "difference_pct") {
-		t.Errorf("output:\n%s", so)
+	// The household holds public equity alone, so its share is 100.
+	for _, want := range []string{"asset_class,benchmark_pct,difference_pct", "public_equity,70.00,30.00"} {
+		if !strings.Contains(so, want) {
+			t.Errorf("output misses %q:\n%s", want, so)
+		}
 	}
 }
 
@@ -114,7 +117,8 @@ func TestExposureBenchmarkRefusals(t *testing.T) {
 	}{
 		{[]string{"exposure", "funds", "--benchmark", "Test mix"}, "belongs to"},
 		{[]string{"exposure", "classes", "--benchmark", "Test mix", "--period", "quarterly", "2024"}, "no --period"},
-		{[]string{"exposure", "classes", "--benchmark", "Nope"}, "'" + commandFor(cfg, "help benchmarks") + "' lists them"},
+		{[]string{"exposure", "classes", "--benchmark", "Nope"},
+			`no benchmark named "Nope" (the names are Test mix); '` + commandFor(cfg, "help benchmarks") + "' lists them"},
 		{[]string{"exposure", "countries", "--benchmark", "Test mix", "--country", "domicile"}, "country of risk"},
 		// The command the hint names reads the run's config.
 		{[]string{"exposure", "sectors", "--benchmark", "Test mix"}, "run '" + commandFor(cfg, "web refresh") + "'"},

@@ -36,8 +36,8 @@ const (
 	PayloadReturnsFlow = "returns_flow"
 	// PayloadSourceKind is the source's own kind for the row, before the
 	// adapter mapped it. status counts the rows that carry it under a
-	// kind other than 'other' (GuessedTxKindCount). Written by the amex,
-	// chase and plaid adapters.
+	// kind other than 'other' (GuessedTxKindCount). Written by the bank
+	// engine, for the adapters built on it, and by the plaid adapter.
 	PayloadSourceKind = "source_kind"
 	// PayloadFeeFor names the transaction a fee row belongs to, by its
 	// transaction_external_id. The lot writer takes the fee off that

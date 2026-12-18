@@ -130,9 +130,10 @@ var internalTransferMarkers = []string{
 // transfer) rather than external capital, from the continuation lines the
 // payload carries: a marker of internalTransferMarkers anywhere in them,
 // upper-cased. A statement row qualifies only under a booking type that
-// moves cash (bookingFacts.transfer). An advice prints no booking type, and its lines
-// are the purpose of the payment, which is written for exactly these moves
-// ("Uebertrag <portfolio>", "Increase <name> Mandate"), so it needs no gate.
+// moves cash (bookingFacts.transfer). An advice prints no booking type,
+// and its lines are the purpose of the payment, which is written for
+// exactly these moves ("Uebertrag <portfolio>", "Increase <name>
+// Mandate"), so it needs no gate.
 func pdfInternalTransfer(p webTxPayload) bool {
 	if !isPaymentAdvice(p) && !bookingOf(p.BookingType).transfer {
 		return false

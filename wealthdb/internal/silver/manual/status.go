@@ -10,11 +10,11 @@ import (
 // Silver dates are source ISO TEXT (calendar dates); strftime('%s', …)
 // converts them to the canonical unix seconds the gold contract uses.
 
-// snapshotExtrema is the MIN/MAX holding event date (eventDates), the
+// snapshotExtrema is the MIN/MAX holding event date (positionEvents), the
 // snapshot range Status reports. The earliest can be an acquisition years
 // before the latest load.
 func (c *Connection) snapshotExtrema() string {
-	return `SELECT MIN(t), MAX(t) FROM (` + c.eventDates() + `)`
+	return `SELECT MIN(t), MAX(t) FROM (` + c.positionEvents() + `)`
 }
 
 // clock: the manual collector rebuilds silver from the CSVs on every

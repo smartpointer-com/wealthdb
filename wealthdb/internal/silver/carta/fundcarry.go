@@ -22,6 +22,11 @@ import (
 // less any capital paid back, and the first NAV then marks it. Its book value
 // is the capital paid in, gross of any paid back, as on a NAV row.
 
+// statesNAV is the filter of the fund_metrics rows that state a NAV. Only
+// those value the fund: a row with commitment and calls alone neither ends
+// the carry nor sets a value (capital.go reads every row).
+const statesNAV = `net_asset_value IS NOT NULL AND net_asset_value <> ''`
+
 // fundFlow is one fund cash event: positive for capital called, negative for
 // capital distributed.
 type fundFlow struct {
@@ -73,7 +78,11 @@ SELECT entity_external_id, flow_at, kind, amount, COALESCE(currency, 'USD')
 		return nil, err
 	}
 
-	if err := silver.ScanRows(ctx, c.db, "loadFundLedger", `SELECT entity_external_id, MIN(snapshot_at) FROM fund_metrics GROUP BY entity_external_id`, func(navs *sql.Rows) error {
+	if err := silver.ScanRows(ctx, c.db, "loadFundLedger", `
+SELECT entity_external_id, MIN(snapshot_at)
+  FROM fund_metrics
+ WHERE `+statesNAV+`
+ GROUP BY entity_external_id`, func(navs *sql.Rows) error {
 		var eid, at int64
 		if err := navs.Scan(&eid, &at); err != nil {
 			return err

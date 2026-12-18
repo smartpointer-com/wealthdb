@@ -49,15 +49,20 @@ import (
 // per-account PSN-start dates: historical rows on or after the
 // applicable cutoff are dropped so PSN's daily snapshots own the
 // overlap without colliding on the gold PK. See
-// webReader.buildHistoricalCutoffs. forwards are the swaps the
-// netbanking ledger books, placed on the portfolio's own snapshot
-// days (swaps.go).
+// webReader.buildHistoricalCutoffs. mortgageCutoff is the first PSN
+// holdings day where both feeds are configured, else 0: from that day
+// the PSN stream states each mortgage (psnWebFold), and a notice's row
+// is dropped. psnTaxPair is PSN's pair per ISIN (webTaxonomyPair).
+// forwards are the swaps the netbanking ledger books, placed on the
+// portfolio's own snapshot days (swaps.go).
 func (r *webReader) snapshotsHistorical(
 	ctx context.Context,
 	w canonical.Window,
 	safekeepingByPortfolio map[string]string,
 	portfolioCutoff map[string]int64,
 	accountCutoff map[string]int64,
+	mortgageCutoff int64,
+	psnTaxPair map[string]taxPair,
 	forwards inferredForwards,
 ) (silver.SnapshotStream, error) {
 	if !w.HasChanges {
@@ -65,7 +70,7 @@ func (r *webReader) snapshotsHistorical(
 	}
 
 	byTime := silver.Batches{}
-	if err := r.appendHistoricalSecurities(ctx, w, byTime.At, safekeepingByPortfolio, portfolioCutoff); err != nil {
+	if err := r.appendHistoricalSecurities(ctx, w, byTime.At, safekeepingByPortfolio, portfolioCutoff, psnTaxPair); err != nil {
 		return nil, err
 	}
 	if err := r.appendHistoricalCashBalances(ctx, w, byTime.At, accountCutoff); err != nil {
@@ -74,7 +79,7 @@ func (r *webReader) snapshotsHistorical(
 	// Mortgages run LAST and peek at byTime directly (not byTime.At)
 	// so they attach to existing portfolio snapshots without
 	// creating new ones — see the function comment.
-	if err := r.appendHistoricalMortgages(ctx, w, byTime); err != nil {
+	if err := r.appendHistoricalMortgages(ctx, w, byTime, mortgageCutoff); err != nil {
 		return nil, err
 	}
 	// The swaps peek at the securities batches too, for the days the
@@ -114,6 +119,7 @@ func (r *webReader) appendHistoricalSecurities(
 	getBatch func(int64) *canonical.SnapshotBatch,
 	safekeepingByPortfolio map[string]string,
 	portfolioCutoff map[string]int64,
+	psnTaxPair map[string]taxPair,
 ) error {
 	holdings, err := r.statementHoldings(ctx, w)
 	if err != nil {
@@ -142,7 +148,7 @@ func (r *webReader) appendHistoricalSecurities(
 			emitted[portKey] = true
 			statementDimensions(batch, h, accountID, mapped)
 		}
-		inst := statementInstrument(h)
+		inst := statementInstrument(h, psnTaxPair)
 		batch.Instruments = append(batch.Instruments, inst)
 		batch.Positions = append(batch.Positions, statementPosition(h, accountID, inst))
 	}
@@ -159,6 +165,7 @@ type statementHolding struct {
 }
 
 // statementHoldings reads the statements' security rows in the window.
+// A row that states no currency, or no "Valued in" currency, reads as "".
 func (r *webReader) statementHoldings(ctx context.Context, w canonical.Window) ([]statementHolding, error) {
 	// The cost value is a column of ubs-web migration 0013; an older
 	// silver states none.
@@ -168,8 +175,8 @@ func (r *webReader) statementHoldings(ctx context.Context, w canonical.Window) (
 	}
 	costBasisCol := silver.ColumnOr(s.historicalCost, "cost_basis")
 	q := `
-SELECT as_of_date, portfolio_external_id, instrument_isin, currency_iso,
-       units, market_value, market_value_currency,
+SELECT as_of_date, portfolio_external_id, instrument_isin, COALESCE(currency_iso, ''),
+       units, market_value, COALESCE(market_value_currency, ''),
        cost_price, ` + costBasisCol + `, accrued_interest, description, payload
   FROM historical_position_snapshots
  WHERE instrument_isin IS NOT NULL
@@ -320,8 +327,9 @@ func statementDimensions(batch *canonical.SnapshotBatch, h statementHolding, acc
 	batch.Accounts = append(batch.Accounts, ac)
 }
 
-// statementInstrument is the instrument a holding names.
-func statementInstrument(h statementHolding) canonical.InstrumentChange {
+// statementInstrument is the instrument a holding names, in the pair
+// webTaxonomyPair gives it.
+func statementInstrument(h statementHolding, psnTaxPair map[string]taxPair) canonical.InstrumentChange {
 	// Some historical rows carry a synthetic, non-ISIN-shaped
 	// instrument key — e.g. the overview-derived precious-metals
 	// position for a portfolio UBS issues no per-instrument
@@ -334,15 +342,15 @@ func statementInstrument(h statementHolding) canonical.InstrumentChange {
 	if looksLikeISIN(h.isin) {
 		isinPtr = &isinCopy
 	}
-	// Historical PDF securities carry no CFI/UAC, so the pair
-	// comes from the description-template classifier — UBS
-	// generates PDF descriptions from a fixed per-instrument-type
-	// vocabulary ("Reg.shs …", "… Sicav …", "Sponsored American
-	// Deposit Receipt …"), so the templates are a reliable signal.
-	// Unmatched descriptions keep (other, other). Instruments that
-	// later reappear in PSN converge on PSN's CFI-derived pair via
-	// gold's latest-last_seen_at per-column upsert.
-	acHist, vehHist, _ := taxonomyPairForWebDescription(h.descr.String)
+	// A statement carries no CFI/UAC. PSN's pair for the ISIN comes
+	// first, so the position (statementPosition) is in one class on
+	// both sides of the PSN start. Else the pair comes from the
+	// description-template classifier — UBS generates PDF
+	// descriptions from a fixed per-instrument-type vocabulary
+	// ("Reg.shs …", "… Sicav …", "Sponsored American Deposit
+	// Receipt …"), so the templates are a reliable signal.
+	// Unmatched descriptions keep (other, other).
+	acHist, vehHist := webTaxonomyPair(psnTaxPair, h.isin, h.descr.String)
 	return canonical.InstrumentChange{
 		InstrumentExternalID: h.isin,
 		AssetClass:           acHist,
@@ -439,9 +447,8 @@ func isPreciousMetalsLine(description, payload string) bool {
 // (period_end, IBAN) so accounts the PDFs reference but live web
 // hasn't observed still appear in gold.
 //
-// total_debits / total_credits are kept in the payload but not
-// projected to gold — they're monthly aggregates, not point-in-
-// time balances, so they don't map onto cash_balances semantics.
+// total_debits and total_credits are monthly sums, not balances at a
+// point in time, so they are not read.
 func (r *webReader) appendHistoricalCashBalances(
 	ctx context.Context,
 	w canonical.Window,
@@ -485,7 +492,7 @@ SELECT period_end, period_start, account_external_id, currency_iso,
 			{periodEnd, close, canonical.BalanceKindClosing},
 		} {
 			if !b.balance.Valid || b.at < w.Start || b.at > w.End || (cut > 0 && b.at >= cut) {
-				return nil
+				continue
 			}
 			batch := getBatch(b.at)
 			if key := (snapshotKey{b.at, acctID}); !accountEmitted[key] {
@@ -536,10 +543,17 @@ SELECT period_end, period_start, account_external_id, currency_iso,
 // Peeking (and skipping unanchored dates) prevents that. Mortgages
 // must therefore run AFTER securities + cash in snapshotsHistorical
 // so the batches they anchor to already exist.
+//
+// A row at or after cutoff (the first PSN holdings day; 0 for none) is
+// dropped. From that day the PSN stream states each mortgage on its
+// own batches (psnWebFold), under the same account and position key,
+// and a statement batch of an account without a PSN cutoff can share
+// the day: both rows would meet on gold's positions key.
 func (r *webReader) appendHistoricalMortgages(
 	ctx context.Context,
 	w canonical.Window,
 	byTime map[int64]*canonical.SnapshotBatch,
+	cutoff int64,
 ) error {
 	ok, err := r.hasTable(ctx, "historical_mortgages")
 	if err != nil || !ok {
@@ -562,6 +576,9 @@ SELECT as_of_date, account_external_id, currency_iso,
 			return err
 		}
 
+		if cutoff > 0 && asOf >= cutoff {
+			return nil
+		}
 		// Peek — never create. Skip mortgage rows whose as_of_date
 		// has no real portfolio snapshot behind it (e.g. the
 		// future-dated next-quarter Maturity Notice).

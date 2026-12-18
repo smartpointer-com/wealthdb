@@ -29,31 +29,27 @@ type AccountResolver func(account string) (string, error)
 // spelling; a nickname shared by more than one account is refused as
 // ambiguous rather than resolved to either.
 func NewAccountResolver(ctx context.Context, tx *sql.Tx, sourceID string) (AccountResolver, error) {
-	rows, err := tx.QueryContext(ctx,
-		`SELECT DISTINCT account_external_id, COALESCE(nickname, '') FROM accounts WHERE silver_source_id = ?`,
-		sourceID)
-	if err != nil {
-		return nil, fmt.Errorf("scan accounts: %w", err)
-	}
-	defer rows.Close()
 	byID := map[string]bool{}
 	byNick := map[string]string{}
 	nickDup := map[string]bool{}
-	for rows.Next() {
-		var id, nick string
-		if err := rows.Scan(&id, &nick); err != nil {
-			return nil, err
-		}
-		byID[id] = true
-		if nick != "" {
-			if _, seen := byNick[nick]; seen {
-				nickDup[nick] = true
+	err := scanAll(ctx, tx,
+		`SELECT DISTINCT account_external_id, COALESCE(nickname, '') FROM accounts WHERE silver_source_id = ?`,
+		func(rows *sql.Rows) error {
+			var id, nick string
+			if err := rows.Scan(&id, &nick); err != nil {
+				return err
 			}
-			byNick[nick] = id
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+			byID[id] = true
+			if nick != "" {
+				if _, seen := byNick[nick]; seen {
+					nickDup[nick] = true
+				}
+				byNick[nick] = id
+			}
+			return nil
+		}, sourceID)
+	if err != nil {
+		return nil, fmt.Errorf("scan accounts: %w", err)
 	}
 	return func(account string) (string, error) {
 		if byID[account] {

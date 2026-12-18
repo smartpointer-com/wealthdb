@@ -141,9 +141,15 @@ func (s *store) prepare(edit func(d *jsonedit.Doc) error) ([]byte, error) {
 
 // commit writes text prepared by prepare: first, once per run, the
 // file's prior text to <config>.bak, then the text itself. Both go
-// beside the file the config's links name.
+// beside the file the config's links name. With no text to write, a
+// file whose mode lets more people read it than the store's mode does
+// is given the store's mode: a key typed again into a file that holds
+// it changes no byte, and still keeps the file to its owner.
 func (s *store) commit(text []byte) error {
 	if text == nil {
+		if fi, err := os.Stat(s.target); err == nil && fi.Mode().Perm()&^s.mode != 0 {
+			return os.Chmod(s.target, s.mode)
+		}
 		return nil
 	}
 	saveMu.Lock()

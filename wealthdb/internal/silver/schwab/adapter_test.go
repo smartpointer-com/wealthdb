@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"slices"
 	"testing"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
@@ -126,6 +127,37 @@ func TestChangeWindowAllChanges(t *testing.T) {
 	}
 	if w.NewChangeNumber != 2000 {
 		t.Errorf("NewChangeNumber = %d, want 2000", w.NewChangeNumber)
+	}
+}
+
+// A pull can add a row dated before the watermark: a journal booked
+// days late, or the rows of a longer lookback. The window with changes
+// reaches the first transaction, so the load re-emits them.
+func TestChangeWindowReachesALateRow(t *testing.T) {
+	path, seed := newFixtureSilver(t)
+	silvertest.Exec(t, seed, `
+        INSERT INTO dump_runs(snapshot_at, silver_schema_version, run_dir) VALUES
+            (5000, 1, '/x/1'), (6000, 1, '/x/2'), (7000, 1, '/x/3');
+        INSERT INTO transactions(activity_id, timestamp, account_external_id, kind, payload) VALUES
+            ('LATE', 1500, 'ACC', 'JOURNAL', '{"netAmount":50}'),
+            ('KEPT', 5500, 'ACC', 'TRADE',   '{"netAmount":-100}');`)
+	conn := openAdapter(t, path)
+	w, err := conn.ChangeWindow(context.Background(), 6000)
+	if err != nil {
+		t.Fatalf("ChangeWindow: %v", err)
+	}
+	if !w.HasChanges || w.Start != 1500 || w.End != 7000 {
+		t.Errorf("window = %+v, want [1500, 7000]: from the first transaction to the new dump", w)
+	}
+	var got []string
+	for _, tx := range silvertest.Transactions(t, conn, w) {
+		got = append(got, tx.TransactionExternalID)
+	}
+	if !slices.Contains(got, "LATE") {
+		t.Errorf("transactions in the window = %v, want the late row among them", got)
+	}
+	if w, err := conn.ChangeWindow(context.Background(), 7000); err != nil || w.HasChanges {
+		t.Errorf("with nothing past the watermark the window has changes: %+v, %v", w, err)
 	}
 }
 
@@ -321,6 +353,37 @@ func TestSnapshotsCashRouting(t *testing.T) {
 	}
 }
 
+// A cash-like position adds to the cash balance the account states:
+// gold keeps one current balance per account and currency, and two rows
+// of that key would fail the load. Two such positions add up too.
+func TestACashPositionAddsToTheStatedBalance(t *testing.T) {
+	path, seed := newFixtureSilver(t)
+	silvertest.Exec(t, seed, `
+        INSERT INTO dump_runs(snapshot_at, silver_schema_version, run_dir) VALUES (1000, 1, '/x/1');
+        INSERT INTO account_balances(snapshot_at, account_external_id, balance_kind, payload) VALUES
+            (1000, 'ACC1', 'current', '{"cashBalance":250.50}'),
+            (1000, 'ACC1', 'initial', '{"cashBalance":40}');
+        INSERT INTO positions(snapshot_at, account_external_id, instrument_key, payload) VALUES
+            (1000, 'ACC1', 'MMSXX',
+             '{"longQuantity":5000,"shortQuantity":0,"marketValue":5000.00,
+               "instrument":{"assetType":"CASH_EQUIVALENT","cusip":"","symbol":"MMSXX"}}'),
+            (1000, 'ACC1', 'USD',
+             '{"longQuantity":20,"shortQuantity":0,"marketValue":20.00,
+               "instrument":{"assetType":"CURRENCY","cusip":"","symbol":"USD"}}');`)
+	conn := openAdapter(t, path)
+	batch := silvertest.Merged(t, conn, silvertest.WindowSince0(t, conn))
+	got := map[canonical.BalanceKind]string{}
+	for _, c := range batch.CashBalances {
+		if _, twice := got[c.BalanceKind]; twice {
+			t.Fatalf("two %s balances of one account and currency: %+v", c.BalanceKind, batch.CashBalances)
+		}
+		got[c.BalanceKind] = c.Amount.String()
+	}
+	if got[canonical.BalanceKindCurrent] != "5270.5" || got[canonical.BalanceKindInitial] != "40" || len(got) != 2 {
+		t.Errorf("cash balances = %v, want current 5270.5 (250.50 + 5000 + 20) and initial 40", got)
+	}
+}
+
 // TestTaxonomyForLive pins the (exposure, vehicle) pairs the
 // live-api path emits. Security names are synthetic placeholders;
 // only the exposure keywords (BITCOIN / GOLD / TREASURY BOND /
@@ -484,6 +547,31 @@ func TestTransactionsKindMapping(t *testing.T) {
 	for _, c := range cases {
 		if got := kindFor(c.schwabKind, c.amount, nil, c.description); got != c.want {
 			t.Errorf("kindFor(%q, %s, %q) = %q, want %q", c.schwabKind, c.amount.String(), c.description, got, c.want)
+		}
+	}
+}
+
+// A TRADE whose leg states a negative quantity is a sale whatever its net
+// amount: fees above the proceeds make the net negative. A positive or
+// absent quantity leaves the direction to the net amount, and a trade
+// that moves no cash stays other.
+func TestATradeSellingSharesIsASaleAtANetCost(t *testing.T) {
+	dec := canonical.NewDecimalFromInt
+	sold, bought := dec(-1), dec(1)
+	for _, c := range []struct {
+		net      int64
+		quantity *canonical.Decimal
+		want     canonical.TxKind
+	}{
+		{-2, &sold, canonical.TxKindSell},
+		{3, &sold, canonical.TxKindSell},
+		{-2, &bought, canonical.TxKindBuy},
+		{-2, nil, canonical.TxKindBuy},
+		{3, nil, canonical.TxKindSell},
+		{0, &sold, canonical.TxKindOther},
+	} {
+		if got := kindFor("TRADE", dec(c.net), c.quantity, ""); got != c.want {
+			t.Errorf("TRADE net %d quantity %s = %q, want %q", c.net, decStr(c.quantity), got, c.want)
 		}
 	}
 }
@@ -655,6 +743,40 @@ func TestDescriptionResolverKeepsAmbiguityAcrossTables(t *testing.T) {
 	}
 	if key := got[normalizeSchwabDescription("OTHER EXAMPLE CORP")]; key != "EXMPL0004" {
 		t.Errorf("instruments-only description = %q, want EXMPL0004", key)
+	}
+}
+
+// A description only the instruments table states resolves when one
+// symbol states it, whatever the rows' order, and to no key when two
+// symbols state it under two keys: the normalization strips a share
+// class's letter. A symbol's newest row gives its key, and a ticker
+// renamed under one CUSIP keeps it. Keys are invented.
+func TestDescriptionResolverDropsANameTwoInstrumentsShare(t *testing.T) {
+	for _, order := range []string{"ASC", "DESC"} {
+		_, seed := newFixtureSilver(t)
+		silvertest.Exec(t, seed, `
+        INSERT INTO instruments(snapshot_at, symbol, payload)
+        SELECT snapshot_at, symbol, payload FROM (
+            SELECT 1000 AS snapshot_at, 'EXA' AS symbol, '{"cusip":"EXMPL0001","description":"EXAMPLE HOLDINGS INC CL A"}' AS payload
+            UNION ALL SELECT 1000, 'EXB', '{"cusip":"EXMPL0002","description":"EXAMPLE HOLDINGS INC CL B"}'
+            UNION ALL SELECT 1000, 'OTH', '{"description":"OTHER EXAMPLE CORP"}'
+            UNION ALL SELECT 2000, 'OTH', '{"cusip":"EXMPL0004","description":"OTHER EXAMPLE CORP"}'
+            UNION ALL SELECT 1000, 'OLDT', '{"cusip":"EXMPL0005","description":"RENAMED EXAMPLE CO"}'
+            UNION ALL SELECT 2000, 'NEWT', '{"cusip":"EXMPL0005","description":"RENAMED EXAMPLE CO"}')
+         ORDER BY symbol `+order+`, snapshot_at `+order)
+		got, err := (&apiReader{db: seed}).buildDescriptionToInstrumentKey(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if key, ok := got[normalizeSchwabDescription("EXAMPLE HOLDINGS INC CL A")]; ok {
+			t.Errorf("rows %s: a name two symbols share resolved to %q, want no key", order, key)
+		}
+		if key := got[normalizeSchwabDescription("OTHER EXAMPLE CORP")]; key != "EXMPL0004" {
+			t.Errorf("rows %s: one symbol's name = %q, want its newest row's EXMPL0004", order, key)
+		}
+		if key := got[normalizeSchwabDescription("RENAMED EXAMPLE CO")]; key != "EXMPL0005" {
+			t.Errorf("rows %s: a renamed ticker's name = %q, want its one CUSIP EXMPL0005", order, key)
+		}
 	}
 }
 

@@ -1,8 +1,10 @@
 package ubs
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
@@ -69,7 +71,7 @@ type webTxTextKey struct {
 }
 
 // transactionTextByKey returns the narrative columns every web
-// transaction projects (projectWebTxText), keyed by (account,
+// transaction projects (projectWebTxText), grouped by (account,
 // "Transaction no."). The PSN-side text fold (merge.go) reads it for
 // the entries the hard cut suppresses on the web side, where the
 // MT940 feed recorded the same booking as a bare code.
@@ -79,35 +81,61 @@ type webTxTextKey struct {
 // depends only on silver's contents, never on which slice of time a
 // load happens to cover. Nothing here decides whether a row is
 // emitted; the hard cut still owns that.
-func (r *webReader) transactionTextByKey(ctx context.Context) (map[webTxTextKey]webTxText, error) {
+func (r *webReader) transactionTextByKey(ctx context.Context) (map[webTxTextKey]webTxTexts, error) {
 	if r == nil {
 		return nil, nil
 	}
-	// The key is the BANK's number, so the several rows a collector
-	// suffix splits one number into all answer to it: a cross-border
-	// payment and the correspondent's charge, a deposit product's whole
-	// ledger. The row holding the bare number is the one the number
-	// names — by the collector's rule the group's principal movement —
-	// so it wins outright, and among suffixed rows the lowest id wins,
-	// because the query is unordered and a fold that depends on scan
-	// order is a fold that changes under a silver rewrite.
-	out := map[webTxTextKey]webTxText{}
-	won := map[webTxTextKey]string{}
+	out := map[webTxTextKey]webTxTexts{}
 	err := r.eachWebRow(ctx, func(row *webRow) error {
 		key := webTxTextKey{account: row.account, txnNo: webTxNumber(row.txID)}
-		if held, taken := won[key]; taken {
-			if held == key.txnNo || (row.txID != key.txnNo && row.txID > held) {
-				return nil
-			}
-		}
 		text, _, _ := projectWebTxText(row.counterparty.String, row.descKind.String, row.pl, row.pdfBackfill)
-		out[key], won[key] = text, row.txID
+		cents, _ := bookingCents(row.signed)
+		out[key] = append(out[key], webTxTextRow{txID: row.txID, cents: cents, text: text})
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
+	for _, rows := range out {
+		slices.SortFunc(rows, func(a, b webTxTextRow) int { return cmp.Compare(a.txID, b.txID) })
+	}
 	return out, nil
+}
+
+// webTxTexts are the export rows one (account, number) names, by id. The
+// key is the BANK's number, so the several rows a collector suffix
+// (`<no>#<digest>`) splits one number into all answer to it: a
+// cross-border payment and the correspondent's charge, a deposit
+// product's whole ledger. The row holding the bare number is the one the
+// number names, by the collector's rule the group's principal movement;
+// as a prefix of the others it sorts first. The order is the ids', not
+// the scan's, so the fold does not change under a silver rewrite.
+type webTxTexts []webTxTextRow
+
+// webTxTextRow is one export row's text, with its signed amount in
+// cents (bookingCents), "" for none.
+type webTxTextRow struct {
+	txID  string
+	cents string
+	text  webTxText
+}
+
+// of is the text a feed row of the signed amount net takes. Where the
+// number names one export row, it is that row's. Where it names several,
+// it is the first one of the same signed amount, so a charge takes the
+// charge's text and not the payment's; with no such row there is none.
+func (g webTxTexts) of(net *canonical.Decimal) (webTxText, bool) {
+	if len(g) == 1 {
+		return g[0].text, true
+	}
+	if cents, ok := bookingCents(net); ok {
+		for _, r := range g {
+			if r.cents == cents {
+				return r.text, true
+			}
+		}
+	}
+	return webTxText{}, false
 }
 
 // --- the booking key -----------------------------------------------------

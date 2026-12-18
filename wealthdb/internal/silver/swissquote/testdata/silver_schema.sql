@@ -62,6 +62,11 @@ CREATE TABLE transactions (
     currency            TEXT    NOT NULL,
     net_amount          REAL    NOT NULL,
     payload             TEXT    NOT NULL,
+    -- swissquote v6: the trade's figures as numbers, probed at open
+    -- (schema.optional); an older silver's are read from the payload.
+    quantity            REAL,
+    unit_price          REAL,
+    price_quote         TEXT CHECK (price_quote IN ('unit', 'percent')),
     -- swissquote v9: the dump that wrote the row (dump_runs.snapshot_at);
     -- NULL on a row written before v9. Probed at open (schema.optional).
     run_snapshot_at     INTEGER

@@ -121,6 +121,23 @@ func TestParseTransferOverrideLedger(t *testing.T) {
 		}
 	})
 
+	t.Run("an amount reads as every ledger reads one", func(t *testing.T) {
+		got, err := parseTransferOverrideLedger(strings.NewReader(header +
+			`match,bank,CHECKING,2099-03-10,"-1,234.50",USD,exchange,Wallet,2099-03-04,1'234.50,USD,` + "\n"))
+		if err != nil || got[0].A.Amount != -1234.5 || got[0].B.Amount != 1234.5 {
+			t.Fatalf("grouped amounts = %+v, %v", got, err)
+		}
+		for amount, want := range map[string]string{
+			`"1234,50"`: `line 2: first leg: amount "1234,50" is not a number`,
+			"NaN":       `line 2: first leg: amount "NaN" is not a number`,
+		} {
+			_, err := parseTransferOverrideLedger(strings.NewReader(header + "unmatch,bank,CHECKING,2099-02-01," + amount + ",USD,,,,,,\n"))
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: err = %v, want %q", amount, err, want)
+			}
+		}
+	})
+
 	t.Run("blank lines and an empty ledger are not errors", func(t *testing.T) {
 		got, err := parseTransferOverrideLedger(strings.NewReader(header +
 			"\n" + "unmatch,bank,CHECKING,2099-02-01,-1.00,USD,,,,,,\n" + "\n"))

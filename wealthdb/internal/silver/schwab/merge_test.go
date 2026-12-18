@@ -63,15 +63,33 @@ func TestBuildAccountBridge(t *testing.T) {
 			want: map[string]string{"5678": "HASH1"},
 		},
 		{
-			name: "unknown full number falls back to the suffix heuristic",
+			name: "a known, different full number does not bridge by suffix",
 			api:  []apiAcct{{"HASH1", "12345678"}},
 			web:  []webAcct{{1000, "5678", `{"account_number_full":"9999-5678"}`}},
+			want: map[string]string{},
+		},
+		{
+			name: "two different full numbers leave the account web-only",
+			api:  []apiAcct{{"HASH1", "11115678"}, {"HASH2", "22225678"}},
+			web:  []webAcct{{1000, "5678", `{"account_number_full":"3333-5678"}`}},
+			want: map[string]string{},
+		},
+		{
+			name: "an api number that is the tail of the full number bridges by suffix",
+			api:  []apiAcct{{"HASH1", "345678"}, {"HASH2", "22225678"}},
+			web:  []webAcct{{1000, "5678", `{"account_number_full":"1234-5678"}`}},
 			want: map[string]string{"5678": "HASH1"},
 		},
 		{
-			name:    "unknown full number keeps the loud suffix ambiguity",
-			api:     []apiAcct{{"HASH1", "11115678"}, {"HASH2", "22225678"}},
-			web:     []webAcct{{1000, "5678", `{"account_number_full":"3333-5678"}`}},
+			name: "a full number that is the tail of an api number bridges by suffix",
+			api:  []apiAcct{{"HASH1", "0012345678"}},
+			web:  []webAcct{{1000, "5678", `{"account_number_full":"1234-5678"}`}},
+			want: map[string]string{"5678": "HASH1"},
+		},
+		{
+			name:    "two tails of one full number keep the loud suffix ambiguity",
+			api:     []apiAcct{{"HASH1", "345678"}, {"HASH2", "45678"}},
+			web:     []webAcct{{1000, "5678", `{"account_number_full":"1234-5678"}`}},
 			wantErr: `web suffix "5678" matches 2 api accounts`,
 		},
 		{
@@ -220,5 +238,35 @@ func TestAPIFromCoverageStartDropsTheStrays(t *testing.T) {
 	}
 	if want := []string{"kept", "other", "unmapped"}; !slices.Equal(got, want) {
 		t.Errorf("kept %v, want %v", got, want)
+	}
+}
+
+// The web stamps a row at midnight and the api at its real instant. On
+// the day the api history starts, the api's rows are booked once: the
+// web's copies of that day leave, and the web's earlier days stay.
+// Every id and figure is invented.
+func TestTheSeamDayIsBookedOnce(t *testing.T) {
+	f := newMergedFixture(t)
+	day := utcDay("2022-01-03")
+	silvertest.Exec(t, f.api, `
+        INSERT INTO transactions(activity_id, timestamp, account_external_id, kind, payload) VALUES
+            ('API-TRADE', ?1, 'HASH1', 'TRADE', '{"netAmount":-100}'),
+            ('API-LATER', ?2, 'HASH1', 'TRADE', '{"netAmount":-50}')`,
+		day+15*3600+30*60, day+86400+3600)
+	silvertest.Exec(t, f.web, `
+        INSERT INTO transactions(activity_id, timestamp, account_external_id, kind, instrument_key,
+            source, source_sha256, payload, amount) VALUES
+            ('WEB-BEFORE', ?1, '5678', 'Buy',     'VTI', 'tx_history_json', 'sha-j', '{}', '-70'),
+            ('WEB-TWIN',   ?2, '5678', 'Buy',     'VTI', 'tx_history_json', 'sha-j', '{}', '-100'),
+            ('WEB-SAMEDAY',?2, '5678', 'Deposit', NULL,  'tx_history_json', 'sha-j', '{}', '100'),
+            ('WEB-AFTER',  ?3, '5678', 'Buy',     'VTI', 'tx_history_json', 'sha-j', '{}', '-50')`,
+		day-86400, day, day+86400)
+	var got []string
+	for _, tx := range silvertest.Transactions(t, f.open(t), everything) {
+		got = append(got, tx.TransactionExternalID)
+	}
+	slices.Sort(got)
+	if want := []string{"API-LATER", "API-TRADE", "WEB-BEFORE"}; !slices.Equal(got, want) {
+		t.Errorf("transactions = %v, want %v: the web's rows of the api's first day are its copies", got, want)
 	}
 }

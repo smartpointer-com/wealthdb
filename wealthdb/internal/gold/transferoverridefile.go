@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -82,15 +81,9 @@ func parseTransferOverrideLedger(r io.Reader) ([]TransferOverrideRule, error) {
 	if lr == nil { // no header: an empty ledger
 		return nil, nil
 	}
-	known := map[string]bool{"note": true}
-	for _, c := range append(append([]string{}, requiredOverrideCols...), bLegCols...) {
-		known[c] = true
-	}
-	for _, name := range lr.Columns() {
-		if name != "" && !known[name] {
-			return nil, fmt.Errorf("unknown column %q; the format is %v, the second leg's %v, and note",
-				name, requiredOverrideCols, bLegCols)
-		}
+	if name := lr.Unknown(append(append(append([]string(nil), requiredOverrideCols...), bLegCols...), "note")); name != "" {
+		return nil, fmt.Errorf("unknown column %q; the format is %v, the second leg's %v, and note",
+			name, requiredOverrideCols, bLegCols)
 	}
 	var out []TransferOverrideRule
 	for {
@@ -157,10 +150,9 @@ func selectorFrom(row ledgercsv.Row, suffix string) (TransferOverrideSelector, e
 		return s, fmt.Errorf("occurred_at %q is not YYYY-MM-DD", day)
 	}
 	s.Day = t.UTC().Unix()
-	amt := row.Get("amount" + suffix)
-	v, err := strconv.ParseFloat(strings.ReplaceAll(amt, "'", ""), 64)
+	v, err := ledgercsv.Amount(row.Get("amount" + suffix))
 	if err != nil {
-		return s, fmt.Errorf("amount %q is not a number", amt)
+		return s, fmt.Errorf("amount %w", err)
 	}
 	s.Amount = v
 	return s, nil

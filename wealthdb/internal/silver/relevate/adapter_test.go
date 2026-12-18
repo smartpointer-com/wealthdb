@@ -124,6 +124,72 @@ func TestSnapshotsDerivedMarketValue(t *testing.T) {
 	}
 }
 
+// TestARunWithoutAnAccountsFundsCountsItsTotal checks that a run
+// stating an account's securities total and none of its funds emits one
+// unitemized position at that total, while an account whose funds are
+// listed keeps its derived positions only.
+func TestARunWithoutAnAccountsFundsCountsItsTotal(t *testing.T) {
+	path, seed := newFixtureSilver(t)
+	if _, err := seed.Exec(`
+        INSERT INTO dump_runs(snapshot_at, silver_schema_version, run_dir) VALUES (1000, 1, '/x/1');
+        INSERT INTO accounts(snapshot_at, account_external_id, currency_code, name, product_name, payload) VALUES
+            (1000, 'ACC1', 'CHF', 'Strategy 50', 'PensFree', '{}'),
+            (1000, 'ACC2', 'CHF', 'Strategy 75', 'PensFree', '{}');
+        INSERT INTO cash_balances(snapshot_at, account_external_id, currency, balance_kind, amount, payload) VALUES
+            (1000, 'ACC1', 'CHF', 'securities', 1000.00, NULL),
+            (1000, 'ACC2', 'CHF', 'cash', 50.00, NULL),
+            (1000, 'ACC2', 'CHF', 'securities', 2500.00, NULL);
+        INSERT INTO positions(snapshot_at, account_external_id, instrument_external_id, isin, asset_class, allocation, payload) VALUES
+            (1000, 'ACC1', 'I1', 'CH0000000001', 'Stocks', 1.0, '{}');
+        INSERT INTO instruments(instrument_external_id, isin, name, asset_class, first_seen_at, last_seen_at, payload) VALUES
+            ('I1', 'CH0000000001', 'Equity Fund', 'Stocks', 1000, 1000, '{}');
+    `); err != nil {
+		t.Fatal(err)
+	}
+	conn := openAdapter(t, path)
+	w, err := conn.ChangeWindow(context.Background(), -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batches := silvertest.Snapshots(t, conn, w)
+	if len(batches) != 1 {
+		t.Fatalf("batches = %d, want 1", len(batches))
+	}
+	b := batches[0]
+	got := map[string]canonical.PositionChange{}
+	for _, p := range b.Positions {
+		got[p.AccountExternalID+"/"+p.PositionKey] = p
+	}
+	if len(got) != 2 {
+		t.Fatalf("positions = %v, want ACC1's fund and ACC2's total", got)
+	}
+	if p, ok := got["ACC1/CH0000000001"]; !ok || p.MarketValue == nil || p.MarketValue.String() != "1000" {
+		t.Errorf("ACC1 fund = %+v, want 1000", p)
+	}
+	u, ok := got["ACC2/"+unitemizedKey]
+	if !ok {
+		t.Fatalf("ACC2 has no unitemized position: %v", got)
+	}
+	if u.MarketValue == nil || u.MarketValue.String() != "2500" || u.Currency != "CHF" {
+		t.Errorf("ACC2 unitemized = %v %s, want CHF 2500", u.MarketValue, u.Currency)
+	}
+	if u.AssetClass != canonical.AssetClassMultiAsset || u.Vehicle != canonical.VehicleFund {
+		t.Errorf("ACC2 unitemized = (%q, %q), want (multi_asset, fund)", u.AssetClass, u.Vehicle)
+	}
+	if string(u.Payload) != `{"basis":"unitemized"}` {
+		t.Errorf("ACC2 unitemized payload = %s", u.Payload)
+	}
+	var inst int
+	for _, i := range b.Instruments {
+		if i.InstrumentExternalID == unitemizedKey {
+			inst++
+		}
+	}
+	if inst != 1 {
+		t.Errorf("unitemized instruments = %d, want 1", inst)
+	}
+}
+
 // TestTransactionsCreditNote exercises the credit-note adapter
 // path: silver `kind='contribution'` (Pillar-2 vocabulary) projects
 // to canonical TxKindDeposit (cash IN to the account, positive
@@ -192,6 +258,9 @@ func TestTaxonomyMapping(t *testing.T) {
 		{"Alternatives", "Qarvel Gold Bullion Sleeve CHF", canonical.AssetClassMetal, canonical.VehicleFund},
 		// Any other Alternatives sleeve is a manager-strategy fund.
 		{"Alternatives", "Qarvel Multi-Manager Sleeve CHF", canonical.AssetClassHedgeFund, canonical.VehicleFund},
+		// The quarterly reports print the singular.
+		{"Alternative", "Qarvel Gold Bullion Sleeve CHF", canonical.AssetClassMetal, canonical.VehicleFund},
+		{"Alternative", "Qarvel Multi-Manager Sleeve CHF", canonical.AssetClassHedgeFund, canonical.VehicleFund},
 		// Indirect listed real estate: real_estate exposure, fund wrapper.
 		{"Real Estate", "Qarvel Real Estate Index Sleeve CHF", canonical.AssetClassRealEstate, canonical.VehicleFund},
 		// Unrecognized label defaults to a blended robo sleeve.

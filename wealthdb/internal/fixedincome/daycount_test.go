@@ -117,4 +117,12 @@ func TestAddMonths(t *testing.T) {
 				got.Format(time.DateOnly), c.want.Format(time.DateOnly))
 		}
 	}
+	// AddMonths keeps the day without the end-of-month rule, and drops a
+	// time of day.
+	if got := AddMonths(time.Date(2026, 12, 31, 14, 30, 0, 0, time.UTC), 2); !got.Equal(ymd(2027, 2, 28)) {
+		t.Errorf("AddMonths = %s, want 2027-02-28 at midnight", got.Format(time.RFC3339))
+	}
+	if got := AddMonths(ymd(2025, 2, 28), 6); !got.Equal(ymd(2025, 8, 28)) {
+		t.Errorf("AddMonths = %s, want 2025-08-28", got.Format(time.DateOnly))
+	}
 }

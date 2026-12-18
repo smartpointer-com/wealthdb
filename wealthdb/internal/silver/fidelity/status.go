@@ -48,9 +48,13 @@ SELECT activity_since, COALESCE(activity_until, snapshot_at) FROM dump_runs
 // clock: a dump or a transaction past the watermark opens a window over
 // the new rows, widened to every position snapshot, every statement
 // (historicalRange) and every stated period's last day, so the snapshot
-// pass drops no row. The snapshot range spans the dumps, the positions
-// and the statements; the change number is the latest dump, so an idle
-// reload is a no-op even with historical content. The watermarks are
+// pass drops no row. It is widened to the whole ledger too: a run can
+// add rows dated before the watermark, an activity backfill or the
+// month a supplied statement covers before its as-of date, and no row
+// names the run that wrote it. A load with changes so re-emits every
+// transaction. The snapshot range spans the dumps, the positions and the
+// statements; the change number is the latest dump, so an idle reload
+// is a no-op even with historical content. The watermarks are
 // observed().
 func (c *Connection) clock() silver.Clock {
 	return silver.Clock{
@@ -69,7 +73,10 @@ func (c *Connection) clock() silver.Clock {
 				silver.RangePast("dump_runs", "snapshot_at"),
 				silver.RangePast("transactions", "timestamp"),
 			},
-			Widen: []string{silver.Range("positions", "snapshot_at")},
+			Widen: []string{
+				silver.Range("positions", "snapshot_at"),
+				silver.Range("transactions", "timestamp"),
+			},
 			Extra: c.windowDates,
 		},
 	}

@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/lots"
@@ -199,6 +200,79 @@ func TestLotPassSkipsUnchangedInputs(t *testing.T) {
 	}
 	if n := queryFloat(t, db, `SELECT count(*) FROM positions WHERE basis_origin = 'rebuilt'`); n != 3 {
 		t.Errorf("rebuilt rows %v", n)
+	}
+	// An instrument's ISIN pairs the legs of a transfer in kind, and a
+	// later load can add it to an instrument gold holds.
+	execEach(t, db, `INSERT INTO instruments (silver_source_id, instrument_external_id, asset_class, vehicle,
+	    first_seen_at, last_seen_at) VALUES ('lot-src', 'XYZ', 'public_equity', 'stock', 0, 0)`)
+	if rebuild(t, db, ctx, fillCfg(lots.HIFO), false).Unchanged {
+		t.Fatal("a new instrument must replay")
+	}
+	execEach(t, db, `UPDATE instruments SET isin = 'XX0000000001'`)
+	if rebuild(t, db, ctx, fillCfg(lots.HIFO), false).Unchanged {
+		t.Fatal("an ISIN an instrument gains must replay")
+	}
+	if !rebuild(t, db, ctx, fillCfg(lots.HIFO), false).Unchanged {
+		t.Fatal("the stamps the pass wrote itself must not replay")
+	}
+	// The same change to two rows does not cancel out: two instruments a
+	// load reclassifies alike.
+	execEach(t, db, `INSERT INTO instruments (silver_source_id, instrument_external_id, asset_class, vehicle,
+	    first_seen_at, last_seen_at) VALUES ('lot-src', 'ABC', 'public_equity', 'stock', 0, 0)`)
+	rebuild(t, db, ctx, fillCfg(lots.HIFO), false)
+	execEach(t, db, `UPDATE instruments SET vehicle = 'etf'`)
+	if rebuild(t, db, ctx, fillCfg(lots.HIFO), false).Unchanged {
+		t.Fatal("two instruments reclassified alike must replay")
+	}
+}
+
+// The term turns long the day after the purchase's anniversary, and a
+// lot bought on 29 February has its anniversary on 28 February: on both
+// paths, the engine's and the stated one's.
+func TestALeapDayLotTurnsLongOnTheFirstOfMarch(t *testing.T) {
+	t.Parallel()
+	at := func(day string) string { return "CAST(epoch(TIMESTAMP '" + day + " 12:00:00') AS BIGINT)" }
+	db, ctx := lotFixture(t, `
+        INSERT INTO transactions (silver_source_id, transaction_external_id, occurred_at, account_external_id,
+                                  instrument_external_id, kind, currency, quantity, net_amount) VALUES
+            ('lot-src', 'b1', `+at("2024-02-29")+`, 'A', 'XYZ', 'buy',  'USD',  20, -200),
+            ('lot-src', 's1', `+at("2025-02-28")+`, 'A', 'XYZ', 'sell', 'USD', -10,  150),
+            ('lot-src', 's2', `+at("2025-03-01")+`, 'A', 'XYZ', 'sell', 'USD', -10,  150);
+        INSERT INTO positions (silver_source_id, snapshot_at, account_external_id, position_key,
+                               instrument_external_id, asset_class, vehicle, currency, quantity, market_value) VALUES
+            ('lot-src', `+at("2024-03-05")+`, 'A', 'XYZ', 'XYZ', 'public_equity', 'stock', 'USD', 20, 300);
+        INSERT INTO positions (silver_source_id, snapshot_at, account_external_id, position_key,
+                               instrument_external_id, asset_class, vehicle, currency, quantity, market_value,
+                               book_value, acquisition_date, basis_origin, basis_method, basis_fees) VALUES
+            ('lot-src', `+at("2024-03-05")+`, 'B', 'XYZ', 'XYZ', 'private_equity', 'stock', 'USD', 20, 300,
+             200, DATE '2024-02-29', 'stated', 'paid_in', 'included');`)
+	want := "s1=short s2=long"
+	terms := func() string {
+		return queryString(t, db, `SELECT string_agg(transaction_external_id || '=' || term, ' '
+		    ORDER BY transaction_external_id) FROM lot_realized`)
+	}
+	rebuild(t, db, ctx, fillCfg(lots.FIFO), false)
+	if got := terms(); got != want {
+		t.Errorf("the engine's terms %q, want %q", got, want)
+	}
+	execEach(t, db, `UPDATE transactions SET account_external_id = 'B'`)
+	stated := lots.Stated
+	rebuild(t, db, ctx, lots.Config{Method: lots.FIFO, Sources: map[string]lots.SourceConfig{"lot-src": {Mode: &stated}}}, false)
+	if got := terms(); got != want {
+		t.Errorf("the stated terms %q, want %q", got, want)
+	}
+}
+
+func TestYearAfter(t *testing.T) {
+	t.Parallel()
+	for day, want := range map[string]string{
+		"2024-02-29": "2025-02-28", "2023-02-28": "2024-02-28", "2024-02-28": "2025-02-28",
+		"2023-03-01": "2024-03-01", "2024-12-31": "2025-12-31",
+	} {
+		d, _ := time.Parse(time.DateOnly, day)
+		if got := yearAfter(d).Format(time.DateOnly); got != want {
+			t.Errorf("a year after %s is %s, want %s", day, got, want)
+		}
 	}
 }
 
@@ -951,6 +1025,20 @@ func TestStatedModeRealizesAgainstTheStatedBasis(t *testing.T) {
 	}
 	if !rebuild(t, db, ctx, cfg, false).Unchanged {
 		t.Error("a second pass over the same inputs should replay nothing")
+	}
+	// A source that corrects the acquisition date alone replays: the
+	// realized lots copy it.
+	execEach(t, db, `UPDATE positions SET acquisition_date = DATE '1970-06-01'`)
+	if rebuild(t, db, ctx, cfg, false).Unchanged {
+		t.Fatal("a stated acquisition date that changed must replay")
+	}
+	if d := queryString(t, db, `SELECT string_agg(DISTINCT CAST(acquisition_date AS VARCHAR), ',') FROM lot_realized`); d != "1970-06-01" {
+		t.Errorf("the realized lots are dated %s, want the corrected day", d)
+	}
+	// So does a stamp of the stated basis.
+	execEach(t, db, `UPDATE positions SET basis_fees = 'excluded'`)
+	if rebuild(t, db, ctx, cfg, false).Unchanged {
+		t.Fatal("a stated basis stamp that changed must replay")
 	}
 }
 

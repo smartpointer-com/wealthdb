@@ -29,10 +29,10 @@ import (
 //
 //	Transactions
 //	  - Hard cut at per-account api-coverage-start
-//	    (apiCoverageStart). Web emits only timestamps strictly
-//	    below that cutoff, api only those at or above it.
-//	    INTEROP §2 documents why a per-row merge across the
-//	    boundary isn't safe.
+//	    (apiCoverageStart), by day. Web emits only the days
+//	    before the start's (webCutoff), api the rows from the
+//	    start on. INTEROP §2 documents why a per-row merge
+//	    across the boundary isn't safe.
 //
 //	RealizedLots
 //	  - Web only: the year-end documents' lots, every tax year,
@@ -48,8 +48,9 @@ import (
 // a suffix → hashValue bridge by exact digits-only equality when
 // web's payload carries the full account number, else by matching
 // the suffix against the trailing digits of every api
-// accountNumber. Ambiguity in either tier raises a clear error
-// rather than silently mismapping.
+// accountNumber. A web account that states a full number never
+// bridges to an api account whose full number differs. Ambiguity in
+// either tier raises a clear error rather than silently mismapping.
 type Connection struct {
 	api *apiReader
 	web *webReader
@@ -177,9 +178,9 @@ func (c *Connection) snapshotsWebDimensions(
 
 // Transactions emits the api transactions alone when web is not
 // configured. With both, each account's history splits at its
-// api-coverage-start: web emits the rows strictly before it, api
-// the rows from it on. With web alone, every web row is emitted,
-// with no cut.
+// api-coverage-start: web emits the rows of the days before its day
+// (webCutoff), api the rows from it on. With web alone, every web row
+// is emitted, with no cut.
 func (c *Connection) Transactions(ctx context.Context, w canonical.Window) (silver.TransactionStream, error) {
 	if c.web == nil {
 		return c.api.Transactions(ctx, w)
@@ -329,11 +330,14 @@ func webInstrument(key string, symbolToCUSIP map[string]string) string {
 //     header and fails loudly. Two api accounts can't share a
 //     full number, but the case is guarded with the same loud
 //     failure as the suffix tier. A full number matching no api
-//     account falls through to the suffix tier — the api roster
-//     may lag the statement side.
+//     account falls through to the suffix tier.
 //  2. Suffix — the web suffix is matched against the trailing
 //     digits of the api accountNumbers. Fails loudly on
-//     ambiguity.
+//     ambiguity. Where the web side states a full number, an api
+//     number is the same account's only if one of the two is the
+//     tail of the other (a print that drops leading digits). Any
+//     other api number is a known, different account and is
+//     skipped, whatever its last digits.
 //
 // Uses the latest snapshot per account on the api side so a
 // closed account that no longer appears in the most-recent dump
@@ -368,7 +372,8 @@ SELECT a.account_external_id, a.account_number
 
 	bridge := make(map[string]string, len(suffixes))
 	for _, suffix := range suffixes {
-		if full := digitsOnly(fulls[suffix]); full != "" {
+		full := digitsOnly(fulls[suffix])
+		if full != "" {
 			// A full number that doesn't end in the account's
 			// own suffix can only be a mis-parsed statement
 			// header; refuse rather than rebridge the account's
@@ -394,6 +399,9 @@ SELECT a.account_external_id, a.account_number
 		}
 		var matches []string
 		for hash, num := range apiAccts {
+			if d := digitsOnly(num); full != "" && !strings.HasSuffix(d, full) && !strings.HasSuffix(full, d) {
+				continue // a known, different number
+			}
 			if strings.HasSuffix(num, suffix) {
 				matches = append(matches, hash)
 			}
@@ -481,9 +489,10 @@ func digitsOnly(s string) string {
 }
 
 // ensureAPIStart caches, per api account hash, where the api history
-// begins (apiCoverageStart). Web transactions from that instant on are
-// dropped (the api side covers them); web transactions before it are
-// the backfill, and api rows before it are dropped in their favor.
+// begins (apiCoverageStart). Web transactions from that instant's day
+// on are dropped (webCutoff; the api side covers them); web
+// transactions before it are the backfill, and api rows before the
+// instant are dropped in their favor.
 //
 // Accounts with no api transactions at all (start absent from the
 // map) get NO web-side filter — web rows pass through unfiltered.
@@ -569,10 +578,19 @@ const apiStrayGap = 30 * 86400
 func apiCoverageStart(api, web []int64) int64 {
 	i := 0
 	for i+1 < len(api) && api[i+1]-api[i] > apiStrayGap &&
-		anyBetween(web, api[i], api[i+1]-api[i+1]%86400) {
+		anyBetween(web, api[i], webCutoff(api[i+1])) {
 		i++
 	}
 	return api[i]
+}
+
+// webCutoff is the first instant the web side leaves to the api: the
+// start of the UTC day an account's api history begins on. The web
+// stamps a row at midnight and the api at its real instant, so a cut at
+// the instant itself would pass the web's copy of every api row of that
+// day. The api download asks for whole days, so it holds all of the day.
+func webCutoff(apiStart int64) int64 {
+	return apiStart - apiStart%86400
 }
 
 // anyBetween reports whether a sorted slice holds a value strictly

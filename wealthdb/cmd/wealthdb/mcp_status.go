@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/config"
+	"github.com/smartpointer-com/wealthdb/wealthdb/internal/errs"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/gold"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/output"
 )
@@ -136,7 +137,7 @@ func sourceStatus(ctx context.Context, res gold.SourceStatusResult, src *config.
 func statusDetail(ctx context.Context, db *sql.DB, cfg *config.Config, id string, verbose bool) (string, error) {
 	src, ok := cfg.Lookup(id)
 	if !ok {
-		return "", fmt.Errorf("status: no source %q; the sources are %s", id, strings.Join(sourceIDs(cfg), ", "))
+		return "", errs.Newf(errs.ExitUsage, "status: no source %q; the sources are %s", id, strings.Join(sourceIDs(cfg), ", "))
 	}
 	row := sourceStatus(ctx, gold.StatusForSources(ctx, db, []string{id}, verbose)[0], src)
 	if row.failed {
@@ -171,6 +172,7 @@ func statusDetail(ctx context.Context, db *sql.DB, cfg *config.Config, id string
 		add("other_asset_class", fmt.Sprintf("%d", st.OtherAssetClassCount))
 		add("no_vehicle", fmt.Sprintf("%d", st.MissingVehicleCount))
 		add("cashflow_excluded_by_kind", fmt.Sprintf("%d", st.CashflowExcludedByKindCount))
+		add("cashflow_no_tax_wrapper", fmt.Sprintf("%d", st.CashflowPooledNoWrapperCount))
 		add("cashflow_no_far_account", fmt.Sprintf("%d", st.CashflowNoFarAccountCount))
 		for _, a := range st.PerKindActivity {
 			add("latest_"+a.AccountKind, fmt.Sprintf("%d accounts · snapshot %s · transaction %s", a.Accounts,

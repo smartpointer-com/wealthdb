@@ -46,7 +46,7 @@ func (c *Connection) reachDates(ctx context.Context) (lo, hi int64, err error) {
 	if err != nil {
 		return -1, -1, err
 	}
-	k, _, err := c.readInKind(ctx)
+	k, _, err := c.inKind(ctx)
 	if err != nil {
 		return -1, -1, err
 	}

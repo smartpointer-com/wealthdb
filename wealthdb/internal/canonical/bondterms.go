@@ -61,22 +61,37 @@ var datedWords = WordSet("DTD", "DATED", "ISSUED")
 // may stand.
 const callWindow = 3
 
+// couponFigure is a coupon's figure as a description, an interest line
+// and a ticker write it: 4.25, 4, .375, or a whole number and a fraction
+// (4 1/2, 6 13/16). parseCoupon reads what it matches.
+const couponFigure = `\d{1,2}(?:\.\d+)?|\.\d+|\d{1,2}\s+\d{1,2}/\d{1,2}`
+
 var (
-	// A coupon as a description writes it: 4.25%, 4%, 4.00000%.
-	couponPct = regexp.MustCompile(`^(\d{1,2}(?:\.\d+)?)%$`)
-	// The fraction of a coupon written as a whole number and a fraction:
-	// 4 1/2%.
-	fractionPct = regexp.MustCompile(`^(\d)/(\d{1,2})%$`)
-	wholeNumber = regexp.MustCompile(`^\d{1,2}$`)
+	// A coupon as a description writes it: 4.25%, 4.00000%, 4 1/2%,
+	// perhaps glued to the month and year of its maturity: 9.875%09/99.
+	couponPct = regexp.MustCompile(`^(` + couponFigure + `)%(?:\d{2}/\d{2}(?:[^\d/].*)?)?$`)
 	// A date: 06/15/2031 and 06/15/31 (US, month first), 15.06.2031
 	// (Swiss and German, day first).
 	usDate    = regexp.MustCompile(`^(\d{1,2})/(\d{1,2})/(\d{2}|\d{4})$`)
 	dottedDay = regexp.MustCompile(`^(\d{1,2})\.(\d{1,2})\.(\d{4})$`)
-	// A coupon as OpenFIGI's ticker writes it: 4.125, 4, or 4 1/4; a
-	// variable coupon with a V before it (V4.565).
-	figiCoupon   = regexp.MustCompile(`^V?\d{1,2}(?:\.\d+)?$`)
-	figiFraction = regexp.MustCompile(`^(\d)/(\d{1,2})$`)
+	// A coupon as OpenFIGI's ticker writes it: a figure; a variable
+	// coupon with a V before it (V4.565).
+	figiCoupon = regexp.MustCompile(`^(V?)(` + couponFigure + `)$`)
 )
+
+// parseCoupon reads a coupon's figure (couponFigure). ok is false for a
+// fraction that is none (4 5/4).
+func parseCoupon(figure string) (coupon float64, ok bool) {
+	parts := strings.Fields(figure)
+	coupon, err := strconv.ParseFloat(parts[0], 64)
+	if len(parts) == 1 {
+		return coupon, err == nil
+	}
+	n, d, _ := strings.Cut(parts[1], "/")
+	num, _ := strconv.ParseFloat(n, 64)
+	den, _ := strconv.ParseFloat(d, 64)
+	return coupon + num/den, num < den
+}
 
 // descriptionWords are a description's words, upper-cased, each trimmed
 // of the punctuation around it; a word wrapped in brackets loses them
@@ -96,9 +111,10 @@ func descriptionWords(desc string) []string {
 
 // ReadBondTerms reads a bond's terms from a broker's description:
 //
-//   - a coupon in percent (4.25%, 4 1/2%) followed by a date is the
-//     coupon and the maturity (4.25% 06/15/2031, 1.915% 10.05.2034); a
-//     coupon alone is the coupon;
+//   - a coupon in percent (4.25%, .375%, 4 1/2%) followed by a date is
+//     the coupon and the maturity (4.25% 06/15/2031, 1.915% 10.05.2034);
+//     a coupon alone, or glued to a month and a year (9.875%09/99), is
+//     the coupon;
 //   - else the first date that no CALL in the three words before, and no
 //     DTD, DATED or ISSUED, precedes is the maturity;
 //   - CALL and a date in the three words after it is the first call
@@ -106,7 +122,9 @@ func descriptionWords(desc string) []string {
 //     says a call exists;
 //   - the frequency words (SEMIANNUALLY, SEMI ANNUALLY, QUARTERLY) and
 //     the coupon kind words (FIXED COUPON, ZERO CPN, VAR RT, FRN, TIPS)
-//     say what they say; BILL or BILLS make it a bill;
+//     say what they say; BILL or BILLS make it a bill. Beside a legal
+//     form only a company has (HasCompanyForm), BILL and STRIP are part
+//     of its name and say nothing;
 //   - MOODYS, MOODY'S, S&P and FITCH, each followed by a grade, give the
 //     rating: the lower of the grades; a grade of default sets Default.
 //
@@ -115,6 +133,7 @@ func ReadBondTerms(desc string) BondTerms {
 	var t BondTerms
 	words := descriptionWords(desc)
 	used := make([]bool, len(words))
+	company := HasCompanyForm(desc)
 	callAt := -1
 	var grades []string
 	var phrased CouponKind
@@ -150,10 +169,10 @@ func ReadBondTerms(desc string) BondTerms {
 			if t.CouponKind == "" {
 				t.CouponKind = CouponFloating
 			}
-		case couponKindWords[w] != "" && t.CouponKind == "":
+		case couponKindWords[w] != "" && t.CouponKind == "" && !(company && couponKindWords[w] == CouponZero):
 			t.CouponKind = couponKindWords[w]
 		}
-		if w == "BILL" || w == "BILLS" {
+		if (w == "BILL" || w == "BILLS") && !company {
 			t.Bill = true
 		}
 		if c, ok := coupon(words, i); ok && t.Coupon == nil {
@@ -188,22 +207,18 @@ func ReadBondTerms(desc string) BondTerms {
 	return t
 }
 
-// coupon reads the coupon at word i: a percentage, or a fraction with a
-// percent sign after a whole number (4 1/2%).
+// coupon reads the coupon that ends at word i: a figure with a percent
+// sign (couponPct), in that word or, where it is a fraction, in the one
+// before it and that word (4 1/2%).
 func coupon(words []string, i int) (float64, bool) {
-	if m := couponPct.FindStringSubmatch(words[i]); m != nil {
-		c, _ := strconv.ParseFloat(m[1], 64)
-		return c, true
+	m := couponPct.FindStringSubmatch(words[i])
+	if m == nil && i > 0 {
+		m = couponPct.FindStringSubmatch(words[i-1] + " " + words[i])
 	}
-	if m := fractionPct.FindStringSubmatch(words[i]); m != nil && i > 0 && wholeNumber.MatchString(words[i-1]) {
-		whole, _ := strconv.ParseFloat(words[i-1], 64)
-		num, _ := strconv.ParseFloat(m[1], 64)
-		den, _ := strconv.ParseFloat(m[2], 64)
-		if den > 0 {
-			return whole + num/den, true
-		}
+	if m == nil {
+		return 0, false
 	}
-	return 0, false
+	return parseCoupon(m[1])
 }
 
 // ReadFigiTicker reads a bond's terms from the ticker OpenFIGI gives it:
@@ -225,20 +240,17 @@ func ReadFigiTicker(ticker string) BondTerms {
 			t.Maturity, t.CouponKind = &d, CouponFloating
 			break
 		}
-		frac := 0.0
-		if m := figiFraction.FindStringSubmatch(c); m != nil && i >= 2 {
-			num, _ := strconv.ParseFloat(m[1], 64)
-			den, _ := strconv.ParseFloat(m[2], 64)
-			if den > 0 {
-				frac, c = num/den, words[i-2]
-			}
+		m := figiCoupon.FindStringSubmatch(c)
+		if m == nil && i >= 2 {
+			m = figiCoupon.FindStringSubmatch(words[i-2] + " " + c)
 		}
-		if figiCoupon.MatchString(c) {
-			v, _ := strconv.ParseFloat(strings.TrimPrefix(c, "V"), 64)
-			v += frac
+		if m == nil {
+			break
+		}
+		if v, ok := parseCoupon(m[2]); ok {
 			t.Coupon, t.Maturity = &v, &d
 			switch {
-			case strings.HasPrefix(c, "V"):
+			case m[1] == "V":
 				t.CouponKind = CouponFloating
 			case words[0] == "TII":
 				t.CouponKind = CouponInflationLinked

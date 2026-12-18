@@ -699,9 +699,9 @@ func printSummary(w io.Writer, stats candidateStats, valid []resolution, unresol
 		fmt.Fprintf(w, "  resolution rate:    %s\n", formatResolutionRate(stats.PerSource, perSourceResolved))
 	}
 
-	// Sample of unresolved candidates so the output shows WHAT
-	// didn't resolve and judge whether the input is even
-	// resolvable (e.g. "BANK INT 010100-020100" is not a security
+	// Sample of unresolved candidates, so the output shows what did
+	// not resolve, and whether the input can resolve at all
+	// (e.g. "BANK INT 010100-020100" is not a security
 	// → expected to skip; "Reg.shs Foo Corp" without a ticker
 	// could be a real instrument the model couldn't place →
 	// worth re-running or checking). Stratified across
@@ -814,7 +814,7 @@ Broker context:
 Output format:
 - CSV with columns: silver_source_id,lookup_kind,lookup_value,symbol
 - No header row. One row per resolved item.
-- Double-quote any field containing a comma; backslash-escape inner quotes.
+- Double-quote any field containing a comma or a quote, and write each quote inside it twice.
 - silver_source_id and lookup_kind must match the input row exactly.
 - lookup_value must appear verbatim in the input set above.
 - symbol must be the security's commonly-listed ticker (uppercase letters/digits/dots/hyphens, no spaces, 1-12 characters).
@@ -891,9 +891,8 @@ func formatCandidateCSV(cands []candidate, noCurrency bool) string {
 // parseAndValidate parses the model's CSV body and partitions rows
 // into valid resolutions (every field passes the per-field check)
 // and invalid rows (carried into the next attempt's feedback).
-// Tolerates leading prose, code fences, and trailing blank lines —
-// finds the first row that looks like a valid CSV row and parses
-// forward from there.
+// Tolerates code fences and blank lines. Any other line that is not a
+// row is an invalid row.
 func parseAndValidate(body string, candKeyset map[string]bool, configuredSources map[string]bool) ([]resolution, []invalidRow) {
 	body = stripCodeFences(body)
 	r := csv.NewReader(strings.NewReader(body))

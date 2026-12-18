@@ -3,6 +3,7 @@ package gold
 import (
 	"context"
 	"database/sql"
+	"maps"
 	"math"
 	"slices"
 	"testing"
@@ -46,6 +47,21 @@ func TestBenchmarkFundFigures(t *testing.T) {
 		same := func(a, b *float64) bool { return (a == nil) == (b == nil) && (a == nil || math.Abs(*a-*b) < 1e-9) }
 		if !same(y, c.yield) || !same(d, c.length) {
 			t.Errorf("%s: yield %v duration %v", name, y, d)
+		}
+	}
+}
+
+// A filing's DV01s add up in one order on every run, so the last bits of
+// the duration hold still.
+func TestBenchmarkFundDurationIgnoresMapOrder(t *testing.T) {
+	t.Parallel()
+	f := yield.Fund{NetAssets: f64(1000), Risk: map[string]map[string]float64{
+		"CHF": {"2Y": 0.1, "5Y": 0.7, "10Y": 1.3}, "EUR": {"2Y": 0.2, "5Y": 1.1, "10Y": 2.9},
+		"USD": {"2Y": 0.3, "5Y": 3.1, "10Y": 5.3}}}
+	_, want := benchmarkFundFigures(&f, time.Time{})
+	for range 100 {
+		if _, got := benchmarkFundFigures(&f, time.Time{}); *got != *want {
+			t.Fatalf("duration %v, then %v", *want, *got)
 		}
 	}
 }
@@ -114,7 +130,7 @@ func TestMaterializeBenchmarkExposureLooksThroughTheMix(t *testing.T) {
 	for _, d := range []string{BenchmarkDimClass, BenchmarkDimSector, BenchmarkDimRegion, BenchmarkDimCountry,
 		BenchmarkDimCurrency, BenchmarkDimFundCurrency, debtDimensionCredit, debtDimensionMaturity,
 		BenchmarkDimSecurity, BenchmarkDimIssuer} {
-		if math.Abs(totals[d]-100) > 1e-6 && d != BenchmarkDimIssuer {
+		if math.Abs(totals[d]-100) > 1e-6 {
 			t.Errorf("%s sums to %v, want the whole mix: %v", d, totals[d], totals)
 		}
 	}
@@ -134,5 +150,46 @@ func TestMaterializeBenchmarkExposureLooksThroughTheMix(t *testing.T) {
 	}
 	if !slices.ContainsFunc(classes, func(c ExposureClassRow) bool { return c.AssetClass == "real_estate" }) {
 		t.Errorf("the live view reads %+v, no real estate: the shadow outlived the pass", classes)
+	}
+}
+
+// A household's issuer finds the benchmark's share under its own key:
+// the (none) row, an issuer of an LEI, and one a name alone keys, which
+// the benchmark spells another way. Another issuer of that spelling, under
+// an LEI, changes nothing. Every name and LEI is invented.
+func TestBenchmarkWeightsOfIssuersGoByKey(t *testing.T) {
+	t.Parallel()
+	db, ctx, at := seedIssuerBonds(t, []issuerBond{
+		{"AB", "0000000A1", "ALPHA EXAMPLE 3% 2030", "USD", 1000, "QQQQ00000000000000A1", "Alpha Example Corp"},
+	}, nil)
+	snap := at - 86399
+	execEach(t, db,
+		`INSERT INTO instruments (silver_source_id, instrument_external_id, asset_class, vehicle, symbol, name, currency,
+		    first_seen_at, last_seen_at) VALUES ('test-src', 'QFOO', 'public_equity', 'stock', 'QFOO', 'Foo Example Inc.', 'USD', 0, 0),
+		    ('test-src', 'HOME', 'real_estate', 'real_property', NULL, 'Home', 'USD', 0, 0)`,
+		`INSERT INTO positions (silver_source_id, snapshot_at, account_external_id, position_key, instrument_external_id,
+		    asset_class, vehicle, currency, quantity, market_value) VALUES
+		    ('test-src', `+itoa(snap)+`, 'A', 'QFOO', 'QFOO', 'public_equity', 'stock', 'USD', 1, 1000),
+		    ('test-src', `+itoa(snap)+`, 'A', 'HOME', 'HOME', 'real_estate', 'real_property', 'USD', 1, 1000)`,
+		`INSERT INTO benchmark_exposure (computed_at, benchmark, dimension, bucket, label, lei, share_pct) VALUES
+		    (1, 'Test', 'issuer', '(none)', NULL, NULL, 5),
+		    (1, 'Test', 'issuer', 'lei:QQQQ00000000000000A1', 'ALPHA EXAMPLE', 'QQQQ00000000000000A1', 60),
+		    (1, 'Test', 'issuer', 'name:FOO EXAMPLE', 'FOO EXAMPLE CORP', NULL, 20),
+		    (1, 'Test', 'issuer', 'lei:QQQQ00000000000000F1', 'FOO EXAMPLE INC.', 'QQQQ00000000000000F1', 15)`)
+	rebuildExposureWithDefaults(t, db, ctx)
+	weights, err := BenchmarkWeights(ctx, db, "Test", BenchmarkDimIssuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	iss, err := ExposureIssuers(ctx, db, at, "USD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]float64{}
+	for _, r := range iss {
+		got[r.Issuer] = weights[r.BenchmarkKey()]
+	}
+	if want := map[string]float64{"(none)": 5, "Alpha Example Corp": 60, "Foo Example Inc.": 20}; !maps.Equal(got, want) {
+		t.Errorf("the benchmark's weights %v, want %v", got, want)
 	}
 }

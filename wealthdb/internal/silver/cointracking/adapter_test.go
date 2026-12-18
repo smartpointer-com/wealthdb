@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
@@ -262,5 +263,87 @@ func TestTransactionsStateTheLotAction(t *testing.T) {
 	}
 	if !maps.Equal(actions, want) {
 		t.Errorf("actions %v, want %v", actions, want)
+	}
+}
+
+// TestEveryBatchCoversTheWalletsSeenByThen checks that each batch states
+// every wallet with a balance on or before its day as whole, so gold ends
+// a balance at the first batch that leaves it out: a fiat balance spent
+// to zero, a wallet emptied into another, and the only wallet emptied.
+// A wallet first seen later is not covered before its first day.
+func TestEveryBatchCoversTheWalletsSeenByThen(t *testing.T) {
+	const day1, day2 = 1704067200, 1704153600 // 2024-01-01, 2024-01-02
+	type held struct {
+		positions, cash []string // wallet/ticker
+		covers          []string
+	}
+	cases := []struct {
+		name, balances string
+		want           map[int64]held
+	}{{
+		name: "fiat spent to zero",
+		balances: `
+            (DATE '2024-01-01', 'cu1', 'cu1:A', 'USD', 500.0, 1000),
+            (DATE '2024-01-02', 'cu1', 'cu1:A', 'USD', 0.0, 1000),
+            (DATE '2024-01-02', 'cu1', 'cu1:A', 'BTC', 0.01, 1000)`,
+		want: map[int64]held{
+			day1: {cash: []string{"cu1:A/USD"}, covers: []string{"cu1:A"}},
+			day2: {positions: []string{"cu1:A/BTC"}, covers: []string{"cu1:A"}},
+		},
+	}, {
+		name: "wallet emptied into another",
+		balances: `
+            (DATE '2024-01-01', 'cu1', 'cu1:A', 'BTC', 1.0, 1000),
+            (DATE '2024-01-02', 'cu1', 'cu1:A', 'BTC', 0.0, 1000),
+            (DATE '2024-01-02', 'cu1', 'cu1:B', 'BTC', 1.0, 1000)`,
+		want: map[int64]held{
+			day1: {positions: []string{"cu1:A/BTC"}, covers: []string{"cu1:A"}},
+			day2: {positions: []string{"cu1:B/BTC"}, covers: []string{"cu1:A", "cu1:B"}},
+		},
+	}, {
+		name: "only wallet emptied",
+		balances: `
+            (DATE '2024-01-01', 'cu1', 'cu1:A', 'BTC', 1.0, 1000),
+            (DATE '2024-01-02', 'cu1', 'cu1:A', 'BTC', 0.0, 1000)`,
+		want: map[int64]held{
+			day1: {positions: []string{"cu1:A/BTC"}, covers: []string{"cu1:A"}},
+			day2: {covers: []string{"cu1:A"}},
+		},
+	}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := newFixtureSilver(t, `
+                INSERT INTO dump_runs VALUES (1000, 2, '/x/1', NULL);
+                INSERT INTO portfolios VALUES ('cu1', 1, 'Book', 1000, NULL);
+                INSERT INTO wallets VALUES
+                    ('cu1', 'cu1:A', 'A', 1000, NULL), ('cu1', 'cu1:B', 'B', 1000, NULL);
+                INSERT INTO positions_daily VALUES `+tc.balances+`;`)
+			conn := openAdapter(t, path)
+			w, err := conn.ChangeWindow(context.Background(), -1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[int64]held{}
+			for _, b := range silvertest.Snapshots(t, conn, w) {
+				var h held
+				var at int64
+				for _, p := range b.Positions {
+					at = p.SnapshotAt
+					h.positions = append(h.positions, p.AccountExternalID+"/"+p.PositionKey)
+				}
+				for _, c := range b.CashBalances {
+					at = c.SnapshotAt
+					h.cash = append(h.cash, c.AccountExternalID+"/"+c.Currency)
+				}
+				for _, c := range b.Covers {
+					at = c.SnapshotAt
+					h.covers = append(h.covers, c.AccountExternalID)
+				}
+				got[at] = h
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("batches = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }

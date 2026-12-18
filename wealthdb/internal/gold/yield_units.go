@@ -462,8 +462,9 @@ func (u *yieldUnits) holding(keys []unitKey, end int64) (held float64, known, un
 // held some: at from and at to, and after each of their snapshots and
 // trades between. To is the instant Record reads, where the window is
 // that day alone or a lag's window ends on its record day, so a snapshot
-// stamped at it counts, as in Record. A day they held none is no record day of a payment received.
-// The least is 0 where some of the span is unknown.
+// stamped at it counts, as in Record. A day they held none is no record
+// day of a payment received. The least is 0 where some of the span is
+// unknown.
 func (u *yieldUnits) span(keys []unitKey, from, to int64) (least, most *float64) {
 	at := []int64{from, to}
 	for _, k := range keys {

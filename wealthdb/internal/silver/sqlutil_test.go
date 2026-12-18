@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -90,6 +91,10 @@ func TestPayloadWith(t *testing.T) {
 			`[1,2]`, map[string]any{"b": "x"}, `{"b":"x"}`},
 		{"a null payload yields the annotations alone",
 			`null`, map[string]any{"b": "x"}, `{"b":"x"}`},
+		{"the collector's numbers keep their digits",
+			`{"id":12345678901234567890,"q":0.10000000000000000001}`,
+			map[string]any{"b": "x"},
+			`{"b":"x","id":12345678901234567890,"q":0.10000000000000000001}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := string(PayloadWith(c.payload, c.extra)); got != c.want {
@@ -97,6 +102,49 @@ func TestPayloadWith(t *testing.T) {
 					c.payload, c.extra, got, c.want)
 			}
 		})
+	}
+}
+
+// TestOpenReadOnlySQLiteTakesThePathAsItStands pins the file name of the
+// read-only open: a `#`, `?` or `%` in a folder name is part of the name,
+// and the handle still refuses a write.
+func TestOpenReadOnlySQLiteTakesThePathAsItStands(t *testing.T) {
+	root := t.TempDir()
+	plain := filepath.Join(root, "plain")
+	if err := os.Mkdir(plain, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	seed, err := sql.Open("sqlite", filepath.Join(plain, "silver.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seed.Exec(`CREATE TABLE t (x TEXT); INSERT INTO t VALUES ('seeded')`); err != nil {
+		t.Fatal(err)
+	}
+	seed.Close()
+	odd := filepath.Join(root, "a#b?c%41")
+	if err := os.Rename(plain, odd); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := OpenReadOnlySQLite(filepath.Join(odd, "silver.db"), "test silver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var got string
+	if err := db.QueryRow(`SELECT x FROM t`).Scan(&got); err != nil || got != "seeded" {
+		t.Fatalf("read = %q, %v; want the seeded row", got, err)
+	}
+	if _, err := db.Exec(`INSERT INTO t VALUES ('written')`); err == nil {
+		t.Error("a write succeeded on the read-only handle")
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("the open left %d entries beside the folder, want none", len(entries)-1)
 	}
 }
 

@@ -229,8 +229,9 @@ func TransferShaped(s string) bool {
 
 // RowTransferShaped applies the fence to a whole gold row rather than
 // to its key: the reduced signature, the provider's own filing of the
-// row, and the narrative half of the description. It fires if the rail
-// is written in any of the three.
+// row, the counterparty as the source wrote it, and the narrative half
+// of the description. It fires if the rail is written in any of the
+// four.
 //
 // The key alone under-fences. A mobile person-to-person rail LEADS a
 // narrative and names no payee, so the reduction — which prefers the
@@ -241,7 +242,10 @@ func TransferShaped(s string) bool {
 // FilingOnly all pass it. The rail survives in the provider filing and
 // in the raw narrative whatever the reduction did to the key, so
 // reading those closes the hole; anything the fence already refuses on
-// the key is refused here unchanged.
+// the key is refused here unchanged. The counterparty is read raw for
+// the same reason: the fold that makes a key of it drops the stars of a
+// masked phone number, a spaced IBAN's groups of four digits, and all
+// past its cap, which is what the fence looks for.
 //
 // The MEMO half of the description is deliberately not read. It is the
 // payer's own words about the row (canonical.DescriptionMemoSeparator)
@@ -254,8 +258,8 @@ func TransferShaped(s string) bool {
 // refused when ANY row under it fires it, because the reduction is
 // many-to-one and a signature — never a row — is what leaves the
 // machine.
-func RowTransferShaped(signature, providerCategory, description string) bool {
-	if TransferShaped(signature) || TransferShaped(providerCategory) {
+func RowTransferShaped(signature, providerCategory, counterparty, description string) bool {
+	if TransferShaped(signature) || TransferShaped(providerCategory) || TransferShaped(counterparty) {
 		return true
 	}
 	narrative, _ := canonical.SplitDescriptionMemo(description)

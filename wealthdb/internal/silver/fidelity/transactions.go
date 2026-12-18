@@ -108,5 +108,6 @@ SELECT activity_id, timestamp, account_external_id, kind,
 		}
 		tx.Action = lotAction(tx.Kind, d)
 	}
+	settleCancels(out.Transactions)
 	return silver.NewTransactionStream(out), nil
 }

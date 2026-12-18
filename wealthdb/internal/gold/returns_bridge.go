@@ -216,16 +216,17 @@ func (in bridgeInput) months(e *entity, p ReturnParams) []bridgeMonth {
 	for _, b := range returns.BucketBoundaries(winFrom, winTo, returns.BucketMonthly) {
 		m := bridgeMonth{startDay: b[0], endDay: b[1], tags: slices.Clone(bucketQuality[b[1]])}
 		m.startNW, m.endNW = toCents(in.ds.holdings.netWorth[b[0]]), toCents(in.ds.holdings.netWorth[b[1]])
-		var real, synthetic float64
+		// Exact sums, as the returns rows add the same flows (sumFlows).
+		var real, synthetic returns.Sum
 		monthFlows := flowsIn(flows, b[0], b[1])
 		for _, f := range monthFlows {
 			if f.Synthetic {
-				synthetic += f.Amount
+				synthetic.Add(f.Amount)
 			} else {
-				real += f.Amount
+				real.Add(f.Amount)
 			}
 		}
-		m.netFlow, m.onboarded = toCents(real), toCents(synthetic)
+		m.netFlow, m.onboarded = toCents(real.Total()), toCents(synthetic.Total())
 		if moved := trackingMove(m.netFlow, m.onboarded); moved != 0 {
 			m.netFlow += moved
 			m.onboarded -= moved
@@ -267,7 +268,7 @@ func trackingMove(netFlow, onboarded int64) int64 {
 // so an FX move on a debt stays out of it. The tags say where the fall
 // rests on something other than a payment. flows are the month's.
 func (in bridgeInput) debtRepaid(from, to int64, flows []returns.Flow) (float64, []string) {
-	var repaid float64
+	var repaid returns.Sum
 	var tags []string
 	for _, d := range in.debts {
 		fall := d.owedAt(from) - d.owedAt(to)
@@ -279,7 +280,7 @@ func (in bridgeInput) debtRepaid(from, to int64, flows []returns.Flow) (float64,
 			tags = append(tags, "debt_unpriced")
 			continue
 		}
-		repaid += fall * rate
+		repaid.Add(fall * rate)
 		first, last := d.firstDay(), d.lastDay()
 		if first > from && first <= to {
 			if owed := d.owedAt(first) * rate; owed > bridgeTol && !cashBeside(flows, owed) {
@@ -290,7 +291,7 @@ func (in bridgeInput) debtRepaid(from, to int64, flows []returns.Flow) (float64,
 			tags = append(tags, "debt_ended")
 		}
 	}
-	return repaid, tags
+	return repaid.Total(), tags
 }
 
 // cashBeside reports whether a real inflow matches a new debt, within the
@@ -321,24 +322,28 @@ func (in bridgeInput) worstGap(av func(int64) (float64, bool), from, to int64) f
 	return worst
 }
 
+// gapAt is net worth on day less returns' value, the liabilities and the
+// cards. The sum is exact, so it does not follow the order of the
+// accounts.
 func (in bridgeInput) gapAt(av func(int64) (float64, bool), day int64) float64 {
-	gap := in.ds.holdings.netWorth[day]
+	var gap returns.Sum
+	gap.Add(in.ds.holdings.netWorth[day])
 	if v, ok := av(day); ok {
-		gap -= v
+		gap.Add(-v)
 	}
 	for _, a := range in.ds.accts {
 		if a.liability() {
 			if v, ok := a.valueAt(day); ok {
-				gap -= v
+				gap.Add(-v)
 			}
 		}
 	}
 	for _, c := range in.ds.holdings.cards {
 		if v, ok := c.valueAt(day); ok {
-			gap -= v
+			gap.Add(-v)
 		}
 	}
-	return gap
+	return gap.Total()
 }
 
 // windowTags are returns' tags for the bucket's own window: what

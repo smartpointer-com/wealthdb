@@ -69,9 +69,11 @@ func (*Adapter) Open(ctx context.Context, spec silver.OpenSpec) (silver.Connecti
 
 // Connection reads one carta silver.
 type Connection struct {
-	memo   memo
-	db     *sql.DB
-	schema schema
+	db      *sql.DB
+	schema  schema
+	removed silver.Lazy[silver.Removals]
+	k1      silver.Lazy[*silver.InKind]
+	funds   silver.Lazy[fundLedger]
 	silver.Advice
 }
 

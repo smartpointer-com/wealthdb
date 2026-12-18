@@ -692,13 +692,13 @@ func TestP2PRowCandidacy(t *testing.T) {
 	if TransferShaped(sig) || Uninformative(sig) || FilingOnly(sig, personFiling) {
 		t.Fatalf("a key-only predicate refuses %q; the whole-row reading would be vacuous", sig)
 	}
-	if !RowTransferShaped(sig, personFiling, personNarrative) {
+	if !RowTransferShaped(sig, personFiling, payee, personNarrative) {
 		t.Errorf("RowTransferShaped(%q, %q, %q) = false; a payee's name is not a merchant and must never be sent",
 			sig, personFiling, personNarrative)
 	}
 
 	shopSig := Normalize(shop, shopNarrative)
-	if !RowTransferShaped(shopSig, shopFiling, shopNarrative) {
+	if !RowTransferShaped(shopSig, shopFiling, shop, shopNarrative) {
 		t.Errorf("RowTransferShaped(%q, %q, %q) = false; the BANK feed's booking type fences every row it books",
 			shopSig, shopFiling, shopNarrative)
 	}
@@ -714,12 +714,12 @@ func TestP2PRowCandidacy(t *testing.T) {
 		cardShop   = "TWINT * EXAMPLE SPORTS AG   EXAMPLE CITY   CHE"
 	)
 	personCardSig := Normalize("", cardPerson)
-	if !RowTransferShaped(personCardSig, cardFiling, cardPerson) {
+	if !RowTransferShaped(personCardSig, cardFiling, "", cardPerson) {
 		t.Errorf("RowTransferShaped(%q, %q, %q) = false; a masked mobile is the payee's contact details",
 			personCardSig, cardFiling, cardPerson)
 	}
 	shopCardSig := Normalize("", cardShop)
-	if RowTransferShaped(shopCardSig, cardFiling, cardShop) {
+	if RowTransferShaped(shopCardSig, cardFiling, "", cardShop) {
 		t.Errorf("RowTransferShaped(%q, %q, %q) = true; a trading name and a place is a shop, and only the model can name it",
 			shopCardSig, cardFiling, cardShop)
 	}
@@ -732,7 +732,7 @@ func TestP2PRowCandidacy(t *testing.T) {
 		billNarrative = "Z44?GEMEINDE EXAMPLE; HAUPTSTRASSE 12; CH EXAMPLE 9999; ORDENTLICHE STEUERN 2026"
 	)
 	billSig := Normalize("", billNarrative)
-	if RowTransferShaped(billSig, billFiling, billNarrative) {
+	if RowTransferShaped(billSig, billFiling, "", billNarrative) {
 		t.Errorf("RowTransferShaped(%q, %q, %q) = true; a postal address is not a rail",
 			billSig, billFiling, billNarrative)
 	}
@@ -745,8 +745,24 @@ func TestP2PRowCandidacy(t *testing.T) {
 	if memoSig != "EXAMPLE CAFE" {
 		t.Fatalf("Normalize(%q, %q) = %q, want %q", "", memoNarrative, memoSig, "EXAMPLE CAFE")
 	}
-	if RowTransferShaped(memoSig, "", memoNarrative) {
+	if RowTransferShaped(memoSig, "", "", memoNarrative) {
 		t.Errorf("RowTransferShaped(%q, %q, %q) = true; the memo is not read", memoSig, "", memoNarrative)
+	}
+
+	// A counterparty the source keeps apart from the description, which
+	// is a plain purpose line: the fold that makes the key drops the
+	// stars of the masked number, so only the raw counterparty shows it.
+	const (
+		maskedPayee = "EXAMPLE PERSON 079***1234"
+		purpose     = "RENT MARCH"
+	)
+	payeeSig := Normalize(maskedPayee, purpose)
+	if TransferShaped(payeeSig) || RowTransferShaped(payeeSig, "", "", purpose) {
+		t.Fatalf("the key %q is fenced without its counterparty; the case would be vacuous", payeeSig)
+	}
+	if !RowTransferShaped(payeeSig, "", maskedPayee, purpose) {
+		t.Errorf("RowTransferShaped(%q, %q, %q, %q) = false; a masked mobile in the counterparty is the payee's contact details",
+			payeeSig, "", maskedPayee, purpose)
 	}
 }
 

@@ -430,10 +430,11 @@ func (b *Book) Coverage() []CoverageRow {
 // recordDays are the coverage view's record_day lines, over the dividends
 // and distributions the holdings' readings rate (paymentKeys): how many
 // read their record day stated by a calendar, derived from an ex day,
-// from the market's lag, or from none (RecordSources), and how many the
-// record window drops (not steady). A line counts each payment once, and
-// the holdings whose readings rate one of them with their value. A
-// source no payment reads prints no line.
+// from a learned gap, from the market's lag, or from none
+// (RecordSources), and how many the record window drops (not steady). A
+// line counts each payment once, and the holdings whose readings rate
+// one of them with their value. A source no payment reads prints no
+// line.
 func (b *Book) recordDays(share func(gross float64) *float64) []CoverageRow {
 	type paid struct {
 		key HoldingKey

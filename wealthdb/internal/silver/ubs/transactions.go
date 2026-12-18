@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
@@ -80,7 +81,7 @@ func (r *psnReader) Transactions(ctx context.Context, w canonical.Window, hints 
 	mirrored, grossed := 0, 0
 	emit := func(row *feedRow) error {
 		eventID, kind := row.eventID, row.kind
-		if row.kind == "cash_movement" && rc.lostTo(recFeed, eventID) != "" {
+		if row.kind == "cash_movement" && rc.lostTo(recFeed, eventID) != "" || row.void {
 			return nil
 		}
 
@@ -196,6 +197,76 @@ type tradeConfirmationPayload struct {
 	// the account. It is the day the MT940 statement books that leg
 	// on, which is what pairs the two records (settlementKey).
 	SettlementDateUnix int64 `json:"settlement_date_unix"`
+	// Action is the message function (`:23G:`), SEME the message's own
+	// reference and RawFields its tag sequence, whose linkage block
+	// names the confirmation a cancellation withdraws (voidTrades).
+	Action    string      `json:"action"`
+	SEME      string      `json:"seme"`
+	RawFields [][2]string `json:"raw_fields"`
+}
+
+// tradeKey is what a cancellation of a trade confirmation that names
+// none is matched on: the custody account, the security, the side, the
+// quantity, the net amount and the trade day.
+type tradeKey struct {
+	account, isin, quantity, net string
+	sell                         bool
+	day                          int64
+}
+
+// asWithdrawable is a trade confirmation as the withdrawal rule reads it
+// (withdrawals). The message function drops its subfunction, as an MT566's
+// does.
+func (row *feedRow) asWithdrawable() withdrawable[tradeKey] {
+	p := row.trade
+	function, _, _ := strings.Cut(strings.ToUpper(strings.TrimSpace(p.Action)), "/")
+	w := withdrawable[tradeKey]{eventID: row.eventID, at: row.at, function: function,
+		seme: strings.TrimSpace(p.SEME), prev: linkedPrev(p.RawFields)}
+	if p.Quantity != nil && p.NetAmount != nil {
+		w.key, w.keyed = tradeKey{account: row.account, isin: p.ISIN, quantity: p.Quantity.String(),
+			net: p.NetAmount.Abs().String(), sell: isSellSide(p.Side), day: utcDay(row.at)}, true
+	}
+	return w
+}
+
+// linkedPrev is the reference a message's linkage block names as the
+// one it follows (`:20C::PREV//`), "" for none.
+func linkedPrev(fields [][2]string) string {
+	inLink := false
+	for _, f := range fields {
+		switch tag, value := f[0], f[1]; {
+		case tag == "16R" || tag == "16S":
+			if value == "LINK" {
+				inLink = tag == "16R"
+			}
+		case tag == "20C" && inLink && qualifier(value) == "PREV":
+			_, ref, _ := strings.Cut(value, "//")
+			return strings.TrimSpace(ref)
+		}
+	}
+	return ""
+}
+
+// voidTrades marks each trade confirmation that books nothing (void): a
+// cancellation, and the confirmation it withdraws (withdrawals). Both
+// can state the same figures, so read as two trades they book the trade
+// twice. The rows are in the silver's order; the rule reads them by id.
+func voidTrades(events []feedRow) {
+	var rows []withdrawable[tradeKey]
+	for i := range events {
+		if row := &events[i]; row.kind == "trade_confirmation" && row.err == nil {
+			rows = append(rows, row.asWithdrawable())
+		}
+	}
+	slices.SortFunc(rows, func(a, b withdrawable[tradeKey]) int { return strings.Compare(a.eventID, b.eventID) })
+	gone := withdrawals(rows)
+	for i := range events {
+		row := &events[i]
+		if row.kind == "trade_confirmation" && row.err == nil {
+			function, _, _ := strings.Cut(strings.ToUpper(strings.TrimSpace(row.trade.Action)), "/")
+			row.void = isWithdrawal(function) || gone[row.eventID] != ""
+		}
+	}
 }
 
 type cashMovementPayload struct {
@@ -203,7 +274,6 @@ type cashMovementPayload struct {
 	CreditDebit string             `json:"credit_debit"`
 	Narrative   string             `json:"narrative"`
 	Account     string             `json:"account"`
-	Funds       string             `json:"funds"` // currency
 	// TxnType is the MT940 :61: transaction type identification code
 	// (NTRF, NMSC, NCHG, ...): the bank's own classification of the entry.
 	TxnType string `json:"txn_type"`
@@ -228,20 +298,21 @@ type corporateActionPayload struct {
 }
 
 // settlementKey is the identity the two rails' id schemes cannot
-// express: one cash account, one currency, one figure, one settlement
-// day (UTC; both rails date the settlement to the day and neither
-// carries a time of day on it). The magnitude is unsigned because the
-// two rails state direction differently — the confirmation in its side,
-// the statement in its debit/credit mark — and a fold that disagreed
-// with either about the sign would pair nothing.
+// express: one cash account, one currency, one figure, one direction,
+// one settlement day (UTC; both rails date the settlement to the day and
+// neither carries a time of day on it). The two rails state the
+// direction differently, the confirmation in its side and the statement
+// in its debit/credit mark, so the key holds the magnitude and reads the
+// direction from each: credit is cash arriving, a sale's.
 type settlementKey struct {
 	account  string
 	currency string
 	amount   string
+	credit   bool
 	day      int64
 }
 
-func newSettlementKey(account, currency string, amount *canonical.Decimal, settlementUnix int64) (settlementKey, bool) {
+func newSettlementKey(account, currency string, amount *canonical.Decimal, credit bool, settlementUnix int64) (settlementKey, bool) {
 	if account == "" || amount == nil || settlementUnix == 0 {
 		return settlementKey{}, false
 	}
@@ -253,6 +324,7 @@ func newSettlementKey(account, currency string, amount *canonical.Decimal, settl
 		account:  account,
 		currency: strings.ToUpper(strings.TrimSpace(currency)),
 		amount:   abs.String(),
+		credit:   credit,
 		day:      utcDay(settlementUnix),
 	}, true
 }
@@ -265,10 +337,9 @@ func newSettlementKey(account, currency string, amount *canonical.Decimal, settl
 // market trade names the party the holder was (`BUYI` / `SELL`), a
 // fund order the operation (`SUBS` subscribes, `REDM` redeems). The
 // collector folds only the market pair to a common spelling, so a fund
-// order arrives under its own word. Read for the market vocabulary
-// alone, a redemption fell to the buy default and a disposal was
-// booked as an acquisition — cash arriving against a row that says
-// cash left.
+// order arrives under its own word. Both vocabularies are read: a
+// redemption read as a buy would book cash arriving against a row that
+// says it left.
 func isSellSide(side string) bool {
 	switch strings.ToUpper(strings.TrimSpace(side)) {
 	case "S", "SELL", "REDM":
@@ -307,13 +378,13 @@ func (row *feedRow) transaction(ibans map[string]string) (canonical.TransactionC
 	if row.currency.Valid {
 		tx.Currency = row.currency.String
 	}
-	switch silverKind := row.kind; silverKind {
+	switch row.kind {
 	case "trade_confirmation":
 		if row.err != nil {
 			return tx, row.err
 		}
 		p := row.trade
-		tx.Kind = kindFor(silverKind, "", "", "") // Buy default; side flips below
+		tx.Kind = canonical.TxKindBuy
 		if isSellSide(p.Side) {
 			tx.Kind = canonical.TxKindSell
 		}
@@ -345,12 +416,9 @@ func (row *feedRow) transaction(ibans map[string]string) (canonical.TransactionC
 			return tx, row.err
 		}
 		p := row.pl
-		tx.Kind = kindFor(silverKind, p.Narrative, p.CreditDebit, p.TxnType)
+		tx.Kind = cashMovementKind(p.Narrative, p.CreditDebit, p.TxnType)
 		if p.Account != "" {
 			tx.AccountExternalID = p.Account
-		}
-		if p.Funds != "" {
-			tx.Currency = p.Funds
 		}
 		tx.NetAmount = markSigned(tx.Kind, p.CreditDebit, p.Amount)
 		// Text columns (docs/adapters/ubs.md §7): the :86: narrative,
@@ -372,14 +440,12 @@ func (row *feedRow) transaction(ibans map[string]string) (canonical.TransactionC
 			tx.Counterparty = silver.StrPtrIfNonEmpty(bankName)
 		}
 
-	case "corporate_action_confirmation",
-		"corporate_action_notification",
-		"corporate_action_narrative":
+	case "corporate_action_confirmation":
 		var p corporateActionPayload
 		if err := json.Unmarshal([]byte(row.payload), &p); err != nil {
 			return tx, err
 		}
-		tx.Kind = kindFor(silverKind, "", "", "")
+		tx.Kind = canonical.TxKindCorporateAction
 		if p.ISIN != "" {
 			tx.InstrumentExternalID = &p.ISIN
 		}
@@ -389,7 +455,8 @@ func (row *feedRow) transaction(ibans map[string]string) (canonical.TransactionC
 		tx.Description = textPtr(p.CAEV)
 
 	default:
-		tx.Kind = kindFor(silverKind, "", "", "")
+		// The collector writes no other kind (docs/adapters/ubs.md §5).
+		tx.Kind = canonical.TxKindOther
 	}
 
 	// Currency is required by the gold schema. If a kind didn't

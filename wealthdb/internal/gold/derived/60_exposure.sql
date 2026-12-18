@@ -902,7 +902,8 @@ CREATE MACRO exposure_leaves(p_asof, p_ccy, p_country := 'risk') AS TABLE (
     held_refs AS (SELECT fund_ref FROM fa WHERE via = 'direct' AND own_origin = 'parsed'),
     fwd AS (
         SELECT f.long_currency, f.fund_ccy, f.day,
-               COALESCE(CASE WHEN f.long_currency = f.fund_ccy THEN 1.0 END, r1.rate, u1.rate * u2.rate) AS long_rate,
+               COALESCE(CASE WHEN f.long_currency = f.fund_ccy THEN 1.0 END, r1.rate, c1.rate * c2.rate,
+                        u1.rate * u2.rate) AS long_rate,
                -- The reporting currency's rate, by the chain
                -- exposure_holdings values a holding by.
                COALESCE(CASE WHEN f.long_currency = p_ccy THEN 1.0 END, o0.rate, o1.rate * o2.rate, o3.rate * o4.rate)
@@ -911,6 +912,10 @@ CREATE MACRO exposure_leaves(p_asof, p_ccy, p_country := 'risk') AS TABLE (
                   FROM parts WHERE long_currency IS NOT NULL) f
           ASOF LEFT JOIN fx_daily r1 ON r1.from_ccy = f.long_currency AND r1.to_ccy = f.fund_ccy
                AND r1.day <= f.day
+          ASOF LEFT JOIN fx_daily c1 ON c1.from_ccy = f.long_currency AND c1.to_ccy = 'CHF'
+               AND c1.day <= f.day
+          ASOF LEFT JOIN fx_daily c2 ON c2.from_ccy = 'CHF' AND c2.to_ccy = f.fund_ccy
+               AND c2.day <= f.day
           ASOF LEFT JOIN fx_daily u1 ON u1.from_ccy = f.long_currency AND u1.to_ccy = 'USD'
                AND u1.day <= f.day
           ASOF LEFT JOIN fx_daily u2 ON u2.from_ccy = 'USD' AND u2.to_ccy = f.fund_ccy

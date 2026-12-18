@@ -14,6 +14,7 @@
 // Of a key written twice in one object, the last member is the value at
 // its path, as encoding/json reads it: Set replaces that one, and Remove
 // removes that one, which leaves the earlier member as the value.
+// Repeated finds such a key, for a reader that refuses the document.
 package jsonedit
 
 import (
@@ -114,6 +115,41 @@ func (d *Doc) Decode(v any, path ...any) (bool, error) {
 		return false, nil
 	}
 	return true, json.Unmarshal(raw, v)
+}
+
+// Repeat is a key written twice in one object: the key and the offsets
+// of its first two writings.
+type Repeat struct {
+	Key           string
+	First, Second int
+}
+
+// Repeated is the first key the document writes twice in one object, by
+// the place of the second writing; false when it has none.
+func (d *Doc) Repeated() (Repeat, bool) {
+	if d.root == nil {
+		return Repeat{}, false
+	}
+	return repeated(d.root)
+}
+
+func repeated(n *node) (Repeat, bool) {
+	seen := make(map[string]int, len(n.members))
+	for _, m := range n.members {
+		if first, ok := seen[m.key]; ok {
+			return Repeat{Key: m.key, First: first, Second: m.keyStart}, true
+		}
+		seen[m.key] = m.keyStart
+		if r, ok := repeated(m.val); ok {
+			return r, true
+		}
+	}
+	for _, e := range n.elems {
+		if r, ok := repeated(e); ok {
+			return r, true
+		}
+	}
+	return Repeat{}, false
 }
 
 // Keys are the member keys of the object at path, in document order;

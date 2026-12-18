@@ -102,11 +102,9 @@ func withCounterLeg(payload json.RawMessage, currency, amount string) json.RawMe
 // mortgageStampInNarrative matches the reference UBS prints for the mortgage a
 // payment services — `HYPOTHEK <base>.<tranche> <sequence>`.
 //
-// The export era states it in `Description2` and nowhere else. The statement
-// era composed the same stamp into the description itself, which is why a
-// mortgage payment from the statement era is recognized by the narrative rule
-// and one from the export era is not: the bank stopped printing the word where
-// the composed description could reach it, and nothing else on the row said so.
+// The statement era composes the stamp into the description, so the narrative
+// rule recognizes it there. The export states it only in `Description2`, which
+// this reads.
 var mortgageStampInNarrative = regexp.MustCompile(`(?i)\bHYPOTHEK\s+([0-9]+\s*\.\s*[A-Z0-9]+\s+[0-9]{4})\b`)
 
 // mortgageRefShape is the reference itself, once the spaces are gone:

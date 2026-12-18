@@ -274,3 +274,41 @@ func TestExposureLeavesOutAZeroForwardsLegsNoRateScales(t *testing.T) {
 		t.Errorf("report_exposure legs = %v, want %v and none in CHF or GBP", legs, want)
 	}
 }
+
+// A fund's forward line whose long currency has a rate to the fund's
+// only through the franc splits as well: QFNC, held at USD 500 of its USD
+// 1000 net assets, is long GBP 400 against USD, and the rates link the
+// pound to the franc and the franc to the dollar. The pound leg is half
+// the notional at GBP 1 = CHF 1 = USD 1.25, the rest of the line in USD.
+// Every name and figure is invented.
+func TestExposureSplitsAFundsForwardThroughTheFranc(t *testing.T) {
+	t.Parallel()
+	db, ctx := openMigrated(t)
+	mustExec(t, db, `INSERT INTO accounts (silver_source_id, account_external_id, account_kind, display_name, base_currency, first_seen_at, last_seen_at)
+	    VALUES ('test-src', 'A1', 'brokerage', 'Brokerage', 'USD', 0, 0)`)
+	mustExec(t, db, `INSERT INTO fx_rates (silver_source_id, snapshot_at, base_currency, quote_currency, mid_rate)
+	    VALUES ('test-src', ?, 'USD', 'CHF', 1.25), ('test-src', ?, 'CHF', 'GBP', 1)`, exDay(1, 1), exDay(1, 1))
+	mustExec(t, db, `INSERT INTO instruments (silver_source_id, instrument_external_id, asset_class, vehicle, name, symbol,
+	    currency, first_seen_at, last_seen_at) VALUES ('test-src', 'QFNC', 'public_equity', 'fund', 'Franc Fund', 'QFNC', 'USD', 0, 0)`)
+	mustExec(t, db, `INSERT INTO positions (silver_source_id, snapshot_at, account_external_id, position_key, instrument_external_id,
+	    asset_class, vehicle, currency, market_value) VALUES ('test-src', ?, 'A1', 'QFNC', 'QFNC', 'public_equity', 'fund', 'USD', 500)`,
+		exSnap)
+	mustExec(t, db, `INSERT INTO fund_compositions (silver_source_id, fund_ref, as_of, basis, provider, source_kind, line_count,
+	    weight_sum, currency, net_assets) VALUES ('test-src', 'symbol:QFNC', ?, 'holdings', 'test', 'daily_file', 1, 100, 'USD', 1000)`,
+		exSnap)
+	mustExec(t, db, `INSERT INTO fund_lines (silver_source_id, fund_ref, as_of, basis, line_no, security_key, name, asset_type,
+	    weight, market_value, currency, long_currency, long_amount, short_currency)
+	    VALUES ('test-src', 'symbol:QFNC', ?, 'holdings', 1, 'symbol:FWDG', 'GBP/USD forward', 'fx forward', 100, 1000, 'USD',
+	    'GBP', 400, 'USD')`, exSnap)
+	if _, err := RebuildExposure(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var got sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT string_agg(currency || '|' || array_to_string(flags, ',') || '=' || round(value, 4),
+	    ' ' ORDER BY currency) FROM exposure_leaves(?, 'USD') WHERE top_key = 'symbol:QFNC'`, exAsOf).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "GBP|=250.0 USD|=250.0"; got.String != want {
+		t.Errorf("QFNC leaves = %q, want %q: the pound leg at half the notional, the rest in dollars", got.String, want)
+	}
+}

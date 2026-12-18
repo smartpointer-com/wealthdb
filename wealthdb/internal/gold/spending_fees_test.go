@@ -13,6 +13,7 @@ import (
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/enrichtest"
+	"github.com/smartpointer-com/wealthdb/wealthdb/internal/returns"
 )
 
 // seedFeeLine books one spending line of a BANK_FEES detailed value.
@@ -393,5 +394,65 @@ func TestHistoricalAnalysisViewsAnswer(t *testing.T) {
 	}
 	for _, v := range []string{"web_bridge", "web_fees", "web_marks"} {
 		countRows(t, db, ctx, v)
+	}
+}
+
+// A fee sum and a mean value are exact, so neither follows the order of
+// the lines or of the entity's accounts: three terms whose float sum
+// differs by the order read the same both ways.
+func TestFeeSumsIgnoreTheOrderOfTheirTerms(t *testing.T) {
+	t.Parallel()
+	terms := []float64{0.1, 0.2, 0.3}
+	if (terms[0]+terms[1])+terms[2] == (terms[2]+terms[1])+terms[0] {
+		t.Fatal("the terms sum alike in both orders as floats: the test proves nothing")
+	}
+	entity := func(order []int) *feeEntity {
+		e := &feeEntity{fees: map[string]*returns.Sum{}}
+		for _, i := range order {
+			e.paid("bank", terms[i])
+			e.spans = append(e.spans, &accountData{series: []dayVal{{day: 1, val: terms[i]}}})
+		}
+		return e
+	}
+	a, b := entity([]int{0, 1, 2}), entity([]int{2, 1, 0})
+	if a.group("bank") != b.group("bank") {
+		t.Errorf("fees %v and %v by the order of the lines", a.group("bank"), b.group("bank"))
+	}
+	ma, _ := a.meanValue(feeBucket{start: 1, end: 1})
+	mb, _ := b.meanValue(feeBucket{start: 1, end: 1})
+	if ma != mb {
+		t.Errorf("mean value %v and %v by the order of the accounts", ma, mb)
+	}
+}
+
+// A portfolio and an account of one source with one id and one cost
+// keep one order: the account first.
+func TestFeeRowsOfOneCostAndIdRankByKind(t *testing.T) {
+	t.Parallel()
+	db, ctx := openMigrated(t)
+	seedReturnsSource(t, db, ctx, "fsrc", "schwab")
+	pf := "TWIN"
+	snaps := []snap{{dy(2024, time.January, 2), 1000}, {dy(2024, time.December, 31), 1000}}
+	seedAcct(t, db, ctx, "fsrc", "TWIN", canonical.AccountKindBrokerage, nil, snaps, nil)
+	seedAcct(t, db, ctx, "fsrc", "INSIDE", canonical.AccountKindBrokerage, &pf, snaps, nil)
+	seedFeeLine(t, db, ctx, "fsrc", "F1", "TWIN", "fee", "BANK_FEES_INVESTMENT_FEES", dy(2024, time.September, 2), "-10")
+	seedFeeLine(t, db, ctx, "fsrc", "F2", "INSIDE", "fee", "BANK_FEES_INVESTMENT_FEES", dy(2024, time.September, 2), "-10")
+	p := feeParams("USD", "total")
+	ds, err := loadRunDataset(ctx, db, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, err := loadFeeLines(ctx, db, p.FromEpoch, p.ToEpoch, p.OutCcy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 40 {
+		var got []string
+		for _, r := range computeFees(ds, lines, nil, p) {
+			got = append(got, r.EntityKind+" "+r.EntityID)
+		}
+		if want := []string{"account TWIN", "portfolio TWIN"}; !slices.Equal(got, want) {
+			t.Fatalf("rows %v, want %v", got, want)
+		}
 	}
 }

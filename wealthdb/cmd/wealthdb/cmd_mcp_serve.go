@@ -316,7 +316,7 @@ func (s *mcpServer) handler(t toolSpec) mcp.ToolHandler {
 				out, err = t.run(ctx, a)
 			}
 		}
-		s.logCall(t.name, a, out, err, time.Since(start))
+		s.logCall(t.name, a, raw, out, err, time.Since(start))
 		if err != nil {
 			return &mcp.CallToolResult{
 				IsError: true,
@@ -331,11 +331,22 @@ func (s *mcpServer) handler(t toolSpec) mcp.ToolHandler {
 	}
 }
 
+// serverFailure is a failure of the config or the database rather than
+// of what a call asked: its text quotes nothing the call sent, so the
+// log keeps it whole (logCall).
+type serverFailure struct{ error }
+
+func (e serverFailure) Unwrap() error { return e.error }
+
+// callRefused stands in the log for the text of a call's refusal.
+const callRefused = "the arguments were refused"
+
 // logCall records a call's shape — tool, view, which window bounds were
-// given, format, outcome, duration — and never a cell value. Filter
-// values, which can name a merchant or an account, are logged at debug
-// level only.
-func (s *mcpServer) logCall(tool string, a *toolArgs, out toolOutput, err error, took time.Duration) {
+// given, format, outcome, duration — and never a cell value. What a call
+// sent can name a merchant or an account, so the arguments, and a
+// refusal, which quotes them, are logged at debug level only. raw are the
+// arguments as sent, which stand for those that did not parse.
+func (s *mcpServer) logCall(tool string, a *toolArgs, raw []byte, out toolOutput, err error, took time.Duration) {
 	attrs := []any{"tool", tool, "ms", took.Milliseconds()}
 	if a != nil {
 		if v := a.str("view"); v != "" {
@@ -354,14 +365,22 @@ func (s *mcpServer) logCall(tool string, a *toolArgs, out toolOutput, err error,
 			attrs = append(attrs, "format", f)
 		}
 	}
+	detail := []any{"tool", tool, "args", string(raw)}
+	if a != nil {
+		detail[3] = a.values
+	}
 	if err != nil {
-		s.log.Info("call failed", append(attrs, "error", s.scrubPaths(err.Error()))...)
-		return
+		text, failure := callRefused, serverFailure{}
+		if errors.As(err, &failure) {
+			text = s.scrubPaths(err.Error())
+		} else {
+			detail = append(detail, "error", s.scrubPaths(err.Error()))
+		}
+		s.log.Info("call failed", append(attrs, "error", text)...)
+	} else {
+		s.log.Info("call", append(attrs, "bytes", len(out.text))...)
 	}
-	s.log.Info("call", append(attrs, "bytes", len(out.text))...)
-	if a != nil && s.log.Enabled(context.Background(), slog.LevelDebug) {
-		s.log.Debug("call detail", "tool", tool, "args", a.values)
-	}
+	s.log.Debug("call detail", detail...)
 }
 
 // goldMissing, goldStale and errGoldBusy are the gold-side failures a
@@ -391,31 +410,40 @@ func (s *mcpServer) loadConfig() (*config.Config, error) {
 	cfg, err := config.Load(s.configPath)
 	if err != nil && s.privacy {
 		s.log.Warn("the config does not load", "error", s.scrubPaths(err.Error()))
-		return nil, errConfigHidden
+		err = errConfigHidden
 	}
-	return cfg, err
+	if err != nil {
+		return nil, serverFailure{err}
+	}
+	return cfg, nil
 }
 
 // withGold runs fn on a read-only gold handle opened for it alone and
 // closed when it returns: a `wealthdb load` waits at most that long. An
 // open that meets a writer retries on the write side's ladder before
-// reporting gold busy.
+// reporting gold busy. Its error is a serverFailure, but for one of fn's
+// that refuses a name the call gave.
 func (s *mcpServer) withGold(ctx context.Context, cfg *config.Config, fn func(*sql.DB) error) error {
 	if _, err := os.Stat(cfg.GoldDB); errors.Is(err, os.ErrNotExist) {
-		return s.goldMissing()
+		return serverFailure{s.goldMissing()}
 	}
 	db, err := retryGoldLock(ctx, func() (*sql.DB, error) { return gold.OpenReadOnlyWith(cfg.GoldDB, s.duckdb) })
 	switch {
 	case err == nil:
 	case errors.Is(err, gold.ErrStaleBinary):
-		return s.goldStale()
+		return serverFailure{s.goldStale()}
 	case isGoldLockConflict(err):
-		return errGoldBusy
+		return serverFailure{errGoldBusy}
 	default:
-		return fmt.Errorf("could not open the database: %w", err)
+		return serverFailure{fmt.Errorf("could not open the database: %w", err)}
 	}
 	defer db.Close()
-	return fn(db)
+	err = fn(db)
+	var refusal *errs.ExitError
+	if err == nil || errors.Is(err, gold.ErrUnknownBenchmark) || errors.As(err, &refusal) && refusal.Code == errs.ExitUsage {
+		return err
+	}
+	return serverFailure{err}
 }
 
 // scrubPaths takes the config file's path and the paths it names out

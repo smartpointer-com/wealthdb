@@ -69,6 +69,71 @@ func TestParseTransferLedgerErrors(t *testing.T) {
 	}
 }
 
+// The figures read as every ledger reads an amount: grouped by three
+// with a comma or an apostrophe, never a decimal comma, never a value
+// that is not finite. A refusal names the line and the column.
+func TestParseTransferLedgerAmounts(t *testing.T) {
+	const header = "silver_source_id,account,occurred_at,direction,value,currency,quantity\n"
+	got, err := parseTransferLedger(strings.NewReader(header + `brokerco,A,2024-01-02,in,"1,234.50",USD,1'000` + "\n"))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if e := got["brokerco"][0]; e.Value != 1234.5 || e.Quantity != 1000 {
+		t.Errorf("grouped figures = value %v, quantity %v; want 1234.5 and 1000", e.Value, e.Quantity)
+	}
+	for row, want := range map[string]string{
+		`brokerco,A,2024-01-02,in,"1234,56",USD,`: `line 2: value "1234,56" is not a number`,
+		"brokerco,A,2024-01-02,in,NaN,USD,":       `line 2: value "NaN" is not a number`,
+		"brokerco,A,2024-01-02,in,1,USD,Inf":      `line 2: quantity "Inf" is not a number`,
+	} {
+		if _, err := parseTransferLedger(strings.NewReader(header + row + "\n")); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", row, err, want)
+		}
+	}
+}
+
+// A column the ledger does not know is refused, as the other ledgers
+// refuse one: a misspelled to_account would turn a move into one leg.
+func TestParseTransferLedgerRefusesAnUnknownColumn(t *testing.T) {
+	csv := "silver_source_id,account,occurred_at,direction,value,currency,to_silver_source_id,to_acount\n" +
+		"brokerco,A,2024-01-02,out,1,USD,trustco,T\n"
+	if _, err := parseTransferLedger(strings.NewReader(csv)); err == nil ||
+		!strings.Contains(err.Error(), `equity_transfers: unknown column "to_acount"`) {
+		t.Errorf("err = %v, want the unknown column named", err)
+	}
+}
+
+// Two legs that differ in their value alone would be one transaction
+// twice: the parse refuses the second with both lines, where the load
+// would fail on the key with neither. Legs that differ in their
+// quantity, and legs of two sources, are two transfers.
+func TestParseTransferLedgerRefusesARepeatedLeg(t *testing.T) {
+	const header = "silver_source_id,account,occurred_at,direction,value,currency,quantity,to_silver_source_id,to_account\n"
+	csv := header +
+		"brokerco,A,2024-01-02,in,100,USD,,,\n" +
+		"brokerco,A,2024-01-02,in,100,USD,5,,\n" +
+		"brokerco,A,2024-01-02,out,100,USD,,trustco,T\n" +
+		"\n" +
+		"trustco,T,2024-01-02,in,250,USD,,,\n"
+	if _, err := parseTransferLedger(strings.NewReader(csv)); err == nil ||
+		!strings.Contains(err.Error(), "equity_transfers: line 6 states the transfer of line 4 again") {
+		t.Errorf("a leg stated twice: err = %v", err)
+	}
+	if _, err := parseTransferLedger(strings.NewReader(header +
+		"brokerco,A,2024-01-02,in,100,USD,,,\n" +
+		"brokerco,A,2024-01-02,in,250,USD,,,\n")); err == nil ||
+		!strings.Contains(err.Error(), "line 3 states the transfer of line 2 again") {
+		t.Errorf("two values of one leg: err = %v", err)
+	}
+	got, err := parseTransferLedger(strings.NewReader(header +
+		"brokerco,A,2024-01-02,in,100,USD,,,\n" +
+		"brokerco,A,2024-01-02,in,100,USD,5,,\n" +
+		"trustco,A,2024-01-02,in,100,USD,,,\n"))
+	if err != nil || len(got["brokerco"]) != 2 || len(got["trustco"]) != 1 {
+		t.Errorf("three transfers: %v, %v", got, err)
+	}
+}
+
 // A row that names the receiving account states the whole move: the
 // two legs a two-row file states it with, ids included, each naming
 // the other in its payload.

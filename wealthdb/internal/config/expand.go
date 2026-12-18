@@ -88,6 +88,7 @@ func expandPath(p, configPath string) (string, error) {
 	}
 
 	// Step 1: explicit ~ / $HOME prefix expansion.
+	written := p
 	p, err := ExpandHome(p)
 	if err != nil {
 		return "", fmt.Errorf("expandPath: %w", err)
@@ -114,8 +115,10 @@ func expandPath(p, configPath string) (string, error) {
 		return ""
 	})
 	if len(missing) > 0 {
-		return "", fmt.Errorf("expandPath: undefined environment variable(s) %s in %q",
-			strings.Join(missing, ", "), p)
+		if len(missing) == 1 {
+			return "", fmt.Errorf("environment variable %s is not set, in %q", missing[0], written)
+		}
+		return "", fmt.Errorf("environment variables %s are not set, in %q", strings.Join(missing, ", "), written)
 	}
 
 	// Step 3: resolve relative against the config's folder.

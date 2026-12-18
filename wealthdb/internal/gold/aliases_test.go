@@ -1,6 +1,8 @@
 package gold
 
 import (
+	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
@@ -120,5 +122,54 @@ func TestAnAliasedHoldingReadsOneName(t *testing.T) {
 		if symbol != "AA" || name != "Alpha Holdings" || n != 1 {
 			t.Fatalf("aliased holding reads %q %q (%d names), want AA Alpha Holdings", symbol, name, n)
 		}
+	}
+}
+
+// An account's own alias of a key wins over its source's: a holding
+// aliased both ways reads once, under the account's key, and another
+// account of the source reads the source's. Two aliases that name the
+// same key read the holding once too.
+func TestAnAccountsAliasWinsOverItsSources(t *testing.T) {
+	t.Parallel()
+	db, ctx := openGainsFixture(t)
+	if _, err := db.ExecContext(ctx, `
+        INSERT INTO accounts (silver_source_id, account_external_id, account_kind, display_name, first_seen_at, last_seen_at)
+            VALUES ('test-src', 'BRK6', 'brokerage', 'Sixth', 1, 1), ('test-src', 'BRK7', 'brokerage', 'Seventh', 1, 1),
+                   ('test-src', 'BRK8', 'brokerage', 'Eighth', 1, 1);
+        INSERT INTO positions (silver_source_id, snapshot_at, account_external_id, position_key, instrument_external_id,
+                               asset_class, vehicle, currency, quantity, market_value, book_value, basis_origin, basis_method, basis_fees) VALUES
+            ('test-src', 6000000, 'BRK6', 'OLD', NULL, 'metal', 'physical', 'USD', 2, 100, 60, 'stated', 'lots', 'included'),
+            ('test-src', 6000000, 'BRK7', 'OLD', NULL, 'metal', 'physical', 'USD', 2, 100, 60, 'stated', 'lots', 'included'),
+            ('test-src', 6000000, 'BRK8', 'OLD', NULL, 'metal', 'physical', 'USD', 2, 100, 60, 'stated', 'lots', 'included')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SyncHoldingAliases(ctx, db, []canonical.HoldingAlias{
+		{SilverSourceID: "test-src", AccountExternalID: "", FromKey: "OLD", ToKey: "NEW"},
+		{SilverSourceID: "test-src", AccountExternalID: "BRK6", FromKey: "OLD", ToKey: "MINE"},
+		{SilverSourceID: "test-src", AccountExternalID: "BRK8", FromKey: "OLD", ToKey: "NEW"}}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.QueryContext(ctx, `SELECT account_external_id || ':' || k, value_x
+	      FROM gains_windows_all(0, 31535999, 'month', ['USD'], ['ignore'])
+	     WHERE account_external_id IN ('BRK6', 'BRK7', 'BRK8') AND at_end AND b_from = 5097600
+	     ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var k string
+		var v float64
+		if err := rows.Scan(&k, &v); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, k+"="+strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"BRK6:MINE=100", "BRK7:NEW=100", "BRK8:NEW=100"}; !slices.Equal(got, want) {
+		t.Errorf("rows %v, want %v", got, want)
 	}
 }

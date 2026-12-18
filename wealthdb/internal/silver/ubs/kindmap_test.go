@@ -17,6 +17,7 @@ func TestCashMovementStampDuty(t *testing.T) {
 		"UMSATZABGABE",
 		"STEMPELSTEUER",
 		"STAMP DUTY",
+		"EIDG. UMSATZABGABE",
 		"timbre", // case-insensitive
 	}
 	for _, n := range stampDuty {
@@ -50,6 +51,10 @@ func TestCashMovementUnchanged(t *testing.T) {
 		{"PAYMENT UBS TWINT\nEXAMPLE CHOCOLATIER AG", "D", canonical.TxKindWithdrawal},
 		{"Credit UBS TWINT\nEXAMPLE, PERSON", "C", canonical.TxKindDeposit},
 		{"REVERSAL UBS TWINT", "C", canonical.TxKindDeposit},
+		// A payee or a place that holds a stamp-duty word is no duty.
+		{"E-BANKING ORDER\nEXAMPLE STEMPEL AG", "D", canonical.TxKindWithdrawal},
+		{"PAYMENT EXAMPLE STAMPS LTD", "D", canonical.TxKindWithdrawal},
+		{"VIREMENT\nRUE DU TIMBRE 1", "D", canonical.TxKindWithdrawal},
 	}
 	for _, c := range cases {
 		if got := cashMovementKind(c.narrative, c.creditDebit, ""); got != c.want {

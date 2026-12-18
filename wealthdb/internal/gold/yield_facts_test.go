@@ -65,3 +65,35 @@ func TestYieldSecurities(t *testing.T) {
 		t.Errorf("the note %+v", note)
 	}
 }
+
+// The figures per share are in the currency of their unit: a filer that
+// reports dividends per share and no diluted earnings states the
+// dividends' currency, which a holding in another currency then
+// converts. Diluted earnings name it first.
+func TestDividendsPerShareStateTheirCurrency(t *testing.T) {
+	t.Parallel()
+	db, ctx := openMigrated(t)
+	var q []string
+	for i, end := range []time.Time{ymd(2025, 9, 30), ymd(2025, 12, 31), ymd(2026, 3, 31), ymd(2026, 6, 30)} {
+		facts := []struct{ key, field, unit string }{{"symbol:QDIV", "dividends_per_share", "EUR/shares"},
+			{"symbol:QEPS", "dividends_per_share", "EUR/shares"}, {"symbol:QEPS", "eps_diluted", "USD/shares"}}
+		for _, f := range facts {
+			q = append(q, `INSERT INTO security_period_facts (silver_source_id, security_key, field, as_of, period_start,
+			    provider, value, unit, filed) VALUES ('ref', '`+f.key+`', '`+f.field+`', `+itoa(end.Unix())+`, '`+
+				end.AddDate(0, -3, 1).Format(time.DateOnly)+`', 'sec', 0.5, '`+f.unit+`', '2026-08-0`+
+				strconv.Itoa(i+1)+`')`)
+		}
+	}
+	execEach(t, db, q...)
+	day := ymd(2026, 6, 30)
+	in := &yield.Inputs{AsOf: day.Unix() + 86399, Day: day, Securities: map[string]yield.Facts{}}
+	if err := yieldSecurityFacts(ctx, db, in, map[string]bool{"symbol:QDIV": true, "symbol:QEPS": true}); err != nil {
+		t.Fatal(err)
+	}
+	if f := in.Securities["symbol:QDIV"]; f.Currency != "EUR" || f.DPS == nil || math.Abs(*f.DPS-2) > 1e-9 {
+		t.Errorf("dividends alone: %+v", f)
+	}
+	if f := in.Securities["symbol:QEPS"]; f.Currency != "USD" {
+		t.Errorf("dividends and earnings: currency %q, want USD", f.Currency)
+	}
+}

@@ -10,15 +10,18 @@ import (
 // marketCapSQL completes a US filer's market cap where no source states
 // one: the shares outstanding EDGAR states, times the newest US-dollar
 // price of the stock: a position held directly (value over quantity), or
-// an equity line of a fund whose values are in US dollars. A depositary
-// receipt is left out, as a lookup, a link to its share or its own name
-// (the parameter is receiptWording) calls it: its price is the receipt's,
-// its shares the issuer's. A share count below minListedShares is a
-// filing's placeholder, not a count.
+// an equity line of a fund whose values are in US dollars. A security
+// gold reads as a depositary receipt (receiptKeysSQL, whose parameter
+// comes first) or links to the share it stands for is left out: its price
+// is the receipt's, its shares the issuer's. A share count below
+// minListedShares is a filing's placeholder, not a count.
 const marketCapSQL = `
 UPDATE securities SET market_cap = securities.shares_outstanding * p.price, market_cap_origin = 'shares_x_price'
   FROM (
-    WITH keyed AS (
+    WITH ` + securityNamesSQL + `,
+    ` + statedISINsSQL + `,
+    ` + receiptKeysSQL + `,
+    keyed AS (
         SELECT silver_source_id, instrument_external_id, exposure_key(security_key) AS k FROM instrument_keys),
     priced AS (
         SELECT k.k, p.market_value::DOUBLE / p.quantity::DOUBLE AS price, p.snapshot_at AS seen_at
@@ -32,17 +35,13 @@ UPDATE securities SET market_cap = securities.shares_outstanding * p.price, mark
          WHERE l.security_key IS NOT NULL AND COALESCE(la.value, 'public_equity') = 'public_equity'
            AND upper(c.currency) = 'USD' AND upper(l.currency) = 'USD' AND l.quantity > 0 AND l.market_value > 0),
     receipts AS (
-        SELECT security_key AS k FROM security_underlyings
+        SELECT key AS k FROM receipt_keys
         UNION
-        SELECT exposure_key(i.security_key) FROM security_identities i
-         WHERE i.security_type = '` + receiptType + `' OR regexp_matches(upper(COALESCE(i.name, '')), $1)
-        UNION
-        SELECT k.k FROM keyed k JOIN instruments ins USING (silver_source_id, instrument_external_id)
-         WHERE regexp_matches(upper(COALESCE(ins.name, '')), $1))
+        SELECT security_key FROM security_underlyings)
     SELECT k, price FROM priced
      WHERE k NOT IN (SELECT k FROM receipts)
    QUALIFY ROW_NUMBER() OVER (PARTITION BY k ORDER BY seen_at DESC, price) = 1) p
- WHERE p.k = securities.security_key AND securities.market_cap IS NULL AND securities.shares_outstanding >= $2`
+ WHERE p.k = securities.security_key AND securities.market_cap IS NULL AND securities.shares_outstanding >= ?`
 
 // minListedShares is the fewest shares a listed company has outstanding;
 // a filing that states fewer states no count.

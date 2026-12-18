@@ -36,18 +36,19 @@ type LotsConfig struct {
 // LotsBasisConfig is one `lots.basis` entry: PerUnit in the
 // instrument's currency, Acquired the acquisition date (YYYY-MM-DD) a
 // lot without one takes, Account one key account or "" for every
-// account of the source.
+// account of the source. PerUnit is a pointer so an entry that leaves
+// the key out is refused, never read as a cost of zero.
 type LotsBasisConfig struct {
-	Source     string  `json:"source"`
-	Account    string  `json:"account,omitempty"`
-	Instrument string  `json:"instrument"`
-	PerUnit    float64 `json:"per_unit"`
-	Acquired   string  `json:"acquired,omitempty"`
-	Note       string  `json:"note,omitempty"`
+	Source     string   `json:"source"`
+	Account    string   `json:"account,omitempty"`
+	Instrument string   `json:"instrument"`
+	PerUnit    *float64 `json:"per_unit"`
+	Acquired   string   `json:"acquired,omitempty"`
+	Note       string   `json:"note,omitempty"`
 }
 
 // LotsSourceConfig overrides one source's method and its registered
-// mode ("fill", "shadow", "off") and grain ("account", "portfolio").
+// mode ("fill", "shadow", "stated", "off") and grain ("account", "portfolio").
 type LotsSourceConfig struct {
 	Method string `json:"method,omitempty"`
 	Mode   string `json:"mode,omitempty"`
@@ -158,7 +159,9 @@ func (l *LotsConfig) compile(seenIDs map[string]bool) (lots.Config, error) {
 			return out, fmt.Errorf("config: lots.basis[%d]: no silver_sources[].id matches source %q", i, b.Source)
 		case b.Instrument == "":
 			return out, fmt.Errorf("config: lots.basis[%d]: instrument is required", i)
-		case !(b.PerUnit >= 0):
+		case b.PerUnit == nil:
+			return out, fmt.Errorf("config: lots.basis[%d]: per_unit is required", i)
+		case !(*b.PerUnit >= 0):
 			return out, fmt.Errorf("config: lots.basis[%d]: per_unit must be 0 or more", i)
 		}
 		k := [3]string{b.Source, b.Account, b.Instrument}
@@ -167,7 +170,7 @@ func (l *LotsConfig) compile(seenIDs map[string]bool) (lots.Config, error) {
 		}
 		seen[k] = true
 		rule := lots.BasisRule{Source: b.Source, Account: b.Account, Instrument: b.Instrument,
-			Basis: lots.Basis{PerUnit: b.PerUnit, AcqDay: lots.NoDay}}
+			Basis: lots.Basis{PerUnit: *b.PerUnit, AcqDay: lots.NoDay}}
 		if b.Acquired != "" {
 			at, err := parseYYYYMMDD(b.Acquired)
 			if err != nil {

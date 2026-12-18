@@ -28,11 +28,11 @@
 // per transaction — so the same merchant is paid for once however many
 // cards met it, and the same payer once however many accounts it paid.
 //
-// Below all five sits a floor income has and spending does not: a
-// transaction KIND that names its own type (a dividend is
-// INCOME_DIVIDENDS) needs no tier at all. It is applied in SQL at query
-// time rather than written into the overlay, so a taxonomy revision
-// re-reads rather than re-migrates (docs/INCOME.md §3).
+// Below all five sits a floor in each family: a transaction KIND that
+// names its own type (a dividend is INCOME_DIVIDENDS) needs no tier at
+// all. It is applied in SQL at query time rather than written into the
+// overlay, so a taxonomy revision re-reads rather than re-migrates
+// (income_kind_floor and spend_kind_floor; docs/INCOME.md §3).
 //
 // Everything here is a pure function of gold's contents, so the pass
 // can be re-asserted from scratch after every load without asking
@@ -90,7 +90,7 @@ var leadingProcessorTokens = map[string]bool{
 //     creditor from the description's segments (ebillCreditor);
 //  2. the description reduces to nothing: the counterparty, whatever it
 //     holds;
-//  3. the counterparty holds no word (Uninformative): the narrative's head
+//  3. the counterparty holds no word (hasWord): the narrative's head
 //     (narrativeHead) when a field tag structures the narrative and the head
 //     carries a word, nothing when the tag is all there is, and otherwise
 //     the description;

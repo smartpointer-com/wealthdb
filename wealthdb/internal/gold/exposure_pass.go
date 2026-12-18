@@ -162,7 +162,9 @@ SELECT DISTINCT k FROM (
     UNION ALL SELECT 'cusip:' || upper(trim(cusip)) FROM fund_lines WHERE cusip IS NOT NULL
     UNION ALL SELECT fund_ref FROM fund_compositions
     UNION ALL SELECT security_key FROM security_identities
-    UNION ALL SELECT fund_ref FROM exposure_proxies UNION ALL SELECT proxy_ref FROM exposure_proxies)
+    UNION ALL SELECT fund_ref FROM exposure_proxies UNION ALL SELECT proxy_ref FROM exposure_proxies
+    UNION ALL SELECT fund_ref FROM exposure_reference_funds UNION ALL SELECT fund_ref FROM exposure_size_funds
+    UNION ALL SELECT fund_ref FROM benchmark_funds UNION ALL SELECT fund_ref FROM yield_rating_funds)
  WHERE k LIKE 'cusip:%'`, func(rows *sql.Rows) error {
 		var k string
 		if err := rows.Scan(&k); err != nil {

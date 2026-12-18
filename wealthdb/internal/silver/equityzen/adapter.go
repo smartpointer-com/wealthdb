@@ -106,7 +106,15 @@ func (*Adapter) Open(_ context.Context, spec silver.OpenSpec) (silver.Connection
 }
 
 type Connection struct {
-	db *sql.DB
+	db      *sql.DB
+	removed silver.Lazy[silver.Removals]
+}
+
+// removals is the read that Status, ChangeWindow and Snapshots each need,
+// read once per connection (silver.Lazy). The connection opens one silver
+// read-only for one load.
+func (c *Connection) removals(ctx context.Context) (silver.Removals, error) {
+	return c.removed.Get(func() (silver.Removals, error) { return c.readRemovals(ctx) })
 }
 
 func (c *Connection) Close() error { return silver.CloseDB(&c.db) }

@@ -342,7 +342,7 @@ func TestAPurchaseWithAnExecutionFeeIsThreeLegs(t *testing.T) {
 	path, db := newFixtureSilver(t)
 	seed(t, db)
 	if _, err := db.Exec(
-		`UPDATE cash_flows SET execution_fee = 50 WHERE cash_flow_external_id = 'cf-d1-buy'`,
+		`UPDATE cash_flows SET amount = 1000.03, execution_fee = 25.1 WHERE cash_flow_external_id = 'cf-d1-buy'`,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -369,9 +369,9 @@ func TestAPurchaseWithAnExecutionFeeIsThreeLegs(t *testing.T) {
 		kind canonical.TxKind
 		net  string
 	}{
-		{"cf-d1-buy:deposit", canonical.TxKindDeposit, "1050.00"}, // amount + fee
-		{"cf-d1-buy:buy", canonical.TxKindBuy, "-1000.00"},        // EquityZen's own basis
-		{"cf-d1-buy:fee", canonical.TxKindFee, "-50.00"},
+		{"cf-d1-buy:deposit", canonical.TxKindDeposit, "1025.13"}, // amount + fee
+		{"cf-d1-buy:buy", canonical.TxKindBuy, "-1000.03"},        // EquityZen's own basis
+		{"cf-d1-buy:fee", canonical.TxKindFee, "-25.10"},
 	} {
 		tx, ok := byID[c.id]
 		if !ok {
@@ -444,7 +444,7 @@ func TestADistributionFeeIsDeductedFromTheProceeds(t *testing.T) {
 	path, db := newFixtureSilver(t)
 	seed(t, db)
 	if _, err := db.Exec(
-		`UPDATE cash_flows SET execution_fee = 40 WHERE cash_flow_external_id = 'cf-d1-dist'`,
+		`UPDATE cash_flows SET amount = 800.05, execution_fee = 25.1 WHERE cash_flow_external_id = 'cf-d1-dist'`,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -468,8 +468,8 @@ func TestADistributionFeeIsDeductedFromTheProceeds(t *testing.T) {
 	}
 	gross := proceeds.NetAmount.StringFixed(2)
 	for id, want := range map[string]string{
-		"cf-d1-dist:withdrawal": proceeds.NetAmount.Sub(canonical.NewDecimalFromInt(40)).Neg().StringFixed(2),
-		"cf-d1-dist:fee":        "-40.00",
+		"cf-d1-dist:withdrawal": "-774.95",
+		"cf-d1-dist:fee":        "-25.10",
 	} {
 		tx, ok := byID[id]
 		if !ok {

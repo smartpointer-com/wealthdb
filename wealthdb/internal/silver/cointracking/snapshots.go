@@ -11,7 +11,9 @@ import (
 
 // Snapshots emits one batch per distinct positions_daily.as_of_date: the
 // silver replay reconstructs every day's balances from the full trade
-// history on each load. The dimensions ride the latest batch.
+// history on each load. Each batch is the whole portfolio on its day, so
+// it covers every wallet seen by then (appendCovers). The dimensions ride
+// the latest batch.
 func (c *Connection) Snapshots(ctx context.Context, w canonical.Window) (silver.SnapshotStream, error) {
 	if !w.HasChanges {
 		return silver.NewSnapshotStream(nil), nil
@@ -57,6 +59,9 @@ func (c *Connection) Snapshots(ctx context.Context, w canonical.Window) (silver.
 
 	byTime := silver.NewBatches(snapDates)
 	if err := c.appendPositionsAcrossSnapshots(ctx, byTime); err != nil {
+		return nil, err
+	}
+	if err := c.appendCovers(ctx, byTime, snapDates); err != nil {
 		return nil, err
 	}
 
@@ -297,7 +302,7 @@ SELECT
 //     with a long-tail coin its overview.csv didn't price on
 //     that day.
 //
-// All three price tables are joined via the same LEAD-based
+// Both price tables are joined via the same LEAD-based
 // interval trick used for positions_daily, so each row resolves
 // in O(active intervals overlapping the snap date) rather than
 // O(snap_days × full table).
@@ -438,6 +443,42 @@ SELECT
 		batch.Positions = append(batch.Positions, change)
 		return nil
 	})
+}
+
+// appendCovers states every batch whole for each wallet with a
+// positions_daily row on or before its day. The replay rebuilds every
+// balance from the full history, so a batch holds all a wallet held that
+// day. A balance the batch leaves out, because it reached zero or went
+// below, then ends in gold at that batch. So does each key of a wallet
+// emptied into another, or of the last wallet emptied.
+func (c *Connection) appendCovers(ctx context.Context, byTime map[int64]*canonical.SnapshotBatch, snapDates []int64) error {
+	const q = `
+SELECT wallet_external_id,
+       CAST(EXTRACT(epoch FROM CAST(MIN(as_of_date) AS TIMESTAMP)) AS BIGINT)
+  FROM positions_daily
+ GROUP BY wallet_external_id
+ ORDER BY wallet_external_id`
+	type wallet struct {
+		id    string
+		first int64
+	}
+	wallets, err := silver.Query(ctx, c.db, "appendCovers", q, func(rows *sql.Rows) (wallet, error) {
+		var w wallet
+		err := rows.Scan(&w.id, &w.first)
+		return w, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, snap := range snapDates {
+		batch := byTime[snap]
+		for _, w := range wallets {
+			if w.first <= snap {
+				batch.Covers = append(batch.Covers, canonical.CoverageChange{SnapshotAt: snap, AccountExternalID: w.id})
+			}
+		}
+	}
+	return nil
 }
 
 // appendFxRates emits one FxRateChange per row in silver.coin_prices:

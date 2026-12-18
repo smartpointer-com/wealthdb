@@ -22,10 +22,11 @@ import (
 //
 // External flows are deliberately untouched here — they move net_flow, so they
 // use the no-loss 1:1 cross-feed dedup in dedupeCrossFeedExternalFlows, which
-// keeps feed-unique legs rather than dropping them. Caveat: an internal gap in
-// the JSON export drops the PDF rows inside it too; acceptable because
-// non-external rows don't affect net_flow or holdings and the transaction report
-// stays single-sourced within the JSON span.
+// keeps feed-unique legs rather than dropping them. Caveat: the span is one
+// range per account, so a gap between two exports drops the PDF rows inside
+// it too, and no feed books them. Those rows do not move net_flow or the
+// holdings, but the lots, the realized gains and the income of the gap miss
+// them.
 func spliceNonExternalToJSON(built []builtWebTx, through map[string]int64) []builtWebTx {
 	type span struct{ lo, hi int64 }
 	jrange := map[string]*span{}

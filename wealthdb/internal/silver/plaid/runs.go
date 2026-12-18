@@ -272,7 +272,8 @@ func (s seenSpan) widen(t int64) seenSpan {
 
 // transactionDimensions is the batch of accounts and instruments the
 // window's transactions name, each seen over the span of those
-// transactions, in its latest description.
+// transactions, in its latest description. Where two securities share an
+// instrument key, the latest transaction's security describes it.
 func (c *Connection) transactionDimensions(ctx context.Context, w canonical.Window,
 	latest map[string]account, secs map[string]security) (canonical.SnapshotBatch, error) {
 	var tail canonical.SnapshotBatch
@@ -305,7 +306,8 @@ SELECT account_id, posted_at FROM transactions WHERE posted_at BETWEEN ? AND ?`,
 	if err := silver.ScanRows(ctx, c.db, "plaid transactionDimensions", `
 SELECT account_id, COALESCE(security_id, ''), COALESCE(currency, ''), t
   FROM (SELECT *, `+investmentDate+` AS t FROM investment_transactions)
- WHERE t BETWEEN ? AND ?`, func(inv *sql.Rows) error {
+ WHERE t BETWEEN ? AND ?
+ ORDER BY t, investment_transaction_id`, func(inv *sql.Rows) error {
 		var id, secID, currency string
 		var t int64
 		if err := inv.Scan(&id, &secID, &currency, &t); err != nil {

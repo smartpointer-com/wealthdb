@@ -66,7 +66,7 @@ Emit nothing outside that list. In particular NEVER emit %s: those are assigned 
 Output format:
 - CSV with columns: %[1]s
 - No header row. Exactly three columns per row. One row per %[2]s you can confidently name.
-- Double-quote any field containing a comma; backslash-escape inner quotes.
+- Double-quote any field containing a comma or a quote, and write each quote inside it twice.
 - %[2]s_signature must appear verbatim in the list above.
 - %[2]s_name is the %[2]s's real-world name in normal casing (%[3]q, not %[4]q). Never repeat the signature unchanged.
 - %[5]s must be one of the taxonomy values listed above.

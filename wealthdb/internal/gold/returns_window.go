@@ -8,20 +8,12 @@ import (
 
 func entityWindow(assets []*accountData, p ReturnParams, toDay int64) (from, to int64, flags []string) {
 	to = toDay
-	// Per-constituent inception. Under a constituent's Inception=first-real-
-	// snapshot policy its anchor is the first REAL snapshot day rather than the
-	// first spine day, which kills the tiny-base artifact where a sparse pre-
-	// snapshot cash tail opened the window years early. The choice is per
-	// constituent, so it is source-scoped even in the merged global entity:
-	// only that source's constituents move their anchor; every other source keeps
-	// firstDay(). Default policy (InceptionFullWindow) leaves anchorDay == firstDay.
-	// anchorDay is a constituent's inception anchor: firstDay() by default;
-	// firstRealSnapshotDay() under Inception=first-real-snapshot. A first-real-
-	// snapshot CONDUIT is skipped from the min so its sparse cash-only pre-history
-	// (cash held months before the first securities position) can't anchor the
-	// unit early — the anchor prefers a non-conduit real snapshot; if a group is
-	// all conduit, the min falls back to including conduits so the window is
-	// never empty.
+	// anchorDay is a constituent's inception anchor: its first day, or its
+	// first real snapshot under Inception=first-real-snapshot. So only that
+	// source's accounts move their anchor, in the global entity too. A
+	// conduit under that policy is left out of the minimum, so cash held
+	// before the first securities cannot open the window early. A group of
+	// conduits only falls back to all of them.
 	anchorDay := func(a *accountData) (day int64, skipForMin bool) {
 		if a.rpolicy.Inception == returns.InceptionFirstRealSnapshot {
 			return a.firstRealSnapshotDay(), a.isConduit()

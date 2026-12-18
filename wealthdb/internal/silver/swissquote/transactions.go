@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
@@ -18,10 +19,14 @@ func (c *Connection) Transactions(ctx context.Context, w canonical.Window) (silv
 
 	// CAST(net_amount AS VARCHAR) preserves precision on the way
 	// out: SQLite stores it as REAL (IEEE 754 double), so it is read
-	// as text for exact decimal arithmetic in canonical types.
-	const q = `
+	// as text for exact decimal arithmetic in canonical types. The
+	// trade figures are read the same way where silver states them
+	// (v6); an older silver's are read from the payload.
+	q := `
 SELECT account_external_id, occurred_at, transaction_type,
-       isin, symbol, currency, CAST(net_amount AS VARCHAR), payload
+       isin, symbol, currency, CAST(net_amount AS VARCHAR), ` +
+		silver.ColumnOr(c.schema.tradeFigures, "CAST(quantity AS VARCHAR)", "CAST(unit_price AS VARCHAR)") + `,
+       payload
   FROM transactions
  WHERE occurred_at BETWEEN ? AND ?`
 
@@ -32,8 +37,10 @@ SELECT account_external_id, occurred_at, transaction_type,
 			isin, symbol                     sql.NullString
 			occurredAt                       int64
 			netAmountStr                     string
+			qty, price                       *canonical.Decimal
 		)
-		if err := rows.Scan(&extID, &occurredAt, &txType, &isin, &symbol, &currency, &netAmountStr, &payload); err != nil {
+		if err := rows.Scan(&extID, &occurredAt, &txType, &isin, &symbol, &currency, &netAmountStr,
+			silver.Dec(&qty, silver.DecText), silver.Dec(&price, silver.DecText), &payload); err != nil {
 			return fmt.Errorf("swissquote Transactions scan: %w", err)
 		}
 		netDec, err := canonical.NewDecimalFromString(netAmountStr)
@@ -72,13 +79,12 @@ SELECT account_external_id, occurred_at, transaction_type,
 			tx.InstrumentExternalID = &s
 		}
 
-		// Try to pull quantity / price out of payload for trade
-		// rows. payload.quantity / payload.unit_price aren't
-		// always present.
-		if qty, price, ok := extractTradeFields(payload); ok {
-			tx.Quantity = qty
-			tx.Price = price
+		// A trade's quantity and price. A bond's price is in percent
+		// of nominal, as printed: 101.25 for "101.25 %".
+		if !c.schema.tradeFigures {
+			qty, price = payloadTradeFields(payload)
 		}
+		tx.Quantity, tx.Price = qty, price
 
 		out.Transactions = append(out.Transactions, tx)
 		return nil
@@ -102,37 +108,33 @@ func narrative(txType, payload string) string {
 	return strings.TrimSpace(strings.TrimSpace(txType) + " " + strings.TrimSpace(p.Name))
 }
 
-// extractTradeFields pulls quantity and unit_price from the
-// transaction payload if present. Returns ok=false if neither is
-// usable. unit_price may carry a "%" suffix for bond rows (price
-// as percent of face); the percent sign is stripped.
-func extractTradeFields(payload string) (*canonical.Decimal, *canonical.Decimal, bool) {
+// payloadTradeFields reads a trade's quantity and unit price from the
+// payload of a silver that predates their columns: the export's cells
+// as printed, each nil where it states no number. A bond's price ends in
+// " %" (percent of nominal); the sign is cut. A decimal comma reads as a
+// point, as the loader reads it.
+func payloadTradeFields(payload string) (quantity, price *canonical.Decimal) {
 	var p struct {
-		Quantity  *canonical.Decimal `json:"quantity"`
-		UnitPrice json.RawMessage    `json:"unit_price"`
+		Quantity  json.RawMessage `json:"quantity"`
+		UnitPrice json.RawMessage `json:"unit_price"`
 	}
 	if err := json.Unmarshal([]byte(payload), &p); err != nil {
-		return nil, nil, false
+		return nil, nil
 	}
+	return payloadFigure(p.Quantity), payloadFigure(p.UnitPrice)
+}
 
-	var price *canonical.Decimal
-	if len(p.UnitPrice) > 0 {
-		// unit_price might be a number, a quoted string, or a
-		// string ending in "%". Trim quotes and trailing "%".
-		raw := string(p.UnitPrice)
-		if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
-			raw = raw[1 : len(raw)-1]
-		}
-		if len(raw) > 0 && raw[len(raw)-1] == '%' {
-			raw = raw[:len(raw)-1]
-		}
-		if d, err := canonical.NewDecimalFromString(raw); err == nil {
-			price = &d
-		}
+// payloadFigure is one payload cell, a JSON number or string, as a
+// decimal.
+func payloadFigure(raw json.RawMessage) *canonical.Decimal {
+	s := strings.TrimSpace(string(raw))
+	if unquoted, err := strconv.Unquote(s); err == nil {
+		s = unquoted
 	}
-
-	if p.Quantity == nil && price == nil {
-		return nil, nil, false
+	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "%"))
+	d, err := canonical.NewDecimalFromString(strings.ReplaceAll(s, ",", "."))
+	if err != nil {
+		return nil
 	}
-	return p.Quantity, price, true
+	return &d
 }

@@ -170,10 +170,6 @@ func (r *termsRow) rate(own canonical.PayloadTerms, desc canonical.BondTerms) {
 	}
 }
 
-// figiSectors maps OpenFIGI's market sector to a bond sector.
-var figiSectors = map[string]canonical.Sector{"Govt": canonical.SectorGovernment, "Muni": canonical.SectorMunicipal,
-	"Corp": canonical.SectorCorporate, "Mtge": canonical.SectorSecuritized}
-
 // writeInstrumentTerms rewrites instrument_terms: per field, the source's
 // own figure, else the description's, else OpenFIGI's ticker's; a bond's
 // frequency and day count else its market's convention. A bond is in
@@ -229,7 +225,7 @@ func writeInstrumentTerms(ctx context.Context, tx *sql.Tx) error {
 				if b, ok := canonical.ReadBondDescription(name, usID); ok {
 					sector = string(b.Sector)
 				} else {
-					sector = string(figiSectors[figiSector])
+					sector = string(canonical.OpenFIGIBondSector(figiSector))
 				}
 			}
 			r.applyConvention(conventions, ccy, sector, desc.Bill || figi.Bill)

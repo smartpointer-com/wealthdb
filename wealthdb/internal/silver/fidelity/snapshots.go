@@ -425,9 +425,9 @@ SELECT snapshot_at, account_external_id, instrument_key,
 			return nil
 		}
 
-		// Map silverClass + name to the single (exposure, vehicle)
-		// pair emitted to gold.
-		assetClassNew, vehicle := assetClassVehicleFor(silverClass, desc)
+		// Map the key, silverClass and name to the single (exposure,
+		// vehicle) pair emitted to gold.
+		assetClassNew, vehicle := liveClassVehicle(key, silverClass, desc)
 		symbol := key
 		ccy := currency
 		batch.Instruments = append(batch.Instruments, canonical.InstrumentChange{

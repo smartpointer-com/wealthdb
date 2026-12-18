@@ -111,3 +111,55 @@ func TestAFreshLoadThatFailsLeavesTheSourceAsItWas(t *testing.T) {
 		t.Errorf("ReloadDue = %q, %v; want the source still due", why, err)
 	}
 }
+
+// A load with its reset (an in-place reload) resets inside the load's
+// own transaction. One that fails leaves the source as it was, its
+// symbol verdicts included; one that succeeds starts the source over,
+// and drops the verdicts as a reset does, where a load afresh keeps
+// them.
+func TestALoadWithItsResetThatFailsLeavesTheSourceAsItWas(t *testing.T) {
+	ctx := context.Background()
+	silverPath, s := newSilver(t, "../silver/fred/testdata/silver_schema.sql")
+	const d1 = 1_767_312_000 // 2026-01-02
+	silvertest.Exec(t, s, `INSERT INTO dump_runs VALUES (1790000000, 2, '/x/1')`)
+	silvertest.Exec(t, s, `INSERT INTO fx_rates VALUES (?, 'CHF', 'USD', '0.8', '{}')`, d1)
+	silvertest.Exec(t, s, `INSERT INTO rates (as_of, series_id, value) VALUES (?, 'DGS10', '4.18')`, d1)
+
+	g, err := gold.OpenFresh(filepath.Join(t.TempDir(), "gold.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	ld := loader.New(g)
+	spec := loader.SourceSpec{ID: "fred", Kind: "fred", Path: silverPath}
+	if _, err := ld.Load(ctx, spec); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if _, err := g.Exec(`INSERT INTO symbol_resolutions VALUES ('fred', 'name', 'Example Fund', 'EXF', 1, 'm')`); err != nil {
+		t.Fatal(err)
+	}
+	const state = `SELECT (SELECT COUNT(*) FROM fx_rates) * 1000 + (SELECT COUNT(*) FROM rate_observations) * 100
+	    + (SELECT COUNT(*) FROM silver_sources WHERE silver_source_id = 'fred') * 10
+	    + (SELECT COUNT(*) FROM symbol_resolutions WHERE silver_source_id = 'fred')`
+	if before := goldCount(t, g, state); before != 1111 {
+		t.Fatalf("before the reload: %d, want 1 FX rate, 1 rate, the source and its verdict", before)
+	}
+
+	// A rate that is no number fails the read, after the reset.
+	silvertest.Exec(t, s, `INSERT INTO rates (as_of, series_id, value) VALUES (?, 'DTB3', 'not a number')`, d1)
+	spec.Reset = true
+	if _, err := ld.Load(ctx, spec); err == nil {
+		t.Fatal("a load of a silver that cannot be read succeeded")
+	}
+	if after := goldCount(t, g, state); after != 1111 {
+		t.Errorf("after the failed load: %d, want 1111", after)
+	}
+
+	silvertest.Exec(t, s, `DELETE FROM rates WHERE series_id = 'DTB3'`)
+	if _, err := ld.Load(ctx, spec); err != nil {
+		t.Fatalf("Load with its reset: %v", err)
+	}
+	if after := goldCount(t, g, state); after != 1110 {
+		t.Errorf("after the reload: %d, want the rows again and no verdict", after)
+	}
+}

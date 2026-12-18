@@ -155,6 +155,9 @@ func TestReportSectorStemOrder(t *testing.T) {
 		"Information Technology":                 string(canonical.SectorTechnology),
 		"Industrial supplies wholesale & retail": string(canonical.SectorIndustrials),
 		"Consumer / Retail":                      string(canonical.SectorConsumerCyclical),
+		"Biotechnology":                          string(canonical.SectorHealthCare),
+		"Pharmaceuticals":                        string(canonical.SectorHealthCare),
+		"Chemical intermediates":                 canonical.Unknown,
 		"Diversified":                            canonical.Unknown,
 	} {
 		if got := reportSector(label); got != want {

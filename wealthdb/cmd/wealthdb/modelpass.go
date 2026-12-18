@@ -176,8 +176,9 @@ func (p modelPass[C, V]) run(ctx context.Context, batches [][]C, store *batchSto
 
 // batchStore is a model run's write path. Answers reach gold as each
 // batch completes, not when the run ends: a run that dies at batch 30 of
-// 50 has kept 29 batches' worth of paid answers, and a re-run asks only
-// about the rest.
+// 50 has kept 29 batches' worth of paid answers. A re-run of categorize
+// asks only about the rest. One of resolve-symbols asks about every
+// candidate again, since its candidates are read without its store.
 //
 // A write that fails holds its answers rather than dropping them, since
 // an answer already paid for is never lost to a transient open failure.

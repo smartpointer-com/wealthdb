@@ -244,8 +244,7 @@ func buildGainsBucketColumnRegistry(outCcy, period string, grain gold.GainsGrain
 			}))
 	case gold.GainsAccounts:
 		ref := func(r row) accountRef {
-			return accountRef{source: strOrEmpty(r.SilverSourceID), name: r.DisplayName,
-				nickname: r.Nickname, id: strOrEmpty(r.AccountExternalID)}
+			return refOf(strOrEmpty(r.SilverSourceID), r.DisplayName, r.Nickname, strOrEmpty(r.AccountExternalID))
 		}
 		ids = append(ids,
 			accountCol(kindOf, ref),
@@ -263,8 +262,8 @@ func buildGainsBucketColumnRegistry(outCcy, period string, grain gold.GainsGrain
 		outCcyCol("realized_short", outCcy, func(r row) *string { return r.RealizedShort }),
 		outCcyCol("realized_long", outCcy, func(r row) *string { return r.RealizedLong }),
 		outCcyCol("realized_other", outCcy, func(r row) *string { return r.RealizedOther }),
-		outCcyCol("unrealized_start", outCcy, func(r row) *string { return r.UnrealizedStart }),
-		outCcyCol("unrealized_end", outCcy, func(r row) *string { return r.UnrealizedEnd }),
+		balanceCol(outCcyCol("unrealized_start", outCcy, func(r row) *string { return r.UnrealizedStart })),
+		balanceCol(outCcyCol("unrealized_end", outCcy, func(r row) *string { return r.UnrealizedEnd })),
 		outCcyCol("unrealized_change", outCcy, func(r row) *string { return r.UnrealizedChange }),
 		outCcyCol("gain", outCcy, func(r row) *string { return r.Gain }),
 		outCcyCol("proceeds", outCcy, func(r row) *string { return r.Proceeds }),
@@ -274,7 +273,7 @@ func buildGainsBucketColumnRegistry(outCcy, period string, grain gold.GainsGrain
 		countCol("positions", func(r row) int64 { return r.Positions }),
 		countCol("positions_without_basis", func(r row) int64 { return r.PositionsWithoutBasis }),
 		ratioOrBlankCol("basis_coverage", "basis_coverage_pct", func(r row) *float64 { return r.BasisCoverage }),
-		strCol("quality", func(r row) string { return r.Quality }),
+		qualityCol(func(r row) string { return r.Quality }),
 	)
 }
 
@@ -295,7 +294,7 @@ func buildGainsPositionColumnRegistry(outCcy string, kindOf func(string) string)
 	type row = gold.GainsPositionRow
 	type col = columnSpec[row]
 	ref := func(r row) accountRef {
-		return accountRef{source: r.SilverSourceID, name: r.DisplayName, nickname: r.Nickname, id: r.AccountExternalID}
+		return refOf(r.SilverSourceID, r.DisplayName, r.Nickname, r.AccountExternalID)
 	}
 	// A row the realized lots or events alone make carries their own
 	// key, since no position line names its instrument.
@@ -333,7 +332,7 @@ func buildGainsPositionColumnRegistry(outCcy string, kindOf func(string) string)
 		textCol("basis_stamp", func(r row) *string { return r.BasisStamp }),
 		asDate(textCol("acquisition_date", func(r row) *string { return r.AcquisitionDate })),
 		countCol("lots", func(r row) int64 { return r.OpenLots }),
-		strCol("quality", func(r row) string { return r.Quality }),
+		qualityCol(func(r row) string { return r.Quality }),
 	}
 }
 
@@ -346,7 +345,7 @@ func buildRealizedLotColumnRegistry(outCcy string, kindOf func(string) string) [
 	type row = gold.RealizedLotRow
 	type col = columnSpec[row]
 	ref := func(r row) accountRef {
-		return accountRef{source: r.SilverSourceID, name: r.DisplayName, nickname: r.Nickname, id: r.AccountExternalID}
+		return refOf(r.SilverSourceID, r.DisplayName, r.Nickname, r.AccountExternalID)
 	}
 	holding := func(r row) (string, string) { return r.SilverSourceID, strOrEmpty(r.InstrumentExternalID) }
 	return []col{
@@ -406,7 +405,7 @@ func buildOpenLotColumnRegistry(outCcy string, kindOf func(string) string) []col
 	type row = gold.OpenLotRow
 	type col = columnSpec[row]
 	ref := func(r row) accountRef {
-		return accountRef{source: r.SilverSourceID, name: r.DisplayName, nickname: r.Nickname, id: r.AccountExternalID}
+		return refOf(r.SilverSourceID, r.DisplayName, r.Nickname, r.AccountExternalID)
 	}
 	key, name := holdingCols(kindOf, func(r row) string { return r.SilverSourceID },
 		func(r row) string { return r.PositionKey }, func(r row) string { return strOrEmpty(r.Name) })
@@ -448,7 +447,7 @@ func buildGainsCoverageColumnRegistry(outCcy string, kindOf func(string) string)
 	type row = gold.GainsCoverageRow
 	type col = columnSpec[row]
 	ref := func(r row) accountRef {
-		return accountRef{source: r.SilverSourceID, name: r.DisplayName, nickname: r.Nickname, id: r.AccountExternalID}
+		return refOf(r.SilverSourceID, r.DisplayName, r.Nickname, r.AccountExternalID)
 	}
 	return []col{
 		strCol("silver_source", func(r row) string { return r.SilverSourceID }),
@@ -482,7 +481,7 @@ func buildGainsCheckColumnRegistry(outCcy string, kindOf func(string) string) []
 	type row = gold.GainsCheckRow
 	type col = columnSpec[row]
 	ref := func(r row) accountRef {
-		return accountRef{source: r.SilverSourceID, name: r.DisplayName, nickname: r.Nickname, id: r.AccountExternalID}
+		return refOf(r.SilverSourceID, r.DisplayName, r.Nickname, r.AccountExternalID)
 	}
 	return []col{
 		strCol("check", func(r row) string { return r.Check }),

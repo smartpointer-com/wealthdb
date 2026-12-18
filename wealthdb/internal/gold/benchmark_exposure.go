@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 )
 
 // The dimensions of benchmark_exposure (docs/EXPOSURE.md §14). Each names
@@ -131,14 +130,8 @@ func (r ExposureBucketRow) BenchmarkKey() string { return r.Bucket }
 // BenchmarkKey is the row's security bucket.
 func (r ExposureSecurityRow) BenchmarkKey() string { return r.Security }
 
-// BenchmarkKey is the row's issuer bucket: by its LEI where it has
-// one, else by its name.
-func (r ExposureIssuerRow) BenchmarkKey() string {
-	if r.LEI != nil {
-		return "lei:" + *r.LEI
-	}
-	return strings.ToUpper(r.Issuer)
-}
+// BenchmarkKey is the row's issuer bucket.
+func (r ExposureIssuerRow) BenchmarkKey() string { return r.issuerKey }
 
 // benchmarkFundCurrencySQL is each benchmark by the currency its funds
 // are priced in: Allocation's reading of a currency, which looks through
@@ -181,22 +174,17 @@ func materializeBenchmarkExposure(ctx context.Context, tx *sql.Tx, at, computedA
 }
 
 // BenchmarkWeights is a benchmark's shares in a dimension, by bucket, as
-// the last `web refresh` wrote them. An issuer also reads under its name
-// in upper case, for a row that states no LEI.
+// the last `web refresh` wrote them.
 func BenchmarkWeights(ctx context.Context, db *sql.DB, name, dimension string) (map[string]float64, error) {
 	out := map[string]float64{}
-	err := scanAll(ctx, db, `SELECT bucket, label, share_pct FROM benchmark_exposure WHERE benchmark = ? AND dimension = ?`,
+	err := scanAll(ctx, db, `SELECT bucket, share_pct FROM benchmark_exposure WHERE benchmark = ? AND dimension = ?`,
 		func(rows *sql.Rows) error {
 			var bucket string
-			var label sql.NullString
 			var share float64
-			if err := rows.Scan(&bucket, &label, &share); err != nil {
+			if err := rows.Scan(&bucket, &share); err != nil {
 				return err
 			}
 			out[bucket] = share
-			if dimension == BenchmarkDimIssuer && label.Valid {
-				out[strings.ToUpper(label.String)] = share
-			}
 			return nil
 		}, name, dimension)
 	if err != nil {

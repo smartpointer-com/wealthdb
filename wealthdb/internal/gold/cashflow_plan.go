@@ -113,7 +113,8 @@ type PlanMortgage struct {
 // first of the pool's lines ever and each mortgage's first installment
 // ever. An operating inflow is the projection's by the verdict the
 // statement classes it by. The parts are summed apart from the split, so
-// the other income reads the same whole either way.
+// the other income reads the same whole either way. The rows come in one
+// order, so a part of several classes adds up the same on every run.
 var planLookbackSQL = `
 WITH l AS MATERIALIZED (SELECT * FROM cashflow_lines_outccy(?1, ?2, ?3)),
 parts AS (
@@ -153,7 +154,8 @@ SELECT 'income', class, silver_source_id, account_external_id, value, NULL FROM 
 UNION ALL
 SELECT 'mortgage', m.src, m.acct, '', m.paid, f.first FROM mortgages m JOIN firsts f USING (src, acct)
 UNION ALL
-SELECT 'first', '', '', '', NULL, MIN(occurred_at) FROM hist`
+SELECT 'first', '', '', '', NULL, MIN(occurred_at) FROM hist
+ ORDER BY 1, 2, 3, 4`
 
 // CashflowPlanLookback reads the look-back window [from, to] (whole
 // months, to inclusive) in outCcy: each part's monthly average over the

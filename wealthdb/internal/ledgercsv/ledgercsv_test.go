@@ -1,9 +1,11 @@
 package ledgercsv
 
 import (
+	"encoding/csv"
 	"errors"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -89,8 +91,9 @@ func TestNextSkipsBlankRecordsAndCountsLines(t *testing.T) {
 	}
 }
 
-// TestNextNamesTheLineOfAParseError pins the record error: the line it
-// failed on leads the text.
+// TestNextNamesTheLineOfAParseError pins the record error: the CSV
+// reader's own, which names the line once, and the line the record
+// starts on.
 func TestNextNamesTheLineOfAParseError(t *testing.T) {
 	lr, err := Open(strings.NewReader("a\n1\n\"x\n"), []string{"a"})
 	if err != nil {
@@ -100,7 +103,84 @@ func TestNextNamesTheLineOfAParseError(t *testing.T) {
 		t.Fatalf("first Next: %v", err)
 	}
 	_, line, err := lr.Next()
-	if err == nil || line != 3 || !strings.HasPrefix(err.Error(), "line 3: ") {
-		t.Fatalf("Next = (line %d, %v), want a line 3 error", line, err)
+	var pe *csv.ParseError
+	if !errors.As(err, &pe) || line != 3 || !strings.HasPrefix(err.Error(), "parse error on line 3, ") || strings.Count(err.Error(), "line 3") != 1 {
+		t.Fatalf("Next = (line %d, %v), want the reader's error for line 3", line, err)
+	}
+}
+
+// TestNextNamesTheLineInTheFile pins the line of a record as the file
+// numbers it: an empty line, which the CSV reader skips, and a quoted
+// note over two lines both count.
+func TestNextNamesTheLineInTheFile(t *testing.T) {
+	in := "a,note\n" +
+		"\n" +
+		"1,\"a note\nover two lines\"\n" +
+		"2,\n"
+	lr, err := Open(strings.NewReader(in), []string{"a"})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	for _, want := range []struct {
+		a    string
+		line int
+	}{{"1", 3}, {"2", 5}} {
+		row, line, err := lr.Next()
+		if err != nil || row.Get("a") != want.a || line != want.line {
+			t.Errorf("Next = (a %q, line %d, %v), want a %q on line %d", row.Get("a"), line, err, want.a, want.line)
+		}
+	}
+}
+
+// TestOpenReadsPastAByteOrderMark pins a file a spreadsheet saves as
+// "CSV UTF-8": the mark before its first header cell is no part of it.
+func TestOpenReadsPastAByteOrderMark(t *testing.T) {
+	for _, in := range []string{"\ufeffa,b\n1,2\n", "\ufeff\"a\",b\n1,2\n"} {
+		lr, err := Open(strings.NewReader(in), []string{"a", "b"})
+		if err != nil {
+			t.Fatalf("Open(%q): %v", in, err)
+		}
+		if got := lr.Columns(); !slices.Equal(got, []string{"a", "b"}) {
+			t.Errorf("Columns(%q) = %q", in, got)
+		}
+		if row, line, err := lr.Next(); err != nil || row.Get("a") != "1" || line != 2 {
+			t.Errorf("Next(%q) = (a %q, line %d, %v)", in, row.Get("a"), line, err)
+		}
+	}
+}
+
+// TestUnknownNamesTheFirstColumnNotKnown pins the check every ledger
+// makes of its header: the first column known does not name, a wholly
+// empty cell aside.
+func TestUnknownNamesTheFirstColumnNotKnown(t *testing.T) {
+	lr, err := Open(strings.NewReader("a, Nte ,b,,x\n"), nil)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if got := lr.Unknown([]string{"a", "b"}); got != "nte" {
+		t.Errorf("Unknown = %q, want nte", got)
+	}
+	if got := lr.Unknown([]string{"a", "b", "nte", "x"}); got != "" {
+		t.Errorf("Unknown of a known header = %q", got)
+	}
+}
+
+// TestAmount pins the one form of a ledger's amount: grouping by three
+// with a comma or an apostrophe before the point, nothing else, and a
+// finite value.
+func TestAmount(t *testing.T) {
+	for in, want := range map[string]float64{
+		"1234.56": 1234.56, " -42 ": -42, "1,234.56": 1234.56, "1'234.56": 1234.56, "+12,345,678": 12345678,
+		"1'234'567.5": 1234567.5, "999,999.": 999999, "0.5": 0.5, ".5": 0.5,
+	} {
+		if got, err := Amount(in); err != nil || got != want {
+			t.Errorf("Amount(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"1234,56", "1,23", "12,3456.7", "1,234'567", "1.234,56", ",123", "1,234.5,6", "1'2",
+		"NaN", "Inf", "-Infinity", "1e400", "", "abc"} {
+		if got, err := Amount(in); err == nil || !strings.HasPrefix(err.Error(), strconv.Quote(strings.TrimSpace(in))+" is not a number") {
+			t.Errorf("Amount(%q) = %v, %v; want a refusal that quotes it", in, got, err)
+		}
 	}
 }

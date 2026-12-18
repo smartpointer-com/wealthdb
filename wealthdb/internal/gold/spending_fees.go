@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/smartpointer-com/wealthdb/wealthdb/internal/canonical"
+	"github.com/smartpointer-com/wealthdb/wealthdb/internal/returns"
 )
 
 // feeDaysPerYear annualizes a fee rate.
@@ -75,7 +75,7 @@ func feeBuckets(from, to int64, period string) []feeBucket {
 // feeEntity accumulates one entity over one bucket, in the output currency.
 type feeEntity struct {
 	src, kind, id, label string
-	fees                 map[string]float64 // by group; a refund counts against it
+	fees                 map[string]*returns.Sum // by group; a refund counts against it
 	unpriced             int
 	spans                []*accountData
 }
@@ -164,7 +164,7 @@ func computeFees(ds *returnsDataset, lines []feeLine, portfolioNames map[string]
 			if l.cost == nil {
 				e.unpriced++
 			} else {
-				e.fees[l.group] += *l.cost
+				e.paid(l.group, *l.cost)
 			}
 		}
 		if len(entities) == 0 {
@@ -178,7 +178,8 @@ func computeFees(ds *returnsDataset, lines []feeLine, portfolioNames map[string]
 			if c := compareCost(y, x); c != 0 {
 				return c
 			}
-			return strings.Compare(x.SilverSourceID+"\x00"+x.EntityID, y.SilverSourceID+"\x00"+y.EntityID)
+			return strings.Compare(x.SilverSourceID+"\x00"+x.EntityID+"\x00"+x.EntityKind,
+				y.SilverSourceID+"\x00"+y.EntityID+"\x00"+y.EntityKind)
 		})
 		out = append(out, rows...)
 	}
@@ -227,7 +228,7 @@ func (l feeLine) entityKey() string {
 // cards are left out, as its return leaves them out; an account that is a card
 // or a mortgage holds its own balance.
 func (l feeLine) newEntity(portfolioNames map[string]string, ds *returnsDataset) *feeEntity {
-	e := &feeEntity{src: l.src, kind: grainAccounts.entity, id: l.acct, label: l.label, fees: map[string]float64{}}
+	e := &feeEntity{src: l.src, kind: grainAccounts.entity, id: l.acct, label: l.label, fees: map[string]*returns.Sum{}}
 	if l.portfolio != "" {
 		e.kind, e.id, e.label = grainPortfolios.entity, l.portfolio, l.portfolio
 		if n, ok := portfolioNames[acctKey(l.src, l.portfolio)]; ok {
@@ -290,16 +291,36 @@ func chainMonths(months []ReturnRow, b feeBucket) (*float64, []string) {
 	return f64(growth - 1), dedupeStrings(tags)
 }
 
+// paid adds a line's cost to its group. The sums are exact, so no figure
+// follows the order of the lines.
+func (e *feeEntity) paid(group string, cost float64) {
+	s := e.fees[group]
+	if s == nil {
+		s = &returns.Sum{}
+		e.fees[group] = s
+	}
+	s.Add(cost)
+}
+
+// group is what the entity paid in a fee group, net of refunds.
+func (e *feeEntity) group(g string) float64 {
+	if s := e.fees[g]; s != nil {
+		return s.Total()
+	}
+	return 0
+}
+
 // meanValue is the entity's mean value over the bucket's days on which it
-// held one, and how many days those were.
+// held one, and how many days those were. The sum is exact, so the mean
+// does not follow the order of the entity's accounts.
 func (e *feeEntity) meanValue(b feeBucket) (float64, int64) {
-	var sum float64
+	var sum returns.Sum
 	var days int64
 	for day := b.start; day <= b.end; day++ {
 		alive := false
 		for _, a := range e.spans {
 			if v, ok := a.valueAt(day); ok {
-				sum += v
+				sum.Add(v)
 				alive = true
 			}
 		}
@@ -310,7 +331,7 @@ func (e *feeEntity) meanValue(b feeBucket) (float64, int64) {
 	if days == 0 {
 		return 0, 0
 	}
-	return sum / float64(days), days
+	return sum.Total() / float64(days), days
 }
 
 // feeRate is the yearly fee rate, a ratio, of total paid over days on
@@ -326,16 +347,17 @@ func feeRate(total, mean float64, days int64) *float64 {
 func (e *feeEntity) row(b feeBucket, months []ReturnRow) FeeRow {
 	r := FeeRow{Period: b.label, StartDay: b.start, EndDay: b.end,
 		SilverSourceID: e.src, EntityKind: e.kind, EntityID: e.id, EntityLabel: e.label}
-	// Every group, a label fee_group may add included, in one order.
-	var total float64
-	for _, g := range slices.Sorted(maps.Keys(e.fees)) {
-		total += e.fees[g]
+	// Every group, a label fee_group may add included.
+	var sum returns.Sum
+	for g := range e.fees {
+		sum.Add(e.group(g))
 	}
+	total := sum.Total()
 	r.Fees = decStr(total)
-	r.FeesInvestment = decStr(e.fees[canonical.FeeGroupInvestment])
-	r.FeesBank = decStr(e.fees[canonical.FeeGroupBank])
-	r.FeesATM = decStr(e.fees[canonical.FeeGroupATM])
-	r.FeesOther = decStr(e.fees[canonical.FeeGroupOther])
+	r.FeesInvestment = decStr(e.group(canonical.FeeGroupInvestment))
+	r.FeesBank = decStr(e.group(canonical.FeeGroupBank))
+	r.FeesATM = decStr(e.group(canonical.FeeGroupATM))
+	r.FeesOther = decStr(e.group(canonical.FeeGroupOther))
 	mean, days := e.meanValue(b)
 	if days > 0 {
 		r.MeanValue = decStr(mean)

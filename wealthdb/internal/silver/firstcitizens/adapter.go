@@ -149,12 +149,13 @@ func providerCategory(class string) *string {
 // (canonical) sign of the amount, which is the faithful classification for a
 // deposit account with no richer categorization.
 //
-// A fee is a service charge, or FEE or FEES as a word of its own. A longer
-// word that only starts with the letters (a payee's name) names no fee.
+// Interest is INTEREST as a word of its own. A fee is a service charge, or
+// FEE or FEES as a word of its own. A longer word that holds the letters (a
+// payee's name) names neither.
 func txKind(description string, amt canonical.Decimal) canonical.TxKind {
 	d := strings.ToUpper(description)
 	switch {
-	case strings.Contains(d, "INTEREST"):
+	case silver.HasWord(d, "INTEREST"):
 		return canonical.TxKindInterest
 	case strings.Contains(d, "SERVICE CHARGE") || silver.HasWord(d, "FEE", "FEES"):
 		return canonical.TxKindFee

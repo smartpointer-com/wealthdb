@@ -62,13 +62,14 @@ func TestCanonicalGolden(t *testing.T) {
             (1000, '1234567', 'CHF', '{"cash_balance":5000.00,"rate_to_chf":1.0,"currency":"CHF"}'),
             (1000, '1234567', 'USD', '{"cash_balance":100.00,"rate_to_chf":0.7862,"currency":"USD"}'),
             (1000, '1234567', 'EUR', '{"cash_balance":0.00,"rate_to_chf":0.914,"currency":"EUR"}');
-        INSERT INTO transactions(account_external_id, occurred_at, transaction_type, isin, symbol, currency, net_amount, payload) VALUES
-            ('1234567', 1500, 'Buy', 'IE00BJK9H753', 'IUSQ', 'USD', -1500.00,
+        INSERT INTO transactions(account_external_id, occurred_at, transaction_type, isin, symbol, currency, net_amount,
+                                 quantity, unit_price, price_quote, payload) VALUES
+            ('1234567', 1500, 'Buy', 'IE00BJK9H753', 'IUSQ', 'USD', -1500.00, 10, 150.00, 'unit',
              '{"name":"iShares Core MSCI World","quantity":10,"unit_price":150.00}'),
-            ('1234567', 1700, 'Dividend', 'IE00BJK9H753', 'IUSQ', 'USD', 25.00,
+            ('1234567', 1700, 'Dividend', 'IE00BJK9H753', 'IUSQ', 'USD', 25.00, NULL, NULL, NULL,
              '{"name":"iShares Core MSCI World"}'),
-            ('1234567', 1800, 'Debit', NULL, NULL, 'CHF', -200.00,
+            ('1234567', 1800, 'Debit', NULL, NULL, 'CHF', -200.00, NULL, NULL, NULL,
              '{"name":"Outgoing wire"}'),
-            ('1234567', 1900, 'Custody Fees', NULL, NULL, 'CHF', -30.00, '{"name":""}');`)
+            ('1234567', 1900, 'Custody Fees', NULL, NULL, 'CHF', -30.00, NULL, NULL, NULL, '{"name":""}');`)
 	silvertest.Golden(t, openAdapter(t, path), "testdata/canonical.jsonl")
 }

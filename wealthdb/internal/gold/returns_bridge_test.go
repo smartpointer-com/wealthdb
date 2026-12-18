@@ -656,3 +656,22 @@ func TestBridgeLeavesOutRolledForward(t *testing.T) {
 		t.Fatal("no rows")
 	}
 }
+
+// The gap at a day is an exact sum, so it does not follow the order the
+// liabilities come in: three balances whose float sum differs by the
+// order read one gap on every run.
+func TestBridgeGapIgnoresTheOrderOfTheAccounts(t *testing.T) {
+	t.Parallel()
+	in := bridgeInput{ds: &returnsDataset{accts: map[string]*accountData{}, holdings: newHoldingsSpine()}}
+	for i, v := range []float64{-0.1, -0.2, -0.3} {
+		in.ds.accts[strconv.Itoa(i)] = &accountData{kind: string(canonical.AccountKindMortgage),
+			series: []dayVal{{day: 1, val: v}}}
+	}
+	none := func(int64) (float64, bool) { return 0, false }
+	want := in.gapAt(none, 1)
+	for range 100 {
+		if got := in.gapAt(none, 1); got != want {
+			t.Fatalf("gap %v, then %v", want, got)
+		}
+	}
+}

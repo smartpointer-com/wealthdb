@@ -76,14 +76,12 @@ var spendingFamily = &family{
 	currency: true,
 	narrow:   "from/to or a filter",
 	settle: func(_ *family, in optionSource, req *request, notes *[]string) error {
-		if req.view == "fees" {
-			var err error
-			req.period, err = choose(in, "spending", "period")
-			return err
-		}
 		var err error
 		if req.period, err = choose(in, "spending", "period"); err != nil {
 			return err
+		}
+		if req.view == "fees" {
+			return nil
 		}
 		if req.level, err = choose(in, "spending", "level"); err != nil {
 			return err
@@ -199,7 +197,7 @@ func buildSpendCategoryVsColumnRegistry(outCcy, period string) []columnSpec[gold
 	}),
 		outCcyCol("year_before", outCcy, func(r gold.SpendCategoryVsRow) *string { return r.YearBefore }),
 		pctCol("change", func(r gold.SpendCategoryVsRow) *float64 { return r.ChangePct }),
-		strCol("quality", func(r gold.SpendCategoryVsRow) string { return r.Quality }))
+		qualityCol(func(r gold.SpendCategoryVsRow) string { return r.Quality }))
 }
 
 var defaultSpendCategoryVsColumns = append(slices.Clone(defaultSpendCategoryColumns), "year_before", "change", "quality")
@@ -252,14 +250,16 @@ func buildSpendTransactionColumnRegistry(outCcy string, kindOf func(string) stri
 		// issuer's RAW string. These two are its translation.
 		textCol("issuer_category", func(r gold.SpendTransactionRow) *string { return r.ProviderSpendLabel }),
 		textCol("issuer_category_id", func(r gold.SpendTransactionRow) *string { return r.ProviderSpendDetailed }),
-		// Which tier decided the category (matcher / rule / provider /
-		// signature-only / model / manual) — vocabulary, not data.
-		// Five of the six are stamped on the overlay row by the
-		// enrichment pass; `model` is not stored anywhere, because the
-		// model tier writes to the merchant store rather than the
-		// overlay. spend_txn_categories() resolves it at the point the
-		// two scopes meet, which is the only place the store's verdict
-		// is distinguishable from the backlog.
+		// Which tier decided the category — vocabulary, not data. The
+		// enrichment pass stamps matcher, rule, provider, signature-only
+		// and manual on the overlay row. The rest are resolved in SQL.
+		// `model` is not stored anywhere, because the model tier writes
+		// to the merchant store rather than the overlay.
+		// spend_txn_categories() resolves it, and `kind` for a row only
+		// its transaction kind places, at the point the two scopes meet,
+		// which is the only place the store's verdict is distinguishable
+		// from the backlog. `reimbursement` marks a linked repayment
+		// shown as a refund (spending_lines_base).
 		textCol("provenance", func(r gold.SpendTransactionRow) *string { return r.Provenance }),
 		// The description is the statement narrative the signature was
 		// folded from.
@@ -324,8 +324,8 @@ Flags:
                     a pseudonym, such as manual-1, or as a redacted ID
                     (categories, provenance and shares stay visible)
 
-There are no row-filter flags. To slice by merchant, category or
-account, grep the table or take -f json and filter in jq.
+To slice by merchant, category or account, give -F a condition on that
+column: wealthdb spending transactions -F "merchant contains market".
 
 Categories reconcile: for any period and level, the category rows of a
 bucket sum to that bucket's summary row.

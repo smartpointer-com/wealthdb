@@ -154,9 +154,9 @@ func unsignedZero(cell string) string {
 
 // periodStart renders the bucket's opening date, empty for the
 // `total` bucket, which has no start beyond the window's own.
-func periodStart(periodStart *int64) string {
-	if periodStart == nil {
+func periodStart(start *int64) string {
+	if start == nil {
 		return ""
 	}
-	return formatDate(*periodStart)
+	return formatDate(*start)
 }

@@ -72,8 +72,9 @@ func TestSnapshotsPositionsAndInstruments(t *testing.T) {
 // Vehicle) pair on BOTH the InstrumentChange and the matching
 // PositionChange, the two agree, and every pair is admitted by
 // canonical.ValidTaxonomyPair. Collective-vehicle sections ("ETFs",
-// "Funds") get their exposure refined from the security name. All
-// names/symbols here are synthetic placeholders.
+// "Funds") get their exposure refined from the security name, and a
+// money-market fund is cash. All names/symbols here are synthetic
+// placeholders.
 func TestSnapshotsTaxonomyPair(t *testing.T) {
 	path, seed := newFixtureSilver(t)
 	if _, err := seed.Exec(`
@@ -102,6 +103,9 @@ func TestSnapshotsTaxonomyPair(t *testing.T) {
             (1000, '1234567', 'SYNFNDBND', 'CHF',
              '{"asset_class":"Funds","currency":"CHF","symbol":"SYNFNDBND","quantity":1,"total_value":1}',
              'Placeholder Government Bond Fund', NULL),
+            (1000, '1234567', 'SYNFNDMM', 'CHF',
+             '{"asset_class":"Funds","currency":"CHF","symbol":"SYNFNDMM","quantity":1,"total_value":1}',
+             'Placeholder Government Money Market Fund', NULL),
             (1000, '1234567', 'SYNOPT', 'USD',
              '{"asset_class":"Options","currency":"USD","symbol":"SYNOPT","quantity":1,"total_value":1}',
              'Placeholder Call Option', NULL),
@@ -132,6 +136,7 @@ func TestSnapshotsTaxonomyPair(t *testing.T) {
 		"SYNBOND@CHF":   {canonical.AssetClassFixedIncome, canonical.VehicleBond},
 		"SYNFNDEQ@CHF":  {canonical.AssetClassPublicEquity, canonical.VehicleFund},
 		"SYNFNDBND@CHF": {canonical.AssetClassFixedIncome, canonical.VehicleFund},
+		"SYNFNDMM@CHF":  {canonical.AssetClassCash, canonical.VehicleFund},
 		"SYNOPT@USD":    {canonical.AssetClassPublicEquity, canonical.VehicleOption},
 		"SYNPM@CHF":     {canonical.AssetClassMetal, canonical.VehiclePhysical},
 		"SYNSP@CHF":     {canonical.AssetClassPublicEquity, canonical.VehicleStructuredProduct},
@@ -407,12 +412,13 @@ func TestTransactionsSyntheticID(t *testing.T) {
 	path, seed := newFixtureSilver(t)
 	if _, err := seed.Exec(`
         INSERT INTO dump_runs(snapshot_at, silver_schema_version, run_dir) VALUES (1000, 1, '/x/1');
-        INSERT INTO transactions(account_external_id, occurred_at, transaction_type, isin, symbol, currency, net_amount, payload) VALUES
-            ('1234567', 1500, 'Buy', 'IE00BJK9H753', 'IUSQ', 'USD', -1500.00,
+        INSERT INTO transactions(account_external_id, occurred_at, transaction_type, isin, symbol, currency, net_amount,
+                                 quantity, unit_price, price_quote, payload) VALUES
+            ('1234567', 1500, 'Buy', 'IE00BJK9H753', 'IUSQ', 'USD', -1500.00, 10, 150.00, 'unit',
              '{"name":"iShares Core MSCI World","quantity":10,"unit_price":150.00}'),
-            ('1234567', 1700, 'Dividend', 'IE00BJK9H753', 'IUSQ', 'USD', 25.00,
+            ('1234567', 1700, 'Dividend', 'IE00BJK9H753', 'IUSQ', 'USD', 25.00, NULL, NULL, NULL,
              '{"name":"iShares Core MSCI World"}'),
-            ('1234567', 1800, 'Debit', NULL, NULL, 'CHF', -200.00,
+            ('1234567', 1800, 'Debit', NULL, NULL, 'CHF', -200.00, NULL, NULL, NULL,
              '{"name":"Outgoing wire"}');
     `); err != nil {
 		t.Fatal(err)
@@ -544,6 +550,50 @@ func TestChangeWindowCoversARestatedTransactionBeforeTheFirstSnapshot(t *testing
 		if !w.HasChanges || w.Start != want || w.End != 2000 || w.NewChangeNumber != 2000 {
 			t.Errorf("stamped=%v: window = %+v, want changes over [%d, 2000] to 2000",
 				stamped, w, want)
+		}
+	}
+}
+
+// A trade's quantity and price are silver's columns where it states
+// them (v6), else the payload's cells as printed. A bond's price is in
+// percent of nominal and stays as printed; a decimal comma reads as a
+// point. Every figure is invented.
+func TestATradeStatesItsQuantityAndPrice(t *testing.T) {
+	for _, columns := range []bool{false, true} {
+		path, seed := newFixtureSilver(t)
+		silvertest.Exec(t, seed, `
+            INSERT INTO dump_runs(snapshot_at, silver_schema_version, run_dir) VALUES (1000, 6, '/x/1');
+            INSERT INTO transactions(account_external_id, occurred_at, transaction_type, isin, symbol, currency,
+                                     net_amount, quantity, unit_price, price_quote, payload) VALUES
+                ('1234567', 1500, 'Buy', 'CH0000000011', 'EXBOND', 'CHF', -5062.50, 5000, 101.25, 'percent',
+                 '{"name":"Example Bond","quantity":"5000","unit_price":"101.25 %"}'),
+                ('1234567', 1600, 'Buy', 'CH0000000022', 'EXMPL', 'CHF', -30.15, 1.5, 20.1, 'unit',
+                 '{"name":"Example Fund","quantity":"1,5","unit_price":"20,10"}');`)
+		if !columns {
+			silvertest.Exec(t, seed, `
+                ALTER TABLE transactions DROP COLUMN quantity;
+                ALTER TABLE transactions DROP COLUMN unit_price;
+                ALTER TABLE transactions DROP COLUMN price_quote;`)
+		}
+		conn := openAdapter(t, path)
+		got := map[string][2]string{}
+		for _, tx := range silvertest.Transactions(t, conn, silvertest.WindowSince0(t, conn)) {
+			var q, p string
+			if tx.Quantity != nil {
+				q = tx.Quantity.String()
+			}
+			if tx.Price != nil {
+				p = tx.Price.String()
+			}
+			got[*tx.InstrumentExternalID] = [2]string{q, p}
+		}
+		for isin, want := range map[string][2]string{
+			"CH0000000011": {"5000", "101.25"},
+			"CH0000000022": {"1.5", "20.1"},
+		} {
+			if got[isin] != want {
+				t.Errorf("columns %v: %s quantity and price = %v, want %v", columns, isin, got[isin], want)
+			}
 		}
 	}
 }
