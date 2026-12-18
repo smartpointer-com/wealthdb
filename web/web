@@ -92,8 +92,12 @@ _resolve_knobs() {
 # No examples. A new Metabase loads a Sample Database and a collection
 # of example questions on its first start unless told not to. From a
 # Metabase that holds them, provision.py removes them.
+#
+# No calls home. Metabase sends no usage statistics, and does not ask
+# its maker's server for a newer version: the tree pins the version.
 METABASE_ENV=(
     MB_ANON_TRACKING_ENABLED=false
+    MB_CHECK_FOR_UPDATES=false
     MB_LOAD_SAMPLE_CONTENT=false
     MB_AGGREGATED_QUERY_ROW_LIMIT=100000
     MB_UNAGGREGATED_QUERY_ROW_LIMIT=100000
@@ -178,10 +182,11 @@ if len(b) == 20 and b[8:12] == b"DUCK":
 
 # _snapshot SRC DST copies a DuckDB file at rest to DST atomically
 # (temp + mv). Refuses if SRC has a .wal sidecar (gold mid-write / not
-# checkpointed), so a torn copy is never captured, and refuses a copy
-# that is no DuckDB file or is in a storage format the driver cannot
-# open. Each step checks its own status, so a failed copy fails even
-# where errexit is off (_timed) and leaves DST and no temp file behind.
+# checkpointed), or has one or another mtime or size once the copy is
+# made, so a torn copy never serves. It also refuses a copy that is no
+# DuckDB file or is in a storage format the driver cannot open. Each
+# step checks its own status, so a failed copy fails even where errexit
+# is off (_timed) and leaves DST and no temp file behind.
 _snapshot() {
     local src="$1" dst="$2"
     if [ ! -f "$src" ]; then
@@ -194,12 +199,19 @@ _snapshot() {
         return 1
     fi
     mkdir -p "$(dirname "$dst")" || return 1
-    local tmp="${dst}.tmp.$$"
+    local tmp="${dst}.tmp.$$" before
+    before="$(_file_state "$src")" || return 1
     # A clone is the whole file and no bytes copied, where the file
-    # system has one (APFS). Anywhere else, copy. Both keep gold's mtime,
-    # so a gold write during the copy leaves gold newer than the snapshot
-    # and the next refresh copies again.
+    # system has one (APFS). Anywhere else, copy, which takes seconds on
+    # a large gold. Both keep gold's mtime, so a gold written after the
+    # copy is newer than the snapshot, and the next refresh copies again.
     if ! cp -c "$src" "$tmp" 2>/dev/null && ! cp -p "$src" "$tmp"; then
+        rm -f "$tmp"
+        return 1
+    fi
+    if [ -e "${src}.wal" ] || [ "$(_file_state "$src" 2>/dev/null)" != "$before" ]; then
+        echo "web: '$src' was written while it was copied. $(_snapshot_kept "$dst")" >&2
+        echo "     Run '$PROGRAM web refresh' after '$PROGRAM load' finishes (gold at rest)." >&2
         rm -f "$tmp"
         return 1
     fi
@@ -222,6 +234,13 @@ _snapshot() {
         return 1
     fi
     mv "$tmp" "$dst" || { rm -f "$tmp"; return 1; }
+}
+
+# _file_state FILE prints its mtime and its size, which a write changes.
+_file_state() {
+    "$PYTHON3" -c 'import os, sys
+s = os.stat(sys.argv[1])
+print(s.st_mtime_ns, s.st_size)' "$1"
 }
 
 # _snapshot_kept SNAP says what serves after a step that did not
@@ -335,6 +354,19 @@ _require_enabled() {
     fi
 }
 
+# _can_start checks what a server needs, once the config is read: that
+# the dashboards are on, and a native server's program and address, or
+# the image. A program that is missing is downloaded here. `restart`
+# runs it before it stops a server that works.
+_can_start() {
+    _require_enabled || return 1
+    if [ "$SERVICE_MODE" = native ]; then
+        _require_native_web && _loopback_host "$BIND" >/dev/null
+    else
+        wealthdb_require_image web "$IMAGE" "Build it with: $PROGRAM web build"
+    fi
+}
+
 # web_serve runs the native Metabase in the foreground: what `start`
 # keeps running in the background, and what a system service runs on a
 # computer where no one is signed in. Metabase runs in UTC, as its
@@ -372,15 +404,14 @@ web_start() {
         echo "web: already running ($(_where)). Use '$PROGRAM web restart'." >&2
         return 1
     fi
+    if _other_kind_runs >&2; then return 1; fi
     # The server's program or image is checked before any work is done.
     # What a server that died left behind goes first: its container, or
     # its pid file and agent.
+    _can_start || return 1
     if [ "$SERVICE_MODE" = native ]; then
-        _require_native_web || return 1
-        _loopback_host "$BIND" >/dev/null || return 1
         _native_stop
     else
-        wealthdb_require_image web "$IMAGE" "Build it with: $PROGRAM web build" || return 1
         _exists && docker rm "$CONTAINER" >/dev/null 2>&1 || true
     fi
     mkdir -p "$H2_DIR" "$(dirname "$SNAP")" "$SPILL_DIR"
@@ -431,20 +462,33 @@ web_start() {
 # first run: start the server only when the config turns it on and no
 # Metabase has run here yet. A server that a person stopped stays
 # stopped, and one line says how to start it. Nothing is printed for a
-# server that runs, or that is off.
+# server that runs, or that is off, and one of the other kind of engine
+# that still runs is named.
 web_start_new() {
     _load_config || return 1
     [ "$ENABLED" = 1 ] || return 0
-    if ! compgen -G "$H2_DIR/metabase.db*" >/dev/null; then
+    if _is_running || _other_kind_runs; then
+        return 0
+    elif ! compgen -G "$H2_DIR/metabase.db*" >/dev/null; then
         web_start
-    elif ! _is_running; then
+    else
         echo "web: the dashboards are on, but not running. To start them: $PROGRAM web start"
     fi
 }
 
 # web_start_down is `start --if-down`, for `wealthdb refresh --start web`:
-# start, but a server that runs already is no error.
-web_start_down() { _is_running || web_start; }
+# start, but a server that runs already is no error, whatever its kind
+# of engine.
+web_start_down() { _is_running || _other_kind_runs || web_start; }
+
+# web_restart stops the server and starts it again. Everything a start
+# checks is checked first, and a new Metabase is downloaded: a start that
+# would fail, such as with a config that does not parse, stops nothing.
+web_restart() {
+    _require_python3 && _start_guard && _load_config && _can_start || return 1
+    web_stop
+    web_start
+}
 
 web_stop() { _service_stop "Metabase metadata kept in $H2_DIR"; }
 
@@ -957,11 +1001,7 @@ web_main() {
             esac ;;
         stop)             web_stop ;;
         status)           web_status ;;
-        restart)
-            _start_guard || return 1
-            # A new Metabase is downloaded before the running one stops.
-            if [ "$SERVICE_MODE" = native ]; then _load_config && _require_native_web || return 1; fi
-            web_stop; web_start ;;
+        restart)          web_restart ;;
         refresh)          web_refresh ;;
         logs)             web_logs ;;
         serve)            web_serve ;;

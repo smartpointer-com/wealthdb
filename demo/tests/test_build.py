@@ -1,7 +1,9 @@
 """The build contract: deterministic, append-only, and safe about where
 it writes."""
 
+import contextlib
 import datetime as dt
+import io
 import json
 import pathlib
 import re
@@ -237,6 +239,31 @@ class TestAppend(TempRoot):
     def test_append_needs_a_build_to_extend(self):
         with self.assertRaises(silver.AppendRefused):
             generate.build(self.root("empty"), LATE, SEED, append=True)
+
+
+class TestCommandLine(TempRoot):
+    def refused(self, as_of):
+        """main()'s exit status and stderr for --as-of `as_of`, which
+        writes no root."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                status = generate.main(["--root", str(self.root("r")), "--as-of", as_of])
+            except SystemExit as e:
+                status = e.code
+        self.assertFalse(self.root("r").exists())
+        return status, err.getvalue()
+
+    def test_an_as_of_before_history_is_refused(self):
+        start = spec.load().history_start
+        status, err = self.refused((start - dt.timedelta(days=1)).isoformat())
+        self.assertEqual(status, 2)
+        self.assertIn(f"is before history starts ({start})", err)
+
+    def test_an_as_of_that_is_no_date_is_a_usage_error(self):
+        status, err = self.refused("2026-13-01")
+        self.assertEqual(status, 2)
+        self.assertIn("argument --as-of: invalid", err)
 
 
 class TestFindings(unittest.TestCase):

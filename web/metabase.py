@@ -35,7 +35,8 @@ class Client:
     def call(self, path, method="GET", data=None, timeout=None):
         """(HTTP status, decoded JSON body) for one API call, {} for an
         empty body and {"message": text} for an error body that is no
-        JSON. A call that gets no HTTP answer at all returns (0, {})."""
+        JSON. A call that gets no HTTP answer at all returns (0, {}), as
+        does a success whose body is no JSON, which Metabase never sends."""
         body = json.dumps(data).encode() if data is not None else None
         r = urllib.request.Request(self.base + path, data=body, method=method)
         r.add_header("Content-Type", "application/json")
@@ -53,9 +54,10 @@ class Client:
                 return e.code, json.loads(raw)
             except Exception:
                 return e.code, {"message": raw}
-        except OSError:
+        except (OSError, ValueError):
             # Connection refused or reset, and a timeout: urlopen raises a
             # connect timeout as URLError but a read timeout as TimeoutError.
+            # A ValueError is a success whose body is no JSON.
             return 0, {}
 
     def get(self, path, timeout=None):

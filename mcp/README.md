@@ -223,7 +223,8 @@ the redacted stdio form.
   reaches the server by name needs that name in
   `WEALTHDB_MCP_ALLOW_HOSTS`.
 - The server holds no credential and makes no outbound connection. Its
-  log records which tool ran and how long it took, never a value.
+  log records which tool ran and how long it took; at debug level also
+  the call's arguments.
 
 ## Knobs
 

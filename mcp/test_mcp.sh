@@ -534,6 +534,62 @@ out="$(SERVICE_PROC=sleep no_docker restart)"; rc=$?
 check     "so is one without docker, which could not start the server" "[1 mcp: docker not found on PATH]" "[$rc $out]"
 if _pid_runs "$standin"; then pass "...so the native server that runs goes on"; kill "$standin"; else fail "the restart stopped the native server"; fi
 rm -f "$DATA_DIR/mcp.pid"
+# A restart whose start would fail stops nothing: the server that works
+# goes on.
+touch "$tmp/stub-running"
+kept() {  # kept DESC NEEDLE: the restart failed with NEEDLE, and changed nothing
+    check     "$1 fails the restart" "1 $2" "$rc $out"
+    check     "...and nothing is stopped" "[]" "[$(changed)]"
+    : > "$tmp/docker-calls"
+}
+: > "$tmp/docker-calls"
+: > "$tmp/config-env-mcp"
+out="$(STUB_RUNNING_FILE="$tmp/stub-running" restart)"; rc=$?
+kept "a config that cannot be read" "mcp: could not read settings via 'wealthdb config-env mcp'"
+config 0 3300 token 0
+out="$(STUB_RUNNING_FILE="$tmp/stub-running" restart)"; rc=$?
+kept "a server that the config turned off" "mcp: the MCP server is off."
+config 1 3300 none 0
+out="$(STUB_RUNNING_FILE="$tmp/stub-running" restart)"; rc=$?
+kept "an auth mode that is refused" 'mcp: auth is "none"'
+config 1 3300 token 0
+out="$(STUB_RUNNING_FILE="$tmp/stub-running" STUB_NO_IMAGE=1 WEALTHDB_IMAGE_TAG=latest restart)"; rc=$?
+kept "an image that is not built" "mcp: the image wealthdb:latest is not built yet."
+out="$(STUB_RUNNING_FILE="$tmp/stub-running" WEALTHDB_MCP_TOKEN=short restart)"; rc=$?
+kept "a token that is too short" "mcp: WEALTHDB_MCP_TOKEN is shorter than 16 characters"
+: > "$tmp/engine-calls"
+out="$(STUB_RUNNING_FILE="$tmp/stub-running" restart)"; rc=$?
+check     "a restart that can start stops the server, then starts it" "0 [stop rm run]" "$rc [$(changed)]"
+check     "...and reads the config once" "[config-env mcp]" "[$(cat "$tmp/engine-calls")]"
+out="$( (_can_start() { echo CHECKED; return 1; }; mcp_stop() { echo STOPPED; }
+         STUB_RUNNING=1 STUB_RUNNING_IMAGE=sha256:old STUB_CURRENT_IMAGE=sha256:new mcp_restart_outdated) 2>&1)"; rc=$?
+check     "restart --if-outdated checks before it stops, too" "1 [CHECKED]" "$rc [$out]"
+
+echo "== a start beside a server the native engine left =="
+# The pid file in the data folder names a native server that runs.
+LEFT="mcp: the native engine's server of this data folder still runs. Use 'wealthdb mcp restart'."
+native_left
+: > "$tmp/docker-calls"
+out="$(SERVICE_PROC=sleep mcp_start 2>&1)"; rc=$?
+check     "start is refused, and names restart" "[1 $LEFT]" "[$rc $out]"
+check     "...no container is started" "[]" "[$(changed)]"
+out="$(SERVICE_PROC=sleep mcp_start_down 2>&1)"; rc=$?
+check     "start --if-down names it, and fails nothing" "[0 $LEFT]" "[$rc $out]"
+out="$(SERVICE_PROC=sleep mcp_start_new 2>&1)"; rc=$?
+check     "...and so does start --if-new" "[0 $LEFT]" "[$rc $out]"
+out="$(rm -f "$TOKEN_FILE"; SERVICE_PROC=sleep mcp_start_new 2>&1)"; rc=$?
+check     "......also with no token yet" "[0 $LEFT]" "[$rc $out]"
+check     "...no container is started" "[]" "[$(changed)]"
+if _pid_runs "$standin"; then pass "...and the native server goes on"; else fail "a refused start ended the native server"; fi
+out="$(SERVICE_PROC=sleep restart)"; rc=$?
+check     "restart stops it, then starts the container" "0 mcp: stopped the native engine's server" "$rc $out"
+check     "...the container" "[run]" "[$(changed)]"
+if _pid_runs "$standin"; then fail "the native server still runs"; kill "$standin"; else pass "...and the native server is gone"; fi
+echo 1 > "$DATA_DIR/mcp.pid"
+: > "$tmp/docker-calls"
+out="$(SERVICE_PROC=sleep mcp_start 2>&1)"; rc=$?
+check     "a pid file that names no server refuses no start" "0 [run]" "$rc [$(changed)]"
+rm -f "$DATA_DIR/mcp.pid"
 : > "$tmp/docker-calls"
 out="$(STUB_EXISTS=1 STUB_CFG_MOUNT=/other/wealthdb.cfg STUB_MOUNT="$TOKEN_FILE" mcp_start 2>&1)"; rc=$?
 check     "a container that mounts this setup's token is its own, and is replaced" "0" "$rc"
@@ -685,6 +741,19 @@ native_cases() {
     : > "$tmp/docker-calls"
     out="$(mcp_stop 2>&1)"
     check_not "with no container, docker stops nothing" "stop wealthdb-mcp" "$(cat "$tmp/docker-calls")"
+    echo "== native: a start beside a container the other engine left =="
+    LEFT="mcp: the container engine's server of this data folder still runs. Use 'wealthdb mcp restart'."
+    out="$(STUB_RUNNING=1 STUB_MOUNT="$TOKEN_FILE" mcp_start 2>&1)"; rc=$?
+    check     "start is refused, and names restart" "[1 $LEFT]" "[$rc $out]"
+    [ ! -e "$(_service_pidfile)" ] && pass "...and starts no server" || fail "a refused start left a pid file"
+    out="$(STUB_RUNNING=1 STUB_MOUNT="$TOKEN_FILE" mcp_start_down 2>&1)"; rc=$?
+    check     "start --if-down names it, and fails nothing" "[0 $LEFT]" "[$rc $out]"
+    out="$(STUB_RUNNING=1 STUB_MOUNT="$TOKEN_FILE" mcp_start_new 2>&1)"; rc=$?
+    check     "...and so does start --if-new" "[0 $LEFT]" "[$rc $out]"
+    out="$(STUB_EXISTS=1 STUB_MOUNT="$TOKEN_FILE" mcp_start 2>&1)"
+    check_not "a container that does not run refuses no start" "still runs" "$out"
+    out="$(STUB_RUNNING=1 mcp_start 2>&1)"
+    check_not "nor does one that serves another data folder" "still runs" "$out"
     t0=$SECONDS
     out="$(STUB_HANG=1 SERVICE_DOCKER_WAIT=1 mcp_stop 2>&1)"; rc=$?
     check     "a docker that does not answer fails no stop" "0" "$rc"
@@ -775,6 +844,12 @@ EOS
     printf '#!/bin/sh\necho $$ > "%s"\nexec sleep 30\n' "$(_service_pidfile)" > "$tmp/entry"
     chmod +x "$tmp/entry"
     export WEALTHDB_ENTRY="$tmp/entry"
+    # A start looks at the server's port: a port of the test's own, which
+    # no program holds, and no wait for a stand-in that listens nowhere.
+    NPORT="$(python3 -c 'import socket
+s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    config 1 "$NPORT" token false
+    export SERVICE_ANSWER_WAIT=0 SERVICE_PORT_WAIT=1
     out="$(SERVICE_PROC=sleep mcp_start 2>&1)"; rc=$?
     check     "start succeeds"          "0"                    "$rc"
     check     "start says the server is up" "mcp: the server is up" "$out"
@@ -877,7 +952,7 @@ EOS
     check     "serve of a server that is off fails" "1" "$rc"
     check     "and names the setup" "wealthdb config mcp-server" "$out"
     check_not "outside launchd it removes no agent" "removing the server from launchd" "$out"
-    config 1 3300 token false
+    config 1 "$NPORT" token false
 
     # A start moves a log that has grown large aside.
     printf '%s\n' old-log-line > "$(_service_logfile)"
@@ -907,6 +982,58 @@ EOS
     if _pid_runs "$(cat "$tmp/entry-pid")"; then fail "the process it started still runs"; kill "$(cat "$tmp/entry-pid")"
     else pass "and the process it started is ended"; fi
 
+    echo "== native: a start waits until the server answers =="
+    # A stand-in that records its pid, as serve does, and listens on the
+    # port after a moment.
+    cat > "$tmp/listener.py" <<'PY'
+import os, socket, sys, time
+port, pidfile, pause = int(sys.argv[1]), sys.argv[2], float(sys.argv[3])
+with open(pidfile, "w") as f:
+    f.write(f"{os.getpid()}\n")
+time.sleep(pause)
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", port))
+s.listen()
+time.sleep(30)
+PY
+    printf '#!/bin/sh\nexec python3 "%s" %s "%s" 1\n' "$tmp/listener.py" "$NPORT" "$(_service_pidfile)" > "$tmp/entry"
+    SERVICE_PROC=listener.py
+    out="$(SERVICE_ANSWER_WAIT=10 mcp_start 2>&1)"; rc=$?
+    check     "a server that answers after a moment: start succeeds" "0 mcp: the server is up" "$rc $(printf '%s\n' "$out" | grep 'is up')"
+    check_not "...with no line on a server that does not answer" "does not answer" "$out"
+    if _port_answers 127.0.0.1 "$NPORT"; then pass "...and returns once it answers"; else fail "start returned before the server answered"; fi
+    # The same program as another one's: it holds the port, and no pid
+    # file names it.
+    other="$(_native_pid)"
+    rm -f "$(_service_pidfile)"
+    printf '#!/bin/sh\necho started > "%s"\n' "$tmp/entry-ran" > "$tmp/entry"
+    out="$(mcp_start 2>&1)"; rc=$?
+    check     "a port that another program holds refuses the start" \
+        "[1 mcp: another program listens on port $NPORT. Stop it, or give the server another port in the config.]" "[$rc $out]"
+    [ ! -e "$tmp/entry-ran" ] && pass "...before a server is started" || fail "the start ran the server on a port that is taken"
+    kill "$other" 2>/dev/null
+    for _ in $(seq 1 50); do _port_answers 127.0.0.1 "$NPORT" || break; sleep 0.1; done
+    # One that ends once its pid file is there, as on a port taken at
+    # that moment: the start fails, and shows its log.
+    printf '#!/bin/sh\necho $$ > "%s"\necho "the engine cannot listen" >&2\nexec sleep 1\n' "$(_service_pidfile)" > "$tmp/entry"
+    SERVICE_PROC=sleep
+    t0=$SECONDS
+    out="$(SERVICE_ANSWER_WAIT=20 mcp_start 2>&1)"; rc=$?
+    check     "a server that ends before it answers fails the start" "1 mcp: the server did not start" "$rc $out"
+    check     "...with the end of its log" "the engine cannot listen" "$out"
+    check_not "...and no word that it is up" "is up" "$out"
+    [ ! -e "$(_service_pidfile)" ] && pass "...and leaves no pid file" || fail "a pid file is left"
+    if [ $((SECONDS - t0)) -lt 15 ]; then pass "...at once, not after the wait"; else fail "the start waited $((SECONDS - t0))s"; fi
+    # One that lives and listens nowhere is left to come up, and named.
+    printf '#!/bin/sh\necho $$ > "%s"\nexec sleep 30\n' "$(_service_pidfile)" > "$tmp/entry"
+    out="$(SERVICE_ANSWER_WAIT=1 mcp_start 2>&1)"; rc=$?
+    check     "a server that runs and does not answer yet is left to come up" \
+        "0 mcp: the server runs, and does not answer on port $NPORT yet. Its log: $tmp/native-data/mcp.log" "$rc $out"
+    mcp_stop >/dev/null 2>&1
+    printf '#!/bin/sh\nexec python3 "%s" %s "%s" 1\n' "$tmp/listener.py" "$NPORT" "$(_service_pidfile)" > "$tmp/listener-entry"
+    chmod +x "$tmp/listener-entry"
+
     echo "== native: under launchd (a stub) =="
     (
         # launchd is a function that records its calls. On `bootstrap`
@@ -918,6 +1045,10 @@ EOS
             case "$1" in
                 bootstrap)
                     [ -z "${STUB_REFUSE:-}" ] || return 5
+                    if [ -n "${STUB_LATE:-}" ]; then
+                        (sleep 1; exec "$tmp/listener-entry") >/dev/null 2>&1 &
+                        return 0
+                    fi
                     sleep 30 >/dev/null 2>&1 &
                     echo $! > "$(_service_pidfile)" ;;
             esac
@@ -954,6 +1085,16 @@ EOS
         [ ! -e "$plist" ] && pass "and removes its file, so the server stays stopped" || fail "the agent file is left"
         if _pid_runs "$pid"; then fail "the server still runs after stop"; kill "$pid"; else pass "the server is gone after stop"; fi
 
+        # launchd runs the agent a moment after it took it, and the
+        # server listens a moment after that: start waits for both.
+        out="$(STUB_LATE=1 SERVICE_PROC=listener.py SERVICE_ANSWER_WAIT=10 mcp_start 2>&1)"; rc=$?
+        check     "a server launchd starts late: start succeeds once it answers" "0 mcp: the server is up" \
+            "$rc $(printf '%s\n' "$out" | grep 'is up')"
+        check_not "...with no line on a server that does not answer" "does not answer" "$out"
+        if _port_answers 127.0.0.1 "$NPORT"; then pass "...and it answers"; else fail "start returned before the server answered"; fi
+        (SERVICE_PROC=listener.py; mcp_stop) >/dev/null 2>&1
+        for _ in $(seq 1 50); do _port_answers 127.0.0.1 "$NPORT" || break; sleep 0.1; done
+
         out="$(STUB_REFUSE=1 mcp_start 2>&1)"; rc=$?
         check     "a start launchd refuses fails" "1 mcp: launchd did not take the server" "$rc $out"
         [ ! -e "$plist" ] && pass "and leaves no agent file" || fail "a refused start left its agent file"
@@ -986,7 +1127,7 @@ EOS
         check     "and boots its agent out" "bootout $domain/$label" "$(cat "$tmp/launchctl-calls")"
         [ ! -e "$plist" ] && [ ! -e "$(_service_pidfile)" ] && pass "its agent file and pid file are gone" ||
             fail "serve left the agent file or the pid file"
-        config 1 3300 token false
+        config 1 "$NPORT" token false
         exit "$fails"
     )
     fails=$?
@@ -1019,6 +1160,10 @@ EOS
             case "$*" in
                 "--user restart "*)
                     [ -z "${STUB_REFUSE:-}" ] || return 1
+                    if [ -n "${STUB_LATE:-}" ]; then
+                        (sleep 1; exec "$tmp/listener-entry") >/dev/null 2>&1 &
+                        return 0
+                    fi
                     sleep 30 >/dev/null 2>&1 &
                     echo $! > "$(_service_pidfile)" ;;
                 "--user disable --now "* | "--user stop "*)
@@ -1060,6 +1205,13 @@ EOS
         check     "stop disables the unit and stops it" "--user disable --now $label.service" "$(cat "$tmp/systemctl-calls")"
         [ ! -e "$unit" ] && pass "and removes its file, so the server stays stopped" || fail "the unit file is left"
         if _pid_runs "$pid"; then fail "the server still runs after stop"; kill "$pid"; else pass "the server is gone after stop"; fi
+
+        out="$(STUB_LATE=1 SERVICE_PROC=listener.py SERVICE_ANSWER_WAIT=10 mcp_start 2>&1)"; rc=$?
+        check     "a server systemd starts late: start succeeds once it answers" "0 mcp: the server is up" \
+            "$rc $(printf '%s\n' "$out" | grep 'is up')"
+        if _port_answers 127.0.0.1 "$NPORT"; then pass "...and it answers"; else fail "start returned before the server answered"; fi
+        (SERVICE_PROC=listener.py; mcp_stop) >/dev/null 2>&1
+        for _ in $(seq 1 50); do _port_answers 127.0.0.1 "$NPORT" || break; sleep 0.1; done
 
         out="$(STUB_REFUSE=1 mcp_start 2>&1)"; rc=$?
         check     "a start systemd refuses fails" "1 mcp: systemd did not take the server" "$rc $out"
@@ -1104,7 +1256,7 @@ EOS
             "--user disable $label.service|--user daemon-reload|--user stop $label.service|" "$(tr '\n' '|' < "$tmp/systemctl-calls")"
         [ ! -e "$unit" ] && [ ! -e "$(_service_pidfile)" ] && pass "its unit file and pid file are gone" ||
             fail "serve left the unit file or the pid file"
-        config 1 3300 token false
+        config 1 "$NPORT" token false
         exit "$fails"
     )
     fails=$?

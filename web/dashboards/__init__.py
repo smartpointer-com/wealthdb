@@ -102,7 +102,8 @@ DASHBOARDS = (
         "currency, tax wrapper, management style, position and issuer. Cash "
         "is a position in every breakdown. " + PREDEFINED_NOTE,
         "Every breakdown is a share (%) of the selected sources' total "
-        "on the chosen day, summing to 100. Absolute amounts never show. " + PREDEFINED_NOTE,
+        "on the chosen day. The issuers' shares are of all sources. Absolute "
+        "amounts never show. " + PREDEFINED_NOTE,
         ("currency", "as_of_day", "source", "tax_wrapper", "asset_class", "vehicle", "benchmark"), (), (
             # The two taxonomy dimensions side by side on the top row.
             Row(8, (("Allocation by asset class", 12), ("Allocation by vehicle", 12))),

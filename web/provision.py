@@ -12,8 +12,8 @@ command line, where `ps` would show it.
 
 Exit status: 0 when provisioned, EXIT_STALE_SNAPSHOT (3) when the
 mounted gold snapshot is older than the cards need (MIN_GOLD_SCHEMA),
-EXIT_UNVERIFIED (4) when setup was done before and the admin login
-fails, so nothing is checked or changed, and 1 on any other failure.
+EXIT_UNVERIFIED (4) when setup was done before and Metabase refuses the
+admin login, so nothing is checked or changed, and 1 on any other failure.
 Both 0 and 3 mean that the server reads the file --gold-path names.
 
 With --dump FILE it opens no connection: it writes every model, card
@@ -125,15 +125,16 @@ def main(client=None):
 
     # Log in to add the database. If setup was done earlier with a
     # different password (changed since in Metabase), don't fail the
-    # start — the database was added on the first provision.
-    _, body = client.post("/api/session", {"username": a.email, "password": password})
+    # start — the database was added on the first provision. Any other
+    # failed login fails the run (LOGIN_REFUSED).
+    st, body = client.post("/api/session", {"username": a.email, "password": password})
     sid = body.get("id")
     if not sid:
-        if setup_done:
+        if setup_done and st in LOGIN_REFUSED:
             print("provision: warning: couldn't verify admin login (password changed?) — leaving as-is",
                   file=sys.stderr)
             return EXIT_UNVERIFIED
-        print(f"provision: login failed: {body.get('message')}", file=sys.stderr)
+        print(f"provision: login failed ({st}): {body.get('message')}", file=sys.stderr)
         return 1
 
     client = client.with_auth(session=sid)
@@ -388,16 +389,21 @@ def missing_web_views(client, db_id):
 # the newest schema version that defines a view, macro or table a card
 # reads.
 # DESIGN.md §6 says what each older snapshot lacks.
-MIN_GOLD_SCHEMA = 230
+MIN_GOLD_SCHEMA = 231
 
 # main()'s exit status for a snapshot older than MIN_GOLD_SCHEMA; every
 # other failure exits 1. web/web tells the two apart, because only
 # `wealthdb web refresh` mends this one and the browser wizard does not.
 EXIT_STALE_SNAPSHOT = 3
 
-# main()'s exit status when setup was done before and the admin login
-# fails. It leaves everything as it was and confirms nothing, so web/web
-# cannot take it for a server that reads the new snapshot.
+# The statuses that mean Metabase refused a login's credentials. A login
+# that fails with any other, or gets no answer, says nothing about them.
+LOGIN_REFUSED = (400, 401)
+
+# main()'s exit status when setup was done before and the admin login is
+# refused (LOGIN_REFUSED). It leaves everything as it was and confirms
+# nothing, so web/web cannot take it for a server that reads the new
+# snapshot.
 EXIT_UNVERIFIED = 4
 
 # SERVED_PATH_PROBE asks for the file the server's DuckDB has open.
@@ -775,7 +781,7 @@ def _get_all(client, paths):
         try:
             st, body = client.get(path)
         except Exception:
-            # A body that is no JSON, or a read cut short.
+            # A read cut short.
             return key, None
         return key, body if st == 200 and isinstance(body, dict) else None
 

@@ -35,12 +35,14 @@ So Metabase never touches the live file. `web start` copies the gold
 DB to `…/web/snapshot/wealthdb.db` and mounts *that directory*
 read-only. `web refresh` copies gold again when it is newer than the
 snapshot. Where the file system can clone (APFS), the copy is
-a clone. Either way the copy keeps gold's mtime, so a gold write during
+a clone. Either way the copy keeps gold's mtime, so a gold written after
 the copy makes the next refresh copy again. Loads never contend with
 the server; dashboards show data as of the last refresh (run
 `web refresh` after `wealthdb load`). The copy is atomic
 (temp + `mv`) and refuses to run if a `.wal` sidecar is present (gold
-mid-write / not checkpointed), so a torn copy is never captured.
+mid-write / not checkpointed). A copy is dropped when gold has a
+sidecar after it, or another mtime or size than before it, so a torn
+copy never serves.
 
 A refresh keeps a running server. Metabase reads the snapshot under a
 serving name, `wealthdb-<inode>-<mtime>.db`, a hard link of the copy:
@@ -1294,7 +1296,8 @@ built from the same figures the scalars and table show — at the cost
 of annual granularity (a finer curve would need per-month windows).
 Each line ends on its windows' last day with `TWR_since_Y0` itself, the
 figure the Return tile shows, so the stretch since the current year
-began is drawn too.
+began is drawn too. A window that lost everything leaves nothing to
+divide by, so its year has no point, and the line still ends at -100%.
 
 The scalars follow the Source picker as far as the stored rows reach.
 With nothing picked they read the global grain; with one source picked,

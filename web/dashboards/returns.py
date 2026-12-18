@@ -106,6 +106,14 @@ def returns_period_sql(granularity):
             f" ORDER BY source = '{BENCHMARK_SERIES}', end_day, source")
 
 
+# Whether a window's return can be divided out of a longer one's. A window
+# that lost everything leaves nothing to divide by; the engine lets its
+# return sit a little off -1 (totalLossTol). It filters as a QUALIFY, after
+# the window function, so a first window that lost everything still sets
+# its line's base.
+CAN_REBASE = "1 + twr > 1e-9"
+
+
 def returns_growth_sql():
     """Cumulative return since the start of the earliest visible year, per
     source and the '(all sources)' line, derived from the ENGINE's since-<year>
@@ -127,7 +135,8 @@ def returns_growth_sql():
     windows' last day with TWR_since_Ymin itself, the figure of the Return
     tile, so the stretch since the current year began is drawn too. Annual
     granularity — one point per year — is the price of correctness here; a
-    finer curve would need per-month windowed summaries.
+    finer curve would need per-month windowed summaries. A year whose window
+    lost everything has no point (CAN_REBASE).
 
     The picked benchmark's line comes from its own windows the same way. Its
     windows all end on its last month, and the ratio cancels that end; its
@@ -152,7 +161,8 @@ def returns_growth_sql():
         "c AS (\n"
         "  SELECT source, yr, first_value(1 + twr) OVER (PARTITION BY source ORDER BY yr)\n"
         "             / (1 + twr) - 1 AS cumulative_return\n"
-        "    FROM f),\n"
+        "    FROM f\n"
+        " QUALIFY " + CAN_REBASE + "),\n"
         "e AS (\n"
         "  SELECT source, max(end_day) AS end_day, arg_min(twr, yr) AS cumulative_return\n"
         "    FROM f GROUP BY source),\n"
@@ -175,6 +185,7 @@ def returns_growth_sql():
         f"SELECT '{BENCHMARK_SERIES}', make_date(yr, 1, 1),\n"
         "       (1 + o.level) * first_value(1 + twr) OVER (ORDER BY yr) / (1 + twr) - 1\n"
         "  FROM b, o\n"
+        " QUALIFY " + CAN_REBASE + "\n"
         "UNION ALL\n"
         f"SELECT '{BENCHMARK_SERIES}', CAST(epoch_ms(max(end_day) * 1000) AS DATE),\n"
         "       (1 + any_value(o.level)) * (1 + arg_min(twr, yr)) - 1\n"

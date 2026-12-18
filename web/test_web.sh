@@ -33,8 +33,8 @@ export WEALTHDB_WEB_DATA_DIR="$tmp/web-data"
 # real Docker. The secrets folder is an empty one under $tmp, and the
 # servers are plain processes. `launchctl` and `docker` on PATH are
 # stubs that record their calls: this docker has a container only with
-# STUB_CONTAINER set. A test that needs more of Docker defines a
-# function of its own.
+# STUB_CONTAINER set, and it runs only with STUB_RUNNING set. A test
+# that needs more of Docker defines a function of its own.
 mkdir -p "$tmp/secrets" "$tmp/bin"
 export WEALTHDB_SECRETS_DIR="$tmp/secrets" WEALTHDB_NO_LAUNCHD=1 WEALTHDB_NO_SYSTEMD=1
 # The steps' timing lines, which most cases below check, are printed only
@@ -50,6 +50,7 @@ echo "\$*" >> "$tmp/docker-stub-calls"
 case "\$1 \$2" in
     "container inspect") [ -n "\${STUB_CONTAINER:-}" ] || exit 1
                          [ "\$3" != -f ] || printf '%s\n' "\${STUB_MOUNT:-/elsewhere/web/metabase}" ;;
+    "ps -q")             [ -z "\${STUB_RUNNING:-}" ] || echo abc123 ;;
 esac
 exit 0
 EOF
@@ -128,6 +129,8 @@ check "publish IPv6"      "[::1]:3000:3000"                                     
 check "aggregated row cap"   "MB_AGGREGATED_QUERY_ROW_LIMIT=100000"             "$joined"
 check "unaggregated row cap" "MB_UNAGGREGATED_QUERY_ROW_LIMIT=100000"           "$joined"
 check "no examples"       "MB_LOAD_SAMPLE_CONTENT=false"                        "$joined"
+check "no usage statistics" "-e MB_ANON_TRACKING_ENABLED=false"                 "$joined"
+check "no check for a newer version" "-e MB_CHECK_FOR_UPDATES=false"            "$joined"
 check "image is last"     "wealthdb/metabase:latest"                            "$joined"
 
 # duck_file PATH N writes a stand-in for a DuckDB file: its header with
@@ -154,6 +157,37 @@ if _snapshot "$tmp/gold.db" "$tmp/snap.db" 2>/dev/null; then pass "copies gold a
 else fail "copies gold at rest"; fi
 if cmp -s "$tmp/gold.db" "$tmp/snap.db"; then pass "the snapshot is gold's bytes"
 else fail "the snapshot is gold's bytes"; fi
+
+echo "== _snapshot drops a copy made while gold was written =="
+# A gold that a load writes while the copy runs: the cp stand-in copies,
+# then gold grows, gets another mtime, or gets its sidecar. The stand-in
+# names gold by BUSY: _snapshot has a tmp of its own.
+BUSY="$tmp/busy.db"
+command cp "$tmp/gold.db" "$BUSY"
+printf 'OLD' > "$tmp/busy-snap.db"
+out="$( (cp() { command cp "$@" || return 1; printf 'MORE' >> "$BUSY"; }
+         _snapshot "$BUSY" "$tmp/busy-snap.db") 2>&1)"; rc=$?
+check_eq "a gold that grew during the copy is refused" \
+    "1 web: '$BUSY' was written while it was copied. The previous snapshot keeps serving.
+     Run 'wealthdb web refresh' after 'wealthdb load' finishes (gold at rest)." "$rc $out"
+check_eq "...the previous snapshot is kept" "OLD" "$(cat "$tmp/busy-snap.db")"
+check_eq "...and no temp file is left" "" "$(ls "$tmp" | grep '^busy-snap\.db\.tmp\.')"
+command cp "$tmp/gold.db" "$BUSY"
+out="$( (cp() { command cp "$@" || return 1; python3 -c 'import os, sys
+os.utime(sys.argv[1], ns=(5, 5))' "$BUSY"; }
+         _snapshot "$BUSY" "$tmp/busy-snap.db") 2>&1)"; rc=$?
+check     "one of the same size and another mtime is refused" "1 web: '$BUSY' was written while it was copied." "$rc $out"
+check_eq "...the previous snapshot is kept" "OLD" "$(cat "$tmp/busy-snap.db")"
+command cp "$tmp/gold.db" "$BUSY"
+out="$( (cp() { command cp "$@" || return 1; : > "$BUSY.wal"; }
+         _snapshot "$BUSY" "$tmp/busy-new.db") 2>&1)"; rc=$?
+check     "one that got its sidecar during the copy is refused" \
+    "1 web: '$BUSY' was written while it was copied. No snapshot was taken." "$rc $out"
+[ ! -e "$tmp/busy-new.db" ] && pass "...and no snapshot is written" || fail "a snapshot of a gold in a write was written"
+rm -f "$BUSY.wal"
+if _snapshot "$BUSY" "$tmp/busy-snap.db" 2>/dev/null && cmp -s "$BUSY" "$tmp/busy-snap.db"; then
+    pass "a gold at rest is copied over the previous snapshot"
+else fail "a gold at rest is copied over the previous snapshot"; fi
 
 echo "== _snapshot keeps gold's mtime where it cannot clone =="
 python3 -c 'import os,sys; os.utime(sys.argv[1], (1000000, 1000000))' "$tmp/gold.db"
@@ -1069,17 +1103,23 @@ echo "== a start never takes over another setup's server =="
 # container of this name, which mounts MOUNT and runs when RUNNING is 1,
 # until it is removed. Prints CMD's output and status; the docker calls
 # land in $tmp/guard-calls. GUARD_DATA spells the data folder another
-# way, and GUARD_CONFIG names a config.
+# way, and GUARD_CONFIG names a config. GUARD_NO_CONFIG fails the read of
+# the config, and GUARD_NO_IMAGE takes the image away.
 guarded() {
     local mount="$1" running="$2"
     shift 2
     : > "$tmp/guard-calls"
     (
-        _load_config() { ENABLED="${GUARD_ENABLED:-1}"; PORT=3000; GOLD_DB="$tmp/gold.db"; CONFIG_LOADED=1; }
+        _load_config() {
+            [ -z "${GUARD_NO_CONFIG:-}" ] || return 1
+            ENABLED="${GUARD_ENABLED:-1}"; PORT=3000; GOLD_DB="$tmp/gold.db"; CONFIG_LOADED=1
+        }
         docker() {
             printf '%s\n' "$*" >> "$tmp/guard-calls"
             if grep -q '^rm ' "$tmp/guard-calls"; then return 0; fi
             case "$1 $2" in
+                "image inspect")
+                    [ -z "${GUARD_NO_IMAGE:-}" ] || { echo "Error response from daemon: No such image: $5" >&2; return 1; } ;;
                 "ps -aq")            echo abc123 ;;
                 "ps -q")             if [ "$running" = 1 ]; then echo abc123; fi ;;
                 "container inspect") printf '%s\n' "$mount" ;;
@@ -1120,6 +1160,18 @@ out="$(guarded "$tmp/guard/metabase" 1 web_main start)"
 check    "one that runs is this setup's: use restart" "web: already running (container wealthdb-metabase). Use 'wealthdb web restart'." "$out"
 out="$(guarded "$tmp/guard/metabase" 1 web_main restart)"
 check_eq "a restart of this setup's server stops, removes and starts it" "stop rm run" "$(changed)"
+# A restart whose start would fail stops nothing.
+out="$(GUARD_NO_CONFIG=1 guarded "$tmp/guard/metabase" 1 web_main restart)"
+check    "a restart with a config that cannot be read fails" "rc=1" "$out"
+check_eq "...and stops nothing" "" "$(changed)"
+out="$(GUARD_ENABLED=0 guarded "$tmp/guard/metabase" 1 web_main restart)"
+check_eq "a restart of dashboards the config turned off fails" "web: the dashboards are off. Run: wealthdb config dashboards
+rc=1" "$out"
+check_eq "...and stops nothing" "" "$(changed)"
+out="$(GUARD_NO_IMAGE=1 guarded "$tmp/guard/metabase" 1 web_main restart)"
+check    "a restart without the image fails" "is not built yet. Build it with: wealthdb web build
+rc=1" "$out"
+check_eq "...and stops nothing" "" "$(changed)"
 out="$(guarded "$tmp/guard-other" 0 web_main start)"
 check    "a folder whose name only starts the same is another folder" "is the server of another setup" "$out"
 rm -rf "$tmp/guard/metabase"
@@ -1151,6 +1203,35 @@ out="$(guarded "$tmp/guard/metabase" 0 web_main start --if-new now)"
 check    "start takes no other argument" "web: start takes only --if-new or --if-down, not --if-new now
 rc=2" "$out"
 rm -rf "$tmp/guard/metabase"
+# A server the native engine left, which the data folder's pid file
+# names: a stand-in. A start beside it is refused, and stops nothing.
+standin="$(sleep 30 >/dev/null 2>&1 & echo $!)"
+for _ in $(seq 1 50); do
+    case "$(_pid_command "$standin")" in sleep*) break ;; esac
+    sleep 0.1
+done
+echo "$standin" > "$tmp/guard/web.pid"
+LEFT="web: the native engine's server of this data folder still runs. Use 'wealthdb web restart'."
+out="$(guarded "$tmp/guard/metabase" 0 eval 'SERVICE_PROC=sleep; web_main start')"
+check_eq "a start beside a server the native engine left is refused, and names restart" "$LEFT
+rc=1" "$(printf '%s\n' "$out" | grep -v '^web: timing:')"
+check_eq "...and nothing is removed or started" "" "$(changed)"
+out="$(guarded "$tmp/guard/metabase" 0 eval 'SERVICE_PROC=sleep; web_main start --if-down')"
+check_eq "start --if-down names it, and fails nothing" "$LEFT
+rc=0" "$out"
+out="$(guarded "$tmp/guard/metabase" 0 eval 'SERVICE_PROC=sleep; web_main start --if-new')"
+check_eq "...and so does start --if-new" "$LEFT
+rc=0" "$out"
+check_eq "......nothing is started" "" "$(changed)"
+if _pid_runs "$standin"; then pass "...and the native server goes on"; else fail "a refused start ended the native server"; fi
+out="$(guarded "$tmp/guard/metabase" 0 eval 'SERVICE_PROC=sleep; web_main restart')"
+check    "a restart stops it" "web: stopped the native engine's server" "$out"
+check    "...and starts the container" "run" "$(changed)"
+if _pid_runs "$standin"; then fail "the native server still runs"; kill "$standin"; else pass "...and the native server is gone"; fi
+echo 1 > "$tmp/guard/web.pid"
+out="$(guarded "$tmp/guard/metabase" 0 eval 'SERVICE_PROC=sleep; web_main start')"
+check    "a pid file that names no server refuses no start" "rc=0" "$out"
+rm -rf "$tmp/guard/metabase" "$tmp/guard/web.pid"
 # refresh with another setup's server under the name: the snapshot is
 # this setup's to refresh, and the server is left as it is.
 out="$(guarded /elsewhere/web/metabase 1 web_main refresh)"
@@ -1364,6 +1445,21 @@ native_cases() {
     out="$(web_stop 2>&1)"
     check     "stop says so" "web: stopped the server (Metabase metadata kept in $tmp/nweb/metabase)" "$out"
     if _pid_runs "$pid"; then fail "the server still runs after stop"; else pass "the server is gone after stop"; fi
+    # A container of this data folder that the other kind of engine
+    # left running: a start beside it is refused.
+    LEFT="web: the container engine's server of this data folder still runs. Use 'wealthdb web restart'."
+    out="$(STUB_CONTAINER=1 STUB_RUNNING=1 STUB_MOUNT="$H2_DIR" web_start 2>&1)"; rc=$?
+    check_eq  "a start beside a container the other engine left is refused, and names restart" \
+        "1 $LEFT" "$rc $(printf '%s\n' "$out" | grep -v 'web: timing')"
+    [ ! -e "$tmp/nweb/web.pid" ] && pass "...and starts no server" || fail "a refused start left a pid file"
+    out="$(STUB_CONTAINER=1 STUB_RUNNING=1 STUB_MOUNT="$H2_DIR" web_start_down 2>&1)"; rc=$?
+    check_eq  "start --if-down names it, and fails nothing" "0 $LEFT" "$rc $out"
+    out="$(STUB_CONTAINER=1 STUB_RUNNING=1 STUB_MOUNT="$H2_DIR" web_start_new 2>&1)"; rc=$?
+    check_eq  "...and so does start --if-new" "0 $LEFT" "$rc $out"
+    if STUB_CONTAINER=1 STUB_MOUNT="$H2_DIR" _other_kind_runs >/dev/null; then fail "a container that does not run refused a start"
+    else pass "a container that does not run refuses no start"; fi
+    if STUB_CONTAINER=1 STUB_RUNNING=1 _other_kind_runs >/dev/null; then fail "another data folder's container refused a start"
+    else pass "nor does one that serves another data folder"; fi
     out="$(BIND=ipv6 web_start 2>&1)"; rc=$?
     check     "a start with a BIND that is no address family fails" "1 web: invalid WEALTHDB_WEB_BIND 'ipv6'" "$rc $(printf '%s\n' "$out" | grep invalid)"
     SERVICE_PROC=metabase.jar
@@ -1509,6 +1605,14 @@ native_cases() {
     out="$( (_start_guard() { return 0; }; _load_config() { ENABLED=1; }; _require_native_web() { return 1; }
              web_stop() { echo STOPPED; }; web_start() { echo STARTED; }; web_main restart) 2>&1)"; rc=$?
     check_eq  "a failed download leaves the server up" "1 []" "$rc [$out]"
+    out="$( (_start_guard() { return 0; }; _load_config() { ENABLED=0; }; _require_native_web() { echo FETCHED; }
+             web_stop() { echo STOPPED; }; web_start() { echo STARTED; }; web_main restart) 2>&1)"; rc=$?
+    check_eq  "so do dashboards the config turned off" "1 [web: the dashboards are off. Run: wealthdb config dashboards]" \
+        "$rc [$out]"
+    out="$( (_start_guard() { return 0; }; _load_config() { ENABLED=1; BIND=ipv6; }; _require_native_web() { :; }
+             web_stop() { echo STOPPED; }; web_start() { echo STARTED; }; web_main restart) 2>&1)"; rc=$?
+    check_eq  "...and a BIND that is no address family" "1 [web: invalid WEALTHDB_WEB_BIND 'ipv6' (want both|v4|v6)]" \
+        "$rc [$out]"
 
     echo "== native: serve becomes Metabase =="
     # serve is a command of its own, whose process Java becomes: it runs
@@ -1547,6 +1651,8 @@ native_cases() {
     check_eq  "serve records the pins it runs" "$(_native_fingerprint)" "$(cat "$tmp/nweb/serving" 2>/dev/null)"
     check_eq  "...and what runs it" "service" "$(cat "$tmp/nweb/web.how" 2>/dev/null)"
     check     "without the examples" "MB_LOAD_SAMPLE_CONTENT=false" "$ran"
+    check     "without usage statistics" "MB_ANON_TRACKING_ENABLED=false" "$ran"
+    check     "without the check for a newer version" "MB_CHECK_FOR_UPDATES=false" "$ran"
     [ -L "$tmp/nweb/plugins/duckdb.metabase-driver.jar" ] && pass "the driver is linked into that folder" ||
         fail "the driver is not linked into the plugins folder"
     ( unset WEALTHDB_BUILD_CONFIG

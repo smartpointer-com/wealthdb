@@ -69,6 +69,8 @@ def build(root, as_of, seed, append=False, findings=False, inputs=None):
     if append and findings:
         raise Refused("--with-findings builds a one-off picture; it cannot be appended to")
     inputs = inputs or spec.load()
+    if as_of < inputs.history_start:
+        raise Refused(f"as-of {as_of} is before history starts ({inputs.history_start})")
     meta = silver.identity(inputs, seed, findings) | {
         "generator": "demo/generate.py", "history_start": inputs.history_start.isoformat()}
     silver_dir = root / "silver"
@@ -120,12 +122,12 @@ def _write_config(root, inputs, sim):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--root", required=True, help="demo root to write into")
-    p.add_argument("--as-of", default=None, help="last simulated day, YYYY-MM-DD (default: today, UTC)")
+    p.add_argument("--as-of", type=dt.date.fromisoformat, help="last simulated day, YYYY-MM-DD (default: today, UTC)")
     p.add_argument("--seed", default="harlow-19")
     p.add_argument("--append", action="store_true", help="add the days since the last run")
     p.add_argument("--with-findings", action="store_true", help="plant the diagnostic imperfections")
     a = p.parse_args(argv)
-    as_of = dt.date.fromisoformat(a.as_of) if a.as_of else dt.datetime.now(dt.timezone.utc).date()
+    as_of = a.as_of or dt.datetime.now(dt.timezone.utc).date()
     try:
         lines = build(a.root, as_of, a.seed, append=a.append, findings=a.with_findings)
     except (Refused, silver.AppendRefused) as e:

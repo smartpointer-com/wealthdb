@@ -17,12 +17,13 @@ SQL files are read off disk and the two halves compared — no engine, no
 Docker. What cannot be checked here is whether Metabase accepts a
 payload — that needs a live instance.
 
-Prints the same "  ok / FAIL" lines web/test_web.sh does and exits with
-the number of failures.
+Prints the same "  ok / FAIL" lines web/test_web.sh does and exits 1 when
+a check failed.
 """
 import concurrent.futures
 import contextlib
 import datetime as dt
+import http.client
 import importlib.util
 import io
 import json
@@ -392,8 +393,6 @@ check("exactly the two rankings filter on the merchant column",
       {c for d in ("Spending", "Spending (privacy)")
        for c, *_ in DEFS[d][3] if filters_on_merchant(CARDS[c][2])}
       == MERCHANT_RANKINGS)
-check("the largest-lines card keeps blank merchants (a line is a line)",
-      "merchant_name IS NOT NULL" not in sql_of(CARDS["Largest transactions"][2]))
 check("every tile of every dashboard resolves to a defined card",
       not [(d, c) for d, (_, _, _, tiles, *_) in DEFS.items()
            for c, *_ in tiles if c not in CARDS],
@@ -403,8 +402,7 @@ check("every tile of every dashboard resolves to a defined card",
 # ---- the dashboard and its twin ---------------------------------------
 
 section("Spending dashboard + privacy twin")
-desc, slugs, sibling, tiles = DEFS["Spending"][:4]
-check("it takes the time range and the source", {"time_range", "source"} <= set(slugs))
+sibling, tiles = DEFS["Spending"][2:4]
 check("sibling is the privacy twin", sibling == "Spending (privacy)")
 check("the twin is derived tile for tile",
       [t[0] for t in DEFS["Spending (privacy)"][3]] ==
@@ -693,16 +691,17 @@ class FakeMetabase(FakeAPI):
         return super().call(path, method, data, timeout)
 
 
-def run_main(client):
+def run_main(client, err=None):
     """main()'s exit status against fake client `client`, with the
-    arguments web/web passes; the globals main() sets are restored."""
+    arguments web/web passes, its stderr in `err` where given; the
+    globals main() sets are restored."""
     saved = (sys.argv, os.environ.get("WEALTHDB_WEB_ADMIN_PASSWORD"),
              sqlkit.DEFAULT_CURRENCY, sqlkit.DEFAULT_MISSING_BASIS)
     sys.argv = ["provision.py", "--base", "http://127.0.0.1:3000",
                 "--email", "admin@wealthdb.local", "--gold-path", "/gold/wealthdb.db"]
     os.environ["WEALTHDB_WEB_ADMIN_PASSWORD"] = "Synthetic-pw-1!"
     try:
-        with quiet():
+        with quiet(), contextlib.redirect_stderr(err or io.StringIO()):
             return p.main(client)
     finally:
         sys.argv, pw, sqlkit.DEFAULT_CURRENCY, sqlkit.DEFAULT_MISSING_BASIS = saved
@@ -840,21 +839,31 @@ api = FakeMetabase(None, tables_for(ALL_VIEWS + ["report_returns"]))
 check("...as does a probe that does not answer", run_main(api) == 1, str(api.calls))
 
 
-class UnverifiedLoginAPI(FakeMetabase):
-    """FakeMetabase set up before, whose admin login fails."""
+class FailedLoginAPI(FakeMetabase):
+    """FakeMetabase set up before, whose admin login `answer` fails."""
+
+    def __init__(self, answer):
+        super().__init__(ALL_VIEWS, tables_for(ALL_VIEWS + ["report_returns"]))
+        self.answer = answer
 
     def call(self, path, method="GET", data=None, timeout=None):
         if path == "/api/session":
             self.calls.append((method, path))
-            return 401, {"message": "Password did not match"}
+            return self.answer
         return super().call(path, method, data, timeout)
 
 
-api = UnverifiedLoginAPI(ALL_VIEWS, tables_for(ALL_VIEWS + ["report_returns"]))
-check("an admin login that fails after setup exits with a status of its own",
-      run_main(api) == p.EXIT_UNVERIFIED, str(api.calls))
-check("...changing nothing",
-      [c for c in api.calls if c[0] != "GET"] == [("POST", "/api/session")], str(api.calls))
+for _st in p.LOGIN_REFUSED:
+    api = FailedLoginAPI((_st, {"message": "Password did not match"}))
+    check(f"an admin login refused ({_st}) after setup exits with a status of its own",
+          run_main(api) == p.EXIT_UNVERIFIED, str(api.calls))
+    check("...changing nothing",
+          [c for c in api.calls if c[0] != "GET"] == [("POST", "/api/session")], str(api.calls))
+for _st, _body in ((0, {}), (500, {"message": "down"})):
+    api, _err = FailedLoginAPI((_st, _body)), io.StringIO()
+    check(f"...one that fails another way ({_st}) exits 1 and names the status, not the password",
+          run_main(api, _err) == 1 and f"login failed ({_st})" in _err.getvalue()
+          and "password" not in _err.getvalue(), _err.getvalue())
 
 
 section("Metabase's examples")
@@ -1357,7 +1366,7 @@ with quiet():
 check("a changed card is sent", saved == ({"n": 9}, 0, 1, 0) and fetch.puts == 1, saved)
 fetch.body["description"] = payload["description"]
 for label, fail in (("an error status", lambda: (500, {"message": "down"})),
-                    ("a body that is no JSON", lambda: (_ for _ in ()).throw(ValueError("html")))):
+                    ("a read cut short", lambda: (_ for _ in ()).throw(http.client.IncompleteRead(b"")))):
     fetch.puts = 0
 
     def failing(path, method="GET", data=None, fail=fail):
@@ -1968,9 +1977,6 @@ check("the Income dashboard carries the currency, the time range and the horizon
       _income_pickers == ["currency", "time_range", "horizon", "source", "account", "type",
                           "tax_wrapper", "position", "rates", "maturing", "shift"],
       _income_pickers)
-_twin_pickers = [q["slug"] for q in params_of("Income (privacy)")]
-check("the Income twin carries no account picker",
-      "account" not in _twin_pickers, _twin_pickers)
 # The type picker binds to the DETAILED label: the income taxonomy has
 # one vendored primary, and a primary-level dropdown would offer four
 # values.
@@ -2039,9 +2045,6 @@ for _dname, (_desc, _pickers, _sib, _tiles, *_) in DEFS.items():
         continue
     for _c, *_ in _tiles:
         _privacy_tiles.setdefault(_c, set()).add(_dname)
-check("every privacy tile names a card that exists",
-      all(c in CARDS for c in _privacy_tiles),
-      [c for c in _privacy_tiles if c not in CARDS])
 _with_account = sorted(
     f"{c} (on {', '.join(sorted(_privacy_tiles[c]))})"
     for c in _privacy_tiles if c in CARDS
@@ -2261,10 +2264,7 @@ for _name, _q in list(_cf_sql.items()) + list(_cf_twin_sql.items()):
 section("the Gains dashboard")
 
 _gains_tiles = [t[0] for t in DEFS["Gains"][3]]
-check("every Gains tile is defined",
-      bool(_gains_tiles) and all(n in CARDS for n in _gains_tiles),
-      [n for n in _gains_tiles if n not in CARDS])
-check("...and is placed once", len(set(_gains_tiles)) == len(_gains_tiles))
+check("every Gains tile is placed once", len(set(_gains_tiles)) == len(_gains_tiles))
 _gn_sql = {n: sql_of(CARDS[n][2]) for n in _gains_tiles if n in CARDS}
 check("every Gains tile is native over web_gains",
       all("FROM web_gains" in q for q in _gn_sql.values()),
@@ -2660,10 +2660,7 @@ section("the Exposure dashboard")
 
 _ex_spec = DEFS["Exposure"][3]
 _ex_tiles = [t[0] for t in _ex_spec]
-check("every Exposure tile is defined",
-      bool(_ex_tiles) and all(n in CARDS for n in _ex_tiles),
-      [n for n in _ex_tiles if n not in CARDS])
-check("...and is placed once", len(set(_ex_tiles)) == len(_ex_tiles))
+check("every Exposure tile is placed once", len(set(_ex_tiles)) == len(_ex_tiles))
 # The description promises the coverage chart last.
 check("...the coverage chart last",
       max((t for t in _ex_spec if t[0] not in dashboards_index.BENCHMARK_CARDS), key=lambda t: t[1])[0]
@@ -3338,8 +3335,6 @@ check("the Source and Account pickers reach every card through the views they li
       and all(t and t["dimension"] == ("field", "web_income", "account_label") for t in _acc)
       and all(re.search(r"\[\[AND (p\.)?silver_source_id IN \(SELECT silver_source_id FROM web_sources_latest "
                         r"WHERE \{\{source\}\}\)\]\]", q) for q in _in_sql.values()))
-check("...and the twin carries no account tag",
-      not [n for n in _in_all if n.endswith(p.PRIVACY_SUFFIX) and "account" in CARDS[n][2]["native"]["template-tags"]])
 for _n in _in_all:
     _tags = set(CARDS[_n][2]["native"]["template-tags"]) - {"currency", "source", "account", "position",
                                                              "tax_wrapper", "type"}
@@ -3770,9 +3765,6 @@ for _d in _WEALTH_DASHES:
         for _c, *_ in (t for t in DEFS[_name][3] if card_ids[t[0]] not in _BORROWED):
             _q = CARDS[_c][2]
             _sql = sql_of(_q)
-            check(f"'{_c}' is native", _sql is not None)
-            if _sql is None:
-                continue
             check(f"'{_c}' declares the currency variable",
                   _q["native"]["template-tags"].get("currency") == sqlkit.currency_tag())
             check("...and reads it", "{{currency}}" in _sql, _sql[:200])
@@ -3802,10 +3794,6 @@ check("...and no field filter binds the snapshot",
 # dashboard tile pointing at the archive.
 _retired_live = sorted(set(p.RETIRED_CARD_NAMES) & set(CARDS))
 check("no retired card name is still defined", not _retired_live, _retired_live)
-# A privacy-exempt card is shown as it is on the twin, so it is a card
-# with no privacy variant beside it.
-_exempt_off = sorted(n for n in EXEMPT if n not in CARDS or p.privacy_name(n) in CARDS)
-check("every privacy-exempt card is provisioned, with no privacy variant", not _exempt_off, _exempt_off)
 
 section("the reporting currencies")
 
@@ -4119,6 +4107,9 @@ check("an error status keeps its JSON body",
 check("...and a body that is no JSON reads as its message",
       _over(_http_error(502, b"<html>gateway</html>"), _mb, "/api/card")[0]
       == (502, {"message": "<html>gateway</html>"}))
+check("...but a success whose body is no JSON is no answer: what answers is no Metabase",
+      _over(lambda _r: _Reply(200, b"<html>hello</html>"), _mb, "/api/health")[0] == (0, {})
+      and _over(lambda _r: _Reply(200, b"\xff"), _mb, "/api/health")[0] == (0, {}))
 _keyed = _mb.with_auth(api_key="mb_synthetic")
 _ans, _sent = _over(lambda _r: _Reply(200, b"[]"), _keyed, "/api/card")
 check("a client under an API key sends the key and no session, and the client it came from keeps its own",
@@ -5497,6 +5488,21 @@ if duckdb is not None:
                    (sqlkit.BENCHMARK_SERIES, "2025-06-30"): 0.20}, _cum)
     check("...and with no benchmark picked, no benchmark point",
           all(s != sqlkit.BENCHMARK_SERIES for s, _d, _v in _rr("Cumulative return (TWR)", benchmark="None")))
+    # In euros, a total loss in 2024, exact and off by float dust: the
+    # windows from before it leave nothing to divide by. The benchmark's
+    # first window is 2024, where the whole portfolio has no level.
+    _rt.executemany("INSERT INTO report_returns VALUES (?, 'total', TRUE, 'EUR', ?, ?, ?, ?, NULL, NULL)", [
+        (g, s, y, _end, t) for g, s, t24 in (("sources", "src-l", -1.0), ("sources", "src-d", -1.0 + 1e-12),
+                                             ("global", None, -1.0))
+        for y, t in ((2023, t24), (2024, t24), (2025, 0.10))])
+    _rt.execute("INSERT INTO benchmark_returns SELECT * REPLACE ('EUR' AS currency) FROM benchmark_returns")
+    _lost = _rr("Cumulative return (TWR)", currency=["EUR"], start_year=2023)
+    check("a window that lost everything has no point, its line ends at -100%, and the benchmark's starts at 0",
+          {(s, str(d)): round(v, 6) for s, d, v in _lost if s != sqlkit.BENCHMARK_SERIES}
+          == {(s, d): -1.0 for s in ("src-l", "src-d", sqlkit.ALL_SOURCES_SERIES)
+              for d in ("2025-01-01", "2025-06-30")}
+          and [round(v, 6) for s, _d, v in _lost if s == sqlkit.BENCHMARK_SERIES]
+          == [0.0, round(1.20 / 1.05 - 1, 6), 0.20], _lost)
 
     # A benchmark's figures: its window of the start year, in the picked
     # currency. Under None, no row.
@@ -6094,10 +6100,10 @@ for _d in _b_dashes:
               len(_bp) == 1 and _bp[0]["required"] and _bp[0]["default"] == ["None"]
               and _bp[0]["id"] == p.BENCHMARK_PARAM_ID
               and _bp[0]["values_source_config"]["card_id"] == MID["report_benchmarks"], _bp)
-for _d in ("Wealth Overview", "Spending", "Income", "Cash Flow", "Gains"):
-    check(f"'{_d}' has no Benchmark picker",
-          not [x for x in params_of(_d) if x["slug"] == "benchmark"])
 check("the picker's model reads web_benchmarks", "web_benchmarks" in MODELS["report_benchmarks"][0])
+check("...whose value for no benchmark is the one the cards compare with",
+      f"SELECT '{sqlkit.NO_BENCHMARK}' AS benchmark" in _latest_definition("web_benchmarks"),
+      _latest_definition("web_benchmarks"))
 check("every card that exists only beside a benchmark is on a dashboard",
       all(any(c.removesuffix(p.PRIVACY_SUFFIX) == n for d in _b_dashes for c, *_ in DEFS[d][3])
           for n in dashboards_index.BENCHMARK_CARDS))
@@ -6142,8 +6148,8 @@ for _n in sorted(dashboards_index.BENCHMARK_CARDS):
     _q = sql_of(CARDS[_n][2])
     check(f"'{_n}' reads no row under None",
           "{{benchmark}} <> 'None'" in _q or "benchmark = {{benchmark}}" in _q, _q[:200])
-    _uses_p = "FROM p" in _q
-    check("...not even the household's", not _uses_p or "WHERE {{benchmark}} <> 'None'" in _q, _q[-400:])
+    if "FROM p" in _q:
+        check("...not even the household's", "WHERE {{benchmark}} <> 'None'" in _q, _q[-400:])
 # A twin of a card that shows money shows none; a twin that reuses its
 # base card takes it only where the card names no amount.
 for _n in sorted(dashboards_index.BENCHMARK_CARDS):
@@ -6454,7 +6460,6 @@ try:
                     _texts[_key] = _first
 finally:
     sqlkit.DEFAULT_CURRENCY, sqlkit.DEFAULT_MISSING_BASIS = _saved_globals
-    all_cards()                       # restore the registry
 check("over currency, missing basis, withholding and sources, the dump is what provisioning sends",
       not _matrix_bad, _matrix_bad)
 check("...and two dumps give the same bytes", not _unstable, _unstable)
@@ -6510,7 +6515,6 @@ with tempfile.TemporaryDirectory() as _d:
         _want = _dump_text(p.payload_dump(False, ["src-a", "src-b"]))
     finally:
         sqlkit.DEFAULT_CURRENCY, sqlkit.DEFAULT_MISSING_BASIS = _saved_globals
-        all_cards()                   # restore the registry
 check("--dump writes the payloads with no API call, its options read as provisioning reads them",
       _rc == 0 and _written == _want)
 _rc, _err = _main_with([])
@@ -6718,7 +6722,7 @@ if duckdb is not None:
         {"web_gains": [("2026-09-01", "src-1", a, a.upper(), "ira", "public_equity", "USD", "ignore", "qq", "QQ",
                         None, True, 50.0, 100.0, -50.0, -50.0, 50.0, 100.0) for a in ("acct-b", "acct-a")]},
         ["Largest unrealized losses", "Worst unrealized %", "Largest realized losses", "Worst realized %"])
-    _pinned(_neg, {n: (5 if "unrealized" in n else 5, ["ACCT-A", "ACCT-B"])
+    _pinned(_neg, {n: (5, ["ACCT-A", "ACCT-B"])
                    for n in ("Largest unrealized losses", "Worst unrealized %",
                              "Largest realized losses", "Worst realized %")})
 

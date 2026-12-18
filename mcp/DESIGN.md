@@ -169,7 +169,8 @@ name that the server of another setup holds.
 - Statement narratives reach the model as data. Read-only tools bound
   a prompt injection to disclosure, and the privacy endpoint bounds the
   disclosure. The log records tool, view, which window bounds were
-  given, format, size and duration; filter values only at debug level.
+  given, format, size and duration; a call's arguments, and the text of
+  a refusal that quotes them, only at debug level.
   A path is replaced by a label in every message bound for the model,
   and on the privacy endpoint a config that fails to load is reported
   without its text, which can quote account ids.
