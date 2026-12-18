@@ -186,8 +186,8 @@ the lots' book values sum to the position's exactly when it is stamped
 certificates at their value at exercise while their lots keep the cash
 paid.
 
-**Fund LP** (one position per held `fund_metrics` row → (`private_equity`,
-`fund`)):
+**Fund LP** (one position per held `fund_metrics` row that states a NAV →
+(`private_equity`, `fund`)):
 - `market_value` = `net_asset_value` — the NAV of the latest quarterly
   statement on/before the as-of date (a real per-quarter time series).
 - `book_value` = `capital_contributed`: the capital paid in, gross of any
@@ -215,7 +215,8 @@ the capital paid in less any capital paid back (`market_value`). Its
 `book_value` is the capital paid in alone, as on a NAV row, summed from the
 call notices and stamped `derived` / `paid_in` / `included`. Its payload
 carries `valuation_basis: called_capital`. Each fund cash event before the
-first NAV is a snapshot day.
+first NAV is a snapshot day. A partner-metrics row without a NAV values
+nothing: it neither ends the carry nor hides the last NAV.
 
 A K-1's box 19 code C (`k1_capital_accounts.property_distributions`) is
 property the fund distributed in kind. It moves basis out with the asset,

@@ -1,16 +1,131 @@
 # `wealthdb returns` — method and rationale
 
-The design decisions behind `wealthdb returns` (TWR / MWR): the
-conventions, the non-obvious choices, and what is out of scope.
-[DESIGN.md §10.9](DESIGN.md) is the summary; this file is the "why".
+The returns report shows how well the household's money performed. It
+gives the percentage gained or lost over a period, after fees and taxes.
+Money paid in and taken out is set aside. It shows this for the whole
+household, each source, each portfolio and each account. Three more
+views say why net worth moved, what each private investment returned,
+and how the figures compare with the returns a bank's statements state.
+This file explains how the report measures returns, the choices behind
+it, and what it leaves out. [DESIGN.md §10.9](DESIGN.md) is the summary;
+this file is the "why".
 
-The engine is **source-agnostic**. `internal/returns/` holds the pure
-math: period Modified-Dietz, TWR chaining, XIRR, and onboarding and
-closure subsumption. It names no source and has no per-source branch.
-Each source's knowledge enters through its `ReturnsPolicy` (see
-"Pluggable per-source policy" below).
+## Reading the report
+
+The report answers questions like these:
+
+- What did the investments return this year, after fees and taxes?
+- How did each account, bank or portfolio do?
+- How did the household do against a benchmark, such as a 60/40 mix of
+  world shares and US bonds?
+- Why did net worth move: how much was saved, and how much was gained?
+- What have the private funds and deals paid back, and what are they
+  worth?
+
+Some examples:
+
+```sh
+wealthdb returns global                                             # the whole household, quarter by quarter, since the first data
+wealthdb returns accounts 2025 --period total                       # each account over 2025, one row each
+wealthdb returns global 2025 --method both --period total           # 2025 as a time-weighted and a money-weighted return
+wealthdb returns global --benchmark "Global 60/40" --period annual  # each year beside a 60/40 mix of funds
+wealthdb returns bridge 2025 --period annual                        # why net worth moved in 2025
+wealthdb returns private                                            # each private fund or deal: paid in, paid back, value, IRR
+```
+
+A few words, explained once:
+
+- **Time-weighted return** (TWR, the default) measures how the
+  investments did, whatever the timing of deposits and withdrawals. It
+  is the figure to compare with a fund or an index.
+- **Money-weighted return** (MWR) is the rate the household's own
+  money earned, with the timing of each deposit and withdrawal counted
+  in. It is also called the internal rate of return (IRR, or XIRR).
+- **A flow** is a deposit from outside or a withdrawal to outside. In a
+  portfolio, a source or the household, a move between two of its own
+  accounts is no flow. The report pairs the two halves, and they cancel
+  ("Netting and closure").
+- **Onboarding** is the value an account brings when it first appears
+  in the data. It counts as money paid in, not as gain. Money that came
+  from accounts already counted is taken off it, so that money counts
+  once.
+- **DPI** is what a private investment paid back, as a multiple of what
+  was paid in. **TVPI** adds what it is still worth to what it paid
+  back.
+
+The main columns, by the names `-C` takes, with the header each prints
+under in Swiss francs:
+
+- `start_value` and `end_value` (`start_CHF`, `end_CHF`): what the
+  entity was worth at the period's start and end.
+- `net_flow` (`net_flow_CHF`): the money paid in, less the money taken
+  out.
+- `gain` (`gain_CHF`): `end_value − start_value − net_flow`, the money
+  behind the percentages ("The gain column").
+- `twr` and `mwr` (`twr_pct`, `mwr_pct`): the two returns, in percent.
+- `twr_annualized` and `mwr_annualized` (`twr_ann_pct`, `mwr_ann_pct`):
+  the same returns as yearly rates (`--annualize`). They are not in the
+  default set: `-C +twr_annualized` adds one.
+- `quality`: the reason for every blank return, and a tag for every
+  approximation.
+
+The returns of single accounts are exact where the source reports every
+deposit and withdrawal. A portfolio, a source and the household pair
+the moves between their accounts, and that pairing is a best effort
+("Grain and scope").
+
+The main quality tags ("Quality flags" lists every one):
+
+- `since_data_inception`: the return runs from the first data, not from
+  when the account opened.
+- `staggered_inception`: the accounts of a row began on different
+  dates.
+- `unmatched_transfers=N`: N transfers found no matching half on
+  another account, so each counts as money in or out.
+- `stale_snapshot`: the end value rests on data much older than usual.
+  The bank's feed may have stopped.
+- `nonpositive_base`: a loan, or an entity worth zero or less. A return
+  means nothing there.
+- `mwr_no_flows`: no money moved in or out, so there is no
+  money-weighted return. Read `twr`.
+- `nav_only`: the source reports values only, as a private fund does.
+  The return is rough.
+
+When a figure looks wrong:
+
+- **A huge return on a tiny start.** An account funded on top of a tiny
+  first balance reads a time-weighted return far too large.
+  `inception_overrides` in wealthdb.cfg moves the start of its track
+  record later (DESIGN.md §5.4).
+- **A move between two banks read as money out and money in**
+  (`unmatched_transfers`). `returns_transfer_matching` in wealthdb.cfg
+  pairs the moves that the load matched (DESIGN.md §5.8).
+- **An account that is not the household's own wealth.**
+  `returns_exclude` in wealthdb.cfg leaves it out of the source and
+  household figures (DESIGN.md §5.5).
+- **A source whose data holds no deposits and withdrawals.**
+  `returns_policy_overrides` in wealthdb.cfg can read it as values only
+  (`flow_regime: nav_only`, DESIGN.md §5.6).
+- **A doubt about the pairing of moves.** `--netting off` shows the
+  same rows without it.
+- **Accounts that began on different dates** (`staggered_inception`).
+  `--inception strict` starts a row at the first data of its newest
+  account.
+
+The sections below are the reference: the exact rules, and why each was
+chosen.
+
+**For developers.** The engine is **source-agnostic**.
+`internal/returns/` holds the pure math: period Modified-Dietz, TWR
+chaining, XIRR, and onboarding and closure subsumption. It names no
+source and has no per-source branch. Each source's knowledge enters
+through its `ReturnsPolicy` (see "Pluggable per-source policy" below).
 
 ## Grain and scope
+
+The report measures returns at four levels: each account, each
+portfolio, each source, and the whole household. This section says how
+exact each level is, and which holdings it leaves out.
 
 - **Account-grain is exact; coarse grains** (portfolios / sources /
   global) **are best-effort** — heuristic transfer netting plus synthetic
@@ -37,11 +152,12 @@ Each source's knowledge enters through its `ReturnsPolicy` (see
 
 ## Credit cards are returns-invisible
 
-An account of kind `card` (migration 0037) is a revolving-credit
-liability. Its outstanding balance is carried as negative cash. It contributes
-**nothing to any return series at any grain**: no value, no flow, no row.
-A card is not an investment; its balance swings are spending, and running
-them through TWR/MWR would report shopping as performance.
+A credit card plays no part in any return. An account of kind `card`
+(migration 0037) is a debt that revolves from month to month, and its
+outstanding balance is carried as negative cash. It adds **nothing to
+any return series at any level**: no value, no flow, no row. A card is
+not an investment; its balance swings are spending, and running them
+through TWR/MWR would report shopping as performance.
 
 **The seam is `appendSeries`** (`internal/gold/returns.go`), the one place
 both the single- and multi-currency loaders create an account record. A
@@ -84,21 +200,22 @@ multi-currency loader), `TestReturnsCardExcludedFromValueSpine` (the
 
 ## The gain column
 
-Every row carries `gain = end value − start value − net flow`, the money
-the percentages describe: capital added is no gain, so a deposit leaves
-it unchanged. It is computed from the row's three figures and inherits
-their quality flags. It is not the `wealthdb gains` figure, which is the
-price gain on positions measured against a cost basis;
+Every row has a `gain` column: the money behind the percentages. It is
+`end value − start value − net flow`, so money paid in is no gain, and a
+deposit leaves it unchanged. It is computed from the row's three figures
+and inherits their quality flags. It is not the `wealthdb gains` figure,
+which is the price gain on positions measured against a cost basis;
 [GAINS.md](GAINS.md) §7 relates the two.
 
 ## The net worth bridge
 
-`wealthdb returns bridge` says why net worth moved. `returns` leaves
-mortgages and cards out of its values, so its start and end are not net
-worth, and a mortgage repayment reads as money leaving. Its flows are
-still the right base: a bridge built from the cash flow statement's
-classes would miss money that reaches a plan without passing through
-household cash.
+`wealthdb returns bridge` explains why net worth moved. It splits the
+change of each period into what was saved, what entered or left
+tracking, and what was gained. `returns` leaves mortgages and cards out
+of its values, so its start and end are not net worth, and a mortgage
+repayment reads as money leaving. Its flows are still the right base: a
+bridge built from the cash flow statement's classes would miss money
+that reaches a plan without passing through household cash.
 
 Each bucket holds, to the cent:
 
@@ -198,10 +315,11 @@ Guards: `TestBridgeReadsTheCommonCases`,
 
 ## Private markets
 
-`wealthdb returns private` says what each private holding took, what it
-gave back and what it is marked at. It reads gold alone. `-d DATE` reads
-it as of a day: the legs up to the end of that day, and the NAV from the
-last snapshot on or before it.
+`wealthdb returns private` covers private funds, deals (SPVs), private
+company shares, notes and loans. For each, it shows what was paid in,
+what came back, and what the holding is valued at. It reads wealthdb's
+main database alone. `-d DATE` reads it as of a day: the legs up to the
+end of that day, and the NAV from the last snapshot on or before it.
 
 **Which holdings it lists.** A private holding is an instrument in one
 account whose asset class is `private_equity` or `private_debt`, in any
@@ -220,8 +338,8 @@ row, it is the holding's latest line's, else its latest leg's.
 
 **One holding, one row.** A holding is one instrument in one portfolio,
 or in one account outside any portfolio. The instrument is known by its
-ISIN where gold states one, else by its id. A bank that keeps a fund on a
-custody account and pays its calls from a cash account of the same
+ISIN where wealthdb states one, else by its id. A bank that keeps a fund
+on a custody account and pays its calls from a cash account of the same
 portfolio therefore has one row for it. The row names the account that
 holds the latest line, else the account of the first leg. The same fund
 in two portfolios is two holdings.
@@ -283,7 +401,7 @@ The exit ends the SPV's figures. A later gain on the shares belongs to
 the broker's position.
 
 **Capital accounts.** A capital account is what a source states for a
-holding on one day (gold's `capital_accounts`):
+holding on one day (the table `capital_accounts`):
 
 - Carta: a fund's partner metrics, with its commitment, called capital,
   capital contributed, distributions and NAV;
@@ -376,7 +494,7 @@ nothing came back, has no mark. One marked above 0 before and at 0 now
 is written off and keeps its 0.
 
 A holding that had a value and has left reads a NAV of 0, a real one:
-gold holds it no more. Its multiples and IRR are final, and its
+the database holds it no more. Its multiples and IRR are final, and its
 `marked_at` is its last line's mark. A holding that has left is
 `exited`, valued or not, as is a holding still listed at a NAV of 0
 after something came back. A holding written off with nothing back is
@@ -389,8 +507,9 @@ has paid back more than it took and still holds a value has one, and
 
 Quality tags:
 
-- `no_mark`: the holding never had a value other than 0, and nothing
-  came back, so `nav`, `tvpi` and `irr_pct` are blank.
+- `no_mark`: wealthdb never held a line of the holding, or its lines
+  never stated a value but 0 and nothing came back, so `nav`, `tvpi` and
+  `irr_pct` are blank.
 - `no_cost`: the holding has no call and states no cost, so
   `paid_in`, `dpi`, `tvpi` and `irr_pct` are blank.
 - `paid_in_from_cost`: `paid_in` is the holding's stated cost on its
@@ -461,6 +580,9 @@ per holding and quarter, in every reporting currency, and
 `TestPrivateViewAsOf`.
 
 ## The math (`internal/returns`)
+
+This section is about the arithmetic: how the two returns are computed,
+and the edge cases the computation guards against.
 
 - **All returns math is float64.** Money is exact (DECIMAL) up to the
   gold→returns boundary and floated only here; XIRR is inherently
@@ -552,8 +674,10 @@ per holding and quarter, in every reporting currency, and
 
 ## Value spine and flows
 
-The inputs come from the existing report macros. Returns adds no input
-macro of its own:
+A return needs two inputs: each account's value on each day, and the
+money that moved in or out. Both come from the queries the other
+reports use (the report macros). Returns adds no input macro of its
+own:
 
 - **Value spine:** `report_accounts_history(p_ccy)` is the per-account
   carry-forward series; its ASOF inner join omits pre-inception days, so a
@@ -583,15 +707,19 @@ macro of its own:
     rather than ending at the last non-zero balance, and the engine reads a
     closure instead of a feed drop.
   - An account whose FIRST observation is a zero starts its series on that
-    day rather than at its first non-zero balance, which moves its inception
-    day earlier, and an account observed only at zero enters the spine with an
-    all-zero series instead of being absent from it. That is the intended
-    reading: the account existed, and was empty.
+    day: it existed, and was empty. An account observed only at zero has an
+    all-zero series. Where money had already moved in, the engine drops the
+    first zero ("Staggered-inception subsumption").
 - **Flows:** `report_transactions(from, to, p_ccy)` converts `net_amount`
   to the output currency at `occurred_at`; adapter kind and portfolio come
   from `silver_sources` + the history rows.
 
 ## Netting and closure (coarse grains)
+
+Money that moves between two of the household's own accounts is neither
+saved nor gained. This section says how a portfolio, a source or the
+household pairs such moves so that they cancel, and how it reads an
+account that closes.
 
 - **Netting** runs only over transfer-like kinds (`transfer_in/out`,
   `journal`), never deposit/withdrawal: a deposit+withdrawal of equal size
@@ -608,13 +736,8 @@ macro of its own:
     one, else its instrument's:
     - **A coin** (asset class `crypto`, vehicle `physical`) pairs by the
       coin rule, the rule the transfer matcher applies (SPENDING.md §3,
-      "The matcher"). The receipt lies within 2 days of the withdrawal,
-      in either order. It is at most 0.1% more than the coin sent. Or it
-      is short by a fee of at most the larger of 0.1% of the coin sent
-      and 100 USD's worth at the coin's rate that day, and less than a
-      quarter of it. The rate is the latest one at most 7 days old. A
-      coin with no such rate may lose 1%. So a network fee taken in kind
-      still pairs, and its value reads as a loss.
+      "The matcher"). So a network fee taken in kind still pairs, and
+      its value reads as a loss.
     - **Everything else:** a security (a share, an option contract, a unit
       of a fund, a bond) never arrives short. Its legs pair at most 7 days
       apart (`lots.PairWindow`), on the exact quantity only, up to float
@@ -755,10 +878,11 @@ macro of its own:
 
 ## Post-exit residue
 
-An entity can sell nearly everything and keep a small residue, on which
-the sold positions' last income lands weeks later. Against so small a
-base, that income reads as a gain of many thousand percent, and one such
-sub-period would carry the whole chain.
+An entity (an account, a portfolio, a source or the household) can sell
+nearly everything and keep a small residue. The last income of what it
+sold may land on that residue weeks later. Against so small a base,
+that income reads as a gain of many thousand percent, and that one
+sub-period would carry the whole chained return.
 
 - **An exit** is a sub-period, or a run of them, after which the value
   left is below 1% of the value before it, outflows having taken at
@@ -805,15 +929,16 @@ grain and in every window. Guards: `TestPostExitResidue`,
 
 ## Staggered-inception subsumption
 
-*(referenced by DESIGN.md §10.9)* At coarse grains a constituent that
-joins the aggregate value spine mid-window ("staggered inception") must
-have each boundary-crossing dollar counted **exactly once**, in the same
-bucket as the value change it causes. An account fed only by month-end
-snapshots (a pension or 3a account, say) can be funded mid-month and
-first appear weeks or months later, so a naive near-debut funding dedup
-never fires and the engine
-books *both* the synthetic onboarding and the real funding — driving the
-chained TWR below −100%.
+*(referenced by DESIGN.md §10.9)* Accounts often start at different
+times. At a coarse level (a portfolio, a source or the household), an
+account can join part way through a window: a "staggered inception".
+Each dollar that crosses into or out of it must count **exactly once**,
+in the same period as the value change it causes. An account fed only by
+month-end snapshots (a pension or 3a account, say) can be funded
+mid-month and first appear weeks or months later. A dedup that looked
+only near the debut would miss such a funding. The onboarding and the
+funding would then both count, and the chained TWR would fall below
+−100%.
 
 **Mechanism (`entityFlows`: each leg's region and fate):**
 
@@ -917,13 +1042,14 @@ double-count. Guard: `TestStaggeredJournalFundedNoPhantom`.
 
 *(referenced by DESIGN.md §10.9 and `internal/returns/returnspolicy.go`)*
 
-Source economics differ: NAV-only tiny bases, drained closures, conduit
-cash. A single hardcoded model is wrong for most sources. Per-source
-`if` branches in shared engine code would leak one source's behavior
-into another, because at the global grain every constituent merges into
-one entity. So the engine reads a declarative
-`ReturnsPolicy` per source instead, and the returns calculation names no
-source.
+Banks and platforms report money in different ways. Some report only
+values (NAV), often on a tiny base. Some close an account by draining
+it. Some pass cash through one account on its way to another. One fixed
+model is wrong for most sources. Per-source `if` branches in shared
+engine code would leak one source's behavior into another, because at
+the global grain every constituent merges into one entity. So the engine
+reads a declarative `ReturnsPolicy` per source instead, and the returns
+calculation names no source.
 
 - **Registry.** `internal/returns/returnspolicy.go` defines
   `ReturnsPolicy` and a registry keyed by adapter kind (`RegisterPolicy`
@@ -1004,25 +1130,26 @@ source.
   portfolio ids the same way: no rows, but values and flows still
   aggregate.
 
-**Not done: residual onboarding.** Subtracting a conduit's counted
+**No residual onboarding.** Subtracting a conduit's counted
 inflows from per-constituent onboarding cannot work. The conduit's gross
 throughput dwarfs debut values, so there is nothing to net against. The
 per-entity-once step-up (`groupOnboardStep`) handles conduits instead.
 
 ## UBS stamp-duty routing
 
-UBS's unmapped `cash_movement` falls through to deposit or withdrawal by
-sign, not to `other`. Stamp duty is routed to `tax` by its distinctive
-terms anywhere in the narrative ([adapters/ubs.md](adapters/ubs.md) §6).
-The fall-through stays deposit/withdrawal on purpose. `other` would drop
+UBS books some cash movements under no type the report knows. Such a
+`cash_movement` reads as a deposit or a withdrawal by its sign, not as
+`other`. Stamp duty is routed to `tax` by its distinctive terms anywhere
+in the narrative ([adapters/ubs.md](adapters/ubs.md) §6). The
+fall-through stays deposit/withdrawal on purpose. `other` would drop
 genuine unlabeled wires, which are real external capital, out of the
 flow series, and that is the worse error. A stamp-duty variant without
 those terms still reads as a deposit or withdrawal.
 
 ## Quality flags
 
-The `quality` column is the honesty surface: every n/a carries a reason and
-every approximation is tagged. Computed set:
+The `quality` column says how far to trust a row. Every blank return
+(n/a) carries a reason, and every approximation is tagged. The full set:
 
 `since_data_inception`, `configured_inception`, `partial_window`,
 `staggered_inception`, `accounts_grain_meaningless`, `empty_bucket`,
@@ -1062,7 +1189,9 @@ accounts-grain mode, and `returns_hide` ids emit no rows at all, nor does a
 portfolio or source made only of them, while still feeding every aggregate.
 `mwr_negative_net_capital` reports XIRR as n/a because the
 window's net invested capital (opening base plus net external flow) is
-zero or below.
+zero or below. A window that ends at zero and whose cash flows change
+sign once, such as a profitable exit, keeps its MWR. `returns private`
+does not apply this rule.
 
 `stale_snapshot` marks a bucket (or the summary row) whose end-day
 valuation rests on a snapshot older than 3× the entity's median
@@ -1098,10 +1227,10 @@ carried forward.
 
 ## Benchmarks
 
-A benchmark is a named mix of funds with target weights, rebalanced
-monthly. One fund at 100% is the simple case. Funds stand in for
-indexes: a fund's total return is public, and an index's own series is
-licensed. A fund's fee costs a few basis points a year.
+A benchmark is a yardstick: a named mix of funds with target weights,
+rebalanced monthly. One fund at 100% is the simple case. Funds stand in
+for indexes: a fund's total return is public, and an index's own series
+is licensed. A fund's fee costs a few basis points a year.
 
 The engine ships a built-in set, on with no config:
 
@@ -1124,7 +1253,7 @@ wealthdb returns global 2024 --benchmark "S&P 500" --period total -x CHF
 ```
 
 **Months.** A fund's monthly total returns come from its public N-PORT
-filings, in gold's `fund_returns` ([adapters/refdata.md
+filings, in the table `fund_returns` ([adapters/refdata.md
 §2](adapters/refdata.md#2-coverage-matrix) defines the row). Where two
 filings state a month, the later one counts.
 
@@ -1214,4 +1343,5 @@ computes the same figures live.
 
 ## Out of scope
 
-There is no gross-of-fees mode. Returns are net of fees and after tax.
+There is no gross-of-fees mode, which would add the fees back. Returns
+are net of fees and after tax.

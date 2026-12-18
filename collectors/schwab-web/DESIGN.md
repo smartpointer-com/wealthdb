@@ -22,6 +22,54 @@ This split mirrors the `ubs-web` ↔ `ubs-psn` pattern: a
 slow, lossy, multi-year web archive plus a fast, lossless, recent
 machine feed.
 
+## Why a web scraper
+
+[`schwab-api`](../schwab-api/) reads the Trader API. It returns current
+positions and balances, and up to a year of transactions per request.
+It has no history of past snapshots: no as-of date, no statements.
+
+The client site holds that history:
+
+- statement PDFs for about ten years, with positions, market values
+  and cash activity at each period end;
+- annual tax forms, including the 1099 Composite and year-end
+  realized gain and loss reports;
+- Transaction History exports that reach further back than the Trader
+  API.
+
+No retail read API serves that history. The
+[plaid](../plaid/README.md) collector reads balances, holdings and
+transactions where Plaid covers Schwab. It reads no statements or tax
+forms. Gold cannot tell two copies of one account apart, so a Schwab
+login read here stays unlinked in Plaid
+([adapters/plaid.md](../../wealthdb/docs/adapters/plaid.md)).
+Schwab's "new document" emails carry no payload.
+
+Gold reads this silver beside the `schwab-api` one, or on its own. On
+its own, gold keys each account by its full account number. It holds
+the statement-date positions and every statement and history
+transaction, but no daily snapshots between statements
+([adapters/schwab.md](../../wealthdb/docs/adapters/schwab.md) §7.4).
+
+Each statement's cash interest rate lands beside its closing cash
+balance. Gold reads it as `interest_rate`
+([DESIGN.md §3.1](DESIGN.md#31-the-cashs-interest-rate)).
+
+Trade confirmations are skipped on purpose: low signal, high volume.
+
+## Sign-in and the session
+
+Schwab runs Akamai Bot Manager and its own anti-bot rules. Stock
+Playwright browsers are rejected at credential submit with "Invalid
+login ID or password", even with valid credentials. That holds for
+Chromium (headless or headed), patchright, upstream Playwright Firefox,
+and cookies imported from a real Firefox. Camoufox in macOS mode
+presents one consistent fingerprint at every layer and gets through.
+
+Schwab kills the session as soon as the Firefox process that minted it
+exits. Re-opening the same profile dir gets `SessionTimeOut=y`, however
+fresh the cookies and `_abck` on disk are.
+
 ## 1. Architecture overview
 
 ```
@@ -801,3 +849,15 @@ A Gain/Loss Report prints the account's cost-basis methods above its
 lots, one line per asset class, such as "Mutual Funds: First In First
 Out". `cost_basis_methods` keeps them as printed, with the report's
 document date as `as_of_date` and its tax year.
+
+## Build
+
+```sh
+make build-schwab-web    # the base images, then the image
+make test-schwab-web
+```
+
+The image builds on the shared `wealthdb/base-camoufox`
+([`shared/images/base-camoufox.Dockerfile`](../../shared/images/base-camoufox.Dockerfile)),
+which pins Camoufox and the Playwright release that matches it.
+`requirements.txt` adds `pypdfium2` for statement text extraction.

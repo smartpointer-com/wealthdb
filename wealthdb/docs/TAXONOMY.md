@@ -1,13 +1,51 @@
 # Instrument taxonomy: asset class × vehicle
 
-Reference for the two-dimensional instrument classification. Gold
-carries it in two columns: `asset_class` (exposure) and `vehicle`
-(wrapper). The canonical enums live in `internal/canonical/taxonomy.go`
-and `enums.go`. Every adapter emits an (`asset_class`, `vehicle`) pair,
-and the gold writer accepts only the admitted pairs (§3). Section 4
-maps the adapters' intermediate 1-D labels onto the pair.
+wealthdb sorts every holding into kinds in two ways at once:
+
+- `asset_class` says what the money is invested in: listed shares,
+  bonds, property, cash, and so on. It is what moves the value.
+- `vehicle` says how it is held: as a share itself, through an ETF or
+  a fund, as an option, and so on. It is the wrapper.
+
+An S&P 500 ETF and an S&P 500 mutual fund have one asset class in two
+vehicles. Every holding has both columns, and only the pairs of §3 are
+allowed.
+
+## Reading the classification
+
+The two columns answer two questions:
+
+- How is the money split between shares, bonds, property, cash and the
+  rest? `asset_class` says.
+- How much of it sits in funds, and how much is held directly?
+  `vehicle` says.
+
+```sh
+wealthdb holdings positions                            # every holding, with its asset_class and vehicle
+wealthdb holdings positions -F "asset_class = other"   # the holdings no rule could place
+wealthdb exposure classes                              # the split by asset class, each fund counted by what it holds
+```
+
+A holding in the wrong class, or in `other`, takes its pair from
+`instrument_overrides` in wealthdb.cfg. An entry names the source and
+the instrument, and sets both columns (DESIGN.md §5.1). The next load
+applies it. Decision 10 of §5 gives one use: a note that is equity in
+all but its legal form.
+
+The numbered sections below are the reference: every value, the pairs
+allowed, and the rules that decide them.
+
+**For developers.** Gold carries the classification in two columns:
+`asset_class` (exposure) and `vehicle` (wrapper). The canonical enums
+live in `internal/canonical/taxonomy.go` and `enums.go`. Every adapter
+emits an (`asset_class`, `vehicle`) pair, and the gold writer accepts
+only the admitted pairs (§3). Section 4 maps the adapters' intermediate
+1-D labels onto the pair.
 
 ## 1. Design principles
+
+Two ideas decide most cases. The asset class follows what moves the
+value, and the vehicle follows how the holding is held.
 
 1. **`asset_class` is exposure** — *what moves the value*. The
    allocation dimension: what the holder is invested in, independent
@@ -34,6 +72,8 @@ maps the adapters' intermediate 1-D labels onto the pair.
 
 ## 2. `asset_class` values (13)
 
+The thirteen asset classes, with examples of what falls in each:
+
 | Value | Definition | Example holdings |
 | --- | --- | --- |
 | `public_equity` | Listed company shares and products whose return is listed-equity performance | common/preferred stock, ADRs, equity ETFs and index funds, equity options' underlying exposure, equity-linked structured products, subscription rights |
@@ -51,6 +91,8 @@ maps the adapters' intermediate 1-D labels onto the pair.
 | `other` | Fallback; adapters must set explicitly | unclassifiable placeholders, a statement's $0 no-positions row, a whole-account value mark |
 
 ## 3. `vehicle` values (18)
+
+The eighteen vehicles, the ways a holding can be held:
 
 | Value | Definition | Notes |
 | --- | --- | --- |
@@ -75,9 +117,9 @@ maps the adapters' intermediate 1-D labels onto the pair.
 
 ### Admitted pairs
 
-Not every combination is meaningful. `canonical.ValidTaxonomyPair`
-admits these, and the gold writer and config validation refuse the
-rest:
+Not every combination makes sense. wealthdb accepts only these pairs
+(`canonical.ValidTaxonomyPair`). Writing a holding into wealthdb's main
+database and checking the config both refuse the rest:
 
 | `asset_class` | admitted vehicles |
 | --- | --- |
@@ -99,10 +141,12 @@ A new pair is added in `taxonomy.go` and in this table together.
 
 ## 4. How the intermediate 1-D labels map to the pair
 
-Some silvers store a single 1-D label (the left column). Each
-adapter's classmap maps the label it reads to an `(asset_class,
-vehicle)` pair before it emits a row, so a 1-D label never reaches
-gold. The table is the shared reading of these labels. Five labels
+Some collectors store a single label for a holding in their own
+database, such as `bond` or `fund`, instead of the pair. The left column
+lists these 1-D labels, and this section says which pair each becomes.
+Each adapter's classmap maps the label it reads to an `(asset_class,
+vehicle)` pair before it emits a row, so a 1-D label never reaches gold.
+The table is the shared reading of these labels. Five labels
 (`private_equity`, `real_estate`, `metal`, `crypto`, `other`) are also
 exposure values, with the same meaning.
 
@@ -133,6 +177,8 @@ exposure values, with the same meaning.
 classification logic. Every other mapping is mechanical.
 
 ## 5. Decisions of record
+
+The calls made on the borderline cases, and why:
 
 1. **Mortgages sit under `real_estate`** (netting), not a dedicated
    liability class.
@@ -166,6 +212,9 @@ classification logic. Every other mapping is mechanical.
 
 ## 6. Source signals per dimension (implementation guide)
 
+Where each source's classification comes from, signal by signal. This
+section is for developers.
+
 | Source signal | Feeds | Notes |
 | --- | --- | --- |
 | CFI category + group (UBS, ISO 10962) | both | `E`→(public_equity, stock), group `EY` participation certs→structured_product; `CE`→etf, other `C`→fund; `D`→bond; `R`→right; `O`/`H`→option; `F`→future; `J`→forward (FX); `S`/`I`/`K`/`L`/`T`/`M`/unknown→other |
@@ -181,8 +230,9 @@ classification logic. Every other mapping is mechanical.
 | Booking type / narrative on a trade (UBS statements) | both | last resort, on the TRADE row rather than the instrument: `SHARE`→(public_equity, stock), `SUBSCRIPTION RIGHT` and a narrative `ANR`→(…, right), `PRECIOUS METAL …` and the metal currency codes→(metal, physical), `CAPITAL CALL`→(private_equity, fund) |
 
 Where a source pins only one dimension, the other defaults from the
-pair tables above (e.g. a vehicle-only "Funds" section header defaults
-to the fund's name-derived exposure, `other` if underivable).
+pair tables above. A vehicle-only "Funds" section header, for example,
+takes the exposure the fund's name states, and `public_equity` where
+the name says nothing.
 
 The last row is the only signal that lands on a fact row rather than
 on the instrument. `transactions` carries its own pair, set only for

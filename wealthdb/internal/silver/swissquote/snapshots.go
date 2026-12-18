@@ -54,8 +54,7 @@ func (c *Connection) snapshotTimesInWindow(ctx context.Context, w canonical.Wind
 // promoting the silver `account_product` discriminator (or
 // `account_type` on pre-v5 silvers) into both AccountCategory
 // (free-text descriptor, preserved verbatim) and TaxWrapper
-// (canonical enum, mapped per the table documented in the
-// swissquote README "Gold-layer integration" section):
+// (canonical enum, mapped per this table):
 //
 //	Trading / Savings      → taxable_personal (default)
 //	Säule 3a               → pillar_3a

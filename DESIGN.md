@@ -62,7 +62,8 @@ versioned with its own migrations.
   its latest snapshot ≤ that date, until that snapshot ends. The
   point-in-time reports and the daily history resolve it alike
   ([wealthdb/docs/DESIGN.md](wealthdb/docs/DESIGN.md) §10.7). FX is
-  converted at query time (nearest historic rate), never baked in.
+  converted at query time (the latest rate at or before the day),
+  never baked in.
 
 ## Canonical model (gold)
 
@@ -74,11 +75,9 @@ without conflating them:
 - `tax_wrapper` — the tax / regulatory registration.
 - `management_style` — who decides the allocation.
 
-The values of each are not listed here — three copies of a list is
-three chances to drift.
-[wealthdb/docs/DESIGN.md §13.8](wealthdb/docs/DESIGN.md) carries them,
-beside the rule for what an adapter must stamp and what config may
-override.
+[wealthdb/docs/DESIGN.md §13.8](wealthdb/docs/DESIGN.md) lists the
+values of each, beside the rule for what an adapter must stamp and
+what config may override.
 
 Adapters populate whatever a source's silver carries; config-side
 `account_overrides` fills the rest. A per-source adapter

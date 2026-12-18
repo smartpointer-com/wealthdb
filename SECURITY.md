@@ -24,10 +24,11 @@ A problem in the apt repository is reported in this one.
 - A credential, session or token that reaches a log, a file other
   accounts can read, or another computer.
 - Financial data that leaves the computer in a way the README does not
-  describe.
+  describe ([What leaves the computer](README.md#what-leaves-the-computer)).
 - A way to reach the dashboards or the MCP server without their sign-in
   or token, or to make the MCP server change data.
-- A build or install step that runs code the source does not pin.
+- A build or install step that runs code from a place the repository
+  does not name, or that skips a check the code makes.
 
 ## Which versions get a fix
 

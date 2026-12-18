@@ -8,8 +8,8 @@ Design notes for the American Express card collector:
 - the behavior that shows only in real sign-ins (§I–§M);
 - the build (§4) and its known limits (§5).
 
-[README.md](README.md) covers usage, the bronze layout and the silver
-tables. [AGENTS.md](AGENTS.md) holds the allow and forbid surface.
+[README.md](README.md) covers usage and the bronze layout, and §4.2 the
+silver tables. [AGENTS.md](AGENTS.md) holds the allow and forbid surface.
 
 ## 1. Scope
 
@@ -610,7 +610,46 @@ them.
 
 The runtime is an `explore` harness (§2), a Dockerfile on base-camoufox, a
 wrapper on `shared/wrappers/wrapper-lib.sh`, and a host-side `prune`.
-[README.md](README.md) lists the bronze run layout and the silver tables.
+[README.md](README.md) lists the bronze run layout, and §4.2 the silver
+tables.
+
+### Overview
+
+The signed-in app is a React SPA. It talks to a
+**`functions.americanexpress.com` BFF** and a **`/api/servicing/…` REST
+API**. Akamai Bot Manager guards the site, as at the US siblings
+([`chase`](../chase/), [`fidelity-web`](../fidelity-web/),
+[`schwab-web`](../schwab-web/)). Its defense lives in cookies, and no data
+endpoint carries a sensor header. So a Camoufox browser signs in, and the
+data comes over plain REST with the browser's cookie jar. The second factor
+is a **one-time passcode** (no push), typed into a six-box control.
+[DESIGN.md](DESIGN.md) §A–§H maps each endpoint.
+
+**`load`** parses each bronze run into SQLite. The activity JSON is the
+ledger of record. It carries one stable id per row across every channel,
+both dates, the merchant category and pending rows, so no export join is
+needed. Three rules are specific to this source:
+
+- it **negates every amount**, because Amex states spend as positive and
+  the fleet's card convention is negative;
+- it **replaces** pending rows on every load that ingests a run, because
+  their ids are provisional;
+- it **rebuilds** the statement-sourced rows from all of bronze on every
+  load that ingests a run, and after a parser change or an unfinished
+  rebuild, because the seam they are gated on moves as wider windows land.
+
+The **statement backfill** reaches past the 24 months where the activity
+and the exports stop, into the provider's ~7-year PDF archive. A statement
+is imported only when its printed summary adds up and each section's rows
+sum to the figure printed for it. Only periods that end before the
+activity's oldest row are imported ([DESIGN.md](DESIGN.md) §4.3).
+
+The **gold adapter** (`wealthdb/internal/silver/amex/`) projects each card
+as a `card` liability. Its value is net worth and spending: cards stay out
+of returns by construction. Modern-era rows carry the provider's own spend
+category. A card's payment legs let the internal-transfer matcher pair the
+bills paid from a collected cash account. See
+[the adapter doc](../../wealthdb/docs/adapters/amex.md).
 
 ### 4.1 `download`: the one verb that signs in (§L)
 
@@ -734,6 +773,20 @@ loader hard.
 - **The category is resolved at load time** from the map the same payload
   ships. A category Amex adds later lands as its label rather than as an
   unmapped code, and the collector carries no vocabulary table.
+
+#### Silver tables
+
+`load` writes `$XDG_DATA_HOME/wealthdb/amex/amex.db`:
+
+| table | one row per | notable columns |
+| --- | --- | --- |
+| `accounts` | card per run, when its payload changed | `balance` (positive amount owed), `pending_charges`, `payment_due_at`, `mask`, `account_token` |
+| `transactions` | ledger row | `amount` (spend negative), `posted_at`, `txn_date`, `category`, `category_code`, `is_pending`, `source` (`activity` or `statement`) |
+| `statement_balances` | card and billing period | `opening`, `closing`, `new_charges`, `payments_and_credits`, `fees`, `interest`, `transactions_covered`, `source` |
+| `documents` | distinct PDF | `sha256`, `doc_kind` (`statement` or `year_end_summary`), `doc_date` |
+
+[`migrations/0001_initial.sql`](migrations/0001_initial.sql) documents
+every column and the sign convention.
 
 ### 4.3 The statement backfill
 

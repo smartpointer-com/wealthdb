@@ -1,44 +1,32 @@
 # wealthdb
 
-A personal-finance and investment-performance data suite.
+wealthdb puts all of a household's money in one picture. It collects
+holdings, transactions and documents from banks, brokerages, pension
+providers and private-market platforms. A small program for each
+provider, called a collector, does the downloading. wealthdb combines
+everything into one database on the computer, and answers questions
+like these:
 
-It collects holdings, transactions and documents from banks,
-brokerages, pension providers and private-market platforms. It
-consolidates them into one local database. From that database,
-one CLI and an optional set of dashboards answer:
+- What was held, in every account, on any date?
+- What is really owned, with every fund opened up to what it holds?
+- What do the holdings earn, and how does their value move with
+  interest rates?
+- What did each account, each portfolio and everything together return?
+- What came in and what went out, by kind and by category?
+- Where did the cash go? This is a cash flow statement, with the moves
+  between the household's own accounts taken out.
 
-- what was held, anywhere, as of any date;
-- what is really owned, every fund looked through to what it holds;
-- what the holdings yield, and how they move with interest rates;
-- what each account, each portfolio and the whole returned;
-- what came in and what went out, typed and categorized;
-- where the cash went, as a cash flow statement with the household's
-  own internal moves taken out.
+The answers come from one command, `wealthdb`, and from an optional set
+of dashboards in the web browser.
+[wealthdb.smartpointer.com](https://wealthdb.smartpointer.com) shows the
+dashboards with invented data.
 
-The collectors download, the engine consolidates, the reports read.
-All data stays on the local machine, and no service sits in between,
-with four exceptions:
-
-- A login linked through [Plaid](collectors/plaid/). Plaid reads that
-  institution and keeps a copy of its data. Its sign-in page asks to
-  share data with "wealthdb on your computer": that is your own
-  installation, through your own Plaid account.
-- The model that `wealthdb categorize` and `resolve-symbols` ask. When
-  it runs on a remote endpoint, it receives the merchant, payer and
-  instrument names it is asked about
-  ([SPENDING.md §5](wealthdb/docs/SPENDING.md#5-what-leaves-the-machine)).
-- The [`refdata`](collectors/refdata/) collector. It asks public
-  sources about each fund and security held, by its identifier. They
-  see which securities are asked about. Each source also sees who asks,
-  FINRA by the API client its requests carry. No amount, account or
-  bank is sent.
-- The images of an installed copy. A Homebrew or Debian install
-  fetches the image of each collector that runs in a container from
-  GitHub's registry, ghcr.io, the first time it runs. GitHub sees
-  which collectors are fetched. No account data is sent.
-
-None of these sends anything to SmartPointer AG, which publishes
-wealthdb. wealthdb has no cloud service.
+The data stays on the computer. The collectors fetch it from each
+provider, and no service sits in between. Nothing goes to SmartPointer
+AG, which publishes wealthdb. Beyond that, a few parts send something
+off the computer.
+[What leaves the computer](#what-leaves-the-computer) lists each one
+and what it sends.
 
 ## ⚠️ Security & liability disclaimer
 
@@ -49,12 +37,13 @@ wealthdb. wealthdb has no cloud service.
 
 The [collectors](collectors/) sign in to banks, brokerages, and
 pension providers with your credentials and your multi-factor
-confirmations. The web-scraping collectors **impersonate a human
-browser user** (a stealth-hardened browser session), and the API
-collectors hold **write-capable credentials**; in both cases the
-session is fully privileged — the same login a human uses to move
-money — and no provider offers a read-only sub-scope. Nothing but
-the codebase's own discipline restricts the collectors to reading.
+confirmations. A collector that reads a website **poses as a person
+in a web browser**. Its browser is set up so that the site cannot
+tell the difference. A collector that uses a provider's API holds
+**keys that can also make changes**. Either way, the session has full
+rights. It is the same login a person uses to move money. No provider
+offers a login that can only read. Nothing but the way the code is
+written keeps the collectors to reading.
 Plaid is the exception: its tokens read data and cannot move money.
 Plaid's keys and tokens still expose the data of every linked login.
 If malicious code were ever introduced into this repository, its
@@ -92,51 +81,73 @@ legal, or tax advice.
 ## What it does
 
 wealthdb gives one private, complete view of a household's money,
-across every account it collects, and answers the questions a household
-asks of it.
+across every account it collects. It answers the questions a household
+asks about that money.
 
 **Net worth and allocation, as of any day.** What is held, where, and
-what it is worth, in one currency at that day's rates. Holdings are
-classified by what they are exposed to and how they are held, so the
-answer can be "a third listed equity, a fifth real estate, a tenth of
-it inside retirement plans" rather than a list of tickers.
+what it is worth, in one currency at that day's exchange rates.
+Holdings are grouped by what they are invested in and by how they are
+held. So the answer can be "a third listed equity, a fifth real estate,
+a tenth of it inside retirement plans" rather than a list of tickers.
 
-**Investment performance.** Time-weighted and money-weighted returns
-for each account, each portfolio, each provider and the whole, over any
-period. Money moved between the household's own accounts is not counted
-as gain or loss, and every figure carries its own caveats. A bridge
-says why net worth moved: what was saved, what was gained, and what
-joined or left the tracked accounts. A benchmark, a plain mix of
-public funds, can stand beside the returns, the allocation, the
-exposure and the yield. Realized and unrealized gains come from the
-cost basis and tax lots the providers state. A crypto exchange or an
-old brokerage statement often states none. There a lot engine rebuilds
-them from the trades, first in first out by default. Every rebuilt
-figure says so.
+**Investment performance.** The return of each account, each portfolio,
+each provider and everything together, over any period. wealthdb shows
+two kinds of return:
 
-**Exposure.** What is really owned: every fund looked through to the
-stocks and bonds it holds, added to what is held directly, by asset
-class, sector, size, country, currency, credit, maturity and issuer,
-and where each holding legally sits. The fund data comes from public
-sources the `refdata` collector reads. Where nothing describes a fund,
-a proxy the config names stands in, and every gap is listed.
+- the time-weighted return, which measures how the investments did,
+  whatever money was added or taken out along the way;
+- the money-weighted return, which measures what the money actually
+  invested earned, counting when it went in and when it came out.
+
+Money moved between the household's own accounts does not count as a
+gain or a loss. Every figure carries its own caveats.
+
+The `returns bridge` report says why net worth changed. It splits the
+change into what was saved, what was gained, and what simply joined or
+left the tracked accounts.
+
+A benchmark can stand beside the returns, the allocation, the exposure
+and the yield. A benchmark is a plain mix of public funds to compare
+against.
+
+Realized gains (on what was sold) and unrealized gains (on what is
+still held) come from the cost basis and the tax lots that the
+providers state. The cost basis is what was paid for a holding. A tax
+lot is one batch of it that arrived together, such as one purchase,
+with its own cost and date. A crypto
+exchange or an old brokerage statement often states neither. Then
+wealthdb rebuilds them from the trades. By default it counts the oldest
+purchase as sold first ("first in, first out"). Every rebuilt figure
+says that it is rebuilt.
+
+**Exposure.** What is really owned. wealthdb opens up every fund to the
+stocks and bonds it holds, and adds them to what is held directly. This
+is called look-through. The result is broken down by asset class,
+sector, company size, country, currency, credit quality, maturity and
+issuer. It also shows where each holding legally sits. The data on what
+each fund holds comes from public sources, which the `refdata`
+collector reads. Where no source describes a fund, the config can name
+a similar fund to use in its place. Every gap is listed.
 
 **Yield.** What the holdings earn, and how their value moves with
 interest rates. Each holding gets its yields. Each bond, fund and
-deposit also gets its duration and its rate sensitivity. Cash is set
-against its currency's benchmark rate. The public yield curves come
-from the `fred` and `curves` collectors.
+deposit also gets its duration and its rate sensitivity. Both say how
+much its value falls when interest rates rise. Each cash balance is set
+beside its currency's benchmark rate, the risk-free rate of that
+currency. The public yield curves come from the `fred` and `curves`
+collectors.
 
-**Income and spending.** What arrived — wages, interest, dividends,
-rent — and what left, grouped by category, across all cards and
-accounts, and what the holdings are expected to pay. The household's
-own transfers are taken out, so a move from checking to savings never
-looks like spending.
+**Income and spending.** What came in, such as wages, interest,
+dividends and rent. What went out, grouped by category, across all
+cards and accounts. And what the holdings are expected to pay. The
+household's own transfers are left out, so a move from checking to
+savings never looks like spending.
 
-**Cash flow.** A cash flow statement for the household: what came in,
-what went out, what was invested or sold, what went into or came out of
-retirement plans and trusts, and what was left. As a table, and as a
-Sankey diagram.
+**Cash flow.** A cash flow statement for the household. It shows what
+came in, what went out, what was invested or sold, what went into or
+came out of retirement plans and trusts, and what was left. It comes as
+a table, and as a Sankey diagram, a picture of the money flowing from
+where it came from to where it went.
 
 A few of the questions it answers, and the commands behind them:
 
@@ -144,11 +155,11 @@ A few of the questions it answers, and the commands behind them:
 wealthdb holdings global -d 2024-12-31 -x CHF        # net worth at the end of 2024, in CHF
 wealthdb returns portfolios 2025                     # how each portfolio did in 2025
 wealthdb returns global --benchmark "Global 60/40"   # the whole against a plain 60/40 mix
-wealthdb returns bridge 2025 --period annual         # why net worth moved: saved, onboarded, gained
+wealthdb returns bridge 2025 --period annual         # why net worth moved: saved, joined or left, gained
 wealthdb gains realized 2025                         # every lot sold in 2025, with its gain
 wealthdb exposure countries                          # where the money is, every fund looked through
 wealthdb yield global -x CHF                         # what the holdings yield, by currency
-wealthdb spending categories 2025 --period annual    # last year's spending by category
+wealthdb spending categories 2025 --period annual    # 2025's spending by category
 wealthdb spending fees 2025                          # what each portfolio cost in fees
 wealthdb income summary 2025-01 2025-03 -C +withheld # Q1 income, with the tax withheld beside it
 wealthdb cashflow sankey 2025                        # the year's cash flow as a diagram
@@ -161,59 +172,123 @@ Every report is available in three places:
 - a set of local dashboards (`wealthdb web`) for net worth, allocation,
   returns, gains, spending, income, cash flow, exposure, yield and
   private markets;
-- AI agents, over MCP (`wealthdb mcp`).
+- AI agents, through MCP, the standard way for an agent to call tools
+  (`wealthdb mcp`).
 
 A privacy mode hides amounts and account numbers, for a screen others
-may see. The CLI's `-p` redacts them, and most dashboards have a twin
-that shows shares instead. What is held stays legible.
+may see. On the command line, `-p` hides them. Most dashboards have a
+twin that shows percentages in place of amounts. What is held still
+shows.
 
-`wealthdb help` lists every command with its flags; the topic documents
-under [Documentation](#documentation) cover each feature in depth.
+`wealthdb help` lists every command, and `wealthdb help <command>` its
+views and flags. The topic documents under
+[Documentation](#documentation) cover each feature in depth.
+
+## What leaves the computer
+
+All data stays on the computer, and no service sits in between. These
+are the exceptions:
+
+- A login linked through [Plaid](collectors/plaid/). Plaid reads that
+  institution and keeps a copy of its data. Its sign-in page asks to
+  share data with "wealthdb on your computer". That is your own
+  installation, through your own Plaid account.
+- The AI model that `wealthdb categorize` and `wealthdb resolve-symbols`
+  ask. `categorize` sorts merchants and payers into categories.
+  `resolve-symbols` looks for the ticker of a security that has none.
+  When the model runs anywhere but on this computer, it receives what
+  it is asked about:
+  - from `categorize`, the names of merchants and payers, each with a
+    count of its transactions. A setting can add the statement lines
+    behind them. A wider one adds each transaction's date, amount,
+    currency and kind of account.
+  - from `resolve-symbols`, each security that has no ticker: its
+    name, its identifier, its currency and the id of the source that
+    holds it. A transaction line that names no security is sent as the
+    source wrote it, and it can hold a date or an amount.
+
+  Both also send examples that are already answered: merchants and
+  payers with their category, and securities with their ticker
+  ([SPENDING.md §5](wealthdb/docs/SPENDING.md#5-what-leaves-the-machine)).
+- The [`refdata`](collectors/refdata/) collector. It asks public
+  sources about each fund and security held, by its identifier. They
+  see which securities are asked about. Each source also sees who
+  asks. The SEC sees the contact address in the collector's settings.
+  FINRA sees the API client that the collector signs in with. No
+  amount, account or bank is sent.
+- The prices of the [`cointracking`](collectors/cointracking/)
+  collector. Each load asks Binance for the price of each coin held,
+  by its symbol, for the days it was held. It also asks Frankfurter, a
+  service that serves the European Central Bank's exchange rates, about
+  the currencies it holds or quotes prices in. No amount is sent.
+  `wealthdb collect cointracking load --no-fetch-prices` asks neither.
+- What an installed copy fetches. A Homebrew or Debian install fetches
+  each part the first time it runs:
+  - the image of each collector that runs in a container, from
+    GitHub's registry, ghcr.io;
+  - the Python packages of a few collectors, from PyPI;
+  - the dashboards' program, from Metabase, and its database driver,
+    from GitHub.
+
+  Each of them sees what is fetched, and so which collectors and
+  servers are in use. No account data is sent. The dashboards send
+  no usage statistics and do not check for updates.
+- An AI agent that reads the reports. What it reads goes to wherever
+  its model runs. The MCP server's privacy address and the `-p` flag
+  of the command line keep amounts and account numbers out of it
+  ([Use with AI agents](#use-with-ai-agents)).
+
+The collectors of public rates (`ecb`, `fred` and `curves`) ask for the
+same rate series, whatever is held.
+
+None of these sends anything to SmartPointer AG, which publishes
+wealthdb. wealthdb has no cloud service.
 
 ## Use with AI agents
 
-The same reports are safe to put in front of an AI agent. An agent is
-genuinely useful when it can answer questions over a complete financial
-picture. It is genuinely dangerous when the way to get there is handing
-it banking credentials: a fully privileged e-banking login in the hands
-of a probabilistic, prompt-injectable system is a standing invitation
-for irreversible damage. wealthdb keeps the two apart:
+The same reports are safe to show an AI agent. An agent is genuinely
+useful when it can answer questions about the whole financial picture.
+It is genuinely dangerous when the way to get there is to hand it a
+banking login. Such a login can do everything a person can, including
+moving money. An agent does not always act the same way twice, and text
+it reads can trick it. Damage done with such a login cannot be undone.
+wealthdb keeps the agent and the login apart:
 
-1. **Credentials are handled only by static, reviewable code.**
-   The collectors are deterministic scripts that can be audited line
-   by line. A person starts each run and answers each MFA challenge.
-   No agent drives a banking session, and no agent ever sees a
-   credential. A login linked through Plaid is handled by
-   Plaid's code instead. Its sign-in starts on a page Plaid hosts,
-   and Plaid holds the access to the institution. The collector
-   keeps Plaid's keys and one token per login. A token reads data
-   and cannot pay.
-2. **The collectors only read.** Their contract is navigate,
-   filter, export. No code path submits a form, places an order or
-   changes a setting, and no CLI flag can enable one.
-3. **The data lands locally.** Everything is parsed into local
-   databases and consolidated into one queryable gold store.
-   Nothing is sent to any third-party service, with the four
-   exceptions named at the top: Plaid, a remote model that
-   `categorize` and `resolve-symbols` ask, the public sources
-   `refdata` asks about each holding, and the registry an installed
-   copy fetches its images from.
-4. **Agent access is read-only by construction.** The MCP server
-   (`wealthdb mcp`, [mcp/README.md](mcp/README.md)) serves the
-   reports as tools. It has no tool that writes, and it opens the
-   database read-only for one call at a time. As a container it also
-   mounts the data read-only. An agent with a shell can run the CLI
-   instead, with `--read-only`.
+1. **Only code that can be reviewed handles credentials.**
+   The collectors are fixed scripts that do the same thing on every
+   run, and anyone can check them line by line. A person signs in and
+   answers each MFA challenge, the extra code or approval a bank asks
+   for. A nightly run reuses a session or a trusted device that a
+   person set up, and stops where the bank asks for more. No agent
+   drives a banking session in normal use, and no agent ever sees a
+   credential. A login linked through Plaid is handled by Plaid's
+   code instead. Its sign-in starts on a page Plaid hosts, and Plaid
+   holds the access to the institution. The collector keeps Plaid's
+   keys and one token per login. A token reads data and cannot pay.
+2. **The collectors only read.** They open pages, filter and export,
+   and nothing more. Apart from the sign-in and the request for an
+   export, no code submits a form, places an order or changes a
+   setting. No command-line flag can turn such an action on.
+3. **The data lands on the computer.** Everything is read into
+   databases on the computer, and combined into one database that the
+   reports query. Nothing is sent to an outside service, except what
+   [What leaves the computer](#what-leaves-the-computer) lists.
+4. **Agents can only read.** The MCP server
+   (`wealthdb mcp`, [mcp/README.md](mcp/README.md)) offers the
+   reports to an agent as tools. None of its tools writes, and it opens
+   the database read-only, for one call at a time. When it runs in a
+   container, the container can only read the data too. An agent with
+   a shell can run the command line instead, with `--read-only`.
    [skills/wealthdb-ro/SKILL.md](skills/wealthdb-ro/SKILL.md) teaches
-   an agent which commands to run. Either way, an agent sees only
-   consolidated, local, read-only queries.
+   an agent which commands to run. Either way, an agent only runs
+   read-only queries, on the computer, over the combined data.
 
-The result is a clean separation. An agent runs the same reports a
-person does, through the MCP server or `wealthdb --read-only`. The
-server's privacy endpoint, or `-p` on the CLI, keeps amounts and
-account numbers out of a transcript. No agent is ever given write
-access to the financial data, let alone the banking credentials that
-produced it.
+So an agent runs the same reports a person does, through the MCP server
+or `wealthdb --read-only`. The server's privacy address
+(`/mcp/privacy`), or `-p` on the command line, keeps amounts and
+account numbers out of what the agent sees. No agent is ever given
+write access to the financial data, let alone the banking credentials
+that produced it.
 
 ## Data sources
 
@@ -236,56 +311,78 @@ There is one collector per provider.
   brokers and card issuers it covers, one linked login at a time.
 - **Private markets** — [AngelList](collectors/angellist/),
   [Carta](collectors/carta/), [EquityZen](collectors/equityzen/).
-- **Archives and reference** — [SVB](collectors/svb/) statement
-  archives (load-only); [`manual`](collectors/manual/) for holdings
-  with no portal, such as property, private loans and escrow claims;
-  [ECB](collectors/ecb/) exchange rates, with no key;
-  [FRED](collectors/fred/) for historic FX rates and the Treasury curve;
-  [`curves`](collectors/curves/) for the euro and franc government
-  yield curves; [`refdata`](collectors/refdata/) for what each fund
-  holds and states about itself, what each company reports, and the
-  distributions each fund and share pays.
+- **Archives and reference**
+  - [SVB](collectors/svb/) statement archives, read from saved files
+    with no sign-in;
+  - [`manual`](collectors/manual/) for holdings with no portal, such as
+    property, private loans and escrow claims;
+  - [ECB](collectors/ecb/) exchange rates, with no key;
+  - [FRED](collectors/fred/) for historic exchange rates and the US
+    Treasury yield curve;
+  - [`curves`](collectors/curves/) for the euro and franc government
+    yield curves;
+  - [`refdata`](collectors/refdata/) for what each fund holds and states
+    about itself, what each company reports, and the distributions each
+    fund and share pays.
 - **Testing** — the [practice bank](collectors/practice/), a stand-in
   bank with invented data, to try wealthdb without a real bank. It uses
   no network and needs no account.
 
 ## Adding a data source
 
-wealthdb is designed to be extensible. Adding a bank, brokerage or
-pension provider means writing one collector and its adapter. The
-rest of the suite is untouched.
+wealthdb is built to grow. Adding a bank, brokerage or pension provider
+means writing one collector and its adapter. The rest of wealthdb stays
+as it is.
 
-- Every collector is a self-contained program with the same four
-  verbs: `login`, `download`, `load` and `prune`. It owns its raw
-  downloads (bronze) and its parsed, source-shaped SQLite (silver).
-  It never touches gold.
-- The gold engine reads that silver through an adapter: one Go
-  package that implements one interface and yields canonical records.
-  An adapter never sees the gold schema.
+- Every collector is a program of its own, with the same four verbs:
+  `login`, `download`, `load` and `prune`. It keeps its raw downloads
+  and its own SQLite database, laid out the way the source lays out its
+  data. It never touches wealthdb's main database.
+- The engine reads each collector's database through an adapter. An
+  adapter is one Go package. It implements one interface, and turns the
+  source's records into the records every source shares. An adapter
+  never sees how the main database is laid out.
 - The shared [`collectorkit`](shared/collectorkit/) library supplies
-  the common parts: the CLI, credential files, browser sessions and
-  two-factor prompts, bronze and silver plumbing, and statement
-  parsers. A new collector adds only what is specific to its source.
+  the common parts: the command line, credential files, browser
+  sessions and two-factor prompts, the handling of raw downloads and
+  collector databases, and statement parsers. A new collector adds
+  only what is specific to its source.
 
 [NEW-COLLECTOR-PROMPT.md](NEW-COLLECTOR-PROMPT.md) is the playbook
-for building a collector with an AI coding agent. It has a kickoff
-prompt template, a phased build plan, the protocol for the person who
-drives the live banking sessions, a review checklist, and the lessons
-from the existing fleet. Almost every collector in this repository was built that way.
-The agent never sees a credential; the person answers the login and
+for building a collector with an AI coding agent. It holds:
+
+- a prompt to start the agent with;
+- a build plan in phases;
+- the steps for the person who runs the live banking sessions;
+- a review checklist;
+- the lessons learned from the existing collectors.
+
+Almost every collector in this repository was built that way. The
+agent never sees a credential. The person answers the login and
 two-factor prompts.
 
 ## How it is built
+
+wealthdb keeps its data in three layers. The design documents call
+them bronze, silver and gold:
+
+- **Bronze** is the raw downloads: the files as each provider sent
+  them.
+- **Silver** is a collector's own database, one per source. It holds
+  what the collector read from its raw files, laid out the way the
+  source lays it out.
+- **Gold** is wealthdb's main database. It holds every source in one
+  common layout, and every report reads it.
 
 Four parts, and a demo, in one repository:
 
 | Part | What it is | Runs as |
 | --- | --- | --- |
-| [`collectors/`](collectors/) | One program per source. Each logs in, downloads the raw files (bronze) and parses them into a source-shaped SQLite database (silver). | Docker, or a Python venv |
-| [`wealthdb/`](wealthdb/) | The gold engine. It reads every silver database into one canonical DuckDB store and serves the reports. | Go, in Docker or as a program |
-| [`web/`](web/) | The optional dashboards: Metabase over a read-only snapshot of gold. | Docker, or a Java program |
-| [`mcp/`](mcp/) | The optional MCP server: the reports as tools for AI agents, read-only over live gold. | the engine, in Docker or as a program |
-| [`demo/`](demo/) | An invented household, generated into synthetic silver sources, for trying wealthdb without a bank. | Python, stdlib only |
+| [`collectors/`](collectors/) | One program per source. Each signs in, downloads the raw files (bronze) and reads them into a SQLite database of its own (silver). | Docker, or a Python venv |
+| [`wealthdb/`](wealthdb/) | The engine. It reads every silver database into gold, one DuckDB database in one common layout, and serves the reports. | Go, in Docker or as a program |
+| [`web/`](web/) | The optional dashboards: Metabase, over a read-only copy of gold. | Docker, or a Java program |
+| [`mcp/`](mcp/) | The optional MCP server. It offers the reports to AI agents as tools, and reads the live gold database without writing to it. | the engine, in Docker or as a program |
+| [`demo/`](demo/) | An invented household, written as made-up silver databases, for trying wealthdb without a bank. | Python, with its standard library only |
 
 ```
 collectors/<source>/         wealthdb/
@@ -297,12 +394,19 @@ collectors/<source>/         wealthdb/
                                       │                     wealthdb mcp  (AI agents, read-only)
 ```
 
-Sources only meet at gold. A collector never reads another collector's
-data and never touches gold; the engine reads silver and never writes
-it. Every part has a `README.md` (usage). Most add a `DESIGN.md`
-(internals; the engine's is under `wealthdb/docs/`) and an `AGENTS.md`
-(rules for coding agents). [DESIGN.md](DESIGN.md) describes the
-bronze → silver → gold model.
+Sources meet only in gold. A collector never reads another collector's
+data and never touches gold. The engine reads silver and never writes
+to it.
+
+Every part has a `README.md` that says how to use it. Most parts also
+have:
+
+- a `DESIGN.md`, which says how the part works inside (the engine's
+  is under `wealthdb/docs/`);
+- an `AGENTS.md`, with the rules for coding agents.
+
+[DESIGN.md](DESIGN.md) describes the bronze → silver → gold model in
+full.
 
 ## Getting started
 
@@ -353,13 +457,19 @@ lands under `~/.local/share/wealthdb`.
 To try this without a real bank, pick the practice bank at the end of
 the setup's list ([INSTALL.md](INSTALL.md#the-first-run)).
 
-The yield report and the income projection run with no setup of their
-own. The benchmark curves of the euro and the franc come with the
-`curves` collector, which the setup adds when you need it. A `yield`
-block in the config adds the dollar's curve and the withholding rates
-([wealthdb/docs/YIELD.md](wealthdb/docs/YIELD.md) §8). The `quality`
-column says what each figure rests on, and the coverage view lists what
-is missing and what would fill it:
+The yield report and the income projection need no setup of their own.
+Two things add to them:
+
+- The `curves` collector brings the yield curves of the euro and the
+  franc, which serve as their benchmarks. The setup adds it when you
+  need it.
+- A `yield` block in the config adds the dollar's curve and the rates
+  of tax withheld on income
+  ([wealthdb/docs/YIELD.md](wealthdb/docs/YIELD.md) §8).
+
+Each row's `quality` column says what its figures are based on, such as
+a rate a source states or a yield computed from the price. The
+`coverage` view lists what is missing and what would fill it:
 
 ```sh
 wealthdb yield global             # what the holdings yield, by currency, and what each yield rests on
@@ -369,11 +479,11 @@ wealthdb yield coverage           # what the figures rest on, and what is missin
 
 ## Try it without a bank
 
-A demo household shows every report and dashboard before a single
-source is set up. It is invented from end to end. A generator writes a
-family's banking, investing and spending, from mid-2023 to today, into
-synthetic sources, and the ordinary `load` builds gold from them. The
-demo is built from a checkout:
+A demo household shows every report and dashboard before any bank is
+set up. It is invented from end to end. A program makes up a family's
+banking, investing and spending, from mid-2023 to today, and wealthdb
+loads it the same way it loads a real bank's data. The demo is built
+from a checkout:
 
 ```sh
 make demo                         # build the demo into ~/wealthdb-demo
@@ -382,38 +492,46 @@ make demo-mcp                     # its reports for an AI agent, on http://127.0
 make demo-roll                    # later: add the days since the last build
 ```
 
-The demo keeps to its own directory, its own gold and its own
-dashboard and MCP containers, so its data never mixes with a real
-setup's. It shares the engine and dashboard images, which the demo
-targets build from the checkout, as `make all` does. [demo/README.md](demo/README.md)
-describes the household and how to query it from the command line.
+The demo has its own folder, its own database, and its own dashboard
+and MCP containers, so its data never mixes with a real setup's. It
+uses the same engine and dashboard images as a real setup. The demo's
+`make` targets build them from the checkout, as `make all` does.
+[demo/README.md](demo/README.md) describes the household and how to
+query it from the command line.
 
 ## Documentation
 
 - **[INSTALL.md](INSTALL.md)** — the three ways to install, the
   first run, upgrading and removing.
-- **[DESIGN.md](DESIGN.md)** — suite-wide pipeline,
-  layer ownership, canonical model.
-- **[wealthdb/docs/DESIGN.md](wealthdb/docs/DESIGN.md)** — the gold
-  engine: schema, configuration, adapter contract, load semantics,
-  every subcommand.
-- **[RETURNS-NOTES.md](wealthdb/docs/RETURNS-NOTES.md)** — the returns
-  method and its conventions; **[SPENDING.md](wealthdb/docs/SPENDING.md)**,
+- **[DESIGN.md](DESIGN.md)** — how data moves from the banks to the
+  reports, which part owns which layer, and the data model every
+  source shares.
+- **[wealthdb/docs/DESIGN.md](wealthdb/docs/DESIGN.md)** — the engine
+  in full: its database, its configuration, how it reads and loads each
+  source, and every command.
+- **[RETURNS-NOTES.md](wealthdb/docs/RETURNS-NOTES.md)** — how returns
+  are computed, and the conventions behind them.
+- **[SPENDING.md](wealthdb/docs/SPENDING.md)**,
   **[INCOME.md](wealthdb/docs/INCOME.md)** and
-  **[CASHFLOW.md](wealthdb/docs/CASHFLOW.md)** — the three readings of
-  the enrichment engine; **[GAINS.md](wealthdb/docs/GAINS.md)** —
-  realized and unrealized gains; **[EXPOSURE.md](wealthdb/docs/EXPOSURE.md)**
-  — the look-through and its views; **[YIELD.md](wealthdb/docs/YIELD.md)**
-  — what the holdings yield and their rate risk;
-  **[LOTS.md](wealthdb/docs/LOTS.md)** —
-  the lot engine that rebuilds a cost basis no provider states;
-  **[TAXONOMY.md](wealthdb/docs/TAXONOMY.md)** —
-  the `asset_class` × `vehicle` classification.
+  **[CASHFLOW.md](wealthdb/docs/CASHFLOW.md)** — how each transaction
+  gets its spending category, its kind of income, and its place in the
+  cash flow statement.
+- **[GAINS.md](wealthdb/docs/GAINS.md)** — realized and unrealized
+  gains.
+- **[EXPOSURE.md](wealthdb/docs/EXPOSURE.md)** — the look-through,
+  every fund opened up to what it holds, and the views that show it.
+- **[YIELD.md](wealthdb/docs/YIELD.md)** — what the holdings yield and
+  their interest rate risk.
+- **[LOTS.md](wealthdb/docs/LOTS.md)** — how a cost basis that no
+  provider states is rebuilt from the trades.
+- **[TAXONOMY.md](wealthdb/docs/TAXONOMY.md)** — how each holding is
+  classified: by what it is invested in (`asset_class`) and by how it
+  is held (`vehicle`).
 - **[NATIVE.md](wealthdb/docs/NATIVE.md)** — the engine, the
   dashboards and the MCP server as programs on the computer, in place
   of containers.
-- **[AGENTS.md](AGENTS.md)** — agent ground rules shared across
-  every component (security, PII, read-only access).
+- **[AGENTS.md](AGENTS.md)** — the ground rules for coding agents,
+  shared across every part: security, privacy, read-only access.
 - **[SECURITY.md](SECURITY.md)** — where to report a security problem,
   and what counts as one.
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** — what a pull request needs:
@@ -428,8 +546,8 @@ describes the household and how to query it from the command line.
 - **[collectors/README.md](collectors/README.md)**,
   **[wealthdb/README.md](wealthdb/README.md)**,
   **[web/README.md](web/README.md)**,
-  **[mcp/README.md](mcp/README.md)** — usage of each part; the
-  `DESIGN.md` beside each covers its internals.
+  **[mcp/README.md](mcp/README.md)** — how to use each part. The
+  `DESIGN.md` beside each says how it works inside.
 
 ## License
 

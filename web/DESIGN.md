@@ -1602,3 +1602,29 @@ The Go side
 `web-materialize` command) is covered by `go test ./...` (`make
 test-wealthdb`). End-to-end (build → start → provision → query through
 the driver) is the manual smoke test in §3.
+
+## Layout
+
+```
+web/
+├── web            # host lifecycle script (start/stop/status/refresh/logs/build)
+├── provision.py   # idempotent Metabase setup: admin, gold DB, models, cards, dashboards (stdlib)
+├── metabase.py    # the Metabase API client provisioning and the checks share
+├── sqlkit.py      # the vocabulary of the card SQL: currencies, tags, viz, the card maker
+├── models.py      # the report models
+├── pickers.py     # every dashboard picker
+├── layout.py      # a dashboard's declaration and its grid
+├── colors.py      # each source's color
+├── retired.py     # the retired model, card and dashboard names
+├── dashboards/    # one file per dashboard's cards; __init__.py declares the dashboards
+├── tile_timings.py  # times each tile's query on the DuckDB the driver bundles
+├── Dockerfile     # Metabase (from JAR, glibc base) + pinned DuckDB driver → /plugins
+├── test_web.sh    # unit tests: lifecycle script, then provision.py (make test-web)
+├── test_provision.py  # unit tests: provisioning definitions, client, tile timings (no Metabase)
+├── requirements-test.txt  # their duckdb module, in the web/.venv make test-web builds
+├── README.md      # what the dashboards show and how to run them
+├── DESIGN.md      # this file: snapshot, glibc base, version pin, provisioning
+├── AGENTS.md      # ground rules for agents
+├── .gitignore
+└── .dockerignore
+```

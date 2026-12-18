@@ -7,17 +7,17 @@
 > privileged financial-account credentials. Read this disclaimer in full
 > before configuring any credential.**
 
-This collector **impersonates a human user**: it drives a real,
-stealth-hardened browser session that signs in to George
-(george.sparkasse.at) with your user name and your George app
-confirmations. The session it holds is **fully privileged** — the same
-login a human uses to move money — and George offers no read-only
-sub-scope, so nothing but this codebase's own discipline restricts the
-session to reading. If malicious code were ever introduced into this
-repository, its dependency chain, or the container images it runs, it
-could act on your accounts with your full authority and cause
-**irreversible financial damage, up to the total loss of the assets
-reachable from those credentials**.
+This collector **poses as a person in a web browser**. It signs in to
+George (george.sparkasse.at) with your user name and your George app
+confirmations. Its browser is a real one, set up so that the site cannot
+tell the difference. The session it holds has **full rights**. It is the
+same login a person uses to move money. George offers no login that can
+only read. Nothing but the way this code is written keeps the session to
+reading. If malicious code were ever introduced into this repository, its
+dependency chain, or the container images it runs, it could act on your
+accounts with your full authority and cause **irreversible financial
+damage, up to the total loss of the assets reachable from those
+credentials**.
 
 **You are solely responsible for a thorough, independent security audit**
 of this code, its dependency chain, and its runtime images **before**
@@ -44,47 +44,75 @@ affiliated with, endorsed by, or sponsored by Erste Bank, any Austrian
 Sparkasse, or any other financial institution; nothing in this repository
 is financial, legal, or tax advice.
 
-A read-only collector for [George](https://george.sparkasse.at/), the
-retail e-banking portal of Erste Bank und Sparkassen in Austria. It
-covers **checking accounts** (Girokonto) and **credit cards**: their
-transaction history and statement PDFs. Savings, securities, loans and
-any other product the same login may expose are out of scope (see
-[AGENTS.md](AGENTS.md)). The name is namespaced to Austria because Erste
-runs a distinct George system in each country.
+erstebank_at collects your **checking accounts** (Girokonto) and your
+**credit cards** from [George](https://george.sparkasse.at/), the
+e-banking of Erste Bank und Sparkassen in Austria. For each account and
+card it fetches:
 
-Part of the **wealthdb** suite. See
-[the architecture overview](../../DESIGN.md) for the bronze → silver →
-gold model and [collectors/README.md](../README.md) for shared collector
-conventions.
+- the transactions, each with its booking date, its value date and the
+  running balance;
+- the statement PDFs.
+
+Savings, securities, loans and any other product the same login may
+show are out of scope (see [AGENTS.md](AGENTS.md)). The name ends in
+`_at` because Erste runs a separate George system in each country.
+
+What you need:
+
+- a George login: your user name (Verfügernummer or alias);
+- the George app on your phone, or George ID on a computer, to approve
+  the sign-in.
+
+A run that finds no live session signs in, and a person has to approve
+its push. So `wealthdb refresh` runs erstebank_at only at a terminal,
+with you there.
+
+erstebank_at is one of wealthdb's collectors. See
+[the architecture overview](../../DESIGN.md) for how the parts of
+wealthdb fit together, and [collectors/README.md](../README.md) for what
+every collector shares.
 
 ## How it works
 
-- **Sign-in** happens in a Camoufox browser on `login.sparkasse.at`. The
-  form asks for the user name only.
-- **The push** is approved in the George app or in George ID. `download`
-  prints the 4-character comparison code the page shows. A session can
-  outlive the browser (see [DESIGN.md](DESIGN.md) §F). A run that finds
-  one needs no push. `login` folds into `download`.
-- **Data** comes from George's REST API: the account and card rosters,
-  each transaction history, and the statement PDFs of accounts and cards.
-  A history row has a stable id, booking and value dates, and a running
+- **Sign-in** happens on `login.sparkasse.at`, in a Camoufox browser
+  that runs in the background. The form asks for the user name only.
+- **The push** is a request to approve the sign-in, in the George app or
+  in George ID. `download` prints the 4-character comparison code that
+  the page shows. A sign-in lasts a while after the browser closes,
+  less than a day ([DESIGN.md](DESIGN.md) §F). A run that finds one
+  still alive needs no push. `login` is part of `download`.
+- **Data** comes from the interface that the George web page itself
+  reads (its REST API). It gives the lists of accounts and cards, the
+  transactions of each, and the statement PDFs. Each transaction has an
+  id that does not change, a booking date, a value date and the running
   balance.
-- **`load`** writes a SQLite silver: the accounts and cards, the
-  transactions, a daily closing balance per account, and the statement
-  listings and PDFs. A card's balance is stored as the positive amount
-  owed.
-- **Gold** (`wealthdb/internal/silver/erstebank_at/`) maps these to cash
-  and card accounts with a closing-balance series and both ledgers.
+- **`load`** writes erstebank_at's own database: the accounts and cards,
+  the transactions, a closing balance for each day and account, and the
+  statement lists and PDFs. A card's balance is stored as the amount
+  owed, a positive number.
+- **wealthdb** shows each account as a cash account and each card as a
+  card account. Each has its closing balance for every day, and its
+  transactions ([DESIGN.md](DESIGN.md) §6).
 
-[DESIGN.md](DESIGN.md) maps the source.
+[DESIGN.md](DESIGN.md) maps how George works.
 
 ## Setup
 
-```
-make build-erstebank_at
-```
+1. Run `wealthdb config` and pick **Erste Bank (George)** among your
+   banks.
+2. In a checkout, build the image once:
 
-Credentials go in `~/.secrets/erstebank_at.env` (chmod `0600`):
+   ```
+   make build-erstebank_at
+   ```
+
+   An installed copy fetches it by itself at the first run.
+3. Run `wealthdb refresh`. It asks for your user name and saves it. Then
+   it signs in. Check that the push in the George app or George ID shows
+   the same code as the terminal, then approve it. There is nothing to
+   type.
+
+The user name is kept in `~/.secrets/erstebank_at.env` (chmod `0600`):
 
 ```
 ERSTEBANK_AT_USERNAME='...'   # the George user name (Verfügernummer or alias)
@@ -92,39 +120,49 @@ ERSTEBANK_AT_USERNAME='...'   # the George user name (Verfügernummer or alias)
 
 ## Usage
 
-```
-wealthdb collect erstebank_at download                  # sign in if needed + REST fetch → bronze (default window ~90 days)
-wealthdb collect erstebank_at download --lookback all   # full history (the initial backfill)
-wealthdb collect erstebank_at download --dry-run        # read the rosters only
-wealthdb collect erstebank_at login --check             # is a session alive? (no push)
-wealthdb collect erstebank_at vnc-login                 # by-hand sign-in fallback over VNC
-wealthdb collect erstebank_at load                      # bronze → silver SQLite
-wealthdb collect erstebank_at load --force              # rebuild the silver from all bronze
+`wealthdb refresh` runs every step for you. Each step is also a command
+of its own:
 
-wealthdb collect erstebank_at explore                   # discovery harness over VNC
+```
+wealthdb collect erstebank_at download                  # sign in if needed, then fetch (default window ~90 days)
+wealthdb collect erstebank_at download --lookback all   # full history (the first, long run)
+wealthdb collect erstebank_at download --dry-run        # read the lists of accounts and cards only
+wealthdb collect erstebank_at login --check             # is a session alive? (no push)
+wealthdb collect erstebank_at vnc-login                 # sign in by hand over VNC, then fetch
+wealthdb collect erstebank_at load                      # read new runs into the database
+wealthdb collect erstebank_at load --force              # rebuild the database from every run
+
+wealthdb collect erstebank_at explore                   # record a session you drive over VNC
 ```
 
 `download` types the user name from the env file. It then prints the
-comparison code and waits for the push approval. Nothing is typed in the
-terminal, so no TTY is needed. A run that finds no live session fires a
-real push, `--dry-run` included. Run it deliberately and never in quick
-succession.
+comparison code and waits for the push to be approved. There is nothing
+to type in the terminal, but a person has to approve the push. A run
+that finds no live
+session fires a real push, `--dry-run` included. Start one only on
+purpose, and never several in quick succession.
 
-Approve a push only when it shows the code the terminal printed. A run
-that cannot show the code, or stops before the approval, withdraws its
-push with the wait screen's cancel link. Do not approve a push for that
-run. A run that exits with "A push may have been sent" could not
-withdraw it. Do not approve that push either, and re-run once it has
-lapsed ([DESIGN.md](DESIGN.md) §B).
+**Approve a push only when it shows the code the terminal printed.**
+Sometimes a run cannot show the code, or stops before the approval.
+It then takes its push back with the cancel link of the wait screen. Do
+not approve a push for that run. A run that exits with "A push may have
+been sent" could not take its push back. Do not approve that push
+either. Run
+again once it has lapsed ([DESIGN.md](DESIGN.md) §B).
 
-`download` exits 0 when the run is whole, 4 when it came back short
-(a history read only in part, a statement listing or PDF that failed, a
-roster row without its ids), and 1 when it could not finish. A short run is still loadable. The next
-run asks again.
+`download` exits with status 0 when the run is whole, and 1 when it
+could not finish. It exits with 4 when it came back short:
 
-`explore` prints a VNC address and records the session under
-`~/.cache/wealthdb/debug/erstebank_at/<UTC-ts>/`. That dir holds real
-account data. `prune` reclaims it once it is an hour old:
+- a transaction history was read only in part;
+- a statement list or a statement PDF failed;
+- an account or card in the list came without its ids.
+
+`load` still reads a short run, and the next run asks again.
+
+`explore` is for finding out how George works. It prints a VNC address
+and records the session in
+`~/.cache/wealthdb/debug/erstebank_at/<UTC-ts>/`. That folder holds real
+account data. `prune` deletes it once it is an hour old:
 
 ```
 wealthdb collect erstebank_at prune --dry-run
@@ -132,9 +170,13 @@ wealthdb collect erstebank_at prune --dry-run
 
 ## Output
 
-- Bronze runs land under `$XDG_DATA_HOME/wealthdb/erstebank_at/<UTC-ts>/`.
-  Each run holds the rosters, one history file per account or card, and
-  the statement PDFs with their listings.
-- Silver is `$XDG_DATA_HOME/wealthdb/erstebank_at/erstebank_at.db`, with
-  the tables `accounts`, `transactions`, `daily_balances`, `statements`,
-  `documents`, `run_accounts` and `dump_runs` ([DESIGN.md](DESIGN.md) §5).
+- Each `download` saves the raw files in a new folder, named by its
+  start time in UTC: `$XDG_DATA_HOME/wealthdb/erstebank_at/<UTC-ts>/`,
+  normally under `~/.local/share/wealthdb/`. Each run holds the lists of
+  accounts and cards, one history file per account or card, and the
+  statement PDFs with their lists.
+- erstebank_at's own database is
+  `$XDG_DATA_HOME/wealthdb/erstebank_at/erstebank_at.db`. Its tables
+  are `accounts`, `transactions`, `daily_balances`, `statements`,
+  `documents`, `run_accounts` and `dump_runs` ([DESIGN.md](DESIGN.md)
+  §5).

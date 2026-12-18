@@ -1,153 +1,209 @@
 # manual
 
-Part of the **wealthdb** suite — see [the architecture overview](../../DESIGN.md)
-for the bronze → silver → gold model and [collectors/README.md](../README.md)
-for shared collector conventions.
+This collector records holdings that have no bank or website behind
+them:
 
-A catch-all collector for **private holdings that have no bank or portal
-behind them** — directly-held real estate, convertible loan agreements
-(CLAs) into private companies, and direct equity in a private LLC (a German
-GmbH / Swiss AG). Every other collector scrapes or calls a source; this one
-has **no source**. A few hand-maintained CSVs are the input; `load` validates
-them and projects them into a SQLite silver.
+- a house or a flat you own directly;
+- a loan you made privately;
+- a convertible loan (CLA) into a private company: a loan that is
+  expected to turn into shares at the company's next funding round;
+- a direct stake in a private company, such as a German GmbH or a Swiss
+  AG;
+- a stake in a fund or an SPV that no other collector reads;
+- anything else of value with no portal, such as money held back after
+  a sale (escrow).
 
-The gold adapter
-([`wealthdb/internal/silver/manual/`](../../wealthdb/internal/silver/manual/))
-loads the manual source into gold, where it appears in
-`wealthdb holdings positions`. The collector tracks **positions,
-valuations and exits**. Cash stays with the banks (see
-[DESIGN.md](DESIGN.md) §6).
+Every other collector fetches data from a source. This one has **no
+source**: you type the holdings into a few CSV files, which any
+spreadsheet can save. `load` checks the files and puts them into the
+collector's own database. The holdings then show in
+`wealthdb holdings positions` and the other reports.
+
+The files record each holding, its value over time, the money paid in,
+and what a sale brought. Cash stays with the banks
+([What does NOT belong here](#what-does-not-belong-here)).
+
+What you need: a spreadsheet or a text editor. There is nothing to sign
+in to, so there is no password, no `~/.secrets/manual.env` and no
+container.
+
+[collectors/README.md](../README.md) describes what every collector
+shares, and [the architecture overview](../../DESIGN.md) how wealthdb
+fits together. [DESIGN.md](DESIGN.md) says how this collector works
+inside.
 
 ## Tools
 
 | Script | Purpose |
 | --- | --- |
-| [`load.py`](load.py) | Validate `accounts.csv` / `positions.csv` / `valuations.csv` / `cost_basis.csv` / `exits.csv` and rebuild the SQLite silver from them. Aggressive validation; a bad row fails the whole load with `file:row:column` context. |
-| `login` | **N/A.** No source, no session. `wealthdb collect manual login` is a no-op that says so. |
-| `download` | **N/A.** No source to fetch; the CSVs are hand-maintained. `wealthdb collect manual download` is a no-op. |
-| `prune` | **N/A.** Nothing to reclaim (see [below](#reclaiming-disk-prune)). |
-
-There is no Docker image and no `~/.secrets/manual.env`. There is
-nothing to authenticate to.
+| [`load.py`](load.py) | Checks `accounts.csv`, `positions.csv`, `valuations.csv`, `cost_basis.csv` and `exits.csv`, and rebuilds the collector's database from them. The checks are strict: one bad row fails the whole load, with its `file:row:column`. |
+| `login` | **N/A.** No source, no session. `wealthdb collect manual login` does nothing and says so. |
+| `download` | **N/A.** Nothing to fetch; you keep the CSVs by hand. `wealthdb collect manual download` does nothing. |
+| `prune` | **N/A.** Nothing to clean up (see [below](#reclaiming-disk-prune)). |
 
 ## Layout
 
 ```
-$XDG_DATA_HOME/wealthdb/manual/            <- hand-maintained data dir (outside the repo)
-├── accounts.csv             OPTIONAL: one row per pseudo-account (tax sleeve)
-├── positions.csv            one row per held asset
-├── valuations.csv           periodic mark-to-market, one row per (asset, date)
-├── cost_basis.csv           OPTIONAL: capital paid in so far, one row per (asset, date)
-├── exits.csv                OPTIONAL: what a sold asset brought, one row per asset
-└── manual.db                silver SQLite (written by load; safe to delete + rebuild)
+$XDG_DATA_HOME/wealthdb/manual/            <- the data folder you keep by hand (outside the repo)
+├── accounts.csv             OPTIONAL: one row per account, for holdings taxed differently
+├── positions.csv            one row per holding
+├── valuations.csv           what each holding is worth, one row per (holding, date)
+├── cost_basis.csv           OPTIONAL: money paid in so far, one row per (holding, date)
+├── exits.csv                OPTIONAL: what a sold holding brought, one row per holding
+└── manual.db                the collector's database (written by load; safe to delete and rebuild)
 ```
+
+`$XDG_DATA_HOME/wealthdb` is `~/.local/share/wealthdb` unless you moved
+it ([INSTALL.md](../../INSTALL.md#your-files)).
 
 ## Quick start
 
-Build the `.venv` with `make build-manual` (the host-venv pattern — see
-[collectors/README.md](../README.md#build-scaffolding)). Then:
+1. Pick "Manual holdings (CSV files)" in `wealthdb config`.
+2. Write `positions.csv` and `valuations.csv` in the data folder above.
+   The smallest useful pair is in [A first example](#a-first-example).
+   [`examples/`](examples/) holds a larger sample, made up, with most
+   kinds of holding: a note that converts into shares, a fund paid in
+   over several capital calls, a sale, and a second account. Copy it as
+   a starting point and replace the made-up holdings with your own.
+3. Run `wealthdb refresh`. It loads the files and updates the reports.
+
+Add `accounts.csv` when holdings are taxed differently, `cost_basis.csv`
+when a commitment is paid in over time, and `exits.csv` once something
+is sold.
+
+In a checkout, build the collector's environment once with
+`make build-manual`
+([collectors/README.md](../README.md#build-scaffolding)). An installed
+copy needs no build. To load the files without the rest of a refresh:
 
 ```bash
-# 1. Create $XDG_DATA_HOME/wealthdb/manual/positions.csv + valuations.csv
-#    (and accounts.csv if the book spans more than one tax sleeve,
-#    cost_basis.csv if a commitment is paid in over time, exits.csv once
-#    something is sold).
-#    examples/ is a synthetic sample with most asset kinds, a note→equity
-#    conversion, a capital-call series, an exit and a second sleeve.
-#    Copy it as a skeleton and replace the placeholder holdings.
-
-# 2. Load — validates the CSVs and (re)builds $XDG_DATA_HOME/wealthdb/manual/manual.db
+# Check the CSVs and rebuild $XDG_DATA_HOME/wealthdb/manual/manual.db
 wealthdb collect manual load
 ```
 
-The CSV dir is the collector's data dir. `--data-dir` and `--silver-db`
-override it and the silver path, with the fleet precedence
+The CSV folder is the collector's data folder. `--data-dir` and
+`--silver-db` move it and the database, in the order every collector
+follows
 ([collectors/README.md](../README.md#the-wrapper--the-wealthdb-collect-contract)).
-`-v` turns on DEBUG logging. The load is **idempotent**. It fully rebuilds
-silver from the current CSVs every run, so a re-run after an edit shows
-the new state. There are no incremental dumps to reconcile.
+`-v` shows debug messages. Every load rebuilds the database in full
+from the CSVs as they are, so a load after an edit shows the new state.
+There is no history of downloads to reconcile.
 
-To try it against the committed synthetic data, from this directory:
+To try it on the made-up sample, from this folder:
 
 ```bash
 wealthdb collect manual load --data-dir examples --silver-db /tmp/manual-example.db -v
 ```
 
-## The CSV schema (bronze)
+### A first example
 
-One stable column set per file; everything kind-specific rides in a JSON
-`payload` column, so a new asset kind or per-kind field never needs a new
-CSV column. Full details + the gold mapping are in [DESIGN.md](DESIGN.md).
+A house bought in 2019 and a private loan made in 2023. Both are made
+up. `positions.csv` names each holding once:
 
-**accounts.csv** — one row per pseudo-account. **Optional**: leave the file
-out and every position lands in one account (`manual`, kind `other`,
-`taxable_personal` / `self_directed`), which is right for a book with one
-owner and one tax treatment.
+```
+id,kind,vehicle,display_name,currency,acquired_at
+house-1,real_estate,,House A,CHF,2019-05-01
+loan-1,other,loan,Private loan B,USD,2023-03-01
+```
 
-Add it when two holdings sit in different **tax sleeves**. A stake held
+`valuations.csv` says what each one is worth, and when. The first row of
+each holding is dated on its `acquired_at` day: that is what it cost.
+
+```
+position_id,as_of_date,value,currency,notes
+house-1,2019-05-01,800000,CHF,Purchase price
+house-1,2024-12-31,1010000,CHF,Appraisal
+loan-1,2023-03-01,50000,USD,Amount lent
+```
+
+The house is worth 800,000 CHF from May 2019, and 1,010,000 CHF from
+the end of 2024. The loan is worth 50,000 USD until a later row says
+otherwise. The columns this example leaves out are optional, and
+[The CSV files](#the-csv-files) explains each one.
+
+## The CSV files
+
+Each file has the same columns for every kind of holding. Anything that
+only one kind needs goes in a JSON column, `payload`. So a new kind of
+holding, or a new field for one, never needs a new column. A column
+marked optional can be left out of the file. [DESIGN.md](DESIGN.md)
+has the full details and how the holdings reach the reports.
+
+**accounts.csv** has one row per account. It is **optional**. Without
+it, every holding lands in one account: `manual`, of kind `other`,
+taxed as `taxable_personal` and `self_directed`. That is right for
+holdings with one owner and one tax treatment.
+
+Add the file when two holdings are taxed differently. A stake held
 through a trust or a company is not the holder's own taxable property.
-Rolling both into one account makes every wrapper-grained report wrong.
-An account here is a *declaration*, not something fetched. It says
-"these positions are held under this wrapper, managed this way".
+Putting both into one account makes every report by tax treatment
+wrong. An account here is a *declaration*, not something fetched. It
+says "these holdings are held under this tax treatment, managed this
+way". Such an account is also called a sleeve.
 
 | column | notes |
 | --- | --- |
-| `id` | a hand-assigned stable id, e.g. `manual`, `sleeve-b` (unique). Referenced by `positions.account_id`. |
-| `display_name` | a label (synthetic in any committed file) |
-| `account_kind` | canonical gold `account_kind` — `other` for a directly-held asset with no institutional container, which is the usual answer here. Full vocabulary in `load.py`'s `ACCOUNT_KINDS`. |
-| `tax_wrapper` | optional — canonical gold `tax_wrapper` (`trust_non_grantor`, `custodial_utma`, `pillar_3a`, …). Blank means `taxable_personal`. `load.py`'s `TAX_WRAPPERS`. |
-| `management_style` | optional — `self_directed` \| `advisory` \| `discretionary` \| `automated`. Blank means `self_directed`. |
+| `id` | a stable id you choose, such as `manual` or `sleeve-b`. Unique. `positions.account_id` names it. |
+| `display_name` | a label (made up, in any file committed to the repo) |
+| `account_kind` | the kind of account, from wealthdb's list. `other` fits a holding owned directly, with no institution around it, which is the usual answer here. The full list is `ACCOUNT_KINDS` in `load.py`. |
+| `tax_wrapper` | optional: the tax treatment, from wealthdb's list (`trust_non_grantor`, `custodial_utma`, `pillar_3a`, …). Blank means `taxable_personal`. The list is `TAX_WRAPPERS` in `load.py`. |
+| `management_style` | optional: `self_directed` \| `advisory` \| `discretionary` \| `automated`. Blank means `self_directed`. |
 | `notes` | free text (optional) |
-| `payload` | JSON object (optional) |
+| `payload` | a JSON object (optional) |
 
-All three taxonomy columns are checked against the canonical gold
-vocabularies at load time, so a near-miss (`trust` for `trust_non_grantor`)
-fails with the CSV row number in hand rather than landing unnoticed in gold.
+`load` checks all three of `account_kind`, `tax_wrapper` and
+`management_style` against wealthdb's lists. So a near-miss, such as
+`trust` for `trust_non_grantor`, fails with its row number in hand,
+instead of reaching the reports unnoticed.
 
-> A per-account entry in `wealthdb.cfg`'s `account_overrides` still wins on
-> overlap — the loader applies config after the adapter stamps. Declaring the
-> sleeve here is the better place for a hand-maintained source, because it
-> sits next to the positions it describes.
+> An entry for the same account in `account_overrides` of
+> `wealthdb.cfg` still wins, because the config is applied last. For
+> holdings kept by hand, this file is the better place: it sits next to
+> the holdings it describes.
 
-**positions.csv** — one row per held asset.
+**positions.csv** has one row per holding.
 
 | column | notes |
 | --- | --- |
-| `id` | a hand-assigned stable id, e.g. `re-001`, `pe-001`, `cn-001`, `pf-001`, `spv-001` (unique) |
-| `account_id` | optional — which `accounts.csv` row holds it. Blank means the default account above. Naming an account the file does not declare is an error, not a silently created sleeve. |
-| `kind` | `real_estate` \| `private_equity` \| `convertible_note` \| `private_fund` \| `spv` \| `mortgage` \| `other` — the coarse 1-D classification; the gold adapter maps (`kind`, `vehicle`) to the (`asset_class`, `vehicle`) pair. `other` is the catch-all (e.g. a receivable). Add a kind in `load.py`'s `POSITION_KINDS` (one line, no migration). |
-| `vehicle` | optional — the wrapper dimension of the 2-D taxonomy (wealthdb docs/TAXONOMY.md): `physical` \| `stock` \| `fund` \| `spv` \| `convertible_note` \| `loan` \| `escrow` \| `mortgage` \| … When blank it defaults from `kind` (real_estate→physical, private_equity→stock, spv→spv, private_fund→fund, convertible_note→convertible_note, mortgage→mortgage, other→other). Set it explicitly for a kind=other row to carry the right wrapper into gold — an escrow receivable is `escrow`, a private loan is `loan`. Full vocabulary in `load.py`'s `POSITION_VEHICLES`. |
-| `display_name` | a label (synthetic in any committed file) |
-| `currency` | ISO 4217 |
+| `id` | a stable id you choose, such as `re-001`, `pe-001`, `cn-001`, `pf-001` or `spv-001`. Unique. |
+| `account_id` | optional: the `accounts.csv` row that holds it. Blank means the default account above. Naming an account that the file does not declare is an error: no account is made silently. |
+| `kind` | what the holding is: `real_estate` \| `private_equity` \| `convertible_note` \| `private_fund` \| `spv` \| `mortgage` \| `other`. `other` takes everything else, such as a receivable. wealthdb works out the asset class from `kind` and `vehicle` together. A new kind takes one line in `POSITION_KINDS` in `load.py`, and the database needs no change. |
+| `vehicle` | optional: how the holding is held ([TAXONOMY.md](../../wealthdb/docs/TAXONOMY.md)): `physical` \| `stock` \| `fund` \| `spv` \| `convertible_note` \| `loan` \| `escrow` \| `mortgage` \| … Blank takes the default for its `kind`: real_estate→physical, private_equity→stock, spv→spv, private_fund→fund, convertible_note→convertible_note, mortgage→mortgage, other→other. Set it on a `kind=other` row, so that the reports show the right vehicle: money held back after a sale is `escrow`, a private loan is `loan`. The full list is `POSITION_VEHICLES` in `load.py`. |
+| `display_name` | a label (made up, in any file committed to the repo) |
+| `currency` | the ISO 4217 code, such as `CHF` or `USD` |
 | `acquired_at` | `YYYY-MM-DD` |
-| `closed_at` | `YYYY-MM-DD`, blank while still held (set on full disposal / note conversion) |
+| `closed_at` | `YYYY-MM-DD`. Blank while still held. Set it when the holding is sold in full, or when a note converts. |
 | `notes` | free text (optional) |
-| `payload` | JSON object of kind-specific fields (optional; see below) |
+| `payload` | a JSON object of the fields for its kind (optional; see below) |
 
-**valuations.csv** — the periodic mark-to-market series (one row per asset
-per as-of date). Columns: `position_id`, `as_of_date`, `value`, `currency`,
-`notes`, `payload`. The asset's value as of a date is the latest row on or
-before it; the valuation dated at the position's `acquired_at` is its cost
-basis (gold's book value), unless `cost_basis.csv` covers the position.
+**valuations.csv** says what each holding is worth: one row per holding
+and date. Columns: `position_id`, `as_of_date`, `value`, `currency`,
+`notes`, `payload`. The value on a date is the latest row on or before
+it. The row dated on the holding's `acquired_at` is its cost basis, the
+book value the reports show, unless `cost_basis.csv` covers the holding.
 
-**cost_basis.csv** — optional. The capital paid into a position as of a
-date, for a holding whose cost is not its first valuation: a fund
-commitment paid in over several capital calls, say. Columns:
+**cost_basis.csv** is optional. It holds the money paid into a holding
+as of a date, for a holding whose cost is not its first valuation: a
+fund commitment paid in over several capital calls, say. Columns:
 `position_id`, `as_of_date`, `amount`, `currency`, `notes`. Each row is
-the total paid in so far, gross of any capital paid back. A position with
-rows here takes its book value from them: the latest row on or before the
-date, and none before the first row. Positions without rows keep the
-valuation at `acquired_at`.
+the total paid in so far, before any capital paid back. A holding with
+rows here takes its book value from them: the latest row on or before
+the date, and none before the first row. A holding without rows keeps
+the valuation on its `acquired_at`.
 
-**exits.csv** — optional. What a position brought on the day it left the
-book. Columns: `position_id`, `exit_date`, `proceeds`, `currency`, `notes`.
-One row per position. The proceeds are gross of any part an agent holds
-back; that part is an escrow position of its own. A write-off is proceeds
-0. The position's `closed_at` is the exit date: a blank one is filled in,
-a different one fails the load. Gold books the exit as a sale and
-realizes the gain against the position's cost basis.
+**exits.csv** is optional. It holds what a holding brought on the day
+it left. Columns: `position_id`, `exit_date`, `proceeds`, `currency`,
+`notes`. One row per holding. The proceeds include any part an agent
+holds back; that part is a holding of its own, of vehicle `escrow`. A
+write-off is proceeds 0. The holding's `closed_at` is the exit date: a
+blank one is filled in, and a different one fails the load. wealthdb
+books the exit as a sale, with the gain measured against the holding's
+cost basis.
 
 ### `payload` cheat-sheet
+
+Each kind can carry fields of its own in `payload`, as a JSON object.
+These are the usual ones:
 
 ```jsonc
 // real_estate
@@ -165,69 +221,83 @@ realizes the gain against the position's cost basis.
  "carry": 0.20, "deal_lead": "...", "platform": "...", "funding_account": "..."}
 ```
 
+In the CSV file, the JSON sits in double quotes, and each double quote
+inside it is written twice, as in
+[`examples/positions.csv`](examples/positions.csv). A spreadsheet does
+this by itself when it saves.
+
 ## Maintaining the files
 
-Every edit is just a line in a CSV followed by `wealthdb collect manual load`.
-The load rebuilds silver from scratch each time, so there is no state to
-reconcile and no way to get a half-applied change: fix the line, run it again.
+Every change is a line in a CSV, followed by `wealthdb refresh` or
+`wealthdb collect manual load`. The load rebuilds the database from
+scratch each time. So there is no state to reconcile, and a change is
+never half applied: fix the line, and run it again.
 
-**Add a holding.** One row in `positions.csv`, and one row in
-`valuations.csv` dated *exactly* its `acquired_at` — that first valuation is
-the cost basis, and without it the holding has none. Then add marks as they
-arrive.
+**Add a holding.** Add one row to `positions.csv`, and one row to
+`valuations.csv` dated *exactly* on its `acquired_at`. That first
+valuation is the cost basis, and without it the holding has none. Then
+add new values as they arrive.
 
 **Record a capital call.** For a commitment paid in over time, add a row
-to `cost_basis.csv` on each call date with the total paid in so far. The
-book value then follows the capital called, not the commitment.
+to `cost_basis.csv` on each call date, with the total paid in so far.
+The book value then follows the capital called, not the commitment.
 
-**Re-mark it.** One row in `valuations.csv` per (asset, date). The value on
-any date is the latest row on or before it, so marks carry forward: a
-property appraised every few years needs a row only when the appraisal
-lands, not one a year. Marks may be irregular and far apart.
+**Value it again.** Add one row to `valuations.csv` per holding and
+date. The value on any date is the latest row on or before it, so a
+value carries forward. A property appraised every few years needs a row
+only when the appraisal arrives, not one a year. Values may be
+irregular and far apart.
 
-**Sell it.** One row in `exits.csv` with the date and the proceeds; the
-position's `closed_at` follows. It drops out of the portfolio from that
-date — no row is deleted, so history before it stays intact. Pick the day
-the cash arrives in whichever account wealthdb already tracks, so the
+**Sell it.** Add one row to `exits.csv` with the date and the proceeds;
+the holding's `closed_at` follows. It leaves the portfolio from that
+date. No row is deleted, so its history before that stays. Pick the day
+the cash arrives in an account that wealthdb already tracks. Then the
 holding hands over to that deposit with no gap and no overlap. A holding
 written off is an exit with proceeds 0.
 
-**Close it without a sale.** Set `closed_at` on the position and add no
+**Close it without a sale.** Set `closed_at` on the holding and add no
 exit: a note that converted, or a holding that moved elsewhere.
 
-**Convert a note to equity.** Close the note (`closed_at`) and open the
-equity with `payload.converted_from_position_id` naming the note. The load
-checks that back-reference resolves. There is no transaction either side —
-the conversion is recorded position-side, because no cash moved.
+**Convert a note to shares.** Close the note (`closed_at`), and open the
+shares with `payload.converted_from_position_id` naming the note. The
+load checks that the name resolves. No transaction is recorded on
+either side. The conversion lives in the two holdings, because no cash
+moved.
 
-**Move a holding into a sleeve.** Add the sleeve to `accounts.csv`, set the
-position's `account_id`. Nothing else changes; existing positions without an
-`account_id` stay where they were.
+**Move a holding into another account.** Add the account to
+`accounts.csv`, and set the holding's `account_id`. Nothing else
+changes. Holdings without an `account_id` stay where they were.
 
-**Record a holding with derived marks.** When no statement reports a
-holding's value, enter it as a position and mark it from whatever evidence
-exists. Say in `notes` and `payload` that the marks are derived, so a later
-reader does not mistake them for reported figures.
+**Record a holding with estimated values.** When no statement reports a
+holding's value, enter it as a holding and value it from whatever
+evidence exists. Say in `notes` and `payload` that the values are
+estimates, so that a later reader does not take them for reported
+figures.
 
-**A receivable left by a sale.** Proceeds an agent holds back after a sale
-are a position of their own (`kind=other`, `vehicle=escrow`). It opens the
-day the sale closes, is carried at principal, and is marked down as claims
-are paid. The sold holding closes at the cash it produced, and the
-receivable carries the rest. Together they should account for the gross,
-less any fee; that check catches a wrong share count. The *cash* half of a
-release with no bank in between belongs in the equity-transfer ledger
-rather than here: [DESIGN.md](DESIGN.md) §6.
+**Money held back after a sale.** Proceeds that an agent holds back
+after a sale are a holding of their own (`kind=other`,
+`vehicle=escrow`). It opens the day the sale closes, at the amount held
+back, and its value goes down as claims are paid from it. A claim paid
+to someone else is only a lower value: it needs no row anywhere else.
+The sold holding closes at the cash it produced, and the held-back
+holding carries the rest. Together they should add up to the gross,
+less any fee; that check catches a wrong share count. A release is
+held-back money that comes back to you. When it comes back with no bank
+in between, the *cash* side of the release goes in the CSV file that
+the config key `equity_transfers` names, not here: [DESIGN.md](DESIGN.md)
+§6.
 
 ### What does NOT belong here
 
-Cash. A wire that funds a purchase, pays a fee or returns a distribution is a
-real movement in a bank account another collector already captures, so
-recording it here would double it. The acquisition date lives on the
-position; the money lives with the bank. See [DESIGN.md](DESIGN.md) §6.
+Cash. A wire that pays for a purchase, pays a fee or returns a
+distribution is a real movement in a bank account that another
+collector reads already. Recording it here would count it twice. The
+purchase date lives on the holding; the money lives with the bank. See
+[DESIGN.md](DESIGN.md) §6.
 
-Anything a source can be scraped or exported from. A brokerage, a bank, a
-crypto exchange — those get their own collector, and one that fetches beats
-one that is typed.
+Anything a source can be read or exported from. A brokerage, a bank, a
+crypto exchange: each of those gets its own collector, and a collector
+that fetches beats one that is typed.
 
 ### A trial load
 
@@ -235,10 +305,10 @@ one that is typed.
 wealthdb collect manual load --silver-db /tmp/manual-check.db -v
 ```
 
-This validates the CSVs into a throwaway DB and leaves the real silver
-untouched. It is worth it after a bulk edit. The load is all-or-nothing
-either way, but a failure is easier to read before the real file is
-touched.
+This checks the CSVs into a throwaway database, and leaves the real one
+untouched. It is worth it after many edits at once. A load is
+all-or-nothing either way, but a failure is easier to read before the
+real file is touched.
 
 ### Saving from a spreadsheet
 
@@ -253,55 +323,47 @@ The files are CSV: UTF-8 text with a comma between the cells.
 
 ## Validation
 
-`load` rejects the whole load, with a `file:row:column` message and a
+`load` refuses the whole load, with a `file:row:column` message and a
 non-zero exit, on any of these:
 
 - a file that is not UTF-8 text, or one with semicolons between the
   cells;
-- a missing, unknown (misspelled), repeated or extra column;
+- a required column that is missing, a column that is unknown
+  (misspelled) or repeated, or a row with more cells than the header;
 - a duplicate id;
 - an unknown `kind` or `vehicle`;
-- an `account_kind`, `tax_wrapper` or `management_style` outside the
-  canonical gold vocabulary;
+- an `account_kind`, `tax_wrapper` or `management_style` that is not on
+  wealthdb's list;
 - a bad date, currency or number, or a negative amount;
 - a `closed_at` before `acquired_at`;
 - a `positions` `account_id` not present in `accounts.csv`;
 - a `valuations`, `cost_basis` or `exits` `position_id` not present in
   `positions.csv`;
-- a `valuations`, `cost_basis` or `exits` currency that disagrees with the
-  position's;
-- two rows for one (asset, date) in `valuations.csv`, or in
-  `cost_basis.csv`; two exits for one asset;
-- an exit dated before the asset was acquired, or on another day than
+- a `valuations`, `cost_basis` or `exits` currency that differs from the
+  holding's;
+- two rows for one (holding, date) in `valuations.csv`, or in
+  `cost_basis.csv`; two exits for one holding;
+- an exit dated before the holding was acquired, or on another day than
   its `closed_at`;
-- a `converted_from_position_id` that names a position not in
+- a `converted_from_position_id` that names a holding not in
   `positions.csv`;
 - a malformed JSON `payload`, or one that is not a JSON object.
 
-It warns (but loads) in two cases:
+It warns, and still loads, in two cases:
 
-- a valuation predates the position's `acquired_at`;
-- an account holds no position (usually a typo in an `account_id`, or a
-  sleeve left behind after its last holding closed).
+- a valuation dated before the holding's `acquired_at`;
+- an account that holds no holding. This is usually a typo in an
+  `account_id`, or an account left behind after its last holding
+  closed.
 
-When `positions.csv` is missing or empty, silver keeps its previous
-contents. `load` warns and exits 0. `load --force` stops with an error and
+When `positions.csv` is missing or empty, the database keeps what it
+held. `load` warns and exits 0. `load --force` stops with an error and
 exits 1.
 
 ## Reclaiming disk (`prune`)
 
-`prune` is a **no-op** here. `wealthdb collect manual prune` explains
-why and exits 0. The collector keeps no timestamped run dirs and writes
-no debug artifacts. The CSVs are `load`'s only input and the only copy,
-so they are never a prune target. `manual.db` is rebuilt from them by
-`load`, so deleting it by hand is safe. [DESIGN.md](DESIGN.md) §1 gives
-the reasoning.
-
-## Tests
-
-```bash
-make test-manual
-```
-
-Runs the loader against the synthetic examples and exercises the validation
-paths. All fixtures are synthetic placeholders.
+`prune` does nothing here. `wealthdb collect manual prune` says why and
+exits 0. The collector keeps no download folders and writes no debug
+files. The CSVs are what `load` reads, and the only copy, so they are
+never cleaned up. `load` rebuilds `manual.db` from them, so deleting it
+by hand is safe. [DESIGN.md](DESIGN.md) §1 gives the reasons.

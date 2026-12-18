@@ -1,14 +1,197 @@
 # Spending
 
-How gold turns transactions on the tracked accounts into
-categorized spend: the vocabulary, the tiers that assign from it, the
-order they win in, and the two gates that decide what a third-party
-model is ever shown.
+The spending report shows where a household's money went. It reads the
+payments, card purchases and fees on every account wealthdb tracks. It
+puts each one in a category, such as groceries, travel or bank fees.
+Money that only moves between the household's own accounts is left
+out. So is money invested, and a payment that pays down a mortgage or
+a loan. The report shows the rest as totals per period or per
+category, or line by line.
 
-This is the spend-category taxonomy. The instrument taxonomy —
-`asset_class` × `vehicle`, which classifies *holdings* — is a
-different vocabulary with a different purpose and lives in
+These categories are for spending only. Holdings have a classification
+of their own, by `asset_class` and `vehicle`, in
 [TAXONOMY.md](TAXONOMY.md).
+
+## Reading the report
+
+The report answers questions such as these:
+
+- How much did the household spend each month?
+- Which categories take the most, and which grew since last year?
+- Which merchants were paid, and how much?
+- What did each portfolio cost in fees, against what it held and
+  earned?
+- Which payments could wealthdb not place yet?
+
+Some examples:
+
+```sh
+# The last twelve months, one row per month
+wealthdb spending summary
+
+# The year 2025, one row per category
+wealthdb spending categories 2025 --period annual
+
+# The last twelve months per category, beside the twelve months before
+wealthdb spending categories --vs-last-year --period total
+
+# Every payment to a merchant whose name holds "market",
+# with the step that chose its category
+wealthdb spending transactions -F "merchant contains market" -C +provenance
+
+# What each portfolio cost in 2025
+wealthdb spending fees 2025
+```
+
+With no dates, a view covers the last twelve months. A year, a month or
+a day picks that period, and two dates pick a range. `--period` sets
+the size of each row's period: `monthly` by default, and `total` on
+`fees`. `-x` names the currency, by default the config's
+`default_currency`. Each amount is converted at the rate of its own
+day, or the latest rate before it. A view prints a table. `-f csv` and
+`-f json` print the same rows for another program. The Spending
+dashboard shows the same figures in a browser.
+
+### The main columns
+
+- `spend`: money paid out, as a positive amount.
+- `refunds`: money paid back, also positive. A merchant's refund counts
+  here, and so does a repayment linked to the payment it answers, such
+  as an expense claim paid back.
+- `net_spend`: `spend` less `refunds`.
+- `txn_count`: the number of lines.
+- `category`: the category's name as it reads, such as "Groceries".
+  On the `categories` view, `category_id` behind `-C` is its exact
+  value, such as `FOOD_AND_DRINK_GROCERIES`. That view groups by about
+  a dozen broad categories, such as "Food and drink".
+  `--level detailed` splits them into the finer ones.
+- `share_pct`: the category's share of its period.
+- `merchant`: who was paid. It is the name a model gave the merchant,
+  or else a short form of the statement text, in capitals. It is blank
+  on a line that paid no merchant, such as cash taken out or a gift. On
+  a card bill it names the card company, but only where wealthdb's
+  built-in card rule knows that company's wording. Any other card bill
+  shows a blank (§7).
+- On the `transactions` view a payment is negative, as on a bank
+  statement.
+
+### Categories that mark something
+
+- `(uncategorized)`: nothing could place the line yet.
+  `wealthdb categorize` works on these lines.
+- "Uncategorized card spend": a bill paid to a credit card that
+  wealthdb does not collect. The bill is the only trace of that
+  spending, so it counts. Once the card is collected, its own purchases
+  replace the bill.
+- "Cash withdrawal": cash taken out. What the cash bought has no
+  record.
+- "Gift": money given to a person. Only a rule or a pin from the config
+  places it.
+
+### What chose each category
+
+On the `transactions` view, `-C +provenance` names the step that chose
+the line's category. The first six are listed from strongest to
+weakest:
+
+- `manual`: a pin, a correction written for one transaction.
+- `matcher`: a movement whose two halves wealthdb found and paired,
+  such as a move between two of the household's own accounts.
+- `rule`: a rule built into wealthdb, or one from the config.
+- `provider`: the bank's or card company's own category for the line.
+- `model`: the answer a language model gave for the merchant.
+- `kind`: the kind of the transaction, such as a fee or a tax, where
+  nothing else placed the line.
+- `signature-only`: nothing placed the line. It waits for
+  `wealthdb categorize`.
+- `reimbursement`: a repayment set against the payment it answers.
+
+### Quality tags
+
+- `--vs-last-year` adds `year_before`, the same days a year earlier,
+  and `change_pct`, the change in percent. Its `quality` column marks
+  what a comparison misses:
+  - `in_progress`: the period has not ended, so its figure still grows;
+  - `no_year_before`: the data starts after the year before begins, so
+    there is little or nothing to compare with.
+
+  Each side is converted at its own days' rates, so a currency move can
+  read as a change.
+- On `fees`, a row is a portfolio, or an account outside any
+  portfolio. `fee_rate_pct` is its fees as a yearly share of its mean
+  value. `twr_pct` is its time-weighted return: the return with money
+  paid in or taken out left aside. Its `quality` column says what the
+  row misses:
+  - `no_mean_value`: its mean value is not above zero, so there is no
+    rate;
+  - `part_window_value`: it held a value on only part of the period;
+  - `no_return`: the returns report has no monthly return for it in
+    the period;
+  - `unpriced_fees=N`: N fee lines have no rate to the output currency.
+
+  It also carries the quality tags of the monthly returns it chains.
+
+### When a figure looks wrong
+
+- **One line is in the wrong category.** Write a pin: a row in the CSV
+  file the config key `spending.pins` names. A pin names a transaction
+  by its source, account, day, amount and currency, and sets its
+  category ([§3, *Pins*](#pins)).
+- **A payee that recurs is in the wrong category, or in none.** Add a
+  rule to `spending.rules`. A rule matches text on the statement line
+  and sets the category
+  ([§3, *Config-supplied rules*](#config-supplied-rules)).
+- **The model gave a merchant the wrong category, on every line.**
+  `wealthdb categorizations spending` lists the model's answers, each
+  under its merchant key in the `signature` column.
+  `wealthdb categorizations spending --forget "SIGNATURE"` removes one,
+  and the next `wealthdb categorize spending` asks again
+  ([§8, *Undoing a merchant verdict*](#undoing-a-merchant-verdict)).
+- **Many lines are `(uncategorized)`.** `wealthdb categorize spending`
+  asks the language model the config names. By default it sends only
+  short merchant keys taken from the statement text, each with a count
+  of its lines. It also sends examples already answered. A key that
+  looks like a transfer is never sent. By default neither is a bare
+  person's name on a bank account. A rule or a pin places those
+  ([§5](#5-what-leaves-the-machine), [§6](#6-the-model-tier)).
+- **A move between two of the household's own accounts counts as
+  spending, or a real payment is missing as a transfer.** Add a `match`
+  or an `unmatch` line to the file `spending.transfer_overrides` names
+  ([§3, *The override ledger*](#the-override-ledger)). Where the bank's
+  text names the other account, list that text in
+  `spending.internal_transfer_matching.names`. Such moves then pair
+  with the right partner
+  ([§3, *Named counterparties*](#named-counterparties)).
+- **A card bill reads "Uncategorized card spend".** Collect that card.
+  Its purchases replace the bill on the next load
+  ([§2](#2-the-taxonomy)).
+- **A card's spending counts twice: once as its purchases, and again as
+  "Uncategorized card spend".** This happens when the card bills in one
+  currency and is paid from an account in another, so the payment and
+  the card's record of it do not pair. Add the text that names the card
+  account on the bank's line to
+  `spending.internal_transfer_matching.names`, and the two pair. A pin
+  or a config rule on the bill fixes it too
+  ([§3, *The reference road*](#the-reference-road)).
+- **A refund or an expense claim does not reduce the payment it
+  answers.** Add a `reimburse` line to the file
+  `spending.transfer_overrides` names
+  ([§3, *Reimbursements*](#reimbursements)).
+- **An account should not count at all.** A donor-advised fund is one
+  example: its grants repeat giving already counted when the fund was
+  paid into. List its account id under `spending.accounts.exclude`
+  ([§1](#1-scope-outflows-only)).
+
+A change to `spending.rules`, `spending.accounts` or
+`spending.internal_transfer_matching` takes effect at the next
+`wealthdb load -a`. So does a change to the CSV files `spending.pins`
+and `spending.transfer_overrides` name. `wealthdb refresh` runs a load
+too.
+
+The numbered sections below are the reference: the exact rules each
+step follows.
+
+## For developers
 
 Related design in [DESIGN.md](DESIGN.md):
 
@@ -25,12 +208,12 @@ A table, a column or a seeded row names the gold migration that adds it.
 
 ## 1. Scope: outflows only
 
-Spending covers money leaving the tracked accounts. The other
-directions belong elsewhere:
+Spending counts money that leaves the tracked accounts. Money that
+arrives, and investments bought or sold, belong to other reports:
 
 - Income, credited interest and dividends are
-  [INCOME.md](INCOME.md)'s. The same engine reads them in the same
-  enrichment pass.
+  [INCOME.md](INCOME.md)'s. The same steps sort them, in the same run
+  as spending.
 - Buys and sells are the cash flow statement's
   ([CASHFLOW.md](CASHFLOW.md)).
 
@@ -66,14 +249,13 @@ indistinguishable from spending.
 
 The reports over that base — `report_spending_{summary,categories,
 transactions}` and the multi-currency
-`report_spending_transactions_multi`, and the `web_spending` /
-`web_card_balances_history` serving views —
-restate none of it. Sign-split magnitudes, period bucketing, shares,
-and why the summary-equals-categories identity cannot catch a wrong
-exclusion: DESIGN.md §10.10.
+`report_spending_transactions_multi`, and the `web_spending` serving
+view — restate none of it. Sign-split magnitudes, period bucketing,
+shares, and why the summary-equals-categories identity cannot catch a
+wrong exclusion: DESIGN.md §10.10.
 
-`wealthdb spending <view>` is the CLI over those three macros, one
-view each, and restates none of it either — see §7.
+`wealthdb spending <view>` is the CLI over those macros, and restates
+none of it either — see §7.
 
 `spend_account_scope` is the only place an account leaves the scope. A
 donor-advised fund is one
@@ -92,6 +274,14 @@ how many there were.
 ---
 
 ## 2. The taxonomy
+
+The categories come from Plaid's published list for personal finance,
+version 2. The values wealthdb keeps are copied word for word, and it
+adds values of its own. On the spending side, thirteen are for money
+no merchant category fits. Examples are a move between own accounts,
+cash taken out, and a bill for a card wealthdb does not collect. Three
+more name costs Plaid's list has no word for: online subscriptions,
+investment fees and tax withheld at source.
 
 ### Provenance
 
@@ -135,14 +325,13 @@ It leaves out the other five, each for its own reason:
   tier's backlog (§3).
 
 `LOAN_PAYMENTS` is the load-bearing drop. A mortgage payment leaving a
-cash account is classified `internal_transfer` by a built-in rule,
-because the mortgage is itself a tracked account
-(`AccountKindMortgage`): the payment moves value between two accounts
-the product already holds, which makes it an own-account move by the
-product's own definition rather than spend. An installment to a lender
-the product does NOT hold is the `debt_repayment` delta below, which is
-what the dropped primary was for minus the interest share nothing in
-the data splits out.
+cash account never counts as spend. Where gold holds the mortgage
+(`AccountKindMortgage`), the matcher pairs the two legs as
+`internal_transfer`: the payment moves value between two accounts the
+product already holds. Otherwise a built-in rule reads the narrative
+and places `mortgage_transfer`. An installment on any other loan is the
+`debt_repayment` delta below, which is what the dropped primary was for
+minus the interest share nothing in the data splits out.
 
 ### The thirteen deltas the spending side reads
 
@@ -156,7 +345,7 @@ in the dimension:
 
 | value | meaning |
 |---|---|
-| `internal_transfer` | *(both)* movement between two accounts the product already tracks, either leg — card payments, funding wires, mortgage payments, a pension contribution arriving |
+| `internal_transfer` | *(both)* movement between two accounts the product already tracks, either leg — card payments, funding wires, payments to a tracked mortgage, a pension contribution arriving |
 | `cash_withdrawal` | cash taken out at an ATM or a counter; what it was then spent on is unobservable |
 | `card_spend` | a credit-card bill paid to an issuer whose card is not itemized in wealthdb — generic card spend, in the base until the card is collected |
 | `gift` | *(both)* a cash gift or family support, given or received — with no merchant, employer or issuer behind it; not a gift item bought in a shop, and not a donation to a non-profit |
@@ -174,8 +363,9 @@ The last seven serve the cash flow statement
 ([CASHFLOW.md](CASHFLOW.md)) and leave `spending_lines_base`:
 
 - the crossings, because the money is still the holder's;
-- `debt_repayment`, because it reduces a liability rather than buying
-  anything. That is `investment`'s argument read against a debt.
+- `debt_repayment` and `mortgage_transfer`, because they reduce a
+  liability rather than buying anything. That is `investment`'s
+  argument read against a debt.
 
 No spending report shows them. They exist so the movement has an
 honest home rather than reading as uncategorized spend.
@@ -238,8 +428,8 @@ own line in every
 category report. It is a delta, so the model may never emit it; and
 no built-in rule places it either, because nothing in a transfer's
 narrative says a person is family rather than a contractor or an
-untracked account of the holder's own. A config rule (§3) or a pin
-(§7), carrying the holder's own knowledge, is what places it.
+untracked account of the holder's own. A config rule or a pin (both
+§3), carrying the holder's own knowledge, is what places it.
 
 ### Extensions
 
@@ -370,9 +560,19 @@ move.
 
 ## 3. The tiers and the precedence lattice
 
-Six tiers assign a category. Four are deterministic and free and run
-inside `wealthdb load`; the fifth costs money and runs only when
-`wealthdb categorize` is invoked; the sixth is a floor under both.
+Six steps, called tiers, can give a line its category, and the
+strongest one that answers wins. Four follow fixed rules, cost nothing
+and run inside every `wealthdb load`:
+
+- a pin, a correction written by hand for one transaction;
+- the matcher, which finds the two halves of one movement, such as a
+  move between two accounts;
+- the rules;
+- the provider, the bank's or card company's own category.
+
+The fifth asks a language model about the merchant. It costs money and
+runs only when `wealthdb categorize` is invoked. The sixth is a floor
+under both: the kind of the transaction, such as a fee or a tax.
 
 ```
              transaction scope                       merchant scope
@@ -456,21 +656,22 @@ provider, and it reads weakest-first:
   filing of that row rather than from a merchant's name, and every
   tier above still overrules it.
 
-  **A catch-all is not a verdict.** Where the issuer's value translates
-  only to a primary's own catch-all, its `OTHER` or `OTHER_*` value,
-  the tier records what the issuer said and DECLINES the row. A
-  catch-all carries no more than
+  **A card issuer's catch-all is not a verdict.** Where the issuer's
+  value translates only to a primary's own catch-all, its `OTHER` or
+  `OTHER_*` value, the tier records what the issuer said and DECLINES
+  the row. A catch-all carries no more than
   the primary already did, and claiming with one would pre-empt the
   model — the only tier that reads the merchant name, and the one that
   can do better: the issuer knew the row was "shopping", and the
   descriptor said Apple. Declining is not the same as the issuer
   saying nothing; both leave the row for a later tier, and
   `provider_spend_detailed` tells them apart (*The issuer's view,
-  kept*, below).
-- A **rule** beats it because a rule encodes something structural
-  about the product's own account graph — that the mortgage being paid
-  is itself tracked, that cash out of an ATM is unattributable — which
-  no issuer can know.
+  kept*, below). A bank's booking type is different. It says how the
+  bank booked the entry, such as a fee of its own, and no later tier
+  can know more about that row. So even its catch-all claims the row.
+- A **rule** beats it because a rule encodes something structural that
+  no issuer can know: that cash out of an ATM is unattributable, that a
+  narrative naming a mortgage is debt service.
 - The **matcher** beats those because it is not an inference at all:
   it has SEEN both legs of the movement. A provider that labels a card
   payment "Shopping" is simply wrong, and evidence outranks opinion.
@@ -660,12 +861,14 @@ named, and both are stranded or crossed.
 
 `spending.internal_transfer_matching.names` says which narratives name
 which account: each entry is a `source`, optionally one `account` of
-it, and a `match` regular expression. A leg whose narrative matches
+it, and a `match` regular expression. The expression is case-sensitive.
+Start it with `(?i)` to ignore case. A pattern that matches the empty
+string is refused. A leg whose narrative matches
 names that account as its other side; a name for the leg's own source
 or account is its own institution speaking and names nothing. Then:
 
-- a leg that names an account pairs with nothing else, however well
-  amount and day agree;
+- in the phases that match on amount, a leg that names an account
+  pairs with nothing else, however well amount and day agree;
 - pairs whose legs name each other are claimed first, then pairs one
   leg names, then everything else on amount alone;
 - the named phases pair as many legs as they can — a debit takes its
@@ -720,16 +923,16 @@ charge per wire, not a share of the sum. Uncapped, half a percent of a
 large transfer is tens of units — more than any real fee, and wide
 enough to reach an unrelated credit. `DefaultTransferFeeCap` bounds it
 so a genuine wire fee still pairs and a coincidence at that distance
-does not. The returns caller applies the same cap. It sets no rail
-demands.
+does not.
 
 ### The override ledger
 
-`spending.transfer_overrides` names a CSV ledger of decisions the data
-cannot settle, in the same idiom and for the same reason as the pins
-ledger: a leg is named by what a person reads off a statement —
-source, account, day, amount, currency — never by gold's opaque
-transaction id. The columns are `verb`, `silver_source_id`, `account`,
+`spending.transfer_overrides` names a CSV file of decisions about
+transfers that the data cannot settle. It works like the pins file,
+and for the same reason. Each half of a movement, a leg, is named by
+what a person reads off a statement: source, account, day, amount and
+currency. It is never named by wealthdb's internal transaction id. The
+columns are `verb`, `silver_source_id`, `account`,
 `occurred_at`, `amount` and `currency` for the first leg, the same
 names with a `_b` suffix for the second, and an optional `note`.
 Columns are found by header name, and a column the format does not
@@ -770,10 +973,10 @@ does nothing is the worst outcome available. A `match` line that names
 both legs but pairs none is reported too. Its two legs read as one
 direction, one of them is zero, or another line took one of them first.
 
-The ledger is read once and handed to BOTH matchers. The core is
-shared, so a pair the holder has settled must be settled the same way
-in spending and in returns; a movement called internal in one report
-and external in the other is worse than either answer alone.
+One matcher reads the ledger, and returns reads the pairs it stores
+(DESIGN.md §5.8). So a pair the ledger settles is settled the same way
+in every report. A movement called internal in one report and external
+in another is worse than either answer alone.
 
 The kind set — `deposit`, `withdrawal`, `card_payment`, `transfer_in`,
 `transfer_out` — is the one narrowing that stays. Those are the kinds
@@ -805,7 +1008,7 @@ it:
    merchant signature is the repayment's payer signature;
 3. the merchant store's category for that signature.
 
-Every road links only to a line spending counts, so a repayment never
+Roads 1 and 2 link only to a line spending counts, so a repayment never
 nets against an own-account move or an investment. A repayment joins
 the spending base only on an account spending is scoped to.
 
@@ -1015,7 +1218,7 @@ follows it is the payer's own words, not the bank's narrative, and a
 built-in that matched on them would place a delta from the payer's
 vocabulary — `Hypothekarzins` typed on a wire to a lender the product
 does not track, `Bancomat` on a payment to a shop — with this tier's
-provenance and, for `internal_transfer`, by deleting the row from the
+provenance and, for `mortgage_transfer`, by taking the row out of the
 base: the failure that is invisible in a report. **Built-in rules read
 the narrative only; config rules read narrative and memo** (below).
 
@@ -1074,8 +1277,9 @@ Phrases in every built-in rule match whole tokens, never substrings, so
 
 #### Config-supplied rules
 
-One input to the rule tier is not an engine constant: `spending.rules`.
-Each entry has these fields:
+`spending.rules` holds rules written in the config. It is the one input
+to the rule tier that is not built into wealthdb. Each entry has these
+fields:
 
 - `match`, a regular expression, compiled case-insensitively;
 - `category`, the `spend_detailed` value a match places, with
@@ -1275,12 +1479,12 @@ transfer, a card top-up). It names no line of business, so a translation
 would file person-to-person transfers as shopping; leaving it unmapped
 sends the row to the model, which sees the descriptor.
 
-The FX entries cover every UBS spelling, but they place nothing in
-practice. Every era's FX booking, the MT940 `NFEX` shape included,
-reaches gold as an `fx` kind, and the enrichment population excludes
-that kind (§1). So the kind, not the tier, keeps those rows out of
-spending. [adapters/ubs.md](adapters/ubs.md) §6 has how the adapter
-kinds them.
+The FX entries cover every UBS spelling, but they place almost nothing.
+An FX booking reaches gold as an `fx` kind, and the enrichment
+population excludes that kind (§1). So the kind, not the tier, keeps
+those rows out of spending. The one exception is an MT940 `NFEX`
+reversal, which the adapter leaves as a deposit or a withdrawal.
+[adapters/ubs.md](adapters/ubs.md) §6 has how the adapter kinds them.
 
 The UBS web export puts the payer's own message ahead of the booking
 type in the column the adapter reads (`THANKS; e-banking payment
@@ -1325,9 +1529,12 @@ than a tier that outranks it.
 
 ## 4. Merchant signatures
 
-`spending.Normalize` reduces a narrative to the key that groups every
-visit to one merchant into a single thing worth categorizing once. Each
-field goes through these steps:
+A merchant prints its name a little differently on each statement
+line: a store number, a reference, a city. wealthdb reduces the text of
+each line to a short key, the merchant signature. Every visit to one
+merchant then shares one key, and is categorized once.
+`spending.Normalize` builds the key. Each field goes through these
+steps:
 
 1. fold to upper-case ASCII, Latin-1 accents included, because the
    same merchant is spelled with and without them depending on the
@@ -1388,7 +1595,7 @@ forms. The first case that applies wins:
 2. **The description reduces to nothing.** The counterparty, whatever
    it holds. A bare code is kept over an empty signature, which would
    drop the row out of every store.
-3. **The counterparty holds no word** (`Uninformative`). If a field tag
+3. **The counterparty holds no word** (`hasWord`). If a field tag
    led the narrative, the head when it carries a word, and no signature
    at all when the tag is all there is. Otherwise the description whole.
    The tag is what says the first segment is the payee. An untagged
@@ -1573,20 +1780,26 @@ What each version moved, with every other narrative keyed as before:
 
 ## 5. What leaves the machine
 
-Two **independent** gates, and neither can be relaxed by the other: the
-FENCE decides which signatures are candidates at all, and the CONTEXT
-LEVEL decides how much of a candidate is described. Everything here
-applies to both families — a payer signature leaves the machine by the
-same door a merchant's does (INCOME.md §6).
+`wealthdb categorize` sends merchant keys to the language model the
+config names, which can be a service run by a third party. Two
+**independent** settings limit what is sent, and neither can loosen
+the other:
+
+- the FENCE decides which keys may be sent at all;
+- the CONTEXT LEVEL decides how much is said about each key that
+  passes.
+
+The same limits apply to the payers of the income report. A payer's key
+leaves the machine by the same door a merchant's does (INCOME.md §6).
 
 The fence has five arms, and the last three are refusals about waste
 rather than privacy:
 
 | arm | refuses |
 |---|---|
-| `TransferShaped` / `RowTransferShaped` | rails, IBAN-shaped runs, masked contact numbers — in the signature, the provider's filing or the narrative |
+| `TransferShaped` / `RowTransferShaped` | rails, IBAN-shaped runs, masked contact numbers — in the signature, the provider's filing, the counterparty or the narrative |
 | `PersonShaped` | a signature that IS a bare person's name, on a non-card account, unless `fence_person_names` is off |
-| `Uninformative` | a signature with no word in it — nothing to name |
+| `Uninformative` | a signature with no word in it, and no brand with its order number — nothing to name |
 | `FilingOnly` | a signature that is nothing but the provider's own booking type — how the row was booked, not whom it paid |
 | `MechanismOnly` | a signature that names only how money moved (`MOBILE DEPOSIT`, `WIRED FUNDS RECEIVED`, a bare `CHECK`), or carries the NACHA verification literal `ACCTVERIFY` |
 
@@ -1616,11 +1829,11 @@ the context knob a *description* setting rather than a *scope*
 setting: widening it changes how much is said about the same
 candidates, never which signatures are candidates.
 
-The fence runs a second time on the raw narratives the wider levels
-send. A signature is a folded, capped view of the narrative it came
-from, so a rail token past the 64-character cap survives in the
-narrative and not in the key; a fenced narrative is dropped while its
-candidate stays, which keeps candidacy identical across levels.
+A signature is a folded, capped view of the narrative it came from, so
+a rail token past the 64-character cap survives in the narrative and
+not in the key. The row reading below sees it there, so the candidate
+is fenced at every level. The wider levels test each narrative they
+send once more, and drop a fenced one while its candidate stays.
 
 A reduction can also drop a rail the row still carries. A mobile
 person-to-person rail *leads* a narrative rather than naming the payee,
@@ -1629,8 +1842,11 @@ private individual's name and nothing else — not transfer-shaped,
 carrying a word, and not the provider's filing, so every key-only
 refusal passes it. `spending.RowTransferShaped` is the reading that
 closes that: it applies the fence to the reduced key, to the provider's
-own filing of the row and to the description's narrative half, and
-fires if the rail is written in any of the three. The memo half is not
+own filing of the row, to the counterparty as the source wrote it and
+to the description's narrative half, and fires if the rail is written
+in any of the four. The counterparty is read raw because the fold that
+makes the key drops the stars of a masked number, the digit groups of
+a spaced IBAN and everything past the cap. The memo half is not
 read — it is the payer's words about the row, it names no rail, and
 reading it would refuse a merchant over a note beside it.
 
@@ -1723,6 +1939,10 @@ the machine:
 | `descriptor` | plus the raw statement narratives the signatures were folded from, which carry the spelling, the branch, the city. Capped by `descriptor_samples`. |
 | `transaction` | plus date, amount, currency, account kind, and the signatures of what was bought within a day of it on the same source. |
 
+Every level also sends the anchors: up to `--max-anchors` signatures
+the store already holds, with their names and categories (*Anchors*,
+§6). A retry sends back the answers the gauntlet refused.
+
 The fence gates candidacy at every level, so the person-shape arm is not
 a context level and cannot be relaxed by widening one.
 
@@ -1733,14 +1953,37 @@ deployment that wants that trade makes it explicitly; nothing makes it
 silently. The name is validated at config load, so a typo fails rather
 than resolving to some other level.
 
+### What `resolve-symbols` sends
+
+`wealthdb resolve-symbols` asks the endpoint that
+`symbol_resolution.model` names. No fence and no context level apply to
+it. Each batch sends:
+
+- each instrument that has a name and no symbol, but for the cash
+  class: the id of its source, its identifier there (an ISIN, a CUSIP
+  or the source's own id), its name and its currency;
+- each distinct description of a booked line that names no instrument,
+  as the source wrote it, with the id of its source and a currency. The
+  line is a dividend, interest, a coupon, a capital gain, a trade, a
+  corporate action or a transfer of a quantity. Such a description can
+  hold a date, an amount or a name;
+- as examples, up to `--max-anchors` instruments of each of those
+  sources that have a symbol, with the same fields and the symbol;
+- on a retry, the answers the validation refused.
+
+`--no-currency` leaves the currency out. No field carries a quantity, a
+value or an account.
+
 ---
 
 ## 6. The model tier
 
-`wealthdb categorize` buys a verdict **per merchant signature**, never
-per transaction, and stores it in the GLOBAL
-`spend_merchant_categories` table. A merchant met on several accounts,
-at several sources, is paid for once and answered once. This is a
+`wealthdb categorize` asks a language model to name each merchant that
+no other tier placed, and to pick its category. It asks **once per
+merchant signature**, never once per transaction, and keeps the answer
+in one table for every source, the GLOBAL `spend_merchant_categories`.
+So a merchant met on several accounts, at several sources, is paid for
+once and answered once. This is a
 deliberate departure from `symbol_resolutions`, which is per-source
 because a symbol is only meaningful inside its source's id space.
 
@@ -1753,14 +1996,16 @@ model change. The fence applies to both.
 Three narrower refusals apply to both too, at every context level.
 They are about waste rather than privacy:
 
-- **`spending.Uninformative`**: a signature with no word in it, that is,
-  no all-letter token of three or more letters. That is what an MT940
+- **`spending.Uninformative`**: a signature with nothing to name. It
+  holds no all-letter token of three or more letters, and no token that
+  opens with five or more letters and then carries a digit, which reads
+  as a brand with its order number. That is what an MT940
   `:86:` narrative reduces to when the bank wrote nothing but its own
   booking code or a two-digit tag. A model can only echo it back, and
   the gauntlet can only reject the echo. The claim is *not* about which
-  words are merchants. A token mixing letters and digits is a code. An
-  all-letter code cannot be told from a word and goes to the model,
-  where the gauntlet's verbatim-echo check is the backstop.
+  words are merchants. Any other token mixing letters and digits is a
+  code. An all-letter code cannot be told from a word and goes to the
+  model, where the gauntlet's verbatim-echo check is the backstop.
 - **`spending.FilingOnly`**: a signature that is nothing but the
   provider's own filing of the row. That is the booking type an adapter
   composes a description from when the bank wrote nothing else
@@ -1848,9 +2093,9 @@ it is the only way to see verdicts without writing them. That is why
 the batch plan prints before the first call. It is the cost signal
 that arrives before any waiting.
 
-**Every run ends with canaries**, because the run's own counters say
-whether the model behaved and nothing about whether the spending
-picture is right:
+**Every run over spending ends with canaries**, because the run's own
+counters say whether the model behaved and nothing about whether the
+spending picture is right:
 
 - **categorization rate per source** — one source falling behind the
   others is usually a normalization or adapter problem, not a model
@@ -1913,10 +2158,17 @@ enrichment pass share one definition of what a catch-all is.
 
 ## 7. Reading it: `wealthdb spending <view>`
 
-Three views, one per report macro, with the grain in a positional and
-everything else in a flag, as the returns family does, and a fourth,
-`fees`, below. `categories` also reads against last year (below).
-DESIGN.md §4.12 has the flags.
+`wealthdb spending` has three views, one per report macro:
+
+- `summary` gives a total per period;
+- `categories` gives a total per category;
+- `transactions` lists every line.
+
+A fourth, `fees`, sets what each portfolio cost against what it held
+(below). `categories` also compares each category with the year before
+(below). The view is the first word after `spending`, and everything
+else is a flag, as in the returns report. DESIGN.md §4.12 has the
+flags.
 
 | view | a row is |
 |---|---|
@@ -1931,10 +2183,9 @@ recent habit, and a window reaching back past the day a source's card
 ledger begins covers a cash-only population — a `total` over it answers
 a different question than it appears to.
 
-`--period` (default `monthly`) is the returns family's vocabulary
-extended downwards to `daily` and `weekly`. A quarter is the coarsest
-interesting return bucket and about the finest interesting spending
-one.
+`--period` (default `monthly`) is the returns family's vocabulary with
+`daily` and `weekly` added. Spending is worth reading by the day or the
+week. A return is not.
 
 **`-F` keeps the rows where every condition holds** (`wealthdb help
 filter`). It reads the printed rows after the report has run. So a
@@ -1987,9 +2238,10 @@ distinguishable from the backlog. At table level such a line carries
 Step 3 is there because step 2 can only ever answer for a line the
 model tier saw. The store is written by the model tier alone, and the
 model tier is the weakest scope in the lattice (§3): a line a stronger
-tier placed is never a model candidate and so never acquires a store
-row — a card row the provider filed under its own merchant category, a
-row a rule or a pin named. A line nothing placed has no store row by
+tier placed is never a model candidate, unless `--all` asks for it,
+and so never acquires a store row — a card row the provider filed
+under its own merchant category, a row a rule or a pin named. A line
+nothing placed has no store row by
 construction, a store row being exactly what would have resolved it.
 All of them carry a signature the pass computed, which is the very key
 a store row would have hung on, and that signature is a merchant
@@ -2214,6 +2466,11 @@ every figure on them is this view's over any window. The tiles compute
 
 ## 8. Storage and lifecycle
 
+wealthdb keeps the spending results in a few tables of its main
+database. All but one are rebuilt whole on every load. The exception
+is the merchant answers bought from a model. Nothing could rebuild
+them, so they survive a `reset` and a `reload -a`.
+
 | table | keyed by | lifecycle |
 |---|---|---|
 | `spend_txn_enrichment` | (silver_source_id, transaction_external_id) | derived; rewritten whole by every pass, pinned rows included (below) |
@@ -2235,9 +2492,9 @@ every figure on them is this view's over any window. The tiles compute
 `reset <source>` clears THAT source's enrichment rows only. The
 surviving leg of a cross-source matcher pair keeps its
 `internal_transfer` verdict until the next `load -a` re-asserts the
-pass, and `reset` says so. A fresh-file `reload -a` does not carry the
-table: the rebuild re-projects the transactions it is derived from, and
-the pins are re-stamped from the ledger.
+pass, and `reset` says so. A fresh-file `reload -a` does not carry
+`spend_txn_enrichment`: the rebuild re-projects the transactions it is
+derived from, and the pins are re-stamped from the ledger.
 
 The enrichment pass deletes every row it owns, which is every row, and
 re-asserts them. It does not scope the delete to the current
@@ -2269,7 +2526,8 @@ tidies the store — by then the rows have moved on.
 
 ## 9. Decisions of record
 
-Each decision points to the section that argues it.
+The main choices behind the spending report, in one list. Each points
+to the section that gives its reasons.
 
 - **Family name `spending`; outflows only** (§1). Income is
   [INCOME.md](INCOME.md); buys and sells are the cash flow statement's
@@ -2375,9 +2633,9 @@ Each decision points to the section that argues it.
 
 ## 10. Known limits
 
-- **Model-tier measurements.** The `categorize` loop is covered against
-  a scripted client, and a batch of 40 sits well inside the transport's
-  call ceiling (§6). Two things are not measured:
+- **Model-tier measurements.** Tests cover the `categorize` loop with a
+  stand-in for the model. A batch of 40 fits well inside the
+  five-minute limit on one call (§6). Two things are not measured:
   - whether the rolling anchor set converges the vocabulary across a
     full backlog;
   - whether 40 is tuned rather than merely safe.

@@ -48,8 +48,8 @@ Ids pass through unchanged. The adapter mints none and rewrites none.
 | `lot_key` | `position_lots.lot_key` | `1` |
 | `realized_lot_external_id` | `realized_lots.realized_lot_id` | `t-0002-1` |
 
-A fact that names an account, a portfolio or an instrument must find
-its row in the dimension table. A dangling id fails the load with an
+A position, a cash balance or a transaction that names an account, a
+portfolio or an instrument must find its row in the dimension table. A dangling id fails the load with an
 error that names it. The silver is the canonical records themselves, so
 a dangling id is a defect in whatever wrote the file. Loading around it
 would leave gold holding a fact nothing describes. An open lot must
@@ -70,7 +70,7 @@ find its positions row in the same way.
 | `fx_rates` | `fx_rates` | In the same per-instant batches, already in gold's direction. |
 | `transactions` | `transactions` | Re-signed as a guard — see §7. |
 | `realized_lots` | `realized_lots` | Read whole on every load — see §11. |
-| `compositions`, `lines`, `attributes`, `counterparties`, `securities`, `security_facts`, `fund_risk`, `fund_returns`, `characteristics`, `period_facts` | the reference tables | After the snapshots, by `as_of` — see §12. |
+| `compositions`, `lines`, `attributes`, `counterparties`, `securities`, `security_facts`, `fund_risk`, `fund_returns`, `characteristics`, `period_facts`, `dividend_events` | the reference tables | After the snapshots, by `as_of` — see §12. |
 | `rates` | `rate_observations` | After the reference records, by `as_of` — see §12. |
 | `capital_accounts` | `capital_accounts` | After the rate observations, by `as_of` — see §12. |
 
@@ -367,7 +367,7 @@ A file without the table states no realized lots.
 
 ## 12. Reference records
 
-Ten tables carry reference records. They describe what a fund holds,
+Eleven tables carry reference records. They describe what a fund holds,
 what a fund is, what a security is and what each pays. They repeat the
 refdata collector's silver shape column for column, so one reader
 serves both kinds (`silver.ReferenceSchema.Stream`; [refdata.md](refdata.md) §2 maps
@@ -413,6 +413,7 @@ A file can predate some of these tables:
 - A file without `fund_risk`, `characteristics` and `period_facts`
   states none of their records. Its lines may also lack the columns from
   `coupon_kind` on; those fields are then absent.
+- A file without `fund_returns` states no monthly returns.
 - A file without `dividend_events` states no distributions.
 - A file without `rates` states no rate observations.
 - A file without `capital_accounts` states no capital accounts.

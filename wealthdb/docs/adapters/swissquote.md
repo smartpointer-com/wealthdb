@@ -9,7 +9,7 @@ gold schema. It implements the `silver.Connection` interface of
 - Upstream: [`collectors/swissquote`](../../../collectors/swissquote).
 - Silver schema: the collector's
   [migrations](../../../collectors/swissquote/migrations).
-- Silver README: [swissquote/README.md](../../../collectors/swissquote/README.md).
+- Silver notes: [swissquote/DESIGN.md](../../../collectors/swissquote/DESIGN.md).
 
 ## 2. Identifier conventions
 
@@ -39,15 +39,16 @@ keeps the header as `asset_class` inside `payload`.
 
 - The header pins the gold `vehicle`.
 - The exposure is fixed per header, except in the two collective
-  sections (`ETFs`, `Funds`). There `silver.RefineETFExposure` reads it
-  from the security name.
+  sections (`ETFs`, `Funds`). There it is read from the security name:
+  `silver.RefineETFExposure` for an ETF, `silver.FundExposure` for a
+  fund. A money-market fund is cash.
 
 | Swissquote section header | Gold `(asset_class, vehicle)` |
 | --- | --- |
 | `Shares` / `Stocks` | `(public_equity, stock)` |
 | `ETFs` | `(RefineETFExposure(name), etf)`: crypto → `crypto`, bullion → `metal`, bond keywords → `fixed_income`, else `public_equity` |
 | `Bonds` | `(fixed_income, bond)` |
-| `Funds` | `(RefineETFExposure(name), fund)` |
+| `Funds` | `(FundExposure(name), fund)`: a money-market name → `cash`, else as `ETFs` |
 | `Structured Products` | `(public_equity, structured_product)`: equity exposure by default, as the ubs adapter does for certificate CFIs |
 | `Precious Metals` | `(metal, physical)` |
 | `Options` | `(public_equity, option)`: Swissquote lists equity options |
@@ -91,6 +92,12 @@ Swissquote's `transaction_type` maps to gold's `kind` (`kindFor`):
 
 Any other value lands as `other`, with the raw type in the payload
 ([../DESIGN.md](../DESIGN.md) §6.8).
+
+A trade's `quantity` and `price` are silver's `transactions.quantity`
+and `unit_price` (silver migration 0006). A silver without them gives
+the payload's cells, read as the loader reads them. A bond's price is in
+percent of nominal, and gold's `price` holds it as printed: `101.25` for
+`101.25 %`. The payload keeps the cell as printed.
 
 ## 7. Change number
 

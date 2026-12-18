@@ -7,15 +7,15 @@
 > privileged financial-account credentials. Read this disclaimer in full
 > before configuring any credential.**
 
-This collector holds OAuth credentials to the official Charles Schwab
-Trader API — a **write-capable API**: the granted token family is not
-limited to reading and also reaches order-placement and other
-account-changing endpoints, so nothing but this codebase's own discipline
-restricts it to the read-only subset. If malicious code were ever
-introduced into this repository, its dependency chain, or the environment
-it runs in, it could trade or otherwise act on your accounts with your
-full authority and cause **irreversible financial damage, up to the total
-loss of the assets reachable from those credentials**.
+This collector holds the keys to Charles Schwab's official Trader API, and
+**those keys can also make changes**. They are not limited to reading.
+They also reach the parts of the API that place orders and change the
+account. Nothing but the way this code is written keeps it to reading. If
+malicious code were ever introduced into this repository, its dependency
+chain, or the environment it runs in, it could trade or otherwise act on
+your accounts with your full authority and cause **irreversible financial
+damage, up to the total loss of the assets reachable from those
+credentials**.
 
 **You are solely responsible for a thorough, independent security audit**
 of this code, its dependency chain, and its runtime images **before**
@@ -42,292 +42,280 @@ affiliated with, endorsed by, or sponsored by Charles Schwab or any other
 financial institution; nothing in this repository is financial, legal, or
 tax advice.
 
-Part of the **wealthdb** suite — see [the architecture overview](../../DESIGN.md) for the bronze → silver → gold model and [collectors/README.md](../README.md) for shared collector conventions.
+This collector is part of **wealthdb**.
+[collectors/README.md](../README.md) covers what every collector
+shares. [The architecture overview](../../DESIGN.md) shows how data
+travels from a bank into wealthdb.
 
-schwab-api reads portfolio data from the Charles Schwab Trader API. It
-fetches account metadata, balances, positions, transactions and open
-orders over the read-only subset of the REST API. It then parses the raw
-JSON into a SQLite silver database.
+schwab-api reads your Charles Schwab brokerage accounts through the
+Trader API, Schwab's official API. It fetches:
 
-It is a **hybrid** collector. `login` runs in a Camoufox container,
-because Schwab's refresh token needs an interactive browser grant every
-7 days. `download`, `load`, `prune` and `recompress` run on the host
-venv.
+- each account, with its details and balances;
+- the holdings (positions) of each account;
+- the transactions;
+- the open orders;
+- your Schwab user preferences;
+- a description of each security that appears in the holdings or the
+  transactions.
+
+It uses only the read-only part of the API. It saves Schwab's answers
+as they arrive. `load` then reads them into the collector's own
+database, where wealthdb finds them.
+
+You need:
+
+- your Schwab login ID and password, the ones you use on the Schwab
+  website;
+- an app registered on the Schwab developer portal, with its Client ID
+  and Client Secret;
+- the device where Schwab sends its sign-in codes;
+- a new sign-in every 7 days. Schwab's access lasts 7 days at most,
+  and only a sign-in in a browser renews it.
+
+`login` runs that sign-in in a browser (Camoufox) inside a container.
+`download`, `load`, `prune` and `recompress` run as Python programs on
+your computer.
+
+## Setup
+
+1. On the Schwab developer portal, register an app under the
+   **Trader API – Individual** product. Give it the callback URL
+   `https://127.0.0.1:8182`. If you register a different URL, pass it
+   with `login --callback-url`. Setting the app's order rate limit to
+   `0` adds a read-only safeguard.
+2. Put the app's **Client ID** and **Client Secret** in
+   `~/.secrets/schwab-api.env`, as `SCHWAB_CLIENT_ID` and
+   `SCHWAB_CLIENT_SECRET`. The collector reads this file at every run.
+   `--client-id` overrides the ID. The secret has no flag.
+3. `login` signs in to the Schwab website for you. It reads
+   `SCHWAB_LOGIN_ID` and `SCHWAB_PASSWORD` from
+   `~/.secrets/schwab-web.env`, the same file the
+   [`schwab-web`](../schwab-web/) collector uses. Without them, `login`
+   stops before it opens the browser. With `vnc-login`, you sign in by
+   hand instead.
+4. In a checkout, build both parts with `make build-schwab-api`. That
+   builds the Python environment and the login container.
+5. Sign in for the first time with `wealthdb collect schwab-api login`.
+
+From then on, `wealthdb refresh` runs this collector along with all the
+others. Every 7 days, sign in again with `login`.
 
 ## Verbs
 
 | Verb | What it does |
 | --- | --- |
-| `login` | Runs the OAuth grant in a headed browser and writes the token file. Needed once, then once per 7-day refresh window. |
-| `vnc-login` | The same grant, driven by hand over VNC. A fallback for when Schwab's pages change. |
-| `download` | Fetches account hashes, preferences, positions, transactions, open orders and instrument metadata. Writes the raw JSON to a new bronze dump. Read-only. |
-| `load` | Parses new bronze dumps into the silver database. Each dump loads atomically. Already-loaded dumps are skipped. |
-| `prune` | Reclaims disk: `download --debug` traces, unfinished dumps, and old login captures. |
-| `recompress` | A manual sweep that compresses plain-JSON dumps to the `.json.zst` form `download` writes. |
+| `login` | Signs in to Schwab in a browser, approves access and saves the token file. Needed once, then once every 7 days. |
+| `vnc-login` | The same sign-in, done by hand over a remote screen (VNC). A fallback for when Schwab's pages change. |
+| `download` | Fetches the accounts, preferences, holdings, transactions, open orders and security descriptions. Saves Schwab's answers in a new folder. Only reads. |
+| `load` | Reads each new download folder into the collector's own database. Each folder loads completely or not at all. A folder already loaded is skipped. |
+| `prune` | Frees disk space: it deletes `download --debug` traces, unfinished downloads and old login captures. |
+| `recompress` | A manual sweep. It compresses downloads saved as plain JSON into the `.json.zst` form that `download` writes. |
 
-`wealthdb collect schwab-api help` summarizes the verbs. `wealthdb collect schwab-api <verb> --help`
-lists every flag of a verb. [DESIGN.md](DESIGN.md) holds the design
-rationale: the silver schema, the temporal model, and the login flow's
-failure discipline.
-
-## Setup
-
-1. Register an app under Schwab's **Trader API – Individual** product.
-   Register its callback URL as `https://127.0.0.1:8182`, or pass the
-   registered value with `login --callback-url`. Setting the app's order
-   rate limit to `0` adds a read-only safeguard.
-2. Put the app's **Client ID** and **Client Secret** in
-   `~/.secrets/schwab-api.env` as `SCHWAB_CLIENT_ID` and
-   `SCHWAB_CLIENT_SECRET`. The wrapper sources the file. `--client-id`
-   overrides the id. The secret takes no flag.
-3. `login` signs in with the Schwab web login. It reads
-   `SCHWAB_LOGIN_ID` and `SCHWAB_PASSWORD` from
-   `~/.secrets/schwab-web.env`, the file the
-   [`schwab-web`](../schwab-web/) collector uses. Without them, `login`
-   stops before it opens the browser. `vnc-login` signs in by hand.
-4. Build both halves with `make build-schwab-api`. That builds the host
-   venv and the login image.
-5. Mint the first token with `wealthdb collect schwab-api login`.
+`wealthdb collect schwab-api help` sums up the verbs.
+`wealthdb collect schwab-api <verb> --help` lists every flag of a verb.
+[DESIGN.md](DESIGN.md) explains why the collector works the way it
+does. It covers the database, how the data records time, and the
+safety rules of the sign-in.
 
 ## Token lifecycle
 
-Schwab issues two tokens:
+Schwab gives the collector two tokens, the digital keys that give it
+access to the accounts:
 
-- The **access token** lasts 30 minutes. `schwab-py` refreshes it
-  whenever a request needs one.
-- The **refresh token** lasts **7 days, hard cap**. Only a new browser
-  grant renews it. `login` performs that grant.
+- The **access token** lasts 30 minutes. The `schwab-py` library renews
+  it whenever a request needs one.
+- The **refresh token** lasts **7 days, hard cap**. Only a new sign-in
+  in a browser renews it. `login` does that sign-in.
 
-When the refresh token has expired, `download` stops. It quotes Schwab's
-error and asks for a new `login`. An `invalid_client` error is
-different: it points at the client ID or secret, not the token.
+When the refresh token has expired, `download` stops. It quotes
+Schwab's error and asks for a new `login`. An `invalid_client` error
+means something else: the client ID or secret is wrong, not the token.
 
-Each write of the token file replaces the whole file, with mode `0600`.
-A run killed during a refresh leaves the old file whole. A file that
-holds no token stops `download` with the advice to run `login`.
+The token file has mode `0600`. Each write replaces the whole file. A
+run killed during a renewal leaves the old file whole. A file that
+holds no token stops `download`, with the advice to run `login`.
 
 ## login
 
-`login` performs the OAuth 2.0 authorization-code grant against
-`api.schwabapi.com`. It opens the authorize page in headed Camoufox on an
-Xvfb display, the same browser schwab-web uses. Then it:
+`login` gets a new token from Schwab with the standard OAuth 2.0 sign-in
+(the authorization-code grant on `api.schwabapi.com`). It opens Schwab's
+page in a visible Camoufox browser, the same browser schwab-web uses.
+The browser draws on a virtual screen (Xvfb) inside the container. Then
+`login`:
 
-1. fills in and submits the Schwab login;
-2. prompts for the 2FA code on stdin (stdin must be a TTY);
-3. drives the consent pages and ticks **every** checkbox on the account
-   selection page, so a newly opened account is linked too;
-4. captures the `?code=…` redirect and exchanges it for the token
-   bundle, written with mode `0600`.
+1. fills in the Schwab login and submits it;
+2. asks for the 2FA code at the terminal (it must run at a terminal);
+3. goes through the pages that approve access, and ticks **every**
+   box on the page that picks the accounts, so a newly opened account
+   is linked too;
+4. catches Schwab's answer (the `?code=…` redirect) and trades it for
+   the tokens, saved with mode `0600`.
 
-The flow submits the credentials once and at most one 2FA code per run.
-A form it could not fill is never submitted. When Schwab refuses the
-sign-in with an error text, the run ends with that text.
-It clicks only on pages it has classified as consent pages. Schwab's
-terminal notice pages (`#/information/<code>`, an account lockout among
-them) end the run with the page's own message. Such a notice exits with
-code 7; any other terminal flow failure exits with code 8. Re-running is
-the recovery path. Schwab itself unlocks a locked account.
-[DESIGN.md](DESIGN.md) §3.1 explains these rules.
+These rules keep the sign-in safe:
+
+- It submits the login once, and at most one 2FA code, per run.
+- It never submits a form it could not fill.
+- When Schwab refuses the sign-in with an error text, the run ends with
+  that text.
+- It clicks only on pages it has recognized as the approval pages.
+- A Schwab notice page (`#/information/<code>`), such as a locked
+  account, ends the run with the page's own message. Such a notice
+  exits with code 7. Any other failure that ends the sign-in exits with
+  code 8.
+
+To recover, run `login` again. A locked account is unlocked by Schwab
+itself. [DESIGN.md](DESIGN.md) §3.1 explains these rules.
 
 ```sh
-wealthdb collect schwab-api login          # automated: answer the 2FA prompt on the terminal
-wealthdb collect schwab-api vnc-login      # drive login, 2FA and consent by hand over VNC
+wealthdb collect schwab-api login          # automated: type the 2FA code at the terminal
+wealthdb collect schwab-api vnc-login      # sign in, answer 2FA and approve by hand over VNC
 wealthdb collect schwab-api login --check  # show the token's age, then prove it works
 ```
 
-`vnc-login` prints the VNC tunnel and a one-time password. It still
-ticks the account checkboxes. The wait for the consent redirect defaults
-to five minutes (`--mfa-timeout`).
+`vnc-login` prints how to reach the remote screen (the VNC tunnel) and
+a one-time password. It still ticks the account boxes. It waits up to
+five minutes for the approval to finish (`--mfa-timeout`).
 
-`login --check` shows the token's age and estimated expiry. It then
-proves the token works the way `download` uses it: it refreshes the
-access token and lists the account hashes. It prints `ALIVE` and exits
-0. It exits 1 when there is no token to use, and `login` mints a new
-one:
+`login --check` shows the token's age and when it should expire. It
+then proves that the token works, the way `download` uses it: it renews
+the access token and lists the accounts. It prints `ALIVE` and exits 0.
+It exits 1 when there is no token to use, and `login` must get a new
+one. That happens when:
 
 - Schwab refuses the token. The check prints Schwab's error.
 - No token file is there.
 - The file holds no token.
 
-It exits 3 when the probe could not tell (no network, an outage). It
-opens no browser and fires no 2FA.
+It exits 3 when it cannot tell, for example with no network or during
+an outage. It opens no browser and fires no 2FA.
 
-`login --manual` is a no-browser fallback: it prints the authorize URL
-and reads the redirected URL back.
+`login --manual` works without a browser. It prints the address of
+Schwab's approval page. Then it reads back the address the browser
+lands on after the approval.
 
-Browser captures are opt-in. Pass `--screenshot-dir /debug` through the
-wrapper. They land in the debug dir
+Browser captures are off unless asked for. Pass `--screenshot-dir
+/debug` to `login`. They land in the debug folder
 (`~/.cache/wealthdb/debug/schwab-api`, or `$SCHWAB_API_DEBUG_DIR`),
-outside bronze. `prune` reclaims them. `--trace` adds a Playwright trace,
-but the pinned Playwright tracer crashes the pinned Camoufox build, so it
-ends the login.
+apart from the downloads. `prune` reclaims them. `--trace` adds a
+Playwright trace. The pinned Playwright tracer crashes the pinned
+Camoufox build, though, so `--trace` ends the login.
 
 ## download
 
-`download` loads the token file and refreshes the access token as
-needed. It then fetches, in order:
+`download` loads the token file and renews the access token when
+needed. It then fetches, in this order:
 
-1. the account-number to hash mapping (`/accounts/accountNumbers`);
+1. the list of account numbers, each with the code (hash) Schwab uses
+   for it in other requests (`/accounts/accountNumbers`);
 2. the user preferences (`/userPreference`);
-3. accounts with positions and balances (`/accounts?fields=positions`);
-4. transactions per account, in windows of at most one year;
-5. open orders across all accounts;
-6. instrument metadata for every symbol seen in positions and
-   transactions (`/marketdata/v1/instruments`).
+3. the accounts with their holdings and balances
+   (`/accounts?fields=positions`);
+4. the transactions of each account, in windows of at most one year;
+5. the open orders of all accounts;
+6. a description of every security in the holdings and transactions
+   (`/marketdata/v1/instruments`).
 
-Responses are written as they come, with two exceptions: closed orders
-are left out, and an instrument's symbol gets the dot form the other
-files use (`BRK.B`). The code calls no write endpoint;
-[AGENTS.md](AGENTS.md) §1 lists the allowed surface.
+It saves Schwab's answers as they come, with two exceptions:
+
+- It leaves out closed orders.
+- It writes a security's symbol in the dot form the other files use
+  (`BRK.B`).
+
+The code calls nothing that can change an account: it uses no write
+endpoint. [AGENTS.md](AGENTS.md) §1 lists everything it may call.
 
 ```sh
-wealthdb collect schwab-api download --dry-run            # refresh the token, list account hashes, write nothing
+wealthdb collect schwab-api download --dry-run            # renew the token, list accounts, write nothing
 wealthdb collect schwab-api download                      # transactions of the last 90 days
 wealthdb collect schwab-api download --lookback 1y        # a wider window, by preset
 wealthdb collect schwab-api download --lookback 2024-01-01  # or from a date
 ```
 
-`--lookback` follows the fleet's window contract
+`--lookback` takes the same values as in every collector
 ([collectors/README.md](../README.md#collector-cli-conventions)). It
-narrows only the transactions. Positions, balances and orders are always
-the current state. A window longer than a year is split into one-year
-requests, Schwab's per-request cap. Years before the first one that Schwab
-accepts are left out, with a warning.
+limits only the transactions. Holdings, balances and orders always show
+the state of today. A window longer than a year goes out as several
+one-year requests, because Schwab answers at most one year per request.
+Years before the first one Schwab accepts are left out, with a warning.
 
 A dry run uses the stored token. It signs in to nothing, fires no 2FA,
-and creates no run dir.
+and creates no run folder.
 
-### Bronze layout
-
-Each run writes one dump under the data dir:
-
-```
-$XDG_DATA_HOME/wealthdb/schwab-api/
-├── 20260101T120000Z/               one bronze dump per run
-│   ├── run.json                    status manifest, never compressed
-│   ├── account_numbers.json.zst    /accounts/accountNumbers
-│   ├── user_preference.json.zst    /userPreference
-│   ├── accounts_positions.json.zst /accounts?fields=positions
-│   ├── transactions_NNN.json.zst   /accounts/{hash}/transactions, one per account and window
-│   ├── open_orders.json.zst        /orders, non-terminal statuses only
-│   └── instruments.json.zst        /marketdata/v1/instruments
-└── schwab-api.db                   silver SQLite database
-```
-
-- `run.json` follows the fleet's status lifecycle
-  ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)).
-  `load` skips a dump that is not complete. [prune](#prune) states the
-  rule.
-- Each data file is zstd-compressed as it lands. If compression fails,
-  the plain `.json` stays and the run still succeeds. `load` reads
-  either form. Older dumps may hold plain `.json`.
-- Transaction files are numbered, not named after the account hash. A
-  directory listing shows no account identifier.
-- Open orders are filtered to non-terminal statuses (working, pending,
-  queued and so on). Filled, canceled, rejected, expired and replaced
-  orders are dropped. An order with any other status is kept. Order
-  history is not captured.
-- `--no-instruments` skips the instrument lookup. Schwab omits
-  `description` on equity positions and transactions, and this lookup
-  fills it in.
-- `--debug` writes an HTTP trace to `<run>/screenshots/http-trace.jsonl`.
-  It holds one metadata line per request, retries included, and no
-  bodies or credentials. `load` ignores it.
+Each run saves its files in a new folder named for its start time,
+under `$XDG_DATA_HOME/wealthdb/schwab-api/`. The collector's own
+database, `schwab-api.db`, sits in the same place.
+[DESIGN.md](DESIGN.md#bronze-layout) lists the files of a run.
 
 ### Caveats
 
 - **No read-only OAuth scope exists.** The token could place orders.
   Only this code's discipline keeps it to reads.
-- **All amounts are USD.** The API returns no currency field on
-  positions or transactions.
-- **Transient faults are retried.** A read or connect timeout, or a
-  dropped connection, is retried a few times with exponential backoff.
-  The read timeout is 60 s, above schwab-py's 30 s, because
-  `/transactions` and `/instruments` are often slow. `--read-timeout`
-  changes it. HTTP status errors (rate limits, 5xx) are not retried.
-- **No resume.** A failed run leaves an unfinished dump. The next run
-  starts a fresh one.
+- **All amounts are in USD.** The API gives no currency for holdings or
+  transactions.
+- **Short network faults are retried.** A read or connect timeout, or a
+  dropped connection, is tried again a few times, with a longer pause
+  each time. The read timeout is 60 s, above the 30 s of `schwab-py`,
+  because `/transactions` and `/instruments` are often slow.
+  `--read-timeout` changes it. HTTP status errors (rate limits, 5xx)
+  are not retried.
+- **No resume.** A failed run leaves an unfinished folder behind. The
+  next run starts a new one.
 
 ## load
 
-`load` reads every dump under the data dir that `dump_runs` does not
-record yet. It applies pending migrations first, so silver is always at
-the latest schema. Each dump loads in one transaction. A failure rolls
-the whole dump back, and the next run retries it.
+`load` reads every download folder that it has not loaded yet.
+Before it reads anything, it brings the database's layout up to the
+latest version. Each folder loads completely or not at all. A failure
+undoes the whole folder, and the next run tries it again.
 
 ```sh
-wealthdb collect schwab-api load           # load new dumps
-wealthdb collect schwab-api load --force   # rebuild silver from all bronze
+wealthdb collect schwab-api load           # load new downloads
+wealthdb collect schwab-api load --force   # rebuild the database from every download
 ```
 
-### Silver tables
-
-Every table except `dump_runs` and `transaction_legs` keeps the source
-record as canonical JSON in `payload`. `account_external_id` is always the Schwab account hash.
-
-| Table | Rows | Key | Promoted columns |
-| --- | --- | --- | --- |
-| `accounts` | one per account, when its metadata changes | `snapshot_at`, `account_external_id` | `account_number` (plaintext), `account_type` (`CASH` / `MARGIN`), `preference_type`, `nickname` |
-| `user_preference` | one per dump, when the preferences change | `snapshot_at` | — |
-| `account_balances` | one per account and balance block per dump | `snapshot_at`, `account_external_id`, `balance_kind` (`initial` / `current` / `projected` / `aggregated`) | — |
-| `positions` | one per holding per dump | `snapshot_at`, `account_external_id`, `instrument_key` (CUSIP, else symbol) | `average_cost`, `unrealized_gain_loss`, `asset_type`, `instrument_type`, `cusip`, `symbol`, `description`, `maturity_date`, `variable_rate`, `long_quantity`, `short_quantity`, `market_value` |
-| `open_orders` | one per open order per dump | `snapshot_at`, `account_external_id`, `order_external_id` | `status` |
-| `transactions` | one per Schwab activity | `activity_id` | `timestamp`, `account_external_id`, `kind` |
-| `transaction_legs` | one per element of a transaction's `transferItems` | `activity_id`, `leg` | `asset_type`, `cusip`, `symbol`, `amount`, `cost`, `price` |
-| `instruments` | one per symbol, when its record changes | `snapshot_at`, `symbol` | — |
-| `dump_runs` | one per loaded dump | `snapshot_at` | `silver_schema_version`, `run_dir` |
-
-Reload rules:
-
-- **Snapshot tables** append rows per dump. `accounts`,
-  `user_preference` and `instruments` insert a row only when the payload
-  differs from the latest row for that entity. `user_preference` first
-  drops `schwabClientCorrelId`, which Schwab regenerates on every call.
-- **`transactions`** is replaced per account and window. The loader
-  deletes the window's rows, then inserts what the dump returned. This
-  catches transactions Schwab later removed.
-- `instruments` also holds descriptions that the loader builds for bonds
-  and options that `/instruments` does not cover.
-
-[DESIGN.md](DESIGN.md) §4 gives the rationale, the cost-basis column
-semantics and the migration rules. How gold reads these tables is in the
-[Schwab adapter doc](../../wealthdb/docs/adapters/schwab.md).
+[DESIGN.md](DESIGN.md#silver-tables) lists the tables of the database
+and how a reload updates them. §4 there gives the reasons, the meaning
+of the cost columns and the rules for changing the layout.
+[How wealthdb reads Schwab data](../../wealthdb/docs/adapters/schwab.md)
+covers the rest.
 
 ## prune
 
-`prune` follows the fleet's safety envelope
+`prune` frees disk space. It keeps to the safety rules every collector's
+`prune` shares
 ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)).
-For schwab-api it removes:
+For schwab-api it deletes:
 
-- `screenshots/` from complete dumps, the HTTP trace `download --debug`
-  writes;
-- whole dumps that are not complete, such as a crashed download;
-- login captures in the debug dir that have been idle for
-  `--min-age-hours` (default 1).
+- the HTTP trace that `download --debug` writes, in the `screenshots/`
+  folder of a finished download;
+- whole downloads that never finished, such as one that crashed;
+- login captures in the debug folder that have not changed for
+  `--min-age-hours` (1 by default).
 
-A dump without a `run.json` status counts as complete when it holds
-`open_orders.json` or `open_orders.json.zst`, the last file a finished
-run always writes. `load` applies the same rule, so pruning a dump never
-changes silver.
+A download folder with no status in its `run.json` counts as finished
+when it holds `open_orders.json` or `open_orders.json.zst`. A finished
+run always writes that file last. `load` uses the same rule, so pruning
+a download never changes the database.
 
 ```sh
-wealthdb collect schwab-api prune --dry-run   # print the deletion plan
+wealthdb collect schwab-api prune --dry-run   # print what would be deleted
 wealthdb collect schwab-api prune             # delete it
 ```
 
 ## recompress
 
-`recompress` compresses the plain data JSON in complete dumps to
-`.json.zst`. It keeps each original until the compressed twin has been
-decompressed and checked against its sha256. `run.json` is never
-touched. An interrupted sweep is safe to re-run. It uses the same
-completeness test as `prune`.
+`recompress` compresses the plain JSON files of finished downloads into
+`.json.zst`. It keeps each original until it has unpacked the
+compressed copy and checked it against the original's sha256. It never
+touches `run.json`. A sweep that was cut short is safe to run again. It
+decides which downloads are finished the same way `prune` does.
 
-It rewrites load inputs, so it is manual only and never scheduled.
-Review the plan first, then check that a rebuild gives the same silver:
+It rewrites the files that `load` reads, so it runs only by hand, never
+on a schedule. Look at the plan first. Afterwards, check that a rebuild
+gives the same database:
 
 ```sh
-wealthdb collect schwab-api recompress --dry-run   # print the sweep plan
-wealthdb collect schwab-api recompress             # compress complete dumps
-wealthdb collect schwab-api load --force           # silver must come out unchanged
+wealthdb collect schwab-api recompress --dry-run   # print the plan
+wealthdb collect schwab-api recompress             # compress finished downloads
+wealthdb collect schwab-api load --force           # the database must come out unchanged
 ```

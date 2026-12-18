@@ -1,36 +1,130 @@
 # Exposure
 
-What is really owned. The exposure report looks through every fund to
-what it holds, down to the single security, and adds the result to
-what is held directly. It answers by asset class, sector, country,
-currency, credit, maturity, coupon, cycle, issuer and security, as of
-any day. It also says where each holding legally sits (§13), and looks
-through a benchmark's funds the same way (§14). This file defines every
-figure the report shows and the rules behind them.
+The exposure report shows what the household really owns. A fund is a
+basket of other holdings, so the report looks inside each fund, down to
+the single shares and bonds it holds. It adds what it finds to what is
+held directly. The result splits the household's money by asset class,
+sector, country, currency, credit, maturity, coupon, economic cycle,
+issuer and security, on any day. The report also says where each
+holding legally sits (§13). It looks inside a benchmark's funds the
+same way (§14). This file defines every figure the report shows and the
+rules behind them.
 
-Related design:
+Every figure is a share of a holding's market value, the value
+`wealthdb holdings` reports. Looking inside a fund moves value between
+rows, and never creates or loses any. So every view but `coverage` adds
+up to the total of `wealthdb holdings global`.
+
+## Reading the report
+
+The report answers questions like these:
+
+- How is the money split between shares, bonds, cash, property and the
+  rest, once every fund is opened up?
+- Which countries, currencies and sectors does its value depend on?
+- In which companies and governments is the most money invested or
+  lent, directly and through funds?
+- How good is the credit of the bonds, and when do they fall due?
+- How does the mix compare with a benchmark, such as a 60/40 mix of
+  world shares and US bonds?
+
+Some examples:
+
+```sh
+wealthdb exposure classes                              # the split by asset class, every fund opened up
+wealthdb exposure countries                            # where the value is, country by country
+wealthdb exposure currencies                           # the currencies, metals and coins the value moves with
+wealthdb exposure issuers                              # the companies and governments behind the value, the largest first
+wealthdb exposure classes --benchmark "Global 60/40"   # the split beside a benchmark's
+wealthdb exposure coverage                             # what the figures rest on, and what is missing
+```
+
+`--benchmark` reads what the last `wealthdb web refresh` wrote (§14).
+
+A few words, explained once:
+
+- **Look-through** is the reading of a fund as the holdings inside it.
+  A fund that holds half American and half Japanese shares counts half
+  in each country.
+- **A composition** is a fund's list of holdings on one day, each with
+  its weight in the fund. It comes from a fund company's daily file, a
+  public filing or a report.
+- **A proxy** is another fund whose list stands in for a fund's own,
+  such as a fund of the same index. By default it serves the days the
+  fund has no list of its own.
+- **A declaration** is a record written by hand for a holding no public
+  source describes, such as a property's country.
+- **The country of risk** is the country a security's value is exposed
+  to. Fund lists and data providers name it, else it is the country of
+  the headquarters. **The country of domicile** is where a company is
+  incorporated (§3).
+
+The main columns, by the names `-C` takes (a value prints with its
+currency, such as `value_CHF`, and a share with `_pct`):
+
+- `value`: the part of the household's value in the row.
+- `share`: that part as a share of net worth. A loan is a negative
+  share.
+- `direct` and `via_funds`: the part held directly and the part held
+  through funds. They add up to `share`.
+- `class_share`: the row's share of a part of the value, not of all of
+  it. In `sectors` and `sizes` the part is the row's asset class. In
+  `credit` and `maturities` it is the debt and the cash. In `coupons`
+  it is the debt, and in `cycles` the listed shares.
+- `quality`: what the figure rests on, as flags with a share of the
+  value: `proxy=12%`.
+
+The main quality flags (§8 lists every one):
+
+- `proxy`: another fund's list stands in for a fund's own.
+- `declared`: a declaration states it (§9).
+- `aged`: the fund's list is more than 35 days older than the day.
+- `partial`: a fund's weights stray from 100 by more than 3% either
+  way, a forward states no legs, or a fund lies more than three levels
+  deep.
+- `undeclared`: a private holding, such as a property, has no
+  declaration.
+- `unmatched`: no source states a security's sector or country.
+
+When a figure looks wrong:
+
+- **A large `unknown` row, or a fund that is not opened up.**
+  `wealthdb exposure funds` shows what describes each fund held, and
+  how old it is. A fund that publishes no list can take a proxy's:
+  `exposure.proxies` in wealthdb.cfg (§5, §9).
+- **A property, a private fund or a startup stake in `unknown`.**
+  `wealthdb exposure coverage -f ndjson` prints an empty record (a
+  skeleton) for each holding to declare. A record filled in goes into
+  the declarations ledger, the file `exposure.declarations` names in
+  wealthdb.cfg. The next load reads it (§9).
+- **Cash in the wrong country.** `exposure.custody` in wealthdb.cfg
+  names the bank that keeps each source's assets, and its country (§9).
+- **Old fund lists.** `exposure.max_gap_days` in wealthdb.cfg sets how
+  far from the day a fund's list may lie (§4).
+
+The numbered sections below are the reference: the exact rules behind
+each figure.
+
+**For developers.** Related design:
 
 - DESIGN.md §4.17: the `exposure` command;
-- DESIGN.md §7.6: the reference and config tables;
+- DESIGN.md §7.2 and §7.6: the reference and config tables, and the
+  migration each comes from;
 - DESIGN.md §10.14: the derived tables and macros;
 - [adapters/refdata.md](adapters/refdata.md): how reference data loads,
   the keys and aliases, and the wanted list;
-- migrations 0125 to 0131, 0137, 0138, 0164, 0165 and 0167 for the
-  tables; 0135 for the ledger's yield records;
 - `derived/60_exposure.sql` for the macros.
-
-Every figure is a share of a holding's market value, the value
-`holdings` reports. The look-through moves value between rows; it never
-creates or loses any. Every view therefore sums to `holdings global`.
 
 ---
 
 ## 1. Words
 
+This section defines the words the rest of the file uses.
+
 - **A composition** is what one fund holds on one day, as a list of
   lines with weights in percent of the fund's net assets. A provider
-  serves it: an issuer's daily file, an SEC filing, a report. Gold keeps
-  every composition it ever loads.
+  serves it: an issuer's daily file, an SEC filing, a report. wealthdb
+  keeps every composition it ever loads.
 - **A fund reference** names a fund: `isin:…`, `cusip:…` or `symbol:…`.
   **A security key** names a security the same way, with `figi:…` and
   `name:…` as last resorts. One scheme serves both: a fund is a security
@@ -54,7 +148,8 @@ creates or loses any. Every view therefore sums to `holdings global`.
 
 ## 2. The look-through
 
-For a day:
+This section says how the report opens up each fund on a day, and what
+describes a holding that is no fund. For a day:
 
 1. Start from the positions and the cash balances on that day, by the
    rule every report uses: each account contributes its active
@@ -109,7 +204,8 @@ leaf does (§3, §6). The parts are held directly.
 
 ## 3. What a security is
 
-A leaf's sector and country come from the security it is. Gold keeps
+This section says where a security's sector, country and size come from.
+A leaf's sector and country come from the security it is. wealthdb keeps
 one row per security (`securities`), rebuilt at every load from every
 source that describes it. For each field it takes the best candidate
 whose label a map knows, and keeps where it came from:
@@ -140,20 +236,22 @@ order:
 - A description that names a country, with only the issuer's form and
   the kind of paper beside it, reads government in that country
   (FINLAND 3.33% 2041, REPUBLIC OF AUSTRIA 3.33% 2041).
-- A legal form (INC, CORP, LTD) reads corporate.
+- A legal form (INC, CORP, LTD) reads corporate. Under a US ISIN, AB,
+  CO and LTD do not: a municipal bond's description spells them as a
+  series code (SER 2019AB), a county and a limited tax.
 
 Two brokers whose descriptions read otherwise leave the bond as it is.
 A country a source states stays. The origin is `description`.
 
 A depositary receipt (an ADR, a GDR) stands for a share listed abroad.
 Where no source states its sector or country, it takes the share's.
-GLEIF ties the receipt's ISIN to its issuer's LEI and lists the
-issuer's other ISINs (`issuer_isins`). Where one of them is an equity
-line of the funds with a sector, that line is the share; of several,
-the first by ISIN. GLEIF lists a share only
-where the numbering agency of its home market reports it, so many
-receipts stay without one. For those, gold finds the share by the
-issuer's name, among the equity lines of the funds:
+GLEIF ties the receipt's ISIN to its issuer's LEI and lists the issuer's
+other ISINs (`issuer_isins`). Where one of them is an equity line of the
+funds with a sector, that line is the share; of several, the first by
+ISIN. GLEIF lists a share only where the numbering agency of its home
+market reports it, so many receipts stay without one. For those,
+wealthdb finds the share by the issuer's name, among the equity lines of
+the funds:
 
 - A name loses what it says of the receipt (ADR, sponsored, each
   representing two shares). It also loses the legal form, single letters
@@ -219,11 +317,10 @@ A stock's size is `large`, `mid` or `small`:
 - A stock in two size funds takes the one that covers more of its
   market, then the one with more stocks of its country.
 - A size fund whose file names its stocks by name alone (a US issuer's
-  file of foreign stocks) ranks them too. Each line finds the share it
-  names, as a report's line does, and the share takes the line's size.
-  A share that two lines of one fund name takes the size of the
-  heavier line.
-  That size rests on a name.
+  file of foreign stocks) ranks them too, and the size then rests on a
+  name. Each line finds the share it names, as a report's line does,
+  and the share takes the line's size. A share that two lines of one
+  fund name takes the size of the heavier line.
 - A depositary receipt, and a line a report names by name alone, takes
   the size of the share it stands for (above).
 
@@ -260,14 +357,18 @@ type of a bond has a map too. `Govt`, `Muni` and `Corp` read as the
 bond sectors of those names, and `Mtge` and `Pool` as `securitized`.
 `Muni` also places a bond in the US, a territory's bond too. The map is
 coarse. `Corp` holds supranational and covered bonds as well. A label
-no map knows is **unmapped**: the leaf keeps no value for that field, the row
-says so, and `coverage` lists the label. No vendor's scheme ships; the
-maps name labels, never securities.
+no map knows is **unmapped**, and `coverage` lists it. A line with an
+unmapped asset type takes its fund's class. An unmapped sector or
+country reads what another source states of the security, else
+`unknown`. The row carries `unmapped` for the first, and for the second
+where it reads `unknown`. No vendor's scheme ships; the maps name
+labels, never securities.
 
 ## 4. Time
 
-Holdings and compositions are dated on different days. For a holding on
-day D and fund F:
+A fund's list of holdings and the household's holdings are dated on
+different days. This section says which list serves a day. For a
+holding on day D and fund F:
 
 - Take the composition of F with the latest day on or before D, if it
   lies within `max_gap_days` of D (default 400, so last year's report
@@ -303,6 +404,10 @@ On the other days the holding reads its declaration (§9). A holding
 without one reads as a fund with no composition.
 
 ## 5. Special cases
+
+Some holdings need a rule of their own: a fund another fund describes,
+a leveraged fund, a currency forward, a private holding, a structured
+product.
 
 - **Proxy.** The config names another fund whose composition stands in
   (`exposure.proxies`). By default a proxy fills only the days the fund
@@ -360,7 +465,8 @@ without one reads as a fund with no composition.
 
 ## 6. Currency
 
-A leaf counts in the currency its value moves with, not the one it is
+This section says which currency each part of the value counts in. A
+leaf counts in the currency its value moves with, not the one it is
 priced in:
 
 - Cash and bonds count in their own currency; a stock in its trading
@@ -378,7 +484,10 @@ The `currencies` view marks each row's kind: `fiat`, `metal` or
 
 ## 7. The views
 
-`wealthdb exposure <view> [-d DATE] [--country risk|domicile] [-f FORMAT] [-C COLS] [-F COND]... [-x CCY] [-p]`
+This section lists the report's views, the columns they share, and the
+flags they take.
+
+`wealthdb exposure <view> [-d DATE] [--country risk|domicile] [--benchmark NAME] [-f FORMAT] [-C COLS] [-F COND]... [-x CCY] [-p]`
 
 `wealthdb exposure <view> --period monthly|quarterly|annual [FROM [TO]]`
 
@@ -540,8 +649,9 @@ is the running share of net worth down to the row. `equity`, `debt` and
 `(none)` row at the end:
 
 - a fund nothing looks through, and a fund's cash and remainder;
-- the parts a declaration splits a private holding into;
-- real estate, a metal, a private holding of no debt.
+- the parts a declaration splits a holding into;
+- real estate, a metal, a coin, a currency forward, a private holding
+  of no debt.
 
 `funds` lists each fund held directly, then one row for all other
 holdings together. A forward held directly is one of the other
@@ -568,11 +678,12 @@ its market cap and size among them, are today's.
 
 ## 8. Quality
 
-Each row says what its figure rests on. A flag carries the share of the
-row's gross value it covers: `proxy=12%`, `aged=<1%`. `wealthdb help
-exposure` and the MCP server's `describe topic=quality` list the same
-flags. In `situs`, the quality column gives the bases of the situs
-instead (§13).
+Each row's `quality` column says what its figure rests on. A flag
+carries the share of the row's gross value it covers: `proxy=12%`,
+`aged=<1%`. In `funds` a flag stands alone, since it describes the fund
+as a whole. `wealthdb help exposure` and the MCP server's `describe
+topic=quality` list the same flags. In `situs`, the quality column gives
+the bases of the situs instead (§13).
 
 | Flag | Meaning |
 | --- | --- |
@@ -585,14 +696,17 @@ instead (§13).
 | `by_name` | a depositary receipt's or a named line's sector or country comes from a share matched by name among all shares, not in a proxy's lines (§3) |
 | `opaque` | a private equity fund nothing looks through; it reads `diversified` |
 | `undeclared` | a private holding (§5) has no declaration on the day. A record that leaves a dimension out still declares the holding; one that states only a situs does not |
-| `unmatched` | a listed security or fund no source describes |
+| `unmatched` | a listed security or fund whose sector or country no source states |
 | `no_composition` | in `funds` only: no composition and no declaration describes the fund on the day |
 | `unknown` | in `credit` only: debt that no rating, rating fund or known label of its fund's page describes |
 
 ## 9. Config
 
-The `exposure` block of `wealthdb.cfg` holds what no source knows
-(DESIGN.md §5.1):
+Some facts no bank or public source states, such as which fund stands
+in for another, or the country of a property. Two places hold them: the
+`exposure` block of `wealthdb.cfg`, and the declarations ledger, a file
+of records written by hand (below). The `exposure` block holds what no
+source knows (DESIGN.md §5.1):
 
 ```json
 "exposure": {
@@ -683,8 +797,8 @@ one account and date where it states a rate:
 - A holding has one record per date that states its dimensions, and one
   per date that states its situs. A record may state both. So a
   situs-only line sits beside the record of a split of the same date.
-- A load reads the ledger before it opens gold, so a bad record stops
-  it early. The error names the line.
+- A load reads the ledger before it opens the database, so a bad
+  record stops it early. The error names the line.
 - A missing file holds no declarations.
 
 A record states each dimension on its own. The holding splits into one
@@ -796,9 +910,9 @@ its dimensions or alone. An account's record carries a `rate` alone:
   (a term deposit's end).
 - `rating` is a holding's credit bucket: `bucket` is one of AAA, AA, A,
   BBB, BB, B (B and below) or `unrated`. `agency` is optional.
-- `dividend` is a stock's indicated dividend: `amount` per share of one
-  payment and `frequency`, the payments a year (1, 2, 4 or 12), and
-  optionally `currency`.
+- `dividend` is the indicated dividend of a stock or a fund: `amount`
+  per share of one payment and `frequency`, the payments a year (1, 2,
+  4 or 12), and optionally `currency`.
 - `terms` is what a bond's, a note's or a mortgage's terms state. It
   takes any of these keys:
   - `coupon`: percent a year;
@@ -821,9 +935,9 @@ the same field from any source.
 
 ## 10. Coverage
 
-`wealthdb exposure coverage` says what the figures rest on, in seven
-sections. With `-f ndjson` it prints the skeleton records of §9
-instead.
+`wealthdb exposure coverage` says what the figures rest on, and what is
+missing, in seven sections. With `-f ndjson` it prints the skeleton
+records of §9 instead.
 
 - `how` splits net worth by how each leaf is classified, and sums to
   it: `looked_through`, `proxied`, `security` (a listed security a
@@ -835,8 +949,8 @@ instead.
   `forward`.
 - `unmapped` lists each provider label no map knows, with the value it
   touches.
-- `unmatched` lists each listed security held directly that no source
-  describes and no declaration covers.
+- `unmatched` lists each listed security or fund held directly whose
+  sector or country no source states, and that no declaration covers.
 - `undeclared` lists each private holding no declaration describes on
   the day.
 - `divergence` lists each fund held and read from a report whose config
@@ -877,6 +991,9 @@ keeps its own line.
 
 ## 12. The dashboard and MCP
 
+The same figures show in the dashboards and through the MCP server for
+AI agents.
+
 The Metabase Exposure dashboard (`wealthdb web`) charts the same
 figures at every month end and today, by country of risk, and each
 holding's legal situs. Its pickers narrow a chart to a selection of
@@ -907,9 +1024,9 @@ command's, cell for cell.
 
 ## 13. Legal situs
 
-`wealthdb exposure situs` says where each holding legally sits. The
-situs of a holding is the one country whose law it is an interest
-under:
+`wealthdb exposure situs` says which country's law each holding falls
+under: where it legally sits, its legal situs. The situs of a holding is
+the one country whose law it is an interest under:
 
 - a fund, an ETF, a feeder or a plan sleeve: where the vehicle is
   domiciled;
@@ -1012,8 +1129,10 @@ A fund held in two accounts takes the situs of its larger holding.
 
 ## 14. Benchmarks
 
-A benchmark's look-through is the exposure engine run over a virtual
-holding of its weights, one per fund of the mix
+A benchmark is a simple mix of funds to compare with, such as the
+built-in Global 60/40. The report opens up its funds the same way as the
+household's. A benchmark's look-through is the exposure engine run over
+a virtual holding of its weights, one per fund of the mix
 ([RETURNS-NOTES.md](RETURNS-NOTES.md), "Benchmarks"). The funds are
 wanted like reference funds. They need not be held.
 
@@ -1023,9 +1142,8 @@ benchmark's fund can move the household's figures a little, toward
 fresher data.
 
 `web refresh` writes the look-through to `benchmark_exposure`, at the
-end of the exposure pass. A temporary `exposure_holdings` shadows the
-macro inside the pass's transaction, so every label and every fund pick
-is the household's, and nothing else sees the virtual holdings.
+end of the exposure pass. The labels and the fund picks are the ones
+the household's report uses.
 
 - Each bucket is a share of the benchmark in percent, on the dashboard's
   definition of that dimension.
@@ -1034,8 +1152,9 @@ is the household's, and nothing else sees the virtual holdings.
   today's mix.
 - The source, tax wrapper and asset class pickers narrow the household's
   side alone.
-- A bond fund's filing states no rating and no sector, so its lines read
-  `unrated` and `unknown`.
+- A bond fund's filing states no rating and no sector. So its lines read
+  the sector `unknown`, and `unrated` unless its issuer's page states a
+  credit-quality breakdown (§7).
 
 The Exposure and Allocation dashboards set it beside the household's
 figures. [web/DESIGN.md](../../web/DESIGN.md) §8, *Benchmarks*, says
@@ -1046,6 +1165,8 @@ wealthdb exposure classes --benchmark "Global 60/40"
 wealthdb exposure sectors --benchmark "S&P 500"
 ```
 
-`--benchmark` reads the rows the last `web refresh` wrote. It takes no
+`--benchmark` adds two columns: `benchmark`, the benchmark's weight of
+the row, and `difference`, the row's share less it. It reads the rows
+the last `web refresh` wrote. It takes no
 `--period` and no `--country domicile`, and does not apply to `situs`,
 `funds` or `coverage`.

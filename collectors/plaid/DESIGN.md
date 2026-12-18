@@ -357,6 +357,20 @@ So each Item can be a gold source of its own, of kind `plaid`. The
 [migrations/0001_initial.sql](migrations/0001_initial.sql). Its comments
 describe each table, and each column whose name does not say enough.
 
+Its tables:
+
+| Table | Holds |
+| --- | --- |
+| `dump_runs` | one row per run loaded; `snapshot_at` is the run's start |
+| `run_products` | what each run read, product by product, with its status and window |
+| `item_states` | the Item as each run saw it: institution, products, consent expiry, Plaid's update times |
+| `accounts` | every account at each run, with its balances |
+| `securities` | one row per Plaid security: ticker, CUSIP, ISIN, type |
+| `holdings` | the holdings of each investment account at each run, with cost basis and tax lots |
+| `investment_transactions` | investment activity: trades, cash, fees, transfers |
+| `transactions` | the bank, card and loan ledger, with Plaid's category |
+| `liabilities` | card, mortgage and student-loan terms at each run |
+
 **Which runs.** A run is loaded once, oldest first, and only when its
 `run.json` says `complete`. Each run loads in one transaction. A run
 older than the newest one already loaded cannot be replayed on top of
@@ -426,6 +440,42 @@ Dates are 00:00 UTC of the day Plaid states.
 Both ledgers are negated into the fleet sign: positive is money into the
 account. Balances keep Plaid's sign: a card or a loan states what is
 owed, positive. `payload` keeps each object as Plaid sent it.
+
+### Gold
+
+Each linked login's silver database is a gold source of its own, of
+kind `plaid`, with one entry per Item in `silver_sources` of the gold
+config. `wealthdb config banks` adds one entry per linked login; by
+hand it is:
+
+```json
+{"id": "broker", "kind": "plaid", "path": "${WEALTHDB_DATA_ROOT}/plaid/broker/broker.db"}
+```
+
+Reports then name the source `broker`. The
+[adapter](../../wealthdb/docs/adapters/plaid.md) says how each kind of
+account appears in gold. Loans that Plaid reports and that are not on a
+home stay in silver.
+
+An account's tax wrapper follows the subtype Plaid reports. Where that
+gives the wrong wrapper, `account_overrides` in the gold config sets it.
+The `account_id` column of `wealthdb holdings accounts -C
+account,account_id,tax_wrapper` shows each account's id:
+
+```json
+"account_overrides": {
+    "broker": {
+        "<account_id>": {"tax_wrapper": "<wrapper>"}
+    }
+}
+```
+
+Where Plaid types the account itself wrong, the same entry takes
+`"account_kind"` too. It takes `"exclude": true` instead, to leave an
+account out of gold.
+
+Add only an institution that no other collector reads into the same
+gold. The [adapter](../../wealthdb/docs/adapters/plaid.md) says why.
 
 ## 7. Sandbox behavior
 

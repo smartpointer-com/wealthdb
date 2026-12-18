@@ -837,6 +837,22 @@ page never loads fails on its own and the later phases still run
 and document-center hosts as a session timeout. The DAF hop does the
 same for a bounce to the sign-in page.
 
+### Build
+
+```sh
+make build-fidelity-web    # the Docker image and the host venv
+make test-fidelity-web
+```
+
+fidelity-web is a hybrid collector. `download`, `vnc-login` and
+`explore` run in the Docker image. `load`, `prune` and `recompress` run
+on a host venv built from `requirements.txt`.
+`wealthdb collect fidelity-web build` builds the image alone, once its
+base images are built. The image builds on the shared
+`wealthdb/base-camoufox`
+([`shared/images/base-camoufox.Dockerfile`](../../shared/images/base-camoufox.Dockerfile)),
+which pins Camoufox and the Playwright release that matches it.
+
 ## 6. Anti-bot configuration (Camoufox + behavioral mimicry)
 
 The working config: **Camoufox + `os="macos"` + `humanize=True` +
@@ -1224,6 +1240,16 @@ What the walk does with these pages is in §4.7.
 | --- | --- | --- |
 | Balances | `/ftgw/digital/portfolio/balances` | per-account totals `[data-testid$='-totalaccountvalue-label']`; actions menu `balwebex-actions-menu` or `more-action-menu`, depending on the build |
 | Performance | `/ftgw/digital/portfolio/performance` | none; no kebab or menu Download item |
+
+### Discovery sessions
+
+`wealthdb collect fidelity-web explore` opens the sign-in over VNC and records a
+human-driven session under the debug dir: network log with response
+bodies, click log, downloads and DOM snapshots. It maps surfaces the
+walk does not cover; [DESIGN.md §12](DESIGN.md#12-donor-advised-fund-extension)
+records the DAF map it produced. It reuses the download profile dir.
+Recording stops when the browser window closes. `download --explore`
+is different: it only adds DOM inventories along the scripted walk.
 
 ## 9. Out of scope
 

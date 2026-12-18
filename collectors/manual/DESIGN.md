@@ -32,6 +32,7 @@ Sections:
 4. [Why SQLite](#4-why-sqlite)
 5. [Validation](#5-validation)
 6. [Gold mapping](#6-gold-mapping)
+7. [Tests](#7-tests)
 
 ## 1. The unique shape — no source
 
@@ -65,7 +66,7 @@ never touches the CSVs or the silver DB.
 
 ## 2. Bronze: the CSV schema
 
-Five CSVs, one row per thing. [README.md](README.md#the-csv-schema-bronze)
+Five CSVs, one row per thing. [README.md](README.md#the-csv-files)
 lists their columns. The **stable columns are the same across all asset
 kinds**. Everything kind-specific lives in a JSON `payload` column, not in
 sparse per-kind columns. This is the repo's silver convention (promote
@@ -308,3 +309,12 @@ A claim paid out to a third party is a mark-down with **no ledger row**
 **Gold registration.** The adapter registers by its import in
 `internal/silver/all`. The `wealthdb.cfg` entry is
 `{"id":"manual","kind":"manual","path":"…/manual.db"}`.
+
+## 7. Tests
+
+```bash
+make test-manual
+```
+
+Runs the loader against the synthetic examples and exercises the validation
+paths. All fixtures are synthetic placeholders.

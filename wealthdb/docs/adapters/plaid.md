@@ -154,8 +154,8 @@ empty*, below).
 
 Plaid's balance of an investment account is its total value, so it is
 never read as cash. An Item linked without investments still lists its
-investment accounts. They carry no value in gold, because only holdings
-say what such an account holds.
+investment accounts, with no holding. Each counts at its balance (see
+"An account with no holding" below).
 
 - **Positions.** `market_value` is Plaid's `institution_value`,
   `book_value` its `cost_basis` (a total). Two holdings of one

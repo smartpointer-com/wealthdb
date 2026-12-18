@@ -7,16 +7,17 @@
 > privileged financial-account credentials. Read this disclaimer in full
 > before configuring any credential.**
 
-This collector **impersonates a human user**: it drives a real,
-stealth-hardened browser session that signs in to firstcitizens.com with
-your credentials and your multi-factor confirmations. The session it
-holds is **fully privileged** — the same login a human uses to move
-money — and First Citizens offers no read-only sub-scope, so nothing but
-this codebase's own discipline restricts the session to reading. If
-malicious code were ever introduced into this repository, its dependency
-chain, or the container images it runs, it could act on your accounts
-with your full authority and cause **irreversible financial damage, up
-to the total loss of the assets reachable from those credentials**.
+This collector **poses as a person in a web browser**. It signs in to
+firstcitizens.com with your credentials and your multi-factor
+confirmations. Its browser is a real one, set up so that the site cannot
+tell the difference. The session it holds has **full rights**. It is the
+same login a person uses to move money. First Citizens offers no login
+that can only read. Nothing but the way this code is written keeps the
+session to reading. If malicious code were ever introduced into this
+repository, its dependency chain, or the container images it runs, it
+could act on your accounts with your full authority and cause
+**irreversible financial damage, up to the total loss of the assets
+reachable from those credentials**.
 
 **You are solely responsible for a thorough, independent security audit**
 of this code, its dependency chain, and its runtime images **before**
@@ -43,41 +44,52 @@ affiliated with, endorsed by, or sponsored by First Citizens BancShares
 or any other financial institution; nothing in this repository is
 financial, legal, or tax advice.
 
-A read-only collector for
+firstcitizens reads your accounts at
 [firstcitizens.com](https://www.firstcitizens.com), the First Citizens
-Bank retail banking portal. It collects **deposit accounts** (checking +
-savings): their transaction history, exports and statement PDFs. Cards,
-lending, and any wealth-management, trust or brokerage surface the same
-login may expose are out of scope (see [AGENTS.md](AGENTS.md)).
+Bank website for personal banking. It only reads. It collects
+**deposit accounts** (checking and savings): their transaction history,
+the exports and the statement PDFs. Cards, loans, and any wealth
+management, trust or brokerage pages the same login may show are out
+of scope (see [AGENTS.md](AGENTS.md)).
 
-Part of the **wealthdb** suite. See
-[the architecture overview](../../DESIGN.md) for the bronze → silver →
-gold model and [collectors/README.md](../README.md) for shared collector
-conventions.
+This collector is part of **wealthdb**.
+[collectors/README.md](../README.md) covers what every collector
+shares. [The architecture overview](../../DESIGN.md) shows how data
+travels from a bank into wealthdb.
+
+You need:
+
+- the username and password you sign in to online banking with;
+- the phone where the bank sends its code, by text message or voice
+  call;
+- one sign-in at a terminal with `login`. After that, the bank trusts
+  the computer, and downloads need no code.
 
 ## How it works
 
-The portal is a **Q2 white-label platform** with a `mobilews` REST/JSON
-API. **Akamai Bot Manager** gates the sign-in, so every run signs in
-inside a Camoufox browser. Once signed in, the data comes over plain
-REST, with no page scraping. 2FA is a code by text or voice call. The
-device trust it sets persists across runs; the session does not.
+The bank blocks simple programs at its sign-in, so every run signs in
+through a real browser. Once signed in, the collector asks the bank's
+own data service for the data. It reads no web pages. The second step
+(2FA) is a code by text message or voice call. The bank keeps trusting
+the computer from run to run. The session itself does not last beyond a
+run.
 
-- **`login`** (interactive) signs in and registers the device. On a
-  trusted device it needs no 2FA. Otherwise it drives the Secure Access
-  Code **from the terminal**: pick Text or Call, then type the code.
-  `vnc-login` is the by-hand fallback.
+- **`login`** (at a terminal) signs in and registers the computer as a
+  trusted device. On a trusted device it needs no 2FA. Otherwise it
+  asks for the Secure Access Code **at the terminal**: pick Text or
+  Call, then type the code. `vnc-login` is the fallback, by hand.
 - **`download`** signs in on the trusted device, with no 2FA. It fetches
-  the deposit roster, per-account history, exports and statement PDFs
-  into bronze. If the device trust has expired, it fails and points to
-  `login`.
-- **`load`** parses each bronze run into silver. The history JSON is the
-  ledger: each row has a stable id and a running balance. The exports
-  are kept as provenance only.
+  the list of deposit accounts, the history of each account, the
+  exports and the statement PDFs. If the device trust has expired, it
+  fails with exit 6 and points to `login`.
+- **`load`** reads each download into the collector's own database. The
+  history in JSON is the record of the transactions: each row has a
+  fixed ID and a running balance. The exports are only kept, as a
+  record of what the bank sent.
 
-[DESIGN.md](DESIGN.md) §3 maps the API and §4.2 the login and 2FA
-flow. [`chase`](../chase/) is the US-retail collector this one is
-modeled on.
+[DESIGN.md](DESIGN.md) §3 maps the bank's data service, §4.1 says why
+every run uses a browser, and §4.2 covers the sign-in and the 2FA. The [`chase`](../chase/) collector, for another US
+bank, is the model for this one.
 
 ## Setup
 
@@ -85,12 +97,17 @@ modeled on.
 make build-firstcitizens
 ```
 
-Credentials go in `~/.secrets/firstcitizens.env` (chmod `0600`):
+That build is for a checkout. Put your credentials in
+`~/.secrets/firstcitizens.env` (chmod `0600`):
 
 ```
 FIRSTCITIZENS_USERNAME='...'
 FIRSTCITIZENS_PASSWORD='...'
 ```
+
+Then sign in once with `wealthdb collect firstcitizens login`. After
+that, `wealthdb refresh` runs the download and the load with every
+other collector.
 
 ## Usage
 
@@ -98,56 +115,47 @@ FIRSTCITIZENS_PASSWORD='...'
 wealthdb collect firstcitizens login                     # sign in; 2FA from the terminal if needed
 wealthdb collect firstcitizens login --check             # does the trusted device still skip 2FA?
 wealthdb collect firstcitizens vnc-login --fresh         # forget the device; do the full 2FA by hand over VNC
-wealthdb collect firstcitizens download                  # REST fetch into bronze (last ~90 days)
+wealthdb collect firstcitizens download                  # fetch the last ~90 days
 wealthdb collect firstcitizens download --lookback all   # complete history
-wealthdb collect firstcitizens download --dry-run        # sign in, log the roster and transaction totals, fetch nothing
-wealthdb collect firstcitizens load                      # bronze → silver
-wealthdb collect firstcitizens explore                   # discovery harness over VNC
+wealthdb collect firstcitizens download --dry-run        # sign in, log the accounts and transaction totals, fetch nothing
+wealthdb collect firstcitizens load                      # read the downloads into the database
+wealthdb collect firstcitizens explore                   # record a session by hand over VNC, for work on the collector
 ```
 
-`login` needs a **real TTY** for the 2FA prompt. Each real session can
-fire real 2FA, so run them deliberately and never in quick succession.
-`download --dry-run` signs in too.
+`login` needs a **real terminal** to ask for the 2FA code. Each real
+session can fire a real 2FA challenge. So run them on purpose, and
+never several in quick succession. `download --dry-run` signs in too.
 
-`download` exits 0 when the run is whole and 4 when it came back short.
-A run is short when an account's history is missing or cut off, or when
-a statement the list holds was not fetched. A short run is still
-loadable. `run.json` says which statements, per account
-([DESIGN.md](DESIGN.md) §4.2).
+`download` exits 0 when the run is whole, and 4 when it came back
+short. A run is short when the history of an account is missing or cut
+off, or when a statement on the bank's list was not fetched. A short
+run can still be loaded. `run.json` says which statements are missing,
+for each account ([DESIGN.md](DESIGN.md) §4.2).
 
 ## Output
 
-- Bronze runs land under `$XDG_DATA_HOME/wealthdb/firstcitizens/<UTC-ts>/`.
-- Silver is `$XDG_DATA_HOME/wealthdb/firstcitizens/firstcitizens.db`,
-  with these tables:
-  - `accounts`: the deposit roster per snapshot (type, nickname, last-4
-    mask, currency, current balance). A row lands only when an account
-    changed;
-  - `run_accounts`: the accounts each run listed;
-  - `transactions`: the ledger, keyed by the source's `transactionId`
-    (signed amount, description, check number, running balance);
-  - `documents`: the statement PDFs, keyed by content hash;
-  - `statement_rates`: the interest rate each statement states.
-- Under `--debug`, the sign-in diagnostics of `login`, `vnc-login` and
+- Each download lands in a new folder,
+  `$XDG_DATA_HOME/wealthdb/firstcitizens/<UTC-ts>/`, named for the time
+  of the run.
+- The collector's own database is
+  `$XDG_DATA_HOME/wealthdb/firstcitizens/firstcitizens.db`.
+  [DESIGN.md](DESIGN.md#silver-tables) lists its tables.
+- Under `--debug`, the sign-in captures of `login`, `vnc-login` and
   `download` land in `~/.cache/wealthdb/debug/firstcitizens/screenshots/`.
   Each `explore` run writes to
-  `~/.cache/wealthdb/debug/firstcitizens/<UTC-ts>/`. Both trees hold real
-  account data, so treat them as sensitive.
+  `~/.cache/wealthdb/debug/firstcitizens/<UTC-ts>/`. Both folders hold
+  real account data, so treat them as sensitive.
 
-An incoming wire's row names no originator.
-The history JSON, the CSV and QFX exports and the statement PDF all
-leave it out. Gold cannot name the payer. A pin in `income.pins` sets
-the income type.
+The row of an incoming wire does not name who sent it. The history
+JSON, the CSV and QFX exports and the statement PDF all leave it out.
+So wealthdb cannot name the payer. A pin in `income.pins` sets the type
+of income.
 
-`load` reads the interest rate a statement states into
-`statement_rates`, with poppler's `pdftotext`. A statement that states
-none gives no rate ([DESIGN.md §4.3](DESIGN.md#43-load)).
+`load` reads the interest rate a statement states, with poppler's
+`pdftotext`. A statement that states no rate gives no rate
+([DESIGN.md §4.3](DESIGN.md#43-load)).
 
-The gold adapter (`wealthdb/internal/silver/firstcitizens/`) maps the
-accounts to cash accounts. It builds a closing-balance series from the
-running balance. It adds the roster balance at each run that listed the
-account. Each such run covers the whole roster, so an account the bank
-stops listing ends at the first run that leaves it out. It puts each
-statement's rate on a closing balance of the statement's cycle, as
-`interest_rate`, valid from the statement's closing day. Deposit
-accounts are not investments, so their return rows are hidden.
+wealthdb counts these accounts as cash. It builds their balance over
+time from the running balance, and adds each statement's interest rate.
+Deposit accounts are not investments, so wealthdb shows no returns for
+them. [DESIGN.md §4.4](DESIGN.md#44-gold-adapter) has the details.

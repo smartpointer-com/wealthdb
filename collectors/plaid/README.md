@@ -9,14 +9,14 @@
 
 This collector holds the keys of a Plaid account and one **access token
 per linked institution**. Together they return the account data of every
-linked login — balances, holdings, transactions and liabilities — to
-whoever holds them. The links this collector makes request data products
-only, so its tokens cannot initiate a payment or a transfer; nothing but
-this codebase's own discipline keeps it to those products. If malicious
-code were ever introduced into this repository, its dependency chain, or
-the environment it runs in, it could read and disclose that data in
-full. Linking an institution also **shares your account data with Plaid
-Inc.**, under Plaid's own terms and privacy policy.
+linked login to whoever holds them: balances, holdings, transactions and
+liabilities. The links this collector makes ask for data only, so its
+tokens cannot start a payment or a transfer. Nothing but the way this code
+is written keeps it to that data. If malicious code were ever introduced
+into this repository, its dependency chain, or the environment it runs in,
+it could read and disclose that data in full. Linking an institution also
+**shares your account data with Plaid Inc.**, under Plaid's own terms and
+privacy policy.
 
 **You are solely responsible for a thorough, independent security audit**
 of this code, its dependency chain, and its runtime **before** entrusting
@@ -43,112 +43,72 @@ affiliated with, endorsed by, or sponsored by Plaid Inc. or any financial
 institution; nothing in this repository is financial, legal, or tax
 advice.
 
-A read-only collector for the institutions that
-[Plaid](https://plaid.com) reaches. Plaid is a data aggregator. One Plaid
-account can read many banks, brokers and card issuers.
+This collector reads your accounts at banks, brokers and card issuers
+through [Plaid](https://plaid.com). It fetches:
 
-Part of the **wealthdb** suite. See
-[the architecture overview](../../DESIGN.md) for the bronze → silver →
-gold model. See [collectors/README.md](../README.md) for the conventions
-all collectors share.
+- each account and its balance;
+- the holdings of investment accounts;
+- the transactions of bank and card accounts;
+- investment activity, such as trades, dividends and fees;
+- the terms of cards and loans, such as a mortgage or a student loan.
 
-## What it does
+It only reads. The links it makes ask Plaid for data alone, so they
+cannot make a payment or a transfer.
 
-- **`link --item NAME`** links one institution. It prints the URL of a
-  sign-in page that Plaid hosts. The sign-in at the institution happens
-  on that page, in an ordinary browser. The collector waits, then stores
-  the access token. Without the app keys, `link` says how to set them
-  up.
-- **`link --item NAME`** on a name that is linked already renews that
-  link. No second link is made.
-- **`login`** settles the sign-ins that a stopped `link` left open. It
-  never opens a sign-in page. With none left open, it does nothing.
-  With no institution linked yet, it names `link` as the first step.
-- **`banks`** lists the linked institutions: each one's name, its
-  institution, when it was linked, its newest download and whether that
-  is loaded. It reads only files on this computer and asks Plaid
-  nothing.
-- **`login --check`** reports whether Plaid accepts the keys, the state
-  of every linked institution, and the sign-ins left open. It changes
-  nothing.
-- **`download`** reads what Plaid holds for every linked institution:
-  accounts and balances, holdings, the bank and card ledger, investment
-  transactions, and loan and card terms. It saves Plaid's answers as
-  they are. With `--refresh`, it first asks Plaid to fetch investments
-  from the institution.
-- **`load`** turns the runs of each linked institution into its own
-  silver database: accounts and balances, holdings, both ledgers, and
-  card and loan terms.
-- **`prune`** deletes runs that did not complete, and the traces of
-  `download --debug`.
+## What Plaid is
 
-One login at one institution is one Plaid **Item**. `NAME` is a local
-short name for it, such as `bank` or `broker`.
+Plaid is a company that connects apps to banks, brokers and card
+issuers. You sign in to your bank on a page that Plaid runs. Plaid then
+reads the accounts you chose and hands the data to the app. Here, that
+app is your own copy of wealthdb. One Plaid account can read many
+institutions, so this one collector covers every institution that Plaid
+reaches.
 
-## Examples
+Plaid calls one login at one institution an **Item**. You give each
+Item a short name of your own, such as `bank` or `broker`. The commands
+take it as `--item NAME`.
 
-```sh
-wealthdb collect plaid setup --item bank                            # a new bank: link, all history, load
-wealthdb collect plaid banks                                        # the linked banks, by name
-wealthdb collect plaid login --check                                # keys and links, at Plaid
-wealthdb collect plaid link --item bank                             # link a bank or a card
-wealthdb collect plaid link --item broker --require investments     # link a broker
-wealthdb collect plaid link --item bank                             # later: renew the link
-wealthdb collect plaid login                                        # settle a stopped link
-wealthdb collect plaid download --lookback all                      # first run: all history
-wealthdb collect plaid download                                     # later: the last ~90 days
-wealthdb collect plaid download --item broker --dry-run             # what a run would read
-wealthdb collect plaid download --item broker --refresh             # fetch investments first (opt-in below)
-wealthdb collect plaid load                                         # every Item into its silver
-wealthdb collect plaid load --item broker                           # one Item
-wealthdb collect plaid prune --dry-run                              # what prune would delete
-```
+What you need:
 
-`setup` collects a bank for the first time, in one command: it asks for
-the app keys when `plaid.env` lacks them, links the bank, downloads its
-whole history and loads it. A run that stops goes on from there when it
-runs again: a bank that is linked already is not linked again.
-`wealthdb refresh` runs it for each bank of the config that has no data
-yet, so a bank picked in `wealthdb config` needs no command of its own.
+- a Plaid account of your own, with its keys. Plaid accepts
+  individuals, so you need no company;
+- a web browser, for the sign-in at each institution;
+- your sign-in at each institution, and whatever second step it asks
+  for.
 
-`download` reads the bank and card ledger and the investment transactions
-from the `--lookback` date to today. Plaid holds about two years of each
-from the day of the link, and keeps every row it sees after that.
-Balances, holdings and loan terms are read whole on every run.
+What it costs:
 
-Right after a link, Plaid holds only the newest transactions, about 30
-days. It fetches the older ones from the bank in the background. The
-first download says so and ends with exit 4, and what it read loads as
-usual. The next download reads the rest. No `--lookback` is needed.
+- The Plaid account is free. Its Trial plan is free too, and it reads
+  real accounts. Plaid offers the Trial plan in the US and Canada.
+- The Trial plan allows ten Items in all, over its whole life.
+  Removing an Item does not give its place back. Test links in the
+  Sandbox do not count.
+- A paid plan bills each Item every month.
+  [What Plaid charges](#what-plaid-charges) has the details.
 
-A login that holds only brokerage accounts needs `--require investments`.
+What Plaid can see:
 
-The Sandbox uses Plaid's test institutions and test data. It is free and
-needs no real login. Its runs belong in a data dir of their own, never in
-a deployment's:
+- You sign in to the institution on Plaid's page, or on the
+  institution's own website when it opens one.
+- Plaid reads the accounts you share there: balances, holdings,
+  transactions, and card and loan terms. It keeps a copy of the data,
+  under its own terms and privacy policy. <https://my.plaid.com> lists
+  what is linked.
+- wealthdb stores your keys and the access token of each Item on your
+  computer.
+- SmartPointer AG, which publishes wealthdb, receives none of the data.
+  wealthdb has no cloud service.
 
-```sh
-wealthdb collect plaid link --item test-bank --sandbox              # sign in as user_good / pass_good
-wealthdb collect plaid link --item test-platypus --sandbox-institution ins_109508   # no browser
-wealthdb collect plaid setup --item test-platypus --sandbox --sandbox-institution ins_109508 --data-dir ~/plaid-sandbox
-wealthdb collect plaid login --check --sandbox
-wealthdb collect plaid download --sandbox --lookback 2y --data-dir ~/plaid-sandbox
-```
-
-A bank linked in the Sandbox stays there. `setup`, `login --item` and
-`download` of such a bank use the Sandbox without the flag, and so does
-`wealthdb refresh`.
-
-A download that names banks of both kinds runs once for each. With no
-`--item`, it reads the Production banks alone when there are any.
-
-`wealthdb collect plaid <verb> --help` lists the flags of a verb.
+[Who the data is shared with](#who-the-data-is-shared-with) says more.
+[collectors/README.md](../README.md) describes what every collector
+shares, and [the architecture overview](../../DESIGN.md) how wealthdb
+fits together.
 
 ## Set up a Plaid account
 
 Plaid has no shared application for tools like this one. Every
-deployment uses its own Plaid account and its own keys. The account is
-free.
+installation of wealthdb uses its own Plaid account and its own keys.
+The account is free.
 
 ### 1. Sign up
 
@@ -167,8 +127,12 @@ accounts in the US and Canada.
 2. Fill in the form. It is short. It asks for a name, an address and a
    use case. "Personal Finances" fits this collector.
 
-The Trial plan covers Transactions, Investments and Liabilities. These
-are the three products the collector reads.
+Plaid sells its data in parts that it calls products. The Trial plan
+covers the three products this collector reads:
+
+- Transactions: the bank and card transactions;
+- Investments: holdings and investment activity;
+- Liabilities: the terms of cards and loans.
 
 ### 3. Store the keys
 
@@ -177,7 +141,7 @@ are the three products the collector reads.
 2. Copy the client ID, the Production secret and the Sandbox secret.
 3. Write them to `~/.secrets/plaid.env`. At a terminal, `setup` and
    `link` ask for the client ID and the Production secret when the file
-   lacks them, and write it themselves. By hand:
+   lacks them, and write the file themselves. To write it by hand:
 
    ```sh
    export PLAID_CLIENT_ID='<client id>'
@@ -190,8 +154,8 @@ are the three products the collector reads.
 The file is a shell script. The quoting rules are in
 [collectors/README.md](../README.md#conventions-shared-across-collectors).
 
-The Production secret reads real institutions. The Sandbox secret reads
-only Plaid's test institutions.
+Plaid has two environments. The Production secret reads real
+institutions. The Sandbox secret reads only Plaid's test institutions.
 
 ### 4. Check the keys
 
@@ -201,6 +165,20 @@ wealthdb collect plaid login --check
 
 It prints `production: Plaid accepts the app keys` when the Trial plan is
 active. It then reports that nothing is linked yet.
+
+### 5. Link your first bank
+
+Read [the limits below](#limits-to-know-before-the-first-sign-in)
+first: each new link counts against the ten, for good.
+
+Run `wealthdb config`, pick "Plaid (linked banks)" and give the bank a
+short name. Then run `wealthdb refresh`. It links the bank, downloads
+its whole history and loads it. [The sign-in page](#the-sign-in-page)
+shows what you see along the way.
+
+From then on, `wealthdb refresh` downloads what is new from every
+linked bank. To add another bank, pick Plaid in `wealthdb config` again
+and give it a new name.
 
 ### Limits to know before the first sign-in
 
@@ -219,19 +197,28 @@ active. It then reports that nothing is linked yet.
   the flag stops. A renewal and `--sandbox` ask nothing.
 - **Sandbox is free.** Items made with `--sandbox` do not count. A
   trial run of wealthdb uses `--sandbox`.
-- **Some institutions take days.** Plaid enables some OAuth institutions
-  on its own. This can take several business days.
+- **Some institutions take days.** Plaid turns on some institutions on
+  its own schedule. These are institutions that sign you in on their
+  own website (OAuth). This can take several business days.
 - **Some institutions keep one link per login.** A second link there
   ends the first.
+- **Link only an institution that no other collector reads.** wealthdb
+  cannot tell two copies of one account apart. Its balances would count
+  twice in net worth, and its transactions twice in spending, income
+  and cash flow.
 
 ### What Plaid charges
 
-The Trial plan charges nothing. A paid plan charges per Item, by product:
+The Trial plan charges nothing. A paid plan charges for each Item, by
+product:
 
 - **One subscription per product.** Every link asks for all three data
-  products. The product that `--require` names is always added. The
-  other two are added where a shared account supports them. `link`
-  shows the products of each new link.
+  products: Transactions, Investments and Liabilities. The one that
+  `--require` names is always added; without the flag, that is
+  Transactions. Each of the other two is added only when one of the
+  accounts you share on the sign-in page supports it. Investments, for
+  example, needs an investment account. `link` shows the products of
+  each new link.
 - **Investment transactions are one more subscription.** It starts with
   the first `download` of an Item that has the `investments` product.
 - **Whole months, read or not.** Plaid bills each subscription for every
@@ -337,8 +324,127 @@ nothing can store it, and it still counts against the ten. `link` on
 the same name shows the same page again while it is open.
 
 Plaid states the purpose of the data on its consent screen. When no
-purpose is set for the account, `link` prints Plaid's error. A purpose
-can be selected at <https://dashboard.plaid.com/link/data-transparency-v5>.
+purpose is set for the account, `link` prints Plaid's error. You can
+select a purpose at <https://dashboard.plaid.com/link/data-transparency-v5>.
+
+## What it does
+
+`wealthdb refresh` runs `setup`, `login --check`, `download` and `load`
+as they are needed. Each step is also a command of its own:
+
+- **`setup --item NAME`** collects a bank for the first time. It asks
+  for the app keys when `plaid.env` lacks them, links the bank,
+  downloads its whole history and loads it.
+- **`link --item NAME`** links one institution. It prints the URL of a
+  sign-in page that Plaid hosts. You sign in to the institution on that
+  page, in an ordinary browser. The collector waits, then stores the
+  access token. Without the app keys, `link` says how to set them up.
+- **`link --item NAME`** on a name that is linked already renews that
+  link. No second link is made.
+- **`login`** settles the sign-ins that a stopped `link` left open. It
+  never opens a sign-in page. With none left open, it does nothing.
+  With no institution linked yet, it names `link` as the first step.
+- **`banks`** lists the linked institutions. For each, it shows its
+  name, its institution, when it was linked, its newest download and
+  whether that is loaded. It reads only files on this computer and asks
+  Plaid nothing.
+- **`login --check`** reports whether Plaid accepts the keys, the state
+  of every linked institution, and the sign-ins left open. It changes
+  nothing.
+- **`download`** reads what Plaid holds for every linked institution:
+  accounts and balances, holdings, the bank and card transactions,
+  investment activity, and loan and card terms. It saves Plaid's
+  answers as they are. With `--refresh`, it first asks Plaid to fetch
+  investments from the institution.
+- **`load`** puts each linked login's downloads into a database of its
+  own: accounts and balances, holdings, both kinds of transactions, and
+  card and loan terms. wealthdb's reports read from there.
+- **`prune`** deletes downloads that did not complete, and the traces
+  of `download --debug`.
+
+## Examples
+
+```sh
+wealthdb collect plaid setup --item bank                            # a new bank: link, all history, load
+wealthdb collect plaid banks                                        # the linked banks, by name
+wealthdb collect plaid login --check                                # ask Plaid about the keys and every link
+wealthdb collect plaid link --item bank                             # link a bank or a card
+wealthdb collect plaid link --item broker --require investments     # link a broker
+wealthdb collect plaid link --item bank                             # later: renew the link
+wealthdb collect plaid login                                        # finish what a stopped link left open
+wealthdb collect plaid download --lookback all                      # first run: all history
+wealthdb collect plaid download                                     # later: the last ~90 days
+wealthdb collect plaid download --item broker --dry-run             # what a run would read
+wealthdb collect plaid download --item broker --refresh             # fetch investments first (opt-in above)
+wealthdb collect plaid load                                         # every linked login, each into its own database
+wealthdb collect plaid load --item broker                           # one linked login
+wealthdb collect plaid prune --dry-run                              # what prune would delete
+```
+
+A `setup` that stops goes on from where it stopped when it runs again.
+A bank that is linked already is not linked again. `wealthdb refresh`
+runs `setup` for each bank in the config that has no data yet. So a
+bank picked in `wealthdb config` needs no command of its own.
+
+`download` reads the bank and card transactions and the investment
+activity from the `--lookback` date to today. Plaid holds about two
+years of each, counted back from the day of the link. It keeps every new
+row after that. Balances, holdings and loan terms are read in full on
+every run.
+
+A login with brokerage accounts only needs `--require investments` when
+it is linked. Without it, the link requires bank and card transactions,
+and Plaid refuses a login that has no account for them.
+
+`wealthdb collect plaid <verb> --help` lists the flags of a verb.
+
+### The Sandbox
+
+The Sandbox is Plaid's test environment, with test institutions and
+test data. It is free and needs no real login. Its runs belong in a data
+folder of their own, never in the one that holds your real data:
+
+```sh
+wealthdb collect plaid link --item test-bank --sandbox              # sign in as user_good / pass_good
+wealthdb collect plaid link --item test-platypus --sandbox-institution ins_109508   # no browser
+wealthdb collect plaid setup --item test-platypus --sandbox --sandbox-institution ins_109508 --data-dir ~/plaid-sandbox
+wealthdb collect plaid login --check --sandbox
+wealthdb collect plaid download --sandbox --lookback 2y --data-dir ~/plaid-sandbox
+```
+
+A bank linked in the Sandbox stays there. `setup`, `login --item` and
+`download` of such a bank use the Sandbox without the flag, and so does
+`wealthdb refresh`.
+
+Plaid calls its real service Production. A download that names banks of
+both kinds runs once for each. With no `--item`, it reads the Production
+banks alone when there are any.
+
+## When a run is short or fails
+
+Right after a link, Plaid holds only the newest transactions, about 30
+days. It fetches the older ones from the bank in the background. The
+first download says so and ends with exit 4, and what it read loads as
+usual. The next download reads the rest. No `--lookback` is needed.
+
+`download` ends with one of these exit codes:
+
+- `0`: every linked login was read in full;
+- `4`: all that is missing is what Plaid has not fetched yet. The next
+  run reads it. `setup` and `wealthdb refresh` load such a run;
+- `1`: a login or a part of it could not be read, or a refresh was
+  refused, failed or could not be confirmed;
+- `130`: the run was stopped.
+
+`load` takes each download once, oldest first. A download older than the
+newest one loaded, such as one restored from a backup, stops its linked
+login. That login's database stays as it was, the other logins load,
+and `load` exits with status 1. The log names the download and the
+command that rebuilds the login's database from all its downloads, such
+as `wealthdb collect plaid load --force --item bank`.
+
+When Plaid reports a problem with a link,
+[When a link stops working](#when-a-link-stops-working) says what to do.
 
 ## Where things are stored
 
@@ -353,7 +459,7 @@ can be selected at <https://dashboard.plaid.com/link/data-transparency-v5>.
 
 $XDG_DATA_HOME/wealthdb/plaid/
 └── <name>/                    one tree per Item: one linked login
-    ├── <name>.db              its silver database, written by load
+    ├── <name>.db              its database, written by load
     └── 20261001T120000Z/      one run of download, named by its UTC time
         ├── run.json           what the run read, product by product
         ├── item.json          the link: its products and update times
@@ -368,77 +474,28 @@ $XDG_DATA_HOME/wealthdb/plaid/
 Back up the token files. Plaid shows an access token once. A lost token
 cannot be fetched again, and its Item still counts against the ten.
 
-`--data-dir` names plaid's own dir, as shown above, never the data root
-itself.
+`--data-dir` names plaid's own folder, as shown above. It is never the
+data root itself, the folder that holds every collector's folder.
 
 A run reads only the products the institution was linked with. A product
 Plaid has no account for is noted in `run.json` and skipped.
 
-## Silver
+[DESIGN.md](DESIGN.md#6-the-load-verb) lists the tables of each
+database.
 
-`load` writes one SQLite database per Item. It loads each run once,
-oldest first. A run older than the newest one loaded, such as one
-restored from a backup, stops its Item. That database stays as it was,
-the other Items load, and `load` exits with status 1. The log names the
-run and the command that rebuilds the Item from all its runs, such as
-`wealthdb collect plaid load --force --item bank`.
+## In the reports
 
-Its tables:
+Each linked login is a source of its own in the reports, under its
+short name, such as `broker`. `wealthdb config banks` adds it to the
+config.
 
-| Table | Holds |
-| --- | --- |
-| `dump_runs` | one row per run loaded; `snapshot_at` is the run's start |
-| `run_products` | what each run read, product by product, with its status and window |
-| `item_states` | the Item as each run saw it: institution, products, consent expiry, Plaid's update times |
-| `accounts` | every account at each run, with its balances |
-| `securities` | one row per Plaid security: ticker, CUSIP, ISIN, type |
-| `holdings` | the holdings of each investment account at each run, with cost basis and tax lots |
-| `investment_transactions` | investment activity: trades, cash, fees, transfers |
-| `transactions` | the bank, card and loan ledger, with Plaid's category |
-| `liabilities` | card, mortgage and student-loan terms at each run |
-
-Money is a decimal string. Both ledgers use the fleet sign: money into
-the account is positive. A balance keeps Plaid's sign, so a card or a
-loan states what is owed as a positive figure. The data tables keep
-Plaid's object in `payload`. The comments in
-[migrations/0001_initial.sql](migrations/0001_initial.sql) describe each
-column. [DESIGN.md §6](DESIGN.md#6-the-load-verb) says how runs load.
-
-## Gold
-
-Each linked login's silver database is a gold source of its own, of
-kind `plaid`, with one entry per Item in `silver_sources` of the gold
-config. `wealthdb config banks` adds one entry per linked login; by
-hand it is:
-
-```json
-{"id": "broker", "kind": "plaid", "path": "${WEALTHDB_DATA_ROOT}/plaid/broker/broker.db"}
-```
-
-Reports then name the source `broker`. The
-[adapter](../../wealthdb/docs/adapters/plaid.md) says how each kind of
-account appears in gold. Loans that Plaid reports and that are not on a
-home stay in silver.
-
-An account's tax wrapper follows the subtype Plaid reports. Where that
-gives the wrong wrapper, `account_overrides` in the gold config sets it.
-The `account_id` column of `wealthdb holdings accounts -C
-account,account_id,tax_wrapper` shows each account's id:
-
-```json
-"account_overrides": {
-    "broker": {
-        "<account_id>": {"tax_wrapper": "<wrapper>"}
-    }
-}
-```
-
-Where Plaid types the account itself wrong, the same entry takes
-`"account_kind"` too. It takes `"exclude": true` instead, to leave an
-account out of gold.
-
-Add only an institution that no other collector reads into the same
-gold. The [adapter](../../wealthdb/docs/adapters/plaid.md) says why.
+- The account type that Plaid reports sets each account's tax
+  treatment, such as taxable or an IRA. Where Plaid has the tax
+  treatment or the kind of account wrong, an entry in the config
+  corrects it. [DESIGN.md](DESIGN.md#gold) shows how, and how to leave
+  an account out of the reports.
+- A loan that is not on a home, such as a car or a student loan, stays
+  out of the reports.
 
 ## When a link stops working
 

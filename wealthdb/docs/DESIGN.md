@@ -25,7 +25,7 @@ covers only what gold adds.
                                   │
                                   ▼
                 ┌─────────────────────────────────────┐
-                │   wealthdb — `wealthdb` CLI       │
+                │   gold engine — `wealthdb` CLI      │
                 │   gold: DuckDB                      │
                 │   - per-bank silver adapters        │
                 │   - canonical cross-bank schema     │
@@ -63,16 +63,18 @@ gains, exposure, spending, income, cash flow) read.
   per-invocation, not baked into the database. FX conversion uses
   historic rates (snapshot-time): the flat nearest rate at or before
   the line's own day, no interpolation. See §10.6.
-- **Hands-off operation.** Non-interactive CLI. One process, one
-  database, no daemons. Re-runs are idempotent.
+- **Hands-off operation.** The load and the reports ask nothing and
+  can run unattended. Gold is one database file, and no server is
+  needed to read it. Re-runs are idempotent.
 - **Read-only sharing.** A single gold DB file can be served
   read-only over a network share (NFS, SMB, S3-FUSE) or shipped
   via `scp`. Multiple consumers can run `wealthdb holdings positions` /
   `wealthdb status` against it concurrently, in read-only mode and
   outside the window in which the single writer's `wealthdb load`
   holds the file. See §4.10.
-- **Dockerized everything.** Build, dev, and prod all run inside a
-  single container image. The host OS stays clean.
+- **A clean host.** The build and the engine run in one container
+  image. [NATIVE.md](NATIVE.md) describes the engine as a program on
+  the host instead.
 
 ### Non-goals (deliberately omitted)
 
@@ -111,8 +113,9 @@ Three of them prompt:
 - `wealthdb refresh`, at a terminal, asks before each sign-in. A first
   sign-in asks for the keys it needs, and each reads its code.
 
-Every other subcommand is fully non-interactive, and the gold layer
-never asks for secrets.
+Every other subcommand asks nothing. The engine itself asks for one
+secret: the AI model's API key, in `wealthdb config` (§4.9). A
+collector asks for the keys and codes of its own sign-in.
 
 ### 4.1 Subcommands
 
@@ -210,8 +213,11 @@ launcher hands a `-c` path on as `WEALTHDB_CONFIG`, so
 
 #### A setup of its own
 
-The default config is `${XDG_CONFIG_HOME:-~/.config}/wealthdb.cfg`. A
-config named with `-c` or `WEALTHDB_CONFIG` that is another file is a
+The default config is `${XDG_CONFIG_HOME:-~/.config}/wealthdb.cfg`. Its
+data root is `WEALTHDB_DATA_ROOT`, else `$XDG_DATA_HOME/wealthdb`, else
+`~/.local/share/wealthdb`.
+
+A config named with `-c` or `WEALTHDB_CONFIG` that is another file is a
 **setup of its own**, kept in the config's folder. The two paths are
 compared absolute and clean, and no link is followed.
 
@@ -315,8 +321,9 @@ A source gold **has** loaded loads every file it lists or none. Gold
 does not record which subsources a load read, so a missing file may
 be one that contributed, and loading the rest would rebuild the
 source from part of its feeds. Its load fails with `<id>: its data
-file is missing: <path>`. `load -a` prints that line, loads the other
-sources, and exits 1.
+file is missing: <path>`. Where a collector writes the file, the line
+also names `wealthdb refresh`. `load -a` prints that line, loads the
+other sources, and exits 1.
 
 `reload` follows both rules. One id named alone fails as `load <id>`
 does. With `-a` or several ids, it skips a source with no data yet
@@ -338,14 +345,18 @@ others. These name no report:
 - a `reload`, `-a` or not;
 - a source that loads afresh after an upgrade (`loader.Reloads`);
 - a first load of market data alone (fred, ecb, curves, refdata),
-  which brings no holdings.
+  which brings no holdings;
+- a step of `wealthdb refresh` (`WEALTHDB_SETUP_NEXT=0`), which shows
+  the accounts itself;
+- a load where a pass or a config stamp failed.
 
 ### 4.5 `wealthdb reset <id> | -a`
 
 Deletes all rows owned by the given `silver_source_id` from every
-source-owned gold table, including `silver_sources` and `load_audit`;
-the spending overlay's merchant store and account-scope stamp are not
-source data (§9). The silver database itself is untouched.
+source-owned gold table, including `silver_sources` and `load_audit`.
+The merchant and payer verdict stores and the tables stamped from the
+config are not source data and stay (§9). The silver database itself
+is untouched.
 
 Use case: a silver was rebuilt from bronze (re-parse, new migration,
 data correction) and gold needs to be re-synced from scratch.
@@ -361,7 +372,7 @@ Prints the consolidated portfolio as of a date.
 | `-C`, `--columns` | `default` | Comma-separated columns, each by its name or its printed header, `default`, `all`, or a `+ADD,-REMOVE` delta against the default set. |
 | `-F`, `--filter` | none | Repeatable. Keeps the rows where every condition holds. It reads the printed columns after the report has run. `wealthdb help filter` lists the operators. |
 | `-x`, `--currency` | value of `default_currency` in the config file | ISO 4217 output currency for value columns (e.g. `USD`, `CHF`). The short form `-x` is mnemonic for "(currency) exchange"; `-c` stays reserved for the top-level `--config` flag (§4.2). |
-| `--with-cash` | off | Also emit one synthetic row per account+currency with non-zero cash (`asset_class = 'cash'`). |
+| `--with-cash` | off | Also emit one synthetic row per account+currency with non-zero cash (`asset_class = 'cash'`). A `-F` filter for `asset_class` cash needs it: the cash rows exist only with this flag. |
 | `--missing-basis` | `lots.missing_basis`, else `ignore` | `ignore` \| `zero`: how a missing cost basis counts ([GAINS.md §8](GAINS.md)). Under `zero` the cost basis is the part the lots know. |
 | `-p`, `--privacy` | off | Redact identifying and monetary columns (see below). |
 
@@ -499,7 +510,7 @@ Formats:
 - `csv_plain` — same, without the header row.
 - `json` — array of objects, one per position.
 
-Output columns always include `currency` (the position's natural
+The default columns include `currency` (the position's natural
 currency, e.g. USD for a US equity) and `value_<CURRENCY>` (the
 converted value in the requested output currency). When the natural
 currency equals the output currency, the conversion is the identity
@@ -519,19 +530,16 @@ against `fx_rates` per §10.6.
 
 ### 4.7 `wealthdb status [<id>]`
 
-Without `<id>`: one line per silver source from the config file,
-each with `silver_source_id`, `kind`, `path`, gold-side oldest/
-newest `snapshot_at`, position count at the latest snapshot,
-transaction count, the date its holdings were last observed (§6.4),
-stored `high_watermark`, and silver-side
-`LatestChangeNumber` (from `plugin.Status()`). A `*` flag marks
-sources where silver has advanced past the watermark — load
-candidates. A source gold does not hold yet, none of whose silver
-files exists, reads "no data yet" with the command that collects it. A
-source gold holds whose file is missing reads `ERROR: its data file is
-missing: <path>` (§4.4). The overview ends with the line on amounts
-with no exchange rate to the config's currency, when it applies
-(§10.6).
+Without `<id>`: one line per silver source of the config. It shows
+the id, the kind, how many position rows and transactions gold holds,
+the date its holdings were last observed (§6.4) and the stored
+watermark. A `*` marks a source whose silver has advanced past the
+watermark: a load would bring in new data. A source gold does not hold
+yet, none of whose silver files exists, reads "no data yet" with the
+command that collects it. A source gold holds whose file is missing
+reads `ERROR: its data file is missing: <path>` (§4.4). The overview
+ends with the line on amounts with no exchange rate to the config's
+currency, when it applies (§10.6).
 
 With `<id>`: detailed report — per-table counts in gold for that
 silver source, full `plugin.Status()` (oldest/latest snapshot and
@@ -540,6 +548,12 @@ holdings and the ledger were last observed), the stored watermark,
 and the last few rows from `load_audit`. Each row shows its window:
 two dates, or `all` for a load that re-read the source's whole
 history (§8.2).
+
+`-v` adds what a source's adapter could not place: rows bucketed
+`other`, kinds guessed from a sign, positions with no vehicle, and the
+rows spending, income and cash flow leave unplaced. With `<id>` it also
+shows how fresh each kind of account is. `wealthdb status -h` lists
+the counters.
 
 `--marks [FROM [TO]]` answers how far a monthly return can be trusted.
 It prints one row per month-end in gold's history, the whole history by
@@ -563,10 +577,9 @@ reads it.
 
 ### 4.8 `wealthdb snapshots <id> | -a`
 
-Lists every distinct `snapshot_at` gold has data for — derived
-from `SELECT DISTINCT snapshot_at FROM positions UNION ... FROM
-cash_balances WHERE silver_source_id = ?`. Oldest first. It
-answers why an expected snapshot is missing.
+Lists every distinct `snapshot_at` gold has data for, oldest first.
+The days come from `positions`, `cash_balances` and `fx_rates`, for one
+`silver_source_id`. It shows whether gold has an expected snapshot.
 
 With `<id>`: snapshots for the one named silver source. With
 `-a`: snapshots for every silver source gold has loaded, grouped by
@@ -615,9 +628,9 @@ says in one line that it goes on, and walks every step pre-filled.
 - **Config file:** Settings edited in the file, and Validate the
   config file.
 
-A setting gets an editor when its value is a choice, a switch, a number
-or the path of a file; one that takes a list or a map of objects is
-edited in the file. Each field shows its value, or the default the
+Most settings with one value have an editor. A list or a map of
+objects is edited in the file, and so are the container and MCP
+sign-in settings. Each field shows its value, or the default the
 engine takes, and what it does. Enter keeps it. For a choice, a number
 or a file, `-` puts back the default (the member is removed, with each
 block the removal leaves empty); a switch takes on or off. Typing the
@@ -629,13 +642,13 @@ value it holds already writes nothing.
   `cashflow.projection.lookback_months`, `yield.horizon_months` and
   `exposure.max_gap_days`, each within the bounds the engine takes.
 - **Ledger files:** `spending.pins`, `income.pins`,
-  `equity_transfers` and `exposure.declarations`. A ledger must be a
-  file in the data folder: the container engine mounts only the config
-  and that folder, and the setup holds a config to what both kinds of
-  engine can read. The path is written through `${WEALTHDB_DATA_ROOT}`
-  when the variable stands for that folder: the environment names it,
-  or the config is a setup of its own. A path with no file yet is
-  taken, with a note.
+  `equity_transfers`, `exposure.declarations` and
+  `spending.transfer_overrides`. A ledger must be a file in the data
+  folder: the container engine mounts only the config and that folder,
+  and the setup holds a config to what both kinds of engine can read.
+  The path is written through `${WEALTHDB_DATA_ROOT}` when the variable
+  stands for that folder: the environment names it, or the config is a
+  setup of its own. A path with no file yet is taken, with a note.
 
 **AI model** sets one model for every member that names one:
 `symbol_resolution.model`, `spending.categorization.model`, and
@@ -719,8 +732,10 @@ the setup names that one command and no list of steps:
 While `wealthdb refresh` runs, Ctrl+C stops it and not the setup.
 Refresh then says how to go on.
 
-`init` and a collector's sign-in end with one line, `Next:` and the one
-command that follows.
+`init` ends with one line, `Next:` and the one command that follows. So
+does a collector's sign-in at a terminal while the source has no data
+yet
+([collectors/README.md](../../collectors/README.md#the-setup-declaration--setuptxt)).
 
 **The screen.** Every line the setup prints passes through one layer
 that keeps the spacing: never two blank lines in a row, and one blank
@@ -846,12 +861,10 @@ port. One that is turned on starts at the end of the run, or its start
 command joins the to-do block. Every other member of the config's block
 (`mcp.auth`, `mcp.insecure`) stays as it is.
 
-**The data folder** is shown, never asked. For the default config it
-is `WEALTHDB_DATA_ROOT`, else `$XDG_DATA_HOME/wealthdb`, else
-`~/.local/share/wealthdb`. For any other config it is the config's
-folder (§4.2). The container engine mounts it (§12.2). The first saved
-answer writes `gold_db` as `${WEALTHDB_DATA_ROOT}/wealthdb.db`. A
-`gold_db` that names another place is shown as it is and left alone.
+**The data folder** is shown, never asked (§4.2). The container engine
+mounts it (§12.2). The first saved answer writes `gold_db` as
+`${WEALTHDB_DATA_ROOT}/wealthdb.db`. A `gold_db` that names another
+place is shown as it is and left alone.
 
 #### Saving
 
@@ -895,17 +908,10 @@ exits 2: a script cannot answer for a person.
 
 - **Read-write** — every subcommand §4.1 marks `(RW)`, and a read
   command on a gold with a schema change still to apply.
-- **Read-only** — the ones §4.1 marks `(RO)`. Two are conditional and
-  the table says so: `categorizations` dumps read-only but writes
-  under `--forget`, and `categorize` writes unless `--dry-run`, which
-  plans against the enrichment as of the last load and writes nothing.
-
-  Neither list is repeated here. §4.1 marks every subcommand and is
-  the one place the two sets are written down; a copy would drift the
-  first time a subcommand was added.
-  Suitable when the gold DB lives on a read-only share, has been
-  `chmod`'d 0444 for safekeeping, or sits on a consumer
-  host that should never write.
+- **Read-only** — the ones §4.1 marks `(RO)`. It suits a gold DB on a
+  read-only share, one set to mode 0444, or a host that should never
+  write. Two subcommands are conditional: `categorizations` writes
+  only under `--forget`, and `categorize` writes unless `--dry-run`.
 
 #### Detection
 
@@ -942,9 +948,10 @@ the same file at once. A read subcommand opens read-only
 (`openGoldForRead`). It reads the schema version and the derived
 set's hash. When the binary carries a migration or a derived set
 the file has not applied, it opens read-write instead, so the read
-applies them as a write command would. With `-r` / `--read-only`
-or a path this process cannot write, it stays read-only and reads
-the file as it is.
+applies them as a write command would. With `-r` / `--read-only`,
+on a path this process cannot write, or on a database the other kind
+of engine writes ([NATIVE.md](NATIVE.md)), it stays read-only and
+reads the file as it is.
 
 In read-write mode, `wealthdb` opens with the default access mode.
 DuckDB takes an exclusive lock on the file for as long as the
@@ -1011,25 +1018,30 @@ trace. The same error table applies to other early-failure modes
 failures get a coherent, actionable message instead of an I/O
 crash.
 
+The gate runs before the database is opened (`gateGoldForWrite`,
+`openGoldForOverlay`), so a refused command has written nothing.
+DuckDB's read-only open is the second guard.
+
 | Condition | Exit | Message |
 | --- | --- | --- |
-| RW subcommand on read-only-detected DB | 2 | `wealthdb: '<cmd>' requires write access to the gold database, but '<path>' is read-only (detected: <reason>).` |
-| RW subcommand with `-r` / `--read-only` flag set | 2 | `wealthdb: '<cmd>' requires write access, but -r/--read-only was specified. Drop the flag or run a different subcommand.` |
+| RW subcommand on a read-only DB, or with `-r` / `--read-only` | 2 | `wealthdb: '<cmd>' requires write access to the gold database, but '<path>' is read-only (detected: <reason>).` |
 | No config, or an empty one | 2 | `wealthdb: Not set up yet. Run: wealthdb config` |
 | A config with no `default_currency` or no `gold_db` | 2 | `wealthdb: Setup is not finished. Run: wealthdb config` |
 | Usage error: an unknown subcommand, a bad flag or argument | 2 | the `flag` package's own message; `wealthdb: unknown subcommand "<cmd>"` with the usage; or the subcommand's own `wealthdb: <cmd>: <reason>` |
-| RO subcommand on non-existent DB | 3 | `wealthdb: gold database '<path>' does not exist. Run 'wealthdb init' first (requires write access).` |
+| RO subcommand on non-existent DB | 3 | `wealthdb: gold database "<path>" does not exist. Run 'wealthdb init' first (requires write access).` |
 | (reserved) | 4 | not emitted. `init` on an existing gold file exits 0 (§4.3), and `config` edits an existing config (§4.9) |
 | DuckDB open fails mid-run | 5 | the driver's own error, passed through whole and prefixed by the stage that hit it: `wealthdb: open duckdb "<path>": <driver error>` (or `ping duckdb` / `migrate gold`) |
 | Gold written by a newer wealthdb, or at a newer schema | 5 | `wealthdb: gold "<path>": binary is older than the database's last writer` with both commits and the rebuild command, or `wealthdb: gold "<path>": binary is older than the database's last writer: the database is at schema <N>, and this binary knows schema <M> at most` |
-| Write subcommand while another holds the write mutex | 5 | `wealthdb: '<cmd>' cannot write '<path>': another wealthdb write command (load / reset / reload / compact / lots / categorize / categorizations --forget / resolve-symbols / web-materialize) is running and holds '<path>.wealthdb.lock'. Wait for it to finish and re-run.` |
+| Write subcommand while another holds the write mutex | 5 | `wealthdb: '<cmd>' cannot write "<path>": another wealthdb write command (load / reset / reload / compact / lots / categorize / categorizations --forget / resolve-symbols / web-materialize) is running and holds "<path>.wealthdb.lock". Wait for it to finish and re-run.` |
 | Write subcommand on a database the other kind of engine writes | 5 | `wealthdb: '<cmd>' cannot write "<path>": the <kind> engine writes this database, and this is the <kind> engine.` with the way to move it ([NATIVE.md](NATIVE.md)) |
 | `load` or `reload` of a source whose collector is writing (native engine) | 1 | `<cmd>: <id>: its collector is writing its data right now; skipped. Load it again when the collector has finished`; the other sources load |
 | `load` of a loaded source whose silver file is missing | 1 | `wealthdb: <id>: its data file is missing: <path>`; with `-a`, that line per source on stderr, then `wealthdb: load: the data file of <id> is missing` |
 | Silver DB unreadable during load | 6 (reserved) | not emitted: a silver open failure returns a plain error and exits 1 |
 
-`<reason>` in row 1 is one of: `parent directory is not writable`,
-`gold database file is not writable`. The
+`<reason>` in row 1 is one of `-r/--read-only flag set`, `parent
+directory is not writable` and `gold database file is not writable`. A
+command with a dry run (`categorize`, `categorizations --forget`,
+`resolve-symbols`) adds `Pass --dry-run if you only want to …`. The
 DuckDB-open row synthesizes nothing — no cause of its own and no hint:
 the driver's message is the whole diagnosis, and the case worth
 branching on is the lock conflict
@@ -1046,16 +1058,6 @@ and a silver open failure exits 1 with the plain error
 (`errs.ExitSilverIO` carries the same note). Exit code 1 is for
 unexpected runtime errors, such as panics, and for the failures no row
 above claims.
-
-#### Write-suppression in shared helpers
-
-Code paths that exist for both read and write subcommands (e.g.,
-`silver_sources` upsert on load, but read for status) take an
-explicit `mode` parameter from the top-level setup and refuse to
-attempt writes when the mode is read-only. This is belt-and-braces
-on top of DuckDB's `access_mode='read_only'` — the driver would
-reject the write anyway, but failing earlier produces a better
-error message.
 
 #### Operational shape
 
@@ -1074,8 +1076,8 @@ the mount mode. The writer host runs without the flag.
 ### 4.11 `wealthdb categorize [spending|income]` / `wealthdb categorizations [spending|income]`
 
 Both take an optional family positional. Without one, both families
-run in order (spending, then income), as two plans and two summaries
-against one model. A name runs that family alone. `--forget SIG` with
+run in order, spending then income, each with its own plan, summary
+and model. A name runs that family alone. `--forget SIG` with
 no family removes the signature from both verdict stores, because one
 counterparty can sit in each with a different verdict.
 
@@ -1107,23 +1109,13 @@ each table is keyed by signature alone, with no silver source, because
 a merchant is the same merchant whichever card met it and a payer the
 same payer whichever account it paid.
 
-`categorizations --forget SIGNATURE` (repeatable) is the store's one
-undo: the model is sometimes wrong at counterparty scope, and nothing else
-can remove a stored verdict short of editing gold by hand. It deletes
-the rows with exactly those signatures in one transaction, prints each
-removal (signature, name, category) and each signature it did not
-find, and exits non-zero only on an error — a miss is a report, not a
-failure. It follows the write gate of `categorize` and
-`resolve-symbols`: write access is required, the read-only refusal
-names `--dry-run`, and the dry run opens gold read-only and prints what
-would be removed. The next `categorize` re-asks a forgotten merchant,
-because the backlog excludes stored signatures. It also interacts with
-the signature-version re-key (docs/SPENDING.md §4): the enrichment
-pass carries a verdict onto a new key only when every row that carried
-the old key moved to the same new one, and leaves a verdict whose rows
-split behind, reported on that family's summary; forgetting an
-artifact's key *before* a bump is the clean way to stop it carrying
-anywhere.
+`categorizations --forget SIGNATURE` (repeatable) removes stored
+verdicts in one transaction. It prints each removal (signature, name,
+category, family) and each signature it did not find. A miss is no
+error. It needs write access. `--dry-run` opens gold read-only and
+prints what would be removed. [SPENDING.md §8](SPENDING.md), *Undoing a
+merchant verdict*, says when to use it and how it bears on a
+signature-version change.
 
 ### 4.12 `wealthdb spending <view>`
 
@@ -1283,10 +1275,10 @@ positional view, `-d` for the day, and the shared `-f`, `-C`, `-F`,
 | `--country` | `risk` | `risk` \| `domicile`: the country a security counts in, on `countries` and `securities`. Refused on the other views. |
 | `--benchmark` | none | A benchmark's weight of each row, and the row's share less it (EXPOSURE.md §14). Not on `situs`, `funds` or `coverage`; no `--period`; no `--country domicile`. |
 | `--period` | none | `monthly` \| `quarterly` \| `annual`: the view at the end of every period of the window `[FROM [TO]]`, a `period` column first (EXPOSURE.md §7). Refused on `securities`, `issuers` and `funds`, and with `-d`. |
-| `-f`, `-C`, `-F`, `-x`, `-p` | as §4.12 | `-C` takes a share column by its name (`share`) or its header (`share_pct`). `-p` hides every amount and redacts every key that is a holding's own rather than a public identifier (EXPOSURE.md §7). Names and keys follow §4.6, *What `-p` hides*. On `coverage`, `-f ndjson` prints the declarations ledger's skeleton records still to fill in (EXPOSURE.md §9); it takes no `-C`, `-p` or `--period`. |
+| `-f`, `-C`, `-F`, `-x`, `-p` | as §4.12 | `-C` takes a share column by its name (`share`) or its header (`share_pct`). `-p` hides every amount and redacts every key that is a holding's own rather than a public identifier (EXPOSURE.md §7). Names and keys follow §4.6, *What `-p` hides*. On `coverage`, `-f ndjson` prints the declarations ledger's skeleton records still to fill in (EXPOSURE.md §9); it takes no `-C`, `-F`, `-p` or `--period`. |
 
-Every view sums to `holdings global`, and every row carries a
-`quality` column naming what its figure rests on.
+Every view but `coverage` sums to `holdings global`. Each row of those
+views carries a `quality` column naming what its figure rests on.
 
 ### 4.18 `wealthdb yield <view>`
 
@@ -1301,7 +1293,7 @@ series, and the shared `-f`, `-C`, `-F`, `-x`, `-p`.
 | `-d`, `--as-of` | today | The day. |
 | `--converted` | off | The aggregate views at one row per entity, every currency together (YIELD.md §5). Refused on the other views. |
 | `--period` | none | `monthly` \| `quarterly` \| `annual`: the aggregate views and `curve` at the end of every period of the window `[FROM [TO]]`, a `period` column first. Refused on the other views, and with `-d`. |
-| `-f`, `-C`, `-F`, `-x`, `-p` | as §4.12 | `-C` takes a rate column by its name (`income_yield`) or its header (`income_yield_pct`). `-p` hides every amount, a price and every account id (YIELD.md §2). Names and keys follow §4.6, *What `-p` hides*. On `coverage`, `-f ndjson` prints the ledger's yield records still to fill in (YIELD.md §10); it takes no `-C`, `-p` or `--period`. |
+| `-f`, `-C`, `-F`, `-x`, `-p` | as §4.12 | `-C` takes a rate column by its name (`income_yield`) or its header (`income_yield_pct`). `-p` hides every amount, a price and every account id (YIELD.md §2). Names and keys follow §4.6, *What `-p` hides*. On `coverage`, `-f ndjson` prints the ledger's yield records still to fill in (YIELD.md §10); it takes no `-C`, `-F`, `-p` or `--period`. |
 
 An aggregate row is one entity in one currency, and the total row
 weighs the currencies by value. Every row but `curve`'s and
@@ -1323,9 +1315,7 @@ load. Every path value in the file is expanded the same way:
    directory.
 
 `${WEALTHDB_DATA_ROOT}` is the data root of the config's setup (§4.2).
-For the default config it is the variable, and an unset or empty one
-fails the load. For any other config it is the config's folder,
-whatever the environment holds.
+For the default config, an unset or empty variable fails the load.
 
 Conventional layout of the default config, as `wealthdb config` writes
 it. The launcher always gives the engine `WEALTHDB_DATA_ROOT`, the
@@ -1333,13 +1323,13 @@ data root, so every path in the config is written through
 `${WEALTHDB_DATA_ROOT}`:
 
 ```
-$XDG_CONFIG_HOME/wealthdb.cfg          config file (this file)
-$XDG_DATA_HOME/wealthdb/               the data root: all wealthdb data
-├── wealthdb.db                        gold DuckDB
-├── ubs-psn/ubs-psn.db                UBS PSN silver SQLite + bronze dirs
-├── ubs-web/ubs-web.db                UBS web silver SQLite + bronze dirs
-├── schwab-api/schwab-api.db          Schwab API silver SQLite + bronze dirs
-└── swissquote/swissquote.db         Swissquote silver SQLite + bronze dirs
+$XDG_CONFIG_HOME/wealthdb.cfg     config file (this file)
+$XDG_DATA_HOME/wealthdb/          the data root: all wealthdb data
+├── wealthdb.db                   gold DuckDB
+├── ubs-psn/ubs-psn.db            UBS PSN silver SQLite + bronze dirs
+├── ubs-web/ubs-web.db            UBS web silver SQLite + bronze dirs
+├── schwab-api/schwab-api.db      Schwab API silver SQLite + bronze dirs
+└── swissquote/swissquote.db      Swissquote silver SQLite + bronze dirs
 ```
 
 Example config file:
@@ -1416,14 +1406,14 @@ Example config file:
 | `containers.idle_minutes` | integer | Minutes the own engine stays up with nothing to run. Default 10; `0` never stops it. Validation refuses a negative number. |
 | `silver_sources[]` | array | Registered silver databases. |
 | `silver_sources[].id` | string | User-defined unique identifier. Used in CLI args. Must match `^[A-Za-z0-9_-]+$`. |
-| `silver_sources[].kind` | string | Picks the adapter (e.g. `schwab`, `ubs`, `swissquote`, `fred`, …). It must name a registered kind (§5.2): one of the adapters under `internal/silver/`. A load refuses any other kind. |
+| `silver_sources[].kind` | string | Picks the adapter (e.g. `schwab`, `ubs`, `swissquote`, `fred`, …). It must name a registered kind (§5.2): one of the adapters under `internal/silver/`. |
 | `silver_sources[].path` | string | Filesystem path to the silver database, expanded as above. Used by single-file adapters (Schwab, Swissquote, single-source UBS, fred). Mutually exclusive with `subsources`. |
 | `silver_sources[].fx_priority` | integer | Optional. FX-rate precedence when several sources publish the same `(base, quote)` pair: lower = higher priority, absent/null = lowest. Ties broken by the order sources appear in this array. Affects only FX resolution (§10.6 / §13.2) — no effect on positions or transactions. |
 | `silver_sources[].taxable_wrapper` | string | Optional. The taxable wrapper this source's taxable accounts actually sit in, validated against the canonical `tax_wrapper` enum at config-load time. A bank feed says what a product IS and never who holds it, so an adapter emits the generic `taxable_personal` for any taxable account; this states the deployment's answer once per source instead of once per account, so an account opened later is right on the load that first sees it. It rewrites `taxable_personal` and nothing else — a retirement, trust or custodial wrapper the adapter had positive evidence for is kept, and an account with no wrapper at all is left alone. A per-account `account_overrides.tax_wrapper` still wins. See §13.8. |
 | `silver_sources[].subsources[]` | array | Optional. For adapters that merge several backing silvers under one logical source (UBS = `ubs-web` + `ubs-psn`). Each entry has its own `kind` and `path`. At least one entry required when present. |
 | `silver_sources[].subsources[].kind` | string | Subsource discriminator. UBS recognizes `ubs-web` and `ubs-psn`. |
 | `silver_sources[].subsources[].path` | string | Filesystem path to that subsource's silver SQLite. Expanded like `path`. |
-| `silver_sources[].relationships[]` | array | Optional. Pairs cross-subsource entity identities, one entry per relationship. UBS uses it to map web `banking_relationship_id` to PSN `SFTPCH0X`. |
+| `silver_sources[].relationships[]` | array | Optional. Pairs cross-subsource entity identities, one entry per relationship. UBS uses it to map web `banking_relationship_id` to PSN `SFTPCHxx`. |
 | `silver_sources[].relationships[].label` | string | Required. A name for the relationship in the config. No record carries it. |
 | `silver_sources[].relationships[].web_id` | string | Optional. Web silver's `banking_relationship_id` (opaque SPA token, or `account_number_prefix` fallback). |
 | `silver_sources[].relationships[].psn_id` | string | Optional. PSN silver's `relationship_id` (SFTP server identifier like `SFTPCHxx`). At least one of `web_id` / `psn_id` must be set. |
@@ -1438,17 +1428,17 @@ Example config file:
 | `portfolio_overrides` | object | Optional. Portfolio-grain counterpart of `account_overrides`. Nested map keyed by `silver_source_id` (outer) and `portfolio_external_id` (inner); the override applies to every account whose `portfolio_external_id` matches — e.g. a whole portfolio held inside a retirement or trust wrapper. Accepts `tax_wrapper` (unlike `account_overrides`, which also takes nickname / category / account_kind / management_style) or `exclude: true`, which drops the portfolio and every account inside it with their facts; one of the two must be set and they may not be combined. A per-account `tax_wrapper` override still wins over a portfolio one. See §13.8. |
 | `instrument_overrides` | object | Optional. Nested map keyed by `silver_source_id` (outer) and `instrument_external_id` (inner) pinning a per-instrument taxonomy pair. Each entry sets both `asset_class` (the exposure) and `vehicle` (the wrapper); both are required and validated as an admitted taxonomy pair (§7.2, docs/TAXONOMY.md) at config-load time. For holdings the adapter's structured signals and name heuristics misclassify — e.g. an exchange-traded commodity trust whose security name does not give away what it holds (`metal × etf`). The class pass sets the pair after the sources load, on both the instrument dimension and every position row referencing it, so config wins over the adapter and over OpenFIGI's type. An edit reaches every row at the next load. A removal reaches the rows a load writes again, and `wealthdb reload <id>` resets the rest. See §13.8. |
 | `transaction_instruments` | object | Optional. Nested map keyed by `silver_source_id` (outer) and the **lookup token** an adapter failed on (inner), naming the `instrument_external_id` that token means. Closes a row (a securities trade, or an income or withholding row of a security) whose feed states its instrument in a way nothing else in the product can resolve — a Swiss valor for a line the instrument dimension has no valor for, a fund renamed since the trade, a ticker of neither shape, a statement name that fits two holdings. The token is whatever the row's `instrument_hint` holds (§10.8); read the open set with `wealthdb transactions -C +instrument_hint`. Validated for a declared source and non-empty halves at config-load time; the instrument id itself cannot be checked without gold, as with the override families above. It states the IDENTITY only — what the instrument IS stays `instrument_overrides`' question. See §13.8. |
-| `supersession` | object | Optional. Ends a source's account at a date because something else carries it from there. An account can outlive its source — a deposit account whose bank is acquired keeps running under the acquirer's collector, a holding moves custodian — and gold keys an account on `(silver_source_id, account_external_id)`, so the two are two accounts and BOTH count. One grain-keyed map (`accounts`), keyed by `silver_source_id` to `account_external_id` to `YYYY-MM-DD` (UTC), validated for a declared source and a parseable date at config-load time. The loader drops that account's positions, lots, cash balances, transactions and stated periods dated on or AFTER the date (a stated period by its last day), and writes one zero row AT it for whatever the account still held — dropping alone is not enough, because gold carries a key forward until something supersedes it and a source that simply stops reporting supersedes nothing (§10.7). Cutting by date rather than dropping the account keeps the earlier half of a statement or dump that straddles the handover. The drop is of what the adapter read: an `equity_transfers` (§13.9) row dated on or after the date is refused by name and fails the load instead. This bounds a series at the END; `inception_overrides` below bounds the start. An entry matching nothing is a silent no-op. See §13.8. |
+| `supersession` | object | Optional. Ends a source's account on a date, because another source carries it from there. One map, `accounts`, keyed by `silver_source_id` to `account_external_id` to `YYYY-MM-DD` (UTC). Validated for a declared source and a date that parses at config-load time. An entry that matches nothing does nothing. §13.8 says what the load drops and writes. |
 | `inception_overrides` | object | Optional. Pins the returns-window START date per source / portfolio / account so an entity's track record begins at its first real capital rather than a tiny pre-history dust base. Three grain-keyed maps (`sources`, `portfolios`, `accounts`), values `YYYY-MM-DD` (UTC). Consumed by the returns engine at query time — it stamps no gold column. See §5.4. |
 | `returns_exclude` | object | Optional. Omits whole accounts or portfolios from HIGHER-grain return aggregates (`sources`, `global`) while still reporting them at their own grain — e.g. keep accounts that are tracked but are not part of the household's own wealth out of the source/global returns. Two grain-keyed maps (`portfolios`, `accounts`), each keyed by `silver_source_id` to a list of external ids; a listed source id must name a declared silver source. Returns only — holdings / net-worth are unaffected. See §5.5. |
 | `returns_policy_overrides` | object | Optional. Per-source adjustments to the registered ReturnsPolicy, keyed by `silver_source_id` (not adapter kind). `flow_regime` replaces the source's flow completeness with a named regime (`"flow_complete"` \| `"nav_only"`); `accounts_grain` sets the per-account display mode (`"normal"` \| `"blanked"` \| `"hidden"`). Unset fields keep the registered policy's values. See §5.6. |
 | `returns_hide` | object | Optional. Suppresses accounts' or portfolios' OWN return rows at every grain while their values and flows keep contributing to every aggregate — the display mirror of `returns_exclude`. Same grain-keyed shape (`portfolios`, `accounts` per `silver_source_id`). See §5.7. |
 | `lots` | object | Optional. The lot engine (docs/LOTS.md §7): `method` (`fifo` default, `lifo`, `hifo`, `lofo`, `average`), the global method; `missing_basis` (`ignore` default, `zero`), the readers' default reading of a missing cost basis; `sources` keyed by `silver_source_id` with `method`, `mode` (`fill` \| `shadow` \| `stated` \| `off`) and `grain` (`account` \| `portfolio`) overriding the source kind's policy; `portfolios` and `accounts` keyed by `silver_source_id` to an external id to `{"method": …}`; `basis`, a list of `{ "source", "account"?, "instrument", "per_unit", "acquired"?, "note"? }`, the cost basis of an instrument's lots the engine opens without one (a seed, a receipt nothing pairs, a transfer in with no ledger cost), at quantity × `per_unit` with `acquired` as the acquisition date. The method in force for a key is its account's, else its portfolio's, else its source's, else the kind's own, else the global one. Every source id must name a configured source; a bad value fails the load. Absent ⇒ fifo and each kind's registered policy. |
 | `returns_transfer_matching` | object | Optional, off by default. `enabled` (bool) makes returns read the transfer pairs the load stores: a pair nets out of every return aggregate containing BOTH legs, while finer grains keep counting each leg. `window_days` and `tolerance_pct` are accepted and ignored. Where either is set, the CLI prints a notice naming them. The load's matcher pairs the legs under `spending.internal_transfer_matching`. See §5.8. |
-| `cashflow` | object | Optional. Groups the cash flow statement's knobs: the pool's exclusions, the wrapper boundaries, and the cash flow projection's look-back. It is deliberately small: cashflow adds no tier and buys nothing from a model, so the rules, pins and transfer overrides that decide what a row IS are the two families' — a verdict written there is what cashflow reads. See docs/CASHFLOW.md §7. |
-| `cashflow.accounts` | object | Optional. The cash POOL, and the only account gate cashflow applies. **Exclusion only** — `{"exclude": {"<source>": ["<account-id>"]}}` — because every account is pooled by default, so an `include` could fence nothing and the loader refuses the unknown field rather than ignoring it. It inherits neither family's scope on purpose: an account a family drops is not thereby outside the household's cash. |
-| `cashflow.wrappers` | object | Optional. Moves a tax wrapper across the household boundary, `{"<wrapper>": "<destination>"}`, where the destination is `household` (no crossing at all), `retirement`, `education`, `health`, `trusts` or `giving`. Per WRAPPER, not per account — an account a source mis-labeled is fixed with the per-account `tax_wrapper` override, so every consumer agrees whose money it is. An unknown wrapper or destination fails the load naming the entry. Re-stamped by every enrichment pass. |
-| `cashflow.projection` | object | Optional. The cash flow projection's look-back: `lookback_months`, 1 to 36, default 12. See docs/CASHFLOW.md §7 and §12. |
+| `cashflow` | object | Optional. The settings of the cash flow statement: the three fields below. [CASHFLOW.md §7](CASHFLOW.md) says what each does and why. |
+| `cashflow.accounts` | object | Optional. The accounts outside the cash pool: `{"exclude": {"<source>": ["<account-id>"]}}`. Absent ⇒ every account is pooled. An `include` field fails the load. |
+| `cashflow.wrappers` | object | Optional. Where a tax wrapper's crossings land: `{"<wrapper>": "<destination>"}`. The destination is `household`, `retirement`, `education`, `health`, `trusts` or `giving`. An unlisted wrapper keeps the engine's default. An unknown wrapper or destination fails the load. |
+| `cashflow.projection` | object | Optional. The projection's look-back: `lookback_months`, 1 to 36, default 12. |
 | `income` | object | Optional. Groups the income feature's per-deployment knobs — `accounts`, `rules[]`, `pins`, `categorization` — in `spending`'s shapes. Two blocks spending has are deliberately absent: there is one internal-transfer matcher and one transfer-override ledger, and both families read them (docs/INCOME.md §1). Absent ⇒ every account counts, no rules and no pins apply, and the model tier inherits `spending.categorization`. |
 | `income.accounts` | object | Optional. The income account scope, in `spending.accounts`' shape and stamped into gold's `income_account_scope`. Its own table on purpose: an account excluded from spending because its outflows double-count something is not thereby an account whose inflows are not income. |
 | `income.rules[]` | array | Optional, default empty. As `spending.rules[]`, with the value field named **`type`** and validated against the INCOME vocabulary — a spending value here fails the load naming `income.rules[i].type`. So does a spelling the vocabulary retired, and the error names the value to write instead (docs/INCOME.md §2). Its optional `asset_class` is admitted only where `type` is `capital_return`, and its optional `far` only where `type` is `internal_transfer` (docs/CASHFLOW.md §4). |
@@ -1456,7 +1446,7 @@ Example config file:
 | `income.categorization` | object | Optional. As `spending.categorization`, `fence_person_names` included. **Absent ⇒ inherits `spending.categorization` whole** — one household, one local model, one answer to what may leave the machine. Whole-block rather than per-field: a half-inherited endpoint is a configuration nobody wrote down, and a half-inherited fence would be one that quietly turned itself off. `context` additionally accepts `payer`, the income spelling of the narrowest level. |
 | `spending` | object | Optional. Groups the spending feature's per-deployment knobs. Absent ⇒ every account counts, the internal-transfer matcher runs on its defaults, no rules and no pins apply, and `wealthdb categorize` refuses for want of a model. See docs/SPENDING.md. |
 | `spending.accounts` | object | Optional. Account-scope overrides, keyed by `silver_source_id` in the `returns_exclude` shape, with `include` / `exclude` lists of account ids. An account may not appear in both. Stamped into gold's `spend_account_scope` by every enrichment pass, so removing an entry removes its effect. An entry naming an account gold does not hold scopes nothing; the pass counts such entries and the load summary reports how many. Which way round the overrides bite is the scope rule — see docs/SPENDING.md §1. |
-| `spending.internal_transfer_matching` | object | Optional. Knobs for the matcher that pairs the two legs of an own-account move so neither counts as spending: `window_days` (0–30, default 5) and `tolerance_pct` (0–5, default 0.5); two legs of a coin pair by the coin rule instead (docs/SPENDING.md §3). With `returns_transfer_matching` enabled, returns reads the pairs this matcher stores, so one matching core and one banding serve every family. Both bound the matcher's banded passes only: a pair the override ledger states, or one a source asserts — by stamping a reference on both legs, or by describing one leg's currency and figure on the other — is not a guess and is not banded. `names` (list of `{source, account?, match}`, each `match` a regular expression) says which narratives name which account as the other side of a movement; a leg that names one pairs with nothing else, and named pairs are claimed before the amount pass. See docs/SPENDING.md §3. |
+| `spending.internal_transfer_matching` | object | Optional. Knobs for the matcher that pairs the two legs of an own-account move so neither counts as spending: `window_days` (0–30, default 5) and `tolerance_pct` (0–5, default 0.5); two legs of a coin pair by the coin rule instead (docs/SPENDING.md §3). With `returns_transfer_matching` enabled, returns reads the pairs this matcher stores, so one matching core and one banding serve every family. Both bound the matcher's banded passes only: a pair the override ledger states, or one a source asserts — by stamping a reference on both legs, or by describing one leg's currency and figure on the other — is not a guess and is not banded. `names` (list of `{source, account?, match}`, each `match` a regular expression, case-sensitive unless it starts with `(?i)`) says which narratives name which account as the other side of a movement; a leg that names one pairs with nothing else, and named pairs are claimed before the amount pass. See docs/SPENDING.md §3. |
 | `spending.rules[]` | array | Optional, default empty. The deployment's own entries in the rule tier, each `{ "match": <regex>, "category": <spend_detailed>, "scope"?, "asset_class"?, "far"? }`. `match` is compiled case-insensitively and tested against `counterparty`, the full `description` and `provider_category`; among config rules the first written wins. `category` may be any valid `spend_detailed` value, vendored or delta. `scope` narrows a rule to a `source`, `portfolio` or `account` and an inclusive `from`/`to` date range. `asset_class` is admitted only beside `investment` and `far` (a `declared_accounts` id) only beside `internal_transfer` ([CASHFLOW.md §4 and §7](CASHFLOW.md)). An invalid pattern, one matching the empty string, or an unknown value fails the load naming `spending.rules[i]`. Deployment-specific: lives in the config, never in the repository. [SPENDING.md §3](SPENDING.md), *Config-supplied rules*, owns the semantics. |
 | `spending.pins` | string | Optional. Filesystem path to a CSV ledger of per-transaction category pins — the top of the precedence lattice, for the row nothing else can classify. Columns `silver_source_id, account, occurred_at (YYYY-MM-DD), amount, currency, spend_detailed, asset_class, note` and no others — an unknown header fails the parse, and `asset_class` is optional; `account` is a gold `account_external_id` or a nickname, resolved as `equity_transfers` resolves it; `spend_detailed` may be any valid value, vendored or delta; `note` is free text kept for the ledger's own readability and is not carried into gold. `~` / `$HOME` / `${VAR}` expanded, a relative path resolved against the config file's directory; a missing file is a no-op. Re-stamped by every enrichment pass, so removing a row removes its effect. See §13.10. |
 | `spending.transfer_overrides` | string | Optional. Path to a CSV ledger of manual match and unmatch decisions for the internal-transfer matcher, for a pair the data cannot settle, and of `reimburse` lines that link a repayment to its outflow. Expanded as above; a missing file is a no-op. Both families read it. See [SPENDING.md §3](SPENDING.md), *The override ledger* and *Reimbursements*. |
@@ -1820,17 +1810,20 @@ one place a kind's facts are stated:
 - `CashSigned`, the unsigned kinds whose cash it passes through signed
   (CASHFLOW.md §4);
 - `Settings`, the config key it reads and the parser the config calls
-  while it compiles.
+  while it compiles;
+- `Subsources`, the feeds it reads, where it has more than one;
+- `Curves`, the yield curves it gives by itself (§5.1, `yield`);
+- `Collectors`, the collectors that write its silver, as `wealthdb
+  config` lists them (§5.2).
 
 `silver.Register` forwards the policies and the sign pins to the
 registries gold reads, so gold never imports silver. Backends live
 under `internal/silver/<source>`. The registered set is not restated
 here; it would drift the moment one is added. The package
 `internal/silver/all` imports every backend once, and
-`cmd/wealthdb/main.go` and the tests import it. A load looks every
-source's kind up in the registry and refuses a kind no adapter
-registers. Gold's `silver_kind` column carries no CHECK, so a new
-adapter needs no migration.
+`cmd/wealthdb/main.go` and the tests import it. The config check
+refuses a kind no adapter registers (§5.2). Gold's `silver_kind` column
+carries no CHECK, so a new adapter needs no migration.
 
 Adding a new source means adding a package and one import in
 `silver/all`.
@@ -1862,7 +1855,7 @@ What this guarantees:
 - Replays are idempotent (`ChangeNumber == watermark` ⇒ no-op).
 - A silver DB restored from backup or rebuilt is detected: if its
   new change number is **less than** the stored watermark, gold
-  refuses to load and asks for `wealthdb reset <id>`.
+  refuses to load and names `wealthdb reload <id>`.
 
 What it does **not** guarantee:
 - Same `LatestChangeNumber` with different silver content. If
@@ -1922,9 +1915,8 @@ as it is for every source that reads live values. It is also set on a
 schwab api position whose mark the guard reads as a spike: it names
 the snapshot of the previous mark the position takes
 ([adapters/schwab.md](adapters/schwab.md) §4.1).
-`holdings
-positions` and `holdings sources` show it as `valued_date`, and the
-Data Freshness dashboard counts a source's quiet days from it.
+`holdings positions` and `holdings sources` show it as `valued_date`,
+and the Data Freshness dashboard counts a source's quiet days from it.
 
 Absence is evidence only inside what a run read. Some collectors do
 not cover every account or asset class on every run: ubs-psn carries
@@ -1964,6 +1956,7 @@ These adapters state coverage:
 | erstebank_at, firstcitizens, raiffeisen_at | at each run with a listing, every roster account seen by then. A listed account with no roster balance is not covered |
 | plaid | at each run that carries snapshots, each account it states in full: by holdings, or by a stated or carried figure |
 | fidelity | at each dump whose positions entered silver, each account its master rows name |
+| cointracking | at each snapshot, every wallet with a balance on or before its day. A snapshot is the whole portfolio, so a wallet, a coin or a fiat balance it leaves out ends there |
 
 Every other kind states none, and its keys end by inference (§10.7).
 
@@ -1976,8 +1969,8 @@ applies one batch at a time inside the load transaction; no batch
 is partially applied.
 
 Push-model (visitor) would also work; pull-model wins because:
-- The main app controls pacing (e.g., commit periodically on very
-  large windows).
+- The loader sets the pace: it asks for the next batch when the last
+  one is written.
 - Streaming reads from silver SQLite map naturally to a
   resumable cursor.
 - Cancellation via `context.Context` is one-line at the loop boundary.
@@ -2008,15 +2001,15 @@ Bank-specific mappings (which silver table feeds which gold table,
 how the `(asset_class, vehicle)` pair is derived per source, how
 `transactions.kind` maps from each bank's discriminator, identifier
 conventions, deferred silver tables, known limits) live in their
-own files under [adapters/](adapters/), one per adapter that needed
-one; the directory is the list. This keeps the present document
+own files under [adapters/](adapters/), one per adapter with mappings
+of its own; the directory is the list. This keeps the present document
 focused on gold-side architecture. (Adapters without a dedicated doc
 are described inline where they diverge from the gold-side contract
 above.)
 
 Each adapter doc is self-contained for the engineer writing or
-maintaining that adapter. New bank adapters add a new file in
-the same directory.
+maintaining that adapter. An adapter with mappings of its own adds a
+file there.
 
 ### 6.8 Cross-cutting adapter rules
 
@@ -2183,7 +2176,10 @@ Auxiliary tables that later migrations add are not sketched here; each
 is documented where it is used:
 
 - `symbol_resolutions` (migration `0006`) — §4.1, `resolutions`.
-- `binary_versions` (migration `0012`).
+- `binary_versions` (migration `0012`), the builds that opened the
+  database to write — §4.10, the exit table.
+- `snapshot_coverage` (migration `0211`), the accounts a snapshot
+  reports whole — §6.4, §10.7. The load writes it and a reset clears it.
 - `derived_state` (migration `0180`), the hash of the derived set the
   database carries (§7).
 - `report_returns` (migration `0026`) — §10.9.
@@ -2210,7 +2206,8 @@ is documented where it is used:
 - The reference table `capital_accounts` (migration `0222`) — §7.6.
 - The serving table `report_cashflow_plan` (migration `0149`) —
   §10.12.
-- The serving tables `serving_*` (migration `0132`) — web/DESIGN.md §8.
+- The serving tables `serving_*` (migration `0132` and later) —
+  web/DESIGN.md §8.
 - `transfer_links` (migration `0182`), each own-account move's far
   side, partner leg and evidence (docs/SPENDING.md §8).
 - `materialize_inputs` (migration `0155`), the inputs the last
@@ -2229,6 +2226,27 @@ is documented where it is used:
   kind. Scalar predicates restate them: `account_is_debt` in
   `derived/30_holdings.sql`, and the kind predicates at the head of
   `derived/40_flows.sql`. A test holds each one to the stamped rows.
+- `spend_reimbursement_pairs` (migration `0160`), each repayment linked
+  to the outflow it pays back ([SPENDING.md §8](SPENDING.md)).
+- The cash flow tables: `cashflow_account_scope` and
+  `cashflow_wrapper_sides` (migration `0080`) — §10.12;
+  `cash_signed_kinds` (migration `0161`), the unsigned kinds an adapter
+  passes through signed — §6.3; `account_wrapper_history` (migration
+  `0162`), the wrapper an account had before a dated override — §5.1,
+  `account_overrides`. [CASHFLOW.md §10](CASHFLOW.md) lists all four.
+- `holding_aliases` (migration `0121`), the `holding_aliases` config
+  block — §5.1.
+- The tables of the yield pass: `instrument_terms` and `account_rates`,
+  with the ledger's `yield_declared_*` records (migration `0135`), and
+  `transaction_holdings` with `transaction_holdings_inputs` (migration
+  `0210`) — §7.6.
+- The config table `yield_withholding_accounts` (migration `0168`) —
+  §7.6.
+- The yield report tables `report_yield_*` (migration `0138`) — §10.15.
+- The benchmark tables (migration `0176`): the reference table
+  `fund_returns` and the config table `benchmark_funds` — §7.6;
+  `benchmark_returns`, `benchmark_mwr`, `benchmark_exposure` and
+  `benchmark_yield` — §10.14.
 
 ```sql
 -- ============================================================
@@ -2271,7 +2289,7 @@ CREATE TABLE silver_sources (
 -- load look weird?" forensics.
 CREATE TABLE load_audit (
     silver_source_id        TEXT    NOT NULL,
-    loaded_at               BIGINT  NOT NULL,        -- when this load committed
+    loaded_at               BIGINT  NOT NULL,        -- when this load started, Unix nanoseconds (§7.1)
     change_number_before    BIGINT,                  -- NULL on first-ever load
     change_number_after     BIGINT  NOT NULL,
     window_start            BIGINT  NOT NULL,        -- earliest changed timestamp in this window
@@ -2436,7 +2454,7 @@ CREATE TABLE cash_balances (
     snapshot_at             BIGINT  NOT NULL,
     account_external_id     TEXT    NOT NULL,
     currency                TEXT    NOT NULL,        -- ISO 4217
-    balance_kind            TEXT    NOT NULL,        -- 'opening','closing','available','current','projected','aggregated'
+    balance_kind            TEXT    NOT NULL,        -- 'opening','closing','available','initial','current','projected','aggregated'
     amount                  DECIMAL(28, 4) NOT NULL,
     payload                 JSON,
     PRIMARY KEY (silver_source_id, snapshot_at, account_external_id, currency, balance_kind),
@@ -2522,9 +2540,9 @@ CREATE INDEX ix_fx_rates_pair_time
 --   'other'               — unmapped; bank's own type lives in payload
 --
 -- `counterparty` and `provider_category` are nullable; a source with
--- no such field leaves them unset. `counterparty` is not merely informational: it is the input to the
--- merchant signature that groups spend, so how an adapter formats it
--- is a stated contract (drift re-keys merchants). `provider_category`
+-- no such field leaves them unset. The merchant signature that groups
+-- spend is made from `counterparty`. So how an adapter formats it is a
+-- contract: a change re-keys merchants. `provider_category`
 -- is the provider's own filing of the row — a card issuer's spend
 -- category, a bank's booking type — stored verbatim; the spending
 -- provider tier translates it per silver kind, and may place a delta
@@ -2574,7 +2592,7 @@ CREATE TABLE realized_lots (
     instrument_external_id   TEXT,
     instrument_hint          TEXT,                   -- the token the lookup failed on
     description              TEXT,                   -- security as printed
-    document_kind            TEXT    NOT NULL,       -- form_1099b, year_end_summary, …, engine
+    document_kind            TEXT    NOT NULL,       -- form_1099b, year_end_summary, gain_loss_report, closed_positions, statement, trade
     tax_year                 INTEGER NOT NULL,
     acquisition_date         DATE,
     acquired_various         BOOLEAN NOT NULL,
@@ -2598,6 +2616,9 @@ CREATE TABLE realized_lots (
     payload                  JSON,
     PRIMARY KEY (silver_source_id, realized_lot_external_id)
 );
+
+CREATE INDEX ix_realized_lots_year
+    ON realized_lots(silver_source_id, account_external_id, tax_year);
 
 -- The lot engine's ledger (lots, lot_disposals, lot_realized,
 -- lot_findings, lot_anchors) is the pass's output, rewritten whole by
@@ -2922,18 +2943,21 @@ continuous queries, here triggered by a load rather than a stream.
 ```
 1. open silver via the plugin
 2. status     := plugin.Status()
-3. watermark  := silver_sources.high_watermark    (-1 if first load)
-   stamp silver_sources.observed_* := status.Observed*  (§6.4; also on a no-op)
+3. BEGIN TRANSACTION (in gold)
+   a source due for a fresh load (§4.4) is reset first
 
-4. if status.LatestChangeNumber == watermark:
-       no-op, exit (silver has not advanced)
+4. watermark  := silver_sources.high_watermark
+   first load: insert the source's row with watermark -1
+   refresh silver_sources.silver_path and silver_kind from the config
+   stamp silver_sources.observed_* := status.Observed*  (§6.4)
+
+5. if status.LatestChangeNumber == watermark:
+       COMMIT and exit: silver has not advanced; step 4's writes stay
    if status.LatestChangeNumber < watermark:
        error: silver appears to have gone backwards (rebuilt? restored?).
-       Report that `wealthdb reset <id>` is needed, then retry.
+       The error names `wealthdb reload <id>` (§8.5).
 
-5. window := plugin.ChangeWindow(sinceChangeNumber=watermark)
-
-6. BEGIN TRANSACTION (in gold)
+6. window := plugin.ChangeWindow(sinceChangeNumber=watermark)
 
 7. if window.HasChanges:
        DELETE FROM positions      WHERE silver_source_id = ?
@@ -2941,6 +2965,8 @@ continuous queries, here triggered by a load rather than a stream.
        DELETE FROM position_lots  WHERE silver_source_id = ?
                               AND snapshot_at BETWEEN window.Start AND window.End;
        DELETE FROM cash_balances  WHERE silver_source_id = ?
+                              AND snapshot_at BETWEEN window.Start AND window.End;
+       DELETE FROM snapshot_coverage WHERE silver_source_id = ?
                               AND snapshot_at BETWEEN window.Start AND window.End;
        DELETE FROM fx_rates       WHERE silver_source_id = ?
                               AND snapshot_at BETWEEN window.Start AND window.End;
@@ -2957,9 +2983,11 @@ continuous queries, here triggered by a load rather than a stream.
            fold dimensions: batch.Portfolios, batch.Accounts,
                             batch.Instruments (one record per entity — §8.4)
            insert facts:    batch.Positions, batch.PositionLots,
-                            batch.CashBalances, batch.FxRates,
-                            the reference records (§7.6)
+                            batch.CashBalances, batch.Covers,
+                            batch.FxRates, the reference records (§7.6)
            if not more: break
+       write the closing zeros of superseded accounts (§13.8)
+       write account_wrapper_history (§5.1, account_overrides)
        upsert the folded dimension records
 
        stream := plugin.Transactions(window)
@@ -2971,6 +2999,10 @@ continuous queries, here triggered by a load rather than a stream.
        DELETE FROM realized_lots  WHERE silver_source_id = ?;
        insert plugin.RealizedLots()          -- when the plugin offers them
 
+       delete the excluded accounts and portfolios, with their facts (§13.8)
+       refuse an equity-transfer row dated on or after a handover (§13.8)
+       rewrite the source's equity-transfer rows (§13.9)
+
        INSERT INTO load_audit (silver_source_id, loaded_at,
                                change_number_before, change_number_after,
                                window_start, window_end,
@@ -2979,11 +3011,8 @@ continuous queries, here triggered by a load rather than a stream.
 
 8. UPDATE silver_sources
         SET high_watermark = window.NewChangeNumber,
-            last_loaded_at = now,
-            silver_path    = (config path),
-            silver_kind    = (config kind)
+            last_loaded_at = now
     WHERE silver_source_id = ?;
-   INSERT lazily on first load.
 
 9. COMMIT.
 ```
@@ -3006,7 +3035,8 @@ its transactions, because none is a per-source fact:
 2. The config's declared accounts are stamped into `accounts`
    (`declared_accounts`, §5.1), its `holding_aliases` into the
    table of that name, its `exposure` block into the `exposure_*`
-   tables and its `yield` block into the `yield_*` tables (§7.6).
+   tables, its `yield` block into the `yield_*` tables and its
+   benchmarks into `benchmark_funds` (§7.6).
 3. The class pass (`gold.RefineClasses`) reads OpenFIGI's security
    types over the classes of every source's instruments (§13.8). Every
    later pass reads the classes.
@@ -3077,6 +3107,8 @@ all batches:
   the source states lots.
 - One `CashBalanceChange` per silver cash-balance row similarly.
 - One `FxRateChange` per silver FX-rate row similarly.
+- One `CoverageChange` per account a snapshot in the window reports
+  whole, where the source can tell (§6.4).
 - `AccountChange` / `InstrumentChange` updates for every account
   and instrument referenced by the above. Re-emitting an unchanged
   dimension is fine (the gold-side upsert is idempotent); skipping
@@ -3135,12 +3167,16 @@ The loader folds each load's dimension emissions down to one record
 per entity before the upsert runs (`gold.ChangeAccumulator`).
 Adapters re-emit accounts / instruments alongside every snapshot
 they walk, so emissions far outnumber entities, and executing the
-guard once per emission made dimension upserts dominate load time.
-The fold applies records in
-arrival order with the guard semantics above. Because both fold and
-SQL are symmetric-coalescing per column, the folded single upsert
-stores exactly what record-by-record upserts would. Emission order
-does not affect which attributes survive.
+guard once per emission would make dimension upserts dominate load
+time. The fold applies records in arrival order with the guard
+semantics above. For an entity gold does not hold yet, the folded
+single upsert stores exactly what record-by-record upserts would, and
+emission order does not affect which attributes survive.
+
+One case differs, for an entity gold already holds. A load carries a
+value older than the stored row, and a newer record without that value.
+The older value then wins over the stored one, because the fold does
+not see the stored row.
 
 ### 8.5 Silver-went-backwards detection
 
@@ -3153,9 +3189,8 @@ stored `high_watermark`, gold refuses to load. Possible causes:
   are timestamp-keyed — but possible if the change-number encoding
   ever changes).
 
-The escape hatch is `wealthdb reset <id>` followed by `wealthdb load
-<id>`. There is no auto-recovery: it would risk silently dropping
-data.
+The way out is `wealthdb reload <id>`, which the error names. There is
+no automatic recovery: it would risk dropping data silently.
 
 ## 9. Reset semantics
 
@@ -3177,8 +3212,11 @@ silver database itself is untouched. The watermark is removed with the
 fresh (treating `high_watermark` as -1).
 
 The derived tables go with the rest because they hold per-source
-derived data. The next resolve, enrichment or lot pass regenerates
-them. Six tables survive, two per family:
+data. The next load and its passes write them again, except
+`symbol_resolutions`: it holds paid verdicts, and only another
+`wealthdb resolve-symbols` run fills it.
+
+A reset touches no other table. These survive it:
 
 - The verdict stores `spend_merchant_categories` and
   `income_payer_categories` are global knowledge keyed by signature.
@@ -3187,6 +3225,12 @@ them. Six tables survive, two per family:
   `cashflow_account_scope` and `cashflow_wrapper_sides` are
   configuration stamped into gold. Every enrichment pass re-stamps them
   whole, as `fx_priority` is, so they are not source data.
+- The holding aliases and the exposure, yield and benchmark config
+  tables are stamps of the config too (§7.6).
+- The tables of the exposure and yield passes keep their rows until
+  the next load rewrites them.
+- The `report_*` and `serving_*` tables keep their rows until the next
+  `web-materialize`.
 
 Lifecycle table: docs/SPENDING.md §8. The invariant is pinned by
 `TestResetClearsEnrichmentKeepsMerchantStore` and
@@ -3260,15 +3304,17 @@ Same query, UNION ALL with cash rows projected into the positions
 shape:
 
 ```sql
-SELECT ..., 'cash' AS asset_class, NULL AS instrument_external_id,
-       currency, amount AS quantity, amount AS market_value, ...
-  FROM cash_balances
- WHERE balance_kind = 'closing'   -- or whatever the canonical pick is
+SELECT ..., 'cash' AS asset_class, 'demand_deposit' AS vehicle,
+       NULL AS instrument_external_id, currency,
+       NULL AS quantity, amount AS market_value, ...
+  FROM cash_chosen(:as_of_epoch)
 ```
 
-`balance_kind` precedence per source is encoded in the adapter,
-not in queries. (Schwab → `current`; UBS → `closing`; Swissquote →
-its sole per-currency total.)
+`cash_chosen` picks one balance per account and currency, at the
+snapshot `cash_active_at` gives (§10.1). One order of `balance_kind`
+serves every source: `current`, `closing`, `available`, `aggregated`,
+`opening`, `initial`, `projected`. A zero balance is left out.
+`report_cash` is this query.
 
 ### 10.3 Filter by asset class and vehicle
 
@@ -3307,10 +3353,11 @@ This is implemented as the `report_accounts` table macro
 (`derived/30_holdings.sql`), which rolls each account's positions and
 cash at its active snapshot (§10.1) up to a single converted value per
 account, grouped under its silver source. The conversion to
-`:output_currency` is the §10.6 `fx_daily` lookup applied per line; the
-macro takes `:output_currency` and an as-of as parameters and is invoked
-from the CLI (`SELECT * FROM report_accounts(?, ?)`). `web-materialize`
-reads its multi-currency twin, `report_accounts_multi` (§10.8).
+`:output_currency` is the §10.6 `fx_daily` lookup applied per line. The
+macro takes the as-of and the output currency, in that order:
+`SELECT * FROM report_accounts(:as_of_epoch, :output_currency)`.
+`web-materialize` reads its multi-currency twin,
+`report_accounts_multi` (§10.8).
 
 `report_sources` takes this one step coarser: it
 buckets the same lines by `silver_source_id` instead of account, so
@@ -3347,10 +3394,8 @@ bucketed to the UTC day (`snapshot_at // 86400`). Within each
 ASC, then `snapshot_at` DESC picks a single winning rate. Two more
 keys break ties. A stored rate wins over a reciprocal, then the lower
 source id. So a day two sources both cover goes to the higher-priority
-source; a day only one covers is filled by that one. (A reference
-source like `fred` thus keeps the deep historic tail an account source
-lacks, without overriding that account source on the days they
-overlap.)
+source; a day only one covers is filled by that one. §13.2 says how the
+priority is configured.
 
 **Conversion inside the report macros.** The macros convert a line by
 an **ASOF LEFT JOIN** to `fx_daily` that takes the most recent rate **at
@@ -3453,7 +3498,8 @@ land under their own `snapshot_at`, it would report whichever run was
 last and drop every account the others carried. Six rules complete the
 picture:
 
-- **Zero is an observation.** The cash line bases keep `amount = 0` rows, so an account paid down to zero carries the
+- **Zero is an observation.** The cash line bases keep `amount = 0`
+  rows, so an account paid down to zero carries the
   zero, not the balance before it, and a zero line converts to 0 in every
   reporting currency instead of following the FX chain — no rate exists for a
   currency nobody quotes, and a NULL there would blank the whole entity-day's
@@ -3691,8 +3737,9 @@ macros of `derived/30_holdings.sql` factor that shared work out so it runs once.
   fidelity adapter carries it. NULL where no lookup was needed or it
   succeeded, so `instrument_external_id IS NULL AND instrument_hint IS NOT
   NULL` is exactly the set a `transaction_instruments` entry can still close,
-  and `wealthdb transactions -C +instrument_hint` is how that set is read. `wealthdb resolve-symbols` does not put such a row to its
-  model: the token is config's to close. See §13.8.
+  and `wealthdb transactions -C +instrument_hint` is how that set is read.
+  `wealthdb resolve-symbols` does not put such a row to its model: the
+  token is config's to close. See §13.8.
 - **Account defaults.** `accounts` keeps NULL where no adapter and no
   override set a wrapper or a style, so gold can tell an unknown from a
   stated default. Every report reads the two through the scalar macros
@@ -3729,8 +3776,9 @@ the dashboards — as a hybrid:
   aggregates the per-account spine to every grain.
 
 Each source states a `ReturnsPolicy` in its `silver.Source` (§6.3),
-resolved by adapter kind through `internal/returns/returnspolicy.go`. The engine names no source: it reads
-the policy's knobs. §5.6 lists what config may override.
+resolved by adapter kind through `internal/returns/returnspolicy.go`.
+The engine names no source: it reads the policy's knobs. §5.6 lists
+what config may override.
 
 The flags are `--method twr|mwr|both`, `--period monthly|quarterly|annual|total`
 (default quarterly), `--annualize`, `--netting on|off` and
@@ -3774,6 +3822,8 @@ The spending family ([SPENDING.md](SPENDING.md)) charts the population
 `spending_lines_base(from, to)` defines: the scoped accounts and
 spend-side kinds, with the category resolved, less own-account moves,
 capital deployed, debt repayments and crossings to untracked plans.
+It adds each repayment linked to an outflow, as a refund in that
+outflow's category ([SPENDING.md §3](SPENDING.md), *Reimbursements*).
 [SPENDING.md §1 and §2](SPENDING.md) list the excluded values and say
 why `card_spend` and `gift` stay in.
 Four reports sit over it, with VARCHAR money in one currency for the
@@ -3788,11 +3838,14 @@ reads that one (`web_spending`, below) and buckets the lines itself:
 | `report_spending_transactions(f, t, ccy)` | one row per spending line |
 | `report_spending_categories_vs(f, t, ccy, period, level, today)` | the categories rows, each beside the same bucket a year earlier |
 
-`wealthdb spending <view>` (§4.12) is one view per macro and adds
-nothing to them: the `--period` name maps to the `date_trunc` part,
-`--level` passes through, `--vs-last-year` picks the fourth macro for
-`categories`, and the Go side is a positional scan plus a column
-registry.
+The `summary`, `categories` and `transactions` views of `wealthdb
+spending` (§4.12) are one per macro and add nothing to them: the
+`--period` name maps to the `date_trunc` part, `--level` passes
+through, `--vs-last-year` picks the fourth macro for `categories`, and
+the Go side is a positional scan plus a column registry. The `fees`
+view has no macro of its own. `gold.RunFees` reads the bank-fee lines
+of `report_spending_transactions` and sets each portfolio's fees
+beside its mean value and its return ([SPENDING.md §7](SPENDING.md)).
 
 - **Sign-split magnitudes.** `net_amount` is canonically signed, so a plain SUM
   is neither a period's spending nor its returns. `spend` and `refunds` are both
@@ -4131,7 +4184,10 @@ walks the instant for itself, so its memory is freed before the next:
 `benchmark_returns`, `benchmark_mwr`, `benchmark_exposure` and
 `benchmark_yield` (migration 0176) hold each benchmark beside the
 household. The first two are written with `report_returns`
-(RETURNS-NOTES.md, "Benchmarks").
+(RETURNS-NOTES.md, "Benchmarks"). `benchmark_exposure` is written at
+the end of the exposure pass. A temporary `exposure_holdings` shadows
+the macro inside the pass's transaction, so every label and every fund
+pick is the household's, and nothing else sees the virtual holdings.
 
 `report_exposure_security_slices` (migration 0165) holds the rows of
 `report_exposure_securities` at the same instants, from the plain walk.
@@ -4313,16 +4369,15 @@ wealthdb/
 │   ├── duckconn/                   — opens every DuckDB database the engine reads or writes, in UTC
 │   ├── enrichtest/                 — test seeding of the enrichment tables, for the macro tests
 │   └── config/ · jsonedit/ · ledgercsv/ · pathmode/ · wizard/ · output/ · errs/ · version/
-└── (Dockerfile, wrappers per above)
 ```
 
 **Dependency direction** is strictly one-way — anything lower may
 import anything higher, never the reverse:
 
 ```
-canonical                    (zero deps)
+canonical, lots              (zero deps)
    ↑
-lots, returns, fixedincome   import canonical
+returns, fixedincome         import canonical
    ↑
 yield                        imports canonical + fixedincome + lots + returns
    ↑
@@ -4333,8 +4388,9 @@ silver/<source> adapters     import silver + canonical + returns + lots (policie
 gold                         imports canonical + returns + lots + fixedincome + yield — NOT silver
    ↑
 loader                       imports gold + silver (the bridge)
+spending                     imports gold + canonical
    ↑
-cmd/wealthdb                 imports loader + gold + silver + config + wizard + output
+cmd/wealthdb                 imports loader + spending + gold + silver + config + wizard + output
 ```
 
 **`gold` never imports `silver`.** Only gold's tests import the
@@ -4394,9 +4450,9 @@ Dockerfile:
    recompiles.
 
 The build context is `wealthdb/`, less what `wealthdb/.dockerignore`
-leaves out: the docs and the Markdown files, which the binary does not
-embed. The context holds no `.git`, so the binary cannot read its own
-version from git. `./wealthdb build` reads it on
+leaves out: the docs, the Markdown files and the native program, none
+of which the binary embeds. The context holds no `.git`, so the binary
+cannot read its own version from git. `./wealthdb build` reads it on
 the host instead and passes it as build args, which the Dockerfile
 links into `internal/version`:
 
@@ -4454,10 +4510,10 @@ mounts:
 <data root>/  → <data root>/    gold + silver data tree
 ```
 
-A ledger the config names (pins, equity transfers, exposure
-declarations) is read inside the container too, so it must be a file
-in the data root: a path anywhere else names a file the container does
-not see, and a missing ledger is no error.
+A ledger the config names (pins, transfer overrides, equity transfers,
+exposure declarations) is read inside the container too, so it must be
+a file in the data root: a path anywhere else names a file the
+container does not see, and a missing ledger is no error.
 
 The wrapper makes every one of these paths absolute against the
 working directory, the `-c` flag's value too: the container's working
@@ -4466,8 +4522,10 @@ as a volume name. The container also gets `HOME`, `XDG_CONFIG_HOME`,
 `WEALTHDB_DATA_ROOT` and, when the host sets it, `WEALTHDB_CONFIG`, so
 `~`, `$HOME` and `${WEALTHDB_DATA_ROOT}` in the config file, and the
 engine's default config path, land on the same absolute paths inside
-and outside. The engine names the config in every command it prints
-whenever the config is not the default file (§4.2).
+and outside. It gets `WEALTHDB_ENGINE` too, the engine's kind, which
+holds a database to one kind of engine ([NATIVE.md](NATIVE.md)). The
+engine names the config in every command it prints whenever the config
+is not the default file (§4.2).
 
 Every wrapper runs only an image built on this computer. A missing
 image stops the run with the command that builds it (`wealthdb build`,
@@ -4511,6 +4569,7 @@ docker run --rm --pull=never $TTY \
     -e HOME="$HOME" \
     -e XDG_CONFIG_HOME="$XDG_CFG" \
     -e WEALTHDB_DATA_ROOT="$DATA_ROOT" \
+    -e WEALTHDB_ENGINE=container \
     -u "$(id -u):$(id -g)" \
     -v "$CFG:$CFG" \
     -v "$DATA_ROOT:$DATA_ROOT" \
@@ -4544,6 +4603,7 @@ docker run --rm --pull=never \
     -e HOME="$HOME" \
     -e XDG_CONFIG_HOME="$XDG_CFG" \
     -e WEALTHDB_DATA_ROOT="$DATA_ROOT" \
+    -e WEALTHDB_ENGINE=container \
     -u "$(id -u):$(id -g)" \
     -v "$CFG:$CFG:ro" \
     -v "/mnt/shared/wealthdb:$DATA_ROOT:ro" \
@@ -4666,7 +4726,8 @@ test's comment says how to run it.
   `testdata/mcp_contract`. `-update` rewrites the
   files.
 - `TestGoldenCategorizePrompts` and `TestGoldenResolveSymbolsPrompt`
-  (cmd/wealthdb/modelpass_golden_test.go) hold the model prompts to `testdata/prompts`. `-update-prompts` rewrites them.
+  (cmd/wealthdb/modelpass_golden_test.go) hold the model prompts to
+  `testdata/prompts`. `-update-prompts` rewrites them.
 - Each adapter's `TestCanonicalGolden` (`canonical_golden_test.go`,
   `silvertest.Golden`) holds every record the adapter yields over its
   fixture to `testdata/canonical.jsonl`. `-update-canonical` rewrites
@@ -4677,27 +4738,29 @@ data. They are written outside the tree and never committed.
 
 `make lint` runs `gofmt -l` and `go vet ./...` through `./wealthdb-go`
 on the same toolchain (gofmt as `go run cmd/gofmt`, the wrapper's
-entrypoint being `go`). It reads the mounted source, so it needs the
-image to exist but never rebuilds it. The repo's pre-commit hook
-(`.githooks/pre-commit`, installed by `make hooks`) runs the same target
-on an export of the staged tree, so a commit is linted as committed.
+entrypoint being `go`), then ruff over the Python modules. It reads the
+mounted source. It builds the image only when there is none, and stops
+when the image's Go is older than `go.mod` asks for. The repo's
+pre-commit hook (`.githooks/pre-commit`, installed by `make hooks`)
+runs the same target on an export of the staged tree, so a commit is
+linted as committed.
 
 #### Wrapper shape
 
 `./wealthdb-test` is a thin alias over `./wealthdb-go`, which owns the
 container geometry and runs any `go` subcommand in the image.
 `./wealthdb-go` runs `docker run --entrypoint go` on the engine image
-(§12). It mounts the repo and the Go caches under
-`${XDG_CACHE_HOME:-~/.cache}/wealthdb/go` at the same paths inside, and
-runs in the repo directory. The script is `wealthdb/wealthdb-go`. In a
-tree of the native engine it runs the Go that `./configure` recorded,
-with nothing mounted ([NATIVE.md](NATIVE.md)).
+(§12). It mounts the module's folder, `wealthdb/`, and the Go caches
+under `${XDG_CACHE_HOME:-~/.cache}/wealthdb/go` at the same paths
+inside, and runs in that folder. The script is `wealthdb/wealthdb-go`.
+In a tree of the native engine it runs the Go that `./configure`
+recorded, with nothing mounted ([NATIVE.md](NATIVE.md)).
 
 #### The image toolchain owns the module graph
 
-The repo is mounted read-write, so `go get -u` / `go mod tidy` run
-through this wrapper write `go.mod` and `go.sum` from inside the
-container — which is how `make update` refreshes them. The image ships
+The module's folder is mounted read-write, so `go get -u` / `go mod
+tidy` run through this wrapper write `go.mod` and `go.sum` from inside
+the container — which is how `make update` refreshes them. The image ships
 `GOTOOLCHAIN=local`, so a dependency requiring a newer Go fails with
 `go.mod requires go >= X` instead of raising the `go` directive past the
 version `wealthdb/Dockerfile` pins; the base image's tag stays the
@@ -4741,28 +4804,21 @@ one view.
 ### 13.2 FX-rate precedence among silvers
 
 When several silvers publish the same pair, precedence is
-**configured per source**, refined with a day-bucket tiebreak so a
-reference source never overrides an account source on the days they
-overlap. Precedence is **data, not runtime state**: it rides on a
-stamped gold column that the `fx_daily` view reads.
+**configured per source**. It decides within one UTC day. Give a
+reference source a lower precedence than the account sources: it then
+fills the days they lack and overrides them on none. Precedence is
+**data, not runtime state**: it rides on a stamped gold column that the
+`fx_daily` view reads.
 
-- `fx_daily` (§10.6) buckets each `(from, to)` pair to the **UTC day**,
-  so the snapshot nearest the target day always wins — a reference
-  source (e.g. `fred`, reaching back to 1971) keeps the deep historic
-  tail a daily account source lacks, without overriding that account
-  source on days it covers.
-- **Within a day**, a source-priority tiebreak chooses the winner: the
-  per-source `silver_sources[].fx_priority` config field — lower = higher
-  priority, absent/null = lowest, ties broken by config declaration
-  order. `config.FxSourceOrder()` flattens this to an ordered list of
-  `silver_source_id`s; on every `load` / `reload`,
+- §10.6 says how `fx_daily` picks one rate per pair and day.
+- The priority is the per-source `silver_sources[].fx_priority` config
+  field: lower = higher priority, absent/null = lowest, ties broken by
+  config declaration order. `config.FxSourceOrder()` flattens this to an
+  ordered list of `silver_source_id`s. On every `load` / `reload`,
   `gold.SetFxPriorities(ctx, db, cfg.FxSourceOrder())` stamps each
   source's rank into the `silver_sources.fx_priority` gold column (added
-  by migration `0019`; rank 0 = highest, unlisted = NULL = lowest), and
-  the `fx_norm` / `fx_daily` views read that column directly.
-- **Within the source**, the newer `snapshot_at` wins. A stored rate
-  then wins over a reciprocal, and the lower source id over a higher
-  one. These last two keys only break ties (§10.6).
+  by migration `0019`; rank 0 = highest, unlisted = NULL = lowest). The
+  `fx_norm` / `fx_daily` views read that column directly.
 
 Out of scope: a manually maintained `fx_overrides` table for
 currencies no silver covers. `ecb` and `fred` cover the major ones.
@@ -4910,8 +4966,10 @@ Examples of adapter-supplied values:
   maps to `taxable_personal`); unknown codes log a one-shot
   WARN and leave the column nil. UBS PSN does not expose a
   per-account nickname, so `nickname` stays NULL unless the
-  config-side override fills it in. `management_style` is not
-  surfaced by silver and stays nil.
+  config-side override fills it in. `management_style` comes from the
+  safekeeping account's `AcctSubTypeDesc`. A named mandate is a
+  portfolio whose safekeeping account states an `AcctDesc`. Its cash
+  and overlay accounts take that style as it stands on each day.
 - **Schwab** populates `nickname` from the api silver's
   `accounts.nickname` (the label set in the Schwab UI). The api's
   `securitiesAccount.type` is CASH/MARGIN, not a wrapper. The web
@@ -4949,69 +5007,53 @@ sits outside every account-scoped filter and belongs to no portfolio.
 the portfolio's dimension row and every account inside it with their
 facts.
 
-This is for an account or a relationship a collector enumerates but
-the holder does not hold. A provider whose UI lists its whole product
-menu per login reports the products the holder never opened beside the
-ones they did, and the scraper cannot tell them apart; such an account
-reaches gold as a real account that happens to be empty, which is
-exactly how a real account the provider under-reports also looks. The
-distinction is the holder's to make and nothing infers it from
-emptiness: a provider can report nothing for an account that is not
-empty, so an emptiness rule would drop real holdings on exactly the
-sources that report them worst. Excluding an account that does hold
-something removes that money from every total, so each load prints
-what its exclusions dropped. `exclude` may not be combined with a
-column override on the same entry: the row the column would be stamped
-on is the row the exclusion removes, and config-load refuses the
-contradiction rather than picking a winner.
+Use it for an account a collector lists but the login does not hold.
+Some providers list their whole product menu, so a product never
+opened reads like a real account that is empty. Nothing infers an
+exclusion from emptiness: a provider can report nothing for an account
+that holds money. Excluding an account that holds something removes
+that money from every total, so each load prints what its exclusions
+dropped. `exclude` cannot be combined with a column override on the
+same entry. The config check refuses the pair.
 
-Both grains are enforced the same way, as a sweep over gold once the
-streams have drained (`deleteExcluded`), rather than as a filter over
-the incoming rows. Neither grain is decidable earlier. A portfolio's
-membership lives in the account dimension — a position, a cash balance
-and a transaction each name an account and never a portfolio, and an
-adapter may emit its facts before the dimension rows that would place
-them. An account is decidable per row, but a filter reaches only the
-rows a load happens to write, and gold's dimensions are upserted and
-never expire: an account already in gold when the exclusion is added
-would sit there untouched. The sweep finds a portfolio's facts
-*through* the accounts table, so it deletes facts first, then the
-accounts, then the portfolio row — the other order would strand
-everything behind the accounts it deleted.
+Both grains run as one sweep over gold, after the streams have drained
+(`deleteExcluded`). A filter over the incoming rows would miss two
+cases:
+
+- A fact names its account and never its portfolio, and it may arrive
+  before the account's row.
+- An account loaded before the exclusion was added would stay.
+
+The sweep deletes the facts first, then the accounts, then the
+portfolio.
 
 Like every other override in this block, an exclusion reaches the rows
-a load actually touches: a load with no new silver changes nothing, and
-`wealthdb reload <source>` is what re-applies config against history.
+a load touches. A load with no new silver changes nothing, and
+`wealthdb reload <source>` applies the config to the whole history.
 
-`returns_exclude` (§5.5) is the neighboring instrument and a different
-one: it keeps the money in net worth and removes it from the
-coarse-grain return math, where `exclude` here removes it from gold
-entirely.
+`returns_exclude` (§5.5) is a different setting. It keeps the money in
+net worth and leaves it out of the returns of the coarser grains.
+`exclude` here removes it from gold.
 
-`supersession` (§5.1) is the temporal member of the same family: where
-`exclude` removes an account from gold outright, this ends one source's
-account at a date because something else carries it from there. An
-account can outlive its source — a deposit account whose bank is
-acquired keeps running under the acquirer's collector, a holding moves
-custodian — and gold keys an account on `(silver_source_id,
-account_external_id)`, so the two are two accounts and both count.
-Dropping the later rows is not enough on its own: gold carries a key
-forward until something supersedes it, and a source that simply stops
-reporting supersedes nothing (§10.7), so the loader also writes one zero
-row AT the date for whatever the account still held — the explicit
-closure that absence cannot be. Cutting by date rather than by account
-keeps the earlier half of a statement or dump that straddles the
-handover, and bounds the series at the END where `inception_overrides`
-(§5.4) bounds its start.
+`supersession` (§5.1) ends one source's account on a date, because
+another source carries it from there. A bank is acquired, say, or a
+holding moves custodian. Gold keys an account by its source, so
+without an end both accounts count. The load drops the account's rows
+dated on or after the date: positions, open and realized lots, cash
+balances, coverage, transactions and stated periods. A stated period
+counts by its last day. The load also writes one zero row at the date
+for whatever the account still held, because gold carries a key
+forward until something ends it (§10.7). Rows before the date stay,
+so a statement that straddles the handover keeps its earlier half. The
+date bounds the end of a series, as `inception_overrides` (§5.4)
+bounds its start.
 
-What is cut is what the adapter read. An `equity_transfers` (§13.9)
-row dated on or after the date is refused by name instead, failing the
-load: a ledger row is written by hand, one at a time, asserting a
-capital flow nothing else in silver carries, so dropping it silently
-would delete a real flow and the returns engine would read the gap as
-performance inside the account. The row belongs under the source that
-carries the account from the handover on, and saying so is the only
-outcome that gets it there.
+The drop covers what the adapter read. An `equity_transfers` row
+(§13.9) dated on or after the date fails the load instead, and the
+error names it. Such a row is written by hand and states a capital
+flow that nothing else carries. Dropping it would make the returns
+engine read the missing flow as performance. The row belongs under the
+source that carries the account from the handover on.
 
 The instrument dimension has the same escape hatch:
 `instrument_overrides`, keyed by `(silver_source_id,
@@ -5067,37 +5109,38 @@ together. It runs after every load, so a type a later refdata load
 brings reaches a source loaded before it, and a pin reaches rows an
 earlier load wrote.
 
-Two statements in the same family are not overrides of an adapter's
-answer but answers an adapter cannot have.
+Two more settings state what no adapter can know.
 
-`silver_sources[].taxable_wrapper` names the taxable wrapper a
-source's taxable accounts actually sit in. A bank feed says what a
-product IS and never who holds it — a jointly held account and a
-personally held one are the same product — so an adapter emits the
-generic `taxable_personal`, and whose it is belongs to the deployment.
-Stated once per source rather than once per account, it reaches an
-account opened later on the load that first sees it. It rewrites
-`taxable_personal` and nothing else: a retirement, trust or custodial
-wrapper the adapter had positive evidence for is not a blanket rule's
-to overrule, and an account with no wrapper at all is a gap for the
-coverage canary to report rather than one to guess at. It applies
-before both override maps, so a named `account_overrides` entry still
-wins.
+`silver_sources[].taxable_wrapper` names the taxable wrapper of a
+source's taxable accounts. A bank feed says what a product is and never
+who holds it: a joint account and a personal one are the same product.
+So an adapter emits the generic `taxable_personal`. The setting is
+stated once per source, so an account opened later takes it on the load
+that first sees it. It rewrites `taxable_personal` and nothing else:
 
-`transaction_instruments` links a row (a securities trade, or an income or
-withholding row of a security) whose feed named an instrument nothing in
-the product could resolve. It is keyed by the TOKEN the adapter looked up
-and failed on, which the adapter states on the row (`instrument_hint`,
-§10.8) rather than the loader digging it out of a payload whose shape
-differs per feed — one mechanism for every source, and the source-blind
-layer stays source-blind. A row the adapter already resolved is never
-touched, and a token nothing states any more is a silent no-op (that is
-what an adapter learning to resolve it looks like). An entry closes every
-row of its source that states the token, in any account and of any kind,
-and the row's own coarse taxonomy pair is dropped as the link lands, the
-instrument it names answering better. It states the identity only, so it
-composes with `instrument_overrides`: pin the link here, pin its
-classification there.
+- a retirement, trust or custodial wrapper the adapter found stays;
+- an account with no wrapper stays without one, and the load summary
+  and `status -v` count it ([CASHFLOW.md §3](CASHFLOW.md)).
+
+It applies before both override maps, so an `account_overrides` entry
+still wins.
+
+`transaction_instruments` links a row whose feed names an instrument
+that nothing else can resolve: a securities trade, or an income or
+withholding row of a security. Its key is the token the adapter looked
+up and did not find. The adapter states that token on the row
+(`instrument_hint`, §10.8), so one mechanism serves every source and
+the loader reads no payload. The rules:
+
+- A row the adapter resolved is never touched.
+- A token no row states any more does nothing.
+- An entry closes every row of its source that states the token, in
+  any account and of any kind.
+- The row's own coarse taxonomy pair is dropped as the link lands,
+  because the instrument answers better.
+
+It states the identity only. `instrument_overrides` states the
+classification.
 
 Selectable columns: `wealthdb holdings accounts -C
 silver_source,account,account_kind,tax_wrapper,management_style,...`.
@@ -5133,6 +5176,11 @@ and it shows in the transactions report. Columns:
   holding an exit pays out of (below). The last two state a whole
   move (below).
 
+Any other column fails the parse, and so does a leg written twice
+(the same account, day, direction, instrument and quantity): the error
+names both lines. An amount takes a comma or an apostrophe only to
+group digits by three before the point.
+
 `value` is the market value at transfer — the capital flow;
 `cost_basis` (the pre-transfer basis) rides along in the payload for
 reference and is not used by the returns math. `account` accepts
@@ -5142,12 +5190,13 @@ either the gold `account_external_id` or an account nickname
 many fields as the header, or the parse fails and names the line, so a
 note that holds a comma is quoted.
 
-Mechanics (`internal/loader/transfers.go`): ledger transactions get
-a deterministic `xfer:`-prefixed synthetic id keyed on the row's
-content (not its amounts), so editing a value updates the same row;
-each load deletes the source's prior `xfer:` rows and re-inserts the
-current set, so a `reload` picks up edits. A transfer dated at or
-before an account's first snapshot is *subsumed by the
+Mechanics (`internal/loader/transfers.go`): each ledger transaction
+has an `xfer:` id made from the source, account, day, direction,
+instrument and quantity. So an edited value, cost basis, holding or
+note updates the same transaction. A load that finds new silver
+replaces the source's `xfer:` rows with the current ledger. After an
+edit, `wealthdb reload <source>` applies it at once. A transfer dated
+at or before an account's first snapshot is *subsumed by the
 staggered-inception onboarding flow* (§10.9) — it is not
 double-counted — while a mid-life transfer is booked in full. A row
 dated on or after the account's `supersession` (§5.1) date is refused
@@ -5241,64 +5290,60 @@ schwab,Brokerage,2098-03-04,in,500,10000,42000,USD,XMPL,Example Co SPV: 500 XMPL
 
 ### 13.10 Spending and income pins ledgers
 
-Some rows on a cash account cannot be classified from anything gold
-holds. An FX roll settling as a bare withdrawal carries no descriptor
-for a rule to match and no counter-leg for the matcher to pair; a
-subscription booked as a plain debit looks exactly like a large
-purchase. Every deterministic tier reads either the narrative or the
-account graph, and such a row offers neither — the only thing that
-identifies it is *which* row it is.
+A pin sets the category of one transaction that no tier can classify.
+[SPENDING.md §3](SPENDING.md), *Pins*, says what a pin is for and
+where it sits among the tiers. This section holds the ledger's columns
+and its mechanics.
 
-The optional `spending.pins` CSV ledger (config §5) records those
-corrections one transaction at a time. Columns: `silver_source_id,
-account, occurred_at (YYYY-MM-DD), amount, currency, spend_detailed,
-asset_class, note` — and no others; an unknown header fails the parse.
-`asset_class` is optional. **`income.pins` is the same ledger for the income family**, with
-`income_detailed` in place of `spend_detailed` and validated against the
-income vocabulary — a pin identifies a transaction the same way
-whichever question is being answered about it, so only the value column
-and its taxonomy differ. A pin naming a spelling the vocabulary retired
-fails the parse, and the error names the value to write instead
-(docs/INCOME.md §2). `account` accepts either the gold `account_external_id` or an
-account nickname, resolved by the same `gold.NewAccountResolver` the
-equity-transfer ledger uses. `amount` is the amount as gold stores it
-— canonical sign, so a debit is negative — and matches within a cent,
-the same absolute floor the transfer matcher applies, so a figure
-copied from a two-decimal statement describes a four-decimal row.
-`spend_detailed` may be any valid value, vendored or delta, in the
-taxonomy's own spelling — the same set a config rule may place. Two
-ledger rows on one transaction key must agree on the value AND on
-`asset_class`; disagreeing on either is refused naming both lines,
-because file order would otherwise decide it in silence. The
-difference between the two is scope, not vocabulary: a pin names one
-transaction key, a rule fires on every narrative its pattern matches.
-`asset_class` is optional and says what the capital went INTO, for a
-pin whose value is that family's one investing verdict — `investment`
-on the spending side, `capital_return` on the income one. It is the
-exposure dimension alone (TAXONOMY.md §2) less `cash` and `other`, and
-on any other verdict it fails the parse rather than being stored where
-nothing reads it. It exists because the cash flow statement's investing
-class is otherwise the instrument's, and a bank payment order names
-none (CASHFLOW.md §4). `note` is free text — why the row is pinned, for
-whoever reads the ledger next — and nothing carries it into gold.
+The optional `spending.pins` CSV ledger (config §5) holds one pin per
+row. Its columns:
 
-Those two are the only columns beyond the required ones, and the header
-is checked against that closed set: an unknown column fails the parse
-naming it. A misspelled `asset_class` would otherwise be a silent
-no-op that still applied its verdict.
+- `silver_source_id`.
+- `account`: the gold `account_external_id` or an account nickname,
+  resolved by the same `gold.NewAccountResolver` the equity-transfer
+  ledger uses.
+- `occurred_at`: the day, `YYYY-MM-DD`.
+- `amount`: the amount as gold stores it, in the canonical sign, so a
+  debit is negative. It matches within a cent, the same absolute floor
+  the transfer matcher applies. So a figure copied from a two-decimal
+  statement describes a four-decimal row.
+- `currency`.
+- `spend_detailed`: any valid value, vendored or delta, in the
+  taxonomy's own spelling. It is the same set a config rule may place.
+  A spelling the vocabulary retired fails the parse, and the error
+  names the value to write instead.
+- `asset_class`: optional. It says what the capital went into, for a
+  pin whose value is the family's one investing verdict: `investment`
+  on the spending side, `capital_return` on the income one. It takes
+  the exposure dimension (TAXONOMY.md §2) less `cash` and `other`. On
+  any other verdict it fails the parse. The cash flow statement reads
+  it where a bank payment order names no instrument (CASHFLOW.md §4).
+- `note`: optional free text on why the row is pinned. Nothing carries
+  it into gold.
+
+An unknown header fails the parse and is named. A misspelled
+`asset_class` would otherwise do nothing while its verdict still
+applied.
+
+**`income.pins` is the same ledger for the income family**, with
+`income_detailed` in place of `spend_detailed`, validated against the
+income vocabulary (INCOME.md §2). A pin identifies a transaction the
+same way for both families, so only the value column and its taxonomy
+differ.
 
 A pin applies to **every** gold transaction matching (source, account,
-day, amount, currency). The key is deliberately not unique: two
-identical rows on one day — the two legs of the same roll — are
-indistinguishable by design, and gold's `transaction_external_id` is
-opaque, adapter-specific and not something a person can read off a
-statement, so the ledger never keys on it. Two ledger rows describing
-the same transactions must agree (a contradiction fails the parse,
-naming both lines); rows that agree collapse to one.
+day, amount, currency). The key is not unique: two identical rows on
+one day, such as the two legs of one roll, cannot be told apart. Gold's
+`transaction_external_id` is opaque and differs per adapter. A person
+cannot read it off a statement, so the ledger never keys on it.
+
+Two ledger rows on one key must agree on the value and on
+`asset_class`. The parse refuses a contradiction and names both lines.
+Rows that agree count as one.
 
 Mechanics (`internal/spending/pins.go`): both ledgers are parsed before
-gold is opened for writing, so a stale or malformed pin fails before
-anything is migrated or loaded. The deterministic pass
+gold is opened for writing. So a malformed pin, or one with a retired
+value, fails before anything is migrated or loaded. The deterministic pass
 resolves the ledger against the whole of `transactions` and writes
 each match with provenance `manual`, after every other tier — a pin
 beats the matcher, the rules and the provider. Because the ledger is

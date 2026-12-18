@@ -1,37 +1,51 @@
 # web — Metabase BI server (optional)
 
-A local [Metabase](https://www.metabase.com/) for running and
-visualizing analytics over the **gold** DuckDB database. It is optional.
-It runs in a container (no host Java or Metabase), or, where the engine
-is a program on the computer, as a Java program beside it
-([NATIVE.md](../wealthdb/docs/NATIVE.md)). It only reads the data. It
-listens on this computer only: from another one it is reached over an
-SSH tunnel, and always through Metabase's own login.
+The dashboards: charts and tables of the data in wealthdb, in a web
+browser. They run in [Metabase](https://www.metabase.com/), an
+open-source dashboard program, on the same computer as wealthdb. They
+are optional.
 
-It comes with eleven dashboards: Wealth Overview, Allocation, Returns,
-Gains, Spending, Income, Cash Flow, Exposure, Yield, Data Freshness and
-Private Markets.
-Each but Gains has a privacy twin. It shows shares (%) instead of
-amounts, or hides the money where the figures are ratios already
-(Returns, the Private Markets table). Allocation and Private Markets
-read their figures as of a picked day.
+There are eleven dashboards:
 
-Part of the **wealthdb** suite — see [the architecture
-overview](../DESIGN.md). Run it via the main wrapper:
+| Dashboard | What it shows |
+| --- | --- |
+| Wealth Overview | net worth and its asset classes over time, and key figures from the other dashboards |
+| Allocation | where the value sits on a chosen day, by asset class, currency, tax wrapper, position and issuer |
+| Returns | time-weighted and money-weighted returns, by period and by source |
+| Gains | realized and unrealized gains, by month, source, class and position |
+| Spending | where the money goes, by month, category, merchant and account, and each portfolio's fees |
+| Income | every income line received, wages included, and the income expected |
+| Cash Flow | where the cash came from and went, and why net worth moved |
+| Exposure | what is really owned, with every fund looked through to what it holds |
+| Yield | what the holdings earn, and how their value moves with interest rates |
+| Data Freshness | how long ago each source was last read |
+| Private Markets | what each private holding took, gave back and is valued at, on a chosen day |
+
+A time-weighted return measures the investments alone: money put in or
+taken out does not change it. A money-weighted return measures the
+money itself, so the timing of each deposit and withdrawal counts.
+
+Every dashboard but Gains has a privacy twin, for a screen that others
+see. The twin shows shares (%) instead of amounts. Where the figures
+are ratios already, as in Returns and the Private Markets table, it
+hides the money columns instead.
+
+The dashboards only read the data. They answer on this computer only.
+From another computer, they are reached through an SSH tunnel, and
+always through Metabase's own login.
+
+Where the engine runs in a container, Metabase runs in one too, so
+neither Java nor Metabase needs to be installed. Where the engine is a
+program on the computer, Metabase is a Java program beside it
+([NATIVE.md](../wealthdb/docs/NATIVE.md)).
+
+The dashboards are part of the **wealthdb** suite: see [the
+architecture overview](../DESIGN.md). The main command runs them, and
+`wealthdb web help` says what each of its commands does:
 
 ```sh
 wealthdb web start | stop | status | restart | refresh | logs | serve
 ```
-
-## Why a snapshot
-
-DuckDB is single-writer across processes. A long-lived Metabase
-connection would hold a lock that makes every `wealthdb load` fail at
-open; a load does not queue behind the server. So Metabase never reads
-the live gold file. `wealthdb web start` serves it a read-only
-**snapshot copy**, and `wealthdb web refresh` copies it again when
-gold changed. Loads never contend with the server, and the dashboards
-show data as of the last refresh. See [DESIGN.md](DESIGN.md) §2.
 
 ## Enable it
 
@@ -41,33 +55,36 @@ Turn the dashboards on in the setup:
 wealthdb config dashboards
 ```
 
-It writes the `web` block of `wealthdb.cfg`, the only config the
-dashboards need: `"web": { "enabled": true, "port": 3000 }`. `port`
-defaults to 3000. The dashboards open in the config's
-`default_currency` when it is USD, CHF, EUR or GBP, and in USD
-otherwise; each dashboard's Currency picker switches between the four.
+This writes the `web` block of `wealthdb.cfg`, the only setting the
+dashboards need: `"web": { "enabled": true, "port": 3000 }`. `port` is
+the port they answer on, 3000 by default.
 
-`wealthdb web start` and `wealthdb web refresh` say when gold holds
-amounts in a currency of money with no exchange rate to the config's
-currency. The dashboards then show nothing of those amounts. The line
-names the currencies and the command that adds a source of exchange
-rates
+The dashboards open in the config's `default_currency` when it is USD,
+CHF, EUR or GBP. Otherwise they open in USD. The Currency picker on
+each dashboard switches between the four.
+
+The data may hold amounts in a currency that has no exchange rate to
+the config's currency. The dashboards then show nothing of those
+amounts. `wealthdb web start` and `wealthdb web refresh` say so in one
+line. It names the currencies, and the command that adds a source of
+exchange rates
 ([DESIGN.md §10.6](../wealthdb/docs/DESIGN.md#106-currency-conversion-with-historic-fx-rates)).
 
-Operational knobs are environment variables, not config: the image,
-the container name, the data dir, the address family to bind, and the
-admin login. `wealthdb web help` lists them.
+The settings for running the server are environment variables, not
+config. They set the image, the container's name, the data folder,
+whether it listens on IPv4, IPv6 or both, and the admin login.
+`wealthdb web help` lists them.
 
 A config that is not the default file is a setup of its own
 ([DESIGN.md §4.2](../wealthdb/docs/DESIGN.md#a-setup-of-its-own)):
 
-- Its server is named `wealthdb-metabase-<name>`, `<name>` from the
-  config's folder.
-- Its files, the generated admin password among them, are in `web/` in
-  that folder.
+- Its server is named `wealthdb-metabase-<name>`. `<name>` comes from
+  the config's folder.
+- Its files are in `web/` in that folder. The generated admin password
+  is one of them.
 - Its env file is `wealthdb-web-<name>.env` in the secrets folder.
 - `WEALTHDB_WEB_CONTAINER`, `WEALTHDB_WEB_DATA_DIR` and
-  `WEALTHDB_WEB_ENV_FILE` each still win.
+  `WEALTHDB_WEB_ENV_FILE` still win over each of these.
 
 A start never takes over a server of that name that belongs to another
 setup. It refuses, says so, and removes nothing.
@@ -75,86 +92,86 @@ setup. It refuses, says so, and removes nothing.
 ## Quick start
 
 ```sh
-# 1. Build the image (Metabase-from-JAR on glibc + pinned DuckDB driver),
-#    or download Metabase for a native server.
+# 1. Build the dashboards' image. Where the engine is a program on this
+#    computer, this downloads Metabase instead.
 wealthdb web build         # or: make build-web
 
-# 2. Turn the dashboards on (see above), then start them. This snapshots
-#    gold, runs Metabase, and AUTO-PROVISIONS it: creates the admin,
-#    pre-adds the gold database, and creates the report models mirroring
-#    the CLI plus the dashboards — no "tell us about your company" wizard.
+# 2. Turn the dashboards on (see above), then start them. This copies
+#    the database, runs Metabase and sets it up: it creates the admin
+#    account, adds the database, and adds the report models (tables
+#    that match the command line's reports) and the dashboards.
+#    Metabase's first-run questions never show.
 wealthdb web start
 #    -> prints the admin login. The password comes from
 #       WEALTHDB_WEB_ADMIN_PASSWORD, or is generated once and saved to
 #       $XDG_DATA_HOME/wealthdb/web/admin-password.txt (chmod 600).
 
-# 3. From a laptop, forward the port and open it (IPv4 loopback):
+# 3. From a laptop, forward the port over SSH and open it. 127.0.0.1 is
+#    the IPv4 loopback, a computer's address for itself:
 ssh -L 3000:127.0.0.1:3000 <this-host>
 open http://127.0.0.1:3000/        # log in as admin@wealthdb.local
 
-# 4. The dashboards are in the "wealthdb (pre-defined)" collection, and
-#    the "gold" DuckDB database is there to query. After each data load,
-#    refresh the snapshot. Refresh ends with the same login line:
+# 4. The dashboards are in the "wealthdb (pre-defined)" collection. The
+#    database named "gold", wealthdb's main database, is there for your
+#    own questions. After each data load, refresh the copy. Refresh
+#    ends with the same login line:
 wealthdb load -a && wealthdb web refresh
 ```
 
-`wealthdb refresh` does this by itself. At a terminal, once something
-loaded, it also starts the dashboards when they are on and never ran
-(`wealthdb web start --if-new`). Dashboards that were stopped stay
-stopped, and refresh prints the command that starts them.
+On the computer that runs wealthdb, skip the SSH step and open
+`http://127.0.0.1:3000/` directly.
+
+`wealthdb refresh` loads the data and refreshes the copy by itself. At
+a terminal, once something loaded, it also starts the dashboards when
+they are on and have never run (`wealthdb web start --if-new`).
+Dashboards that were stopped stay stopped, and refresh prints the
+command that starts them.
 
 After an upgrade or a rebuild, a running server keeps the old Metabase
 until it starts again. `wealthdb web status` says so, and the next
 `wealthdb web refresh` starts it anew. A server that a system service
 or a terminal runs is named, and left to it.
 
+## Why a snapshot
+
+Metabase never reads the live database. It reads a read-only copy, the
+snapshot. The database (DuckDB) allows one writer or many readers,
+never both at once, and Metabase keeps its reader open all the time.
+On the live file, it would make every `wealthdb load` fail at its
+start. A load does not wait for its turn.
+
+`wealthdb web start` makes the copy. `wealthdb web refresh` makes a new
+one when the data changed. So a load never meets the dashboards, and
+the dashboards show the data as of the last refresh.
+[DESIGN.md §2](DESIGN.md#2-read-only-snapshot-not-the-live-gold-file)
+says how the copy works.
+
 ## Security
 
-- It listens on loopback only (`127.0.0.1:PORT`; a container also on
-  `[::1]:PORT`) — never on a public interface. Reach it via an SSH
-  port-forward.
-- Authentication is Metabase's own login. `web start` auto-creates the
-  admin on first run, so the unauthenticated first-run wizard never sits
-  exposed. Set `WEALTHDB_WEB_ADMIN_PASSWORD` (e.g. in
-  `~/.secrets/wealthdb-web.env`) or use the generated one saved to
-  `admin-password.txt` (chmod 600); change it in the UI anytime.
-- Metabase opens the snapshot **read-only**. In a container the
-  snapshot is also mounted read-only.
+- It answers on this computer only: `127.0.0.1:PORT`, and as a
+  container also `[::1]:PORT`. It never listens on an address that
+  other computers reach.
+  From another computer, reach it through an SSH port forward.
+- The login is Metabase's own. `wealthdb web start` creates the admin
+  account at the first start. So Metabase's first-run setup, which asks
+  for no login, is never open to anyone. Set
+  `WEALTHDB_WEB_ADMIN_PASSWORD` (for example in
+  `~/.secrets/wealthdb-web.env`), or use the generated password in
+  `admin-password.txt` (chmod 600). It can be changed in Metabase at
+  any time.
+- Metabase opens the snapshot **read-only**. A container also sees the
+  snapshot read-only.
 
 ## Layout
 
-```
-web/
-├── web            # host lifecycle script (start/stop/status/refresh/logs/build)
-├── provision.py   # idempotent Metabase setup: admin, gold DB, models, cards, dashboards (stdlib)
-├── metabase.py    # the Metabase API client provisioning and the checks share
-├── sqlkit.py      # the vocabulary of the card SQL: currencies, tags, viz, the card maker
-├── models.py      # the report models
-├── pickers.py     # every dashboard picker
-├── layout.py      # a dashboard's declaration and its grid
-├── colors.py      # each source's color
-├── retired.py     # the retired model, card and dashboard names
-├── dashboards/    # one file per dashboard's cards; __init__.py declares the dashboards
-├── tile_timings.py  # times each tile's query on the DuckDB the driver bundles
-├── Dockerfile     # Metabase (from JAR, glibc base) + pinned DuckDB driver → /plugins
-├── test_web.sh    # unit tests: lifecycle script, then provision.py (make test-web)
-├── test_provision.py  # unit tests: provisioning definitions, client, tile timings (no Metabase)
-├── requirements-test.txt  # their duckdb module, in the web/.venv make test-web builds
-├── README.md      # this file
-├── DESIGN.md      # rationale: snapshot, glibc base, version pin, provisioning
-├── AGENTS.md      # ground rules for agents
-├── .gitignore
-└── .dockerignore
-```
-
-On the host:
+The dashboards keep their files here:
 
 ```
 $XDG_DATA_HOME/wealthdb/web/
-├── metabase/                  # Metabase's H2 metadata DB (dashboards, users)
-├── snapshot/wealthdb.db       # read-only gold snapshot Metabase serves
+├── metabase/                  # Metabase's own H2 database (dashboards, users)
+├── snapshot/wealthdb.db       # the read-only copy of the database that Metabase reads
 ├── snapshot/wealthdb-<n>.db   # the same file, under the name Metabase reads it by
-├── spill/                     # DuckDB spill space for capped queries
+├── spill/                     # disk space for queries that outgrow their memory limit
 ├── source-colors.json         # each source's chart color, kept across refreshes
 ├── admin-password.txt         # generated admin password (chmod 600), unless set via env
 ├── plugins/                   # the folder Metabase loads its drivers from (native server)
@@ -164,10 +181,18 @@ $XDG_DATA_HOME/wealthdb/web/
 └── web.log                    # its log, where launchd does not keep it (native server)
 ```
 
+[DESIGN.md](DESIGN.md#layout) lists the source files in this folder.
+
 ## Privacy
 
-The repo is publishable. The Metabase **H2 metadata DB** can hold the
-SQL of saved questions (no raw source data), and the **snapshot** is a
-copy of gold — both live under `$XDG_DATA_HOME`, outside the repo.
-Never commit either, and do not bake real queries/dashboards into the
-image. See [AGENTS.md](AGENTS.md).
+The repository is meant to be published. The files above live under
+`$XDG_DATA_HOME`, outside the repository, and several hold private
+data:
+
+- Metabase's own H2 database can hold the SQL of saved questions. It
+  holds no raw data from a source.
+- The snapshot is a copy of wealthdb's main database.
+- `admin-password.txt` holds the admin password.
+
+None of them is ever committed. Real queries and dashboards are never built
+into the image. [AGENTS.md](AGENTS.md) has the rules.

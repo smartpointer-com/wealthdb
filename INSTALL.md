@@ -15,8 +15,8 @@ Most collectors that sign in to a bank run in a container of their
 own. On a Mac, wealthdb starts a small container engine for them when
 one is needed, so there is nothing for you to set up. On Linux, they
 use the Docker that is already on the machine. A few collectors need
-Python packages; each fetches them once, at its first run, and tells
-you how much it downloads. Nothing is compiled on your computer.
+Python packages. Each fetches them once, ready to run, at its first
+run, and tells you how much it downloads.
 
 ## Which way is right for you?
 
@@ -88,24 +88,27 @@ rather than to look for a package by that name. If you prefer `dpkg`,
 `sudo apt install -f` afterwards to add what it depends on. A package
 installed from a file gets no new release by itself.
 
-The collectors that run in a container need Docker. The package
-recommends it but does not require it, so you can add it when you are
-ready to run your first such collector:
+The collectors that run in a container need Docker. apt installs
+Ubuntu's `docker.io` together with wealthdb, unless a Docker package
+is there already. To leave it out, install with
+`sudo apt install --no-install-recommends wealthdb`, and run
+`sudo apt install docker.io` when you are ready for your first such
+collector. To run one, your account has to be in the `docker` group:
 
 ```sh
-sudo apt install docker.io
 sudo usermod -aG docker "$USER"
 ```
 
-Sign out and in again after the second command, so that your account's
-new group membership takes effect.
+Sign out and in again, so that your account's new group membership
+takes effect. A member of this group can act as root on the computer.
 
 ## From a checkout
 
 This is the way to develop wealthdb, or to run the newest code before
 it is released. You need `git`, `make`, Docker and Python 3.10 or
 newer, on macOS or Linux. You do not need a Go toolchain: the engine
-builds inside its own container.
+builds inside its own container. Clone into a folder whose path holds
+no space: `make` cannot work in one.
 
 ```sh
 git clone https://github.com/smartpointer-com/wealthdb.git && cd wealthdb
@@ -114,9 +117,10 @@ make install                      # link wealthdb into ~/.local/bin
 ```
 
 `make all` builds every image, so the first build takes a while and
-downloads the base images it starts from. `make install` only puts
-the command on your PATH; the checkout stays where it is, and the
-command runs from it.
+downloads the base images it starts from. `make install` puts the
+command on your PATH and turns on the checkout's git hooks, which check
+each commit. The checkout stays where it is, and the command runs from
+it.
 
 If you would rather run the engine, the dashboards and the MCP server
 as programs on the computer, as the Homebrew and Debian installs do,
@@ -130,9 +134,10 @@ the hooks, the tests, and a sign-off on every commit.
 
 Whichever way you install, you can check what you are running.
 
-Every commit and every release tag is signed, and GitHub marks each
-one as verified. Each file an install downloads is held to a checksum
-or a digest, and a file that does not match is refused:
+From v0.10.0 on, every release tag and every commit is signed, and
+GitHub marks each one as verified. Each file an install downloads is
+held to a checksum or a digest, and a file that does not match is
+refused:
 
 - With Homebrew, the source archive of the tag, the bottle and the
   `images.lock` are each held to the sha256 that the formula names.
@@ -152,8 +157,8 @@ or a digest, and a file that does not match is refused:
 - Metabase and its DuckDB driver, which the dashboards download when
   they are first built or started, are held to the checksums pinned
   beside their versions.
-- The browser the collectors run in is held to the checksum its own
-  release lists.
+- The Camoufox browser that most collectors run in is held to the
+  checksum pinned in the tree.
 
 Two things carry no signature of their own: a Debian package that you
 download by hand, and the images. Their checksums are what holds them.
@@ -162,9 +167,19 @@ If you want to trust nothing but code you have read yourself, install
 from a checkout. Clone the repository, check the tag's signature, read
 the code, and run `make all`. The engine and every collector are then
 built from exactly that code. The build still downloads what it is
-built with, each pinned in the tree: the base images, the Go modules
-and the Python packages, plus Metabase and the browser, each held to
-its checksum.
+built with. The Go image, the Go modules, Metabase, its driver and the
+Camoufox browser are each held to a checksum in the tree. The rest is
+not:
+
+- The other base images are named by version.
+- Most Python packages of the collectors are named by a version range.
+- The system packages of an image are the ones its distribution serves
+  that day.
+- The browser's location database and its content blocker are fetched
+  with no checksum.
+
+So two builds on two days can differ there. The images of a release do
+not change: `images.lock` names each by its digest.
 
 ## The first run
 
@@ -216,9 +231,10 @@ You can try all of this before you connect a real bank. The setup's
 list ends with a group named Testing, which holds the
 [practice bank](collectors/practice/). It is a stand-in bank with
 invented data. It uses no network, and you need no account: any
-username and password work. The reports and the dashboards then show
-the invented accounts. When your own bank has loaded, the setup offers
-to remove the practice bank.
+username works, and any password but `wrong-password`. That one is
+refused, so that you can see what a refused sign-in looks like. The
+reports and the dashboards then show the invented accounts. When your
+own bank has loaded, the setup offers to remove the practice bank.
 
 Later on, the same `wealthdb refresh` fetches what is new from every
 bank, loads it, and refreshes the dashboards. `wealthdb refresh
@@ -275,14 +291,19 @@ data.
 | What | Where | How to move it |
 | --- | --- | --- |
 | Your config | `~/.config/wealthdb.cfg` | `$XDG_CONFIG_HOME`, or name a file with `wealthdb -c <file>` |
-| Your credentials | `~/.secrets/<source>.env`, one file per bank | `$WEALTHDB_SECRETS_DIR` |
+| Your credentials and sign-ins | `~/.secrets`: `<source>.env` for a bank's credentials, and its saved session beside it | `$WEALTHDB_SECRETS_DIR` |
 | Your data | `~/.local/share/wealthdb`, the data root | `$WEALTHDB_DATA_ROOT`, or `$XDG_DATA_HOME` |
 | Caches | `~/.cache/wealthdb` | `$XDG_CACHE_HOME` |
 
+The files in `~/.secrets` are not encrypted. wealthdb writes them so
+that only your account can read them. Whoever has them can use your
+sign-ins, so keep the folder out of a shared or synced place. An env
+file you write for the dashboards or the MCP server goes there too.
+
 The data root holds every database:
 
-- `wealthdb.db` is the gold database, the one the reports read. The
-  `gold_db` line of your config names it.
+- `wealthdb.db` is wealthdb's main database (gold), the one the
+  reports read. The `gold_db` line of your config names it.
 - Each collector has a folder of its own, named after the source. It
   holds the raw files the collector downloaded (bronze) and that
   source's own database, normally `<source>.db` (silver).
@@ -308,8 +329,8 @@ database, edit that source's path in your config as well
 ([wealthdb/README.md](wealthdb/README.md#where-the-data-goes)).
 
 If you want a second, separate setup, say for another household, use
-another config file: `wealthdb -c <file> …` keeps its data in that
-config's folder and runs servers of its own
+another config file. `wealthdb -c <file> …` keeps that setup's data in
+the config's folder, and runs servers of its own
 ([wealthdb/docs/DESIGN.md §4.2](wealthdb/docs/DESIGN.md#a-setup-of-its-own)).
 
 For everything else, [collectors/README.md](collectors/README.md) has
@@ -353,9 +374,12 @@ Stop the servers first, if they run: `wealthdb web stop` and
   `colima delete --profile wealthdb`.
 - On Ubuntu: `sudo apt remove wealthdb`. To remove the repository
   too, delete `/etc/apt/sources.list.d/wealthdb.sources`.
-- From a checkout: `make uninstall` removes the links it made, and a
-  copy made with a prefix. Then delete the checkout folder.
+- From a checkout: `make uninstall` removes the links it made and the
+  git hooks, or a copy made with a prefix. Then delete the checkout
+  folder.
 
-None of these touch your config, your credentials, your data or the
-caches. They stay in the folders listed above, so a later install
-finds them again. Delete them yourself if you want them gone.
+None of these touch your config, your credentials, your saved
+sign-ins, your data or the caches. They stay in the folders listed
+above, so a later install finds them again. Delete them yourself if you
+want them gone. A saved sign-in in `~/.secrets` stays usable until the
+bank ends it.

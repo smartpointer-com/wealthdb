@@ -1,17 +1,19 @@
 # The native engine
 
-A tree of wealthdb runs one of two kinds of engine:
+A copy of wealthdb runs one of two kinds of engine:
 
 - **The container engine.** The engine, the dashboards and the MCP
   server each run in a Docker container. This is what a checkout builds
   when nothing else is chosen.
-- **The native engine.** The same three run as programs on the
+- **The native engine.** The same three run as ordinary programs on the
   computer. Docker is then needed for one thing only: the collectors
   that run in a container.
 
-Both read the same config and the same data folder, and give the same
-answers. This page is about the native engine. The container engine is
-[DESIGN.md](DESIGN.md) §12.
+The Homebrew and Debian installs run the native engine
+([INSTALL.md](../../INSTALL.md)). Both kinds read the same config and
+the same data folder, and give the same answers. This page is about
+the native engine. [DESIGN.md](DESIGN.md) §12 describes the container
+engine.
 
 ## What runs where
 
@@ -21,12 +23,12 @@ answers. This page is about the native engine. The container engine is
 | MCP server (`wealthdb mcp`) | container | program, kept running |
 | Dashboards (`wealthdb web`, Metabase) | container | Java program, kept running |
 | Collectors with a Dockerfile | container | container |
-| Their host-side verbs (`download`, `load`, `prune` and `recompress` of schwab-api; `load`, `prune` and `recompress` of fidelity-web) | program | program |
+| Their steps that run outside the container (`download`, `load`, `prune` and `recompress` of schwab-api; `load`, `prune` and `recompress` of fidelity-web) | program | program |
 | Collectors on a Python venv | program | program |
 
 ## Choosing it
 
-`./configure` at the root of the tree records the choice. `make all`
+In a checkout, `./configure` at the root records the choice. `make all`
 then builds what it names.
 
 ```sh
@@ -37,35 +39,36 @@ make install                    # put wealthdb on PATH
 
 - The native engine needs Go, at least the version of the `go` line in
   `wealthdb/go.mod`, a C compiler, and Python 3.10 or later.
-- The dashboards also need Java 21 or later. Without it `./configure`
-  says so and goes on: everything else works.
+- The dashboards also need Java 21 or later. Without it, `./configure`
+  says so and goes on. Everything else works.
 - `./configure` alone, or no `./configure` at all, means the container
   engine.
 - `GO=`, `PYTHON=` and `JAVA=` name a tool that is not on `PATH`.
 
-The choice is one line of `config.mk`, a git-ignored file of
-`KEY=value` lines. The Makefile includes it, and every wrapper reads it
-(`shared/wrappers/engine-mode.sh`). No setting but that file chooses
-the kind, so two terminals in one tree run the same kind of engine.
+The choice is one line of `config.mk`, a file of `KEY=value` lines
+that git ignores. The Makefile includes it, and every wrapper script
+reads it (`shared/wrappers/engine-mode.sh`). Nothing else chooses the
+kind, so two terminals in one checkout run the same kind of engine.
 
 To change the kind, run `./configure` again. It writes `config.mk`
-afresh, so every option is given again on a later run. A server of the
-other kind may still run after the change: `wealthdb mcp stop` and
+from scratch, so a later run names every option again. A server of the
+other kind may still run after the change. `wealthdb mcp stop` and
 `wealthdb web stop` end a server of either kind.
 
-The native program is `wealthdb/wealthdb-engine`, built by
-`wealthdb build` with the Go that `./configure` recorded. The build
-downloads no other Go, also when the `toolchain` line of `go.mod`
-names a newer one. The launcher `wealthdb/wealthdb` runs the program
-directly: nothing is mounted, and a path means what it says.
+The native program is `wealthdb/wealthdb-engine`. `wealthdb build`
+builds it with the Go that `./configure` recorded. The build downloads
+no other Go, even when the `toolchain` line of `go.mod` names a newer
+one. The launcher `wealthdb/wealthdb` runs the program directly.
+Nothing is mounted, so a path means what it says.
 
 ## One kind of engine per database
 
-On a Mac, Docker runs in a virtual machine. A file lock taken on the
-Mac is not seen inside that machine, and one taken inside is not seen
-on the Mac. The engine protects the database with file locks. A native
-engine and a container engine on one database would therefore each
-believe they hold the lock, and write at the same time.
+The engine uses file locks so that two programs never write to the
+database at the same time. On a Mac, Docker runs in a virtual machine.
+A file lock taken on the Mac is not seen inside that machine, and one
+taken inside is not seen on the Mac. A native engine and a container
+engine on one database would therefore each believe they hold the
+lock, and write at the same time.
 
 So a database has one kind of engine:
 
@@ -80,7 +83,7 @@ To move a database to the other kind of engine:
 
 1. Stop the servers with `wealthdb mcp stop` and `wealthdb web stop`.
    Each ends a server of either kind.
-2. Delete that file.
+2. Delete the `<database>.wealthdb.engine` file.
 3. If the config names an AI model on this computer, set its address
    again with `wealthdb config model`: `localhost` for the native
    engine, `host.docker.internal` for the container engine.
@@ -90,8 +93,9 @@ no change.
 
 ## The servers
 
-`wealthdb mcp` and `wealthdb web` keep their subcommands. With the
-native engine, a server is a program and not a container:
+`wealthdb mcp` and `wealthdb web` take the same subcommands with either
+kind of engine. With the native engine, a server is a program, not a
+container:
 
 ```sh
 wealthdb mcp start      # run the MCP server in the background
@@ -101,20 +105,20 @@ wealthdb mcp stop       # stop it
 wealthdb web start      # the same four for the dashboards
 ```
 
-On a Mac, `start` registers the server with launchd as a LaunchAgent of
-the signed-in account:
+On a Mac, `start` hands the server to launchd, the Mac's service
+manager, as a LaunchAgent of the signed-in account:
 
-- It starts again at login, and again if it dies.
+- It starts again at login, and again whenever it exits.
 - Its file is `~/Library/LaunchAgents/com.smartpointer.wealthdb.mcp.plist`
   (`…wealthdb.metabase.plist` for the dashboards). The file holds the
-  paths of the `start` that wrote it, the server's data folder among
-  them, and no secret. A relative path in it is written absolute, so
-  the server does not depend on the folder `start` ran in.
+  paths that `start` used, the server's data folder among them, and no
+  secret. Each path in it is written in full, so the server does not
+  depend on the folder `start` ran in.
 - Its log is `~/Library/Logs/wealthdb/mcp.log` (`metabase.log`). A
   start moves a log of more than 20 MB aside as `mcp.log.1`.
 - `stop` removes the file, so a stopped server stays stopped. A server
-  that the config has turned off removes it too, the next time launchd
-  starts it.
+  that the config has turned off removes the file too, the next time
+  launchd starts it.
 - After an upgrade of wealthdb, or a build of the engine, the MCP
   server stops within a few minutes, and launchd starts it on the new
   engine (`mcp-serve --until-replaced`). `wealthdb mcp status` says when
@@ -126,49 +130,64 @@ the signed-in account:
   `mcp-<name>.log` ([DESIGN.md §4.2](DESIGN.md#a-setup-of-its-own)). A
   start refuses a name that the server of another setup holds.
 
-On Linux, `start` registers the server as a systemd user unit. That
-takes systemd's user manager, which answers for an account with a
-session on a system that boots with systemd:
+On Linux, `start` hands the server to systemd as a user unit. That
+needs systemd's user manager. It runs for an account that has a
+session, on a system that boots with systemd:
 
 - Its file is `~/.config/systemd/user/com.smartpointer.wealthdb.mcp.service`
-  (`…wealthdb.metabase.service`), enabled so that it starts at login,
-  and restarted half a minute after it dies. It holds what the
-  LaunchAgent holds, and no secret. The MCP server stops after an
-  upgrade or a build there too, and starts on the new engine.
+  (`…wealthdb.metabase.service`). It is enabled so that it starts at
+  login, and it is restarted half a minute after it exits, whatever
+  the reason. It holds what the LaunchAgent holds, and no secret.
+  The MCP server stops after an upgrade or a build there too, and
+  starts on the new engine.
 - Its log is the one in the server's data folder.
-- `stop` disables the unit and removes the file; a server that the
-  config has turned off does the same from inside.
-- A user's units stop at logout unless the account lingers (`loginctl
-  enable-linger`). The next section covers a computer where no one is
-  signed in.
+- `stop` disables the unit and removes the file. A server that the
+  config has turned off does the same itself.
+- A user's units stop at logout, unless the account is set to linger
+  (`loginctl enable-linger`). The next section covers a computer where
+  no one is signed in.
 
-Elsewhere (a container, or no user session), `start` runs the server as
-a plain background process, with a pid file and a log in the server's
-data folder. It does not start at login and is not restarted.
-`WEALTHDB_NO_LAUNCHD=1` asks for the same on a Mac, and
+Elsewhere, such as in a container or with no user session, `start`
+runs the server as a plain background process. Its pid file and its
+log are in the server's data folder. It does not start at login and is
+not restarted. `WEALTHDB_NO_LAUNCHD=1` asks for the same on a Mac, and
 `WEALTHDB_NO_SYSTEMD=1` on Linux.
 
 `start` returns once the server's process runs. It waits up to a
 minute for that. A server that has not come up by then is stopped
-again, and `start` shows the end of its log.
+again, and `start` shows the end of its log. The MCP server's `start`
+then waits until the server answers on its port:
+
+- A port that another program holds stops the start before the server
+  runs.
+- A server that ends before it answers fails the start, and `start`
+  shows the end of its log.
+- A server that runs and has not answered within ten seconds is left to
+  come up, and `start` says so.
 
 `stop` ends a server of either kind, when it serves the same data
 folder:
 
-- In a tree of the native engine it also removes the server's
-  container, where one is left and Docker answers.
-- In a tree of the container engine it also ends a native server whose
-  pid file is in that folder.
+- With the native engine, it also removes the server's container, if
+  one is left and Docker answers.
+- With the container engine, it also ends a native server whose pid
+  file is in that folder.
 
 A server of the other kind that serves another data folder is left
-alone, also under the same name.
+alone, even under the same name.
 
-A native server runs with the rights of the account that starts it: it
-can read every file that account can. A container sees only the folders
-mounted into it, and has a memory cap. The MCP container's file system
-is read-only as well. What protects the data with either kind:
+`start` refuses while a server of the other kind serves the same data
+folder, and names `restart`, which stops that server first.
+`wealthdb refresh` prints the same line, and goes on.
 
-- both servers listen on the computer's loopback address only;
+A native server runs with the rights of the account that starts it, so
+it can read every file that account can. A container sees only the
+folders mounted into it, and has a memory limit. The MCP container's
+file system is read-only as well. With either kind, this protects the
+data:
+
+- both servers listen on the computer's loopback address only, so no
+  other computer can reach them;
 - the MCP server asks for its token, opens the database read-only for
   one call at a time, and has no tool that writes;
 - Metabase asks for its login, and reads a snapshot, never the live
@@ -190,9 +209,9 @@ Metabase runs in UTC, as its container does.
 
 A LaunchAgent runs only while its account is signed in at the screen.
 A systemd user unit runs only while its account has a session, unless
-the account lingers. On a server, each server program runs under a
-service manager instead.
-The command to run is the server in the foreground:
+the account lingers. On such a computer, a service manager runs each
+server instead. The service runs the server in the foreground, with
+one of these commands:
 
 ```sh
 wealthdb mcp serve
@@ -202,10 +221,12 @@ wealthdb web serve
 A service definition needs three things:
 
 - the account that owns the data folder, as the user it runs as;
-- the same environment the command line has: `HOME`, and a `PATH` with
-  the system's folders (`/usr/bin:/bin`); `WEALTHDB_CONFIG` for a
-  config elsewhere, whose folder is then the data root; and
-  `WEALTHDB_DATA_ROOT` for the default config's data elsewhere;
+- the same environment the command line has:
+  - `HOME`;
+  - a `PATH` with the system's folders (`/usr/bin:/bin`);
+  - `WEALTHDB_CONFIG` for a config elsewhere, whose folder is then the
+    data root;
+  - `WEALTHDB_DATA_ROOT` for the default config's data elsewhere;
 - a restart when the command exits.
 
 On a Mac that is a LaunchDaemon in `/Library/LaunchDaemons`, with
@@ -216,49 +237,13 @@ the same command as `ExecStart=`.
 
 The MCP server run this way stops after an upgrade or a build, and the
 service starts it on the new engine. The dashboards keep the Metabase
-they started with: restart the service after an upgrade. `wealthdb
+they started with, so restart the service after an upgrade. `wealthdb
 refresh` names such a server when it is outdated, and leaves it to its
 service.
 
-`wealthdb web serve` runs Metabase only. The steps around it stay
-commands to run after each load, as with any other setup:
-`wealthdb web refresh` takes the new snapshot and updates the
-dashboards.
-
-## Collectors and the lock
-
-A collector with a Dockerfile runs in a container, and writes its
-database there. A native `wealthdb load` reads that database on the
-computer. SQLite's own locks do not reach between the two, for the
-reason given above.
-
-So the two meet on a lock on the computer:
-
-- The collector's wrapper holds a lock file beside the database for
-  each verb that writes it (`load`). It runs the container through the
-  engine's `hold-lock`, which keeps the lock for as long as `docker run`
-  runs.
-- `wealthdb load` holds the same lock, shared, while it reads the
-  source.
-- A load that finds a collector writing waits ten seconds, then skips
-  that source, says so, and loads the others. Its exit status is not 0.
-  A reload leaves the rows of a source it skips as they were.
-- `wealthdb status` does not read a database that a collector writes at
-  that moment: the source shows no "new data" note.
-- A collector that finds a load reading waits for it.
-
-Collectors on a Python venv need none of this: they run on the
-computer, where SQLite's locks work. The container engine takes no lock
-either: it is in the virtual machine with the collectors that run in
-containers.
-
-## Days are UTC days
-
-The engine counts in UTC days. DuckDB, left to itself, reads an instant
-as a day in the computer's time zone. A container is always in UTC, and
-a program on a laptop is not. Every DuckDB session the engine opens is
-therefore set to UTC (`internal/duckconn`), and no other code opens a
-DuckDB database. The same data gives the same figures in any time zone.
+`wealthdb web serve` runs Metabase only. The other steps stay commands
+to run after each load, as with any other setup. `wealthdb web refresh`
+takes the new snapshot and updates the dashboards.
 
 ## Installing a copy
 
@@ -273,28 +258,33 @@ make all
 make install        # /opt/wealthdb/libexec/wealthdb, linked from /opt/wealthdb/bin
 ```
 
-The copy has the checkout's layout and the built engine. It has no
-Metabase (the dashboards download theirs on first start), no tests, no
-Python environments and no source of the engine. From a git checkout it
-holds only the files git tracks, so nothing git ignores is copied. A
-version built from a source archive of a release states that release:
-git writes it into `wealthdb/.archive-version` when it makes the
-archive.
+The copy has the checkout's layout and the built engine. It leaves out:
 
-The copy runs the engine, both servers and every collector. It
+- Metabase, which the dashboards download at their first start;
+- the tests;
+- the Python environments;
+- the engine's source code.
+
+From a git checkout, the copy holds only the files git tracks, so
+nothing git ignores is copied. A copy built from a release's source
+archive states that release as its version. git writes it into
+`wealthdb/.archive-version` when it makes the archive.
+
+The copy runs the engine, both servers and every collector, and it
 compiles nothing. A collector that runs in a container runs the
 release's image of it, which holds its code, when the copy has a
-release's `images.lock` (the Debian package and the Homebrew formula
-install one). The first run fetches that image once, by the digest the
-lock names. Without a lock it uses the image built in the checkout,
-under the same tag. A second install replaces the copy as a whole.
+release's `images.lock`. The Debian package and the Homebrew formula
+install one. The first run fetches that image once, by the digest the
+lock names. Without a lock, the copy uses the image built in the
+checkout, under the same tag. A second install replaces the whole
+copy.
 
 A collector that runs on the computer has no `.venv` in the copy:
 
 - One that needs no Python package runs on the Python that
   `./configure` recorded.
 - One whose `requirements.txt` names packages runs in an environment of
-  its own. These are refdata, svb, ubs-psn, and the verbs of schwab-api
+  its own. These are refdata, svb, ubs-psn, and the steps of schwab-api
   and fidelity-web that run outside a container.
 - Its first run makes that environment under
   `~/.cache/wealthdb/venv/<name>/`, and says how much it fetches.
@@ -317,9 +307,45 @@ own, which it starts when a collector needs it and which stops when idle
 On Linux it uses the system's Docker. The Debian package recommends
 one and does not require it.
 
-`make uninstall` removes the copy and both links. In a tree of the
-native engine it first stops both servers, when the command in the bin
-directory is this tree's.
+`make uninstall` removes the copy and both links. With the native
+engine, it first stops both servers, when the command in the bin folder
+belongs to this checkout.
+
+## Collectors and the lock
+
+A collector with a Dockerfile runs in a container, and writes its
+database there. A native `wealthdb load` reads that database on the
+computer. SQLite's own locks do not reach between the two, for the
+reason given above.
+
+So the two share a lock on the computer instead:
+
+- The collector's wrapper holds a lock file beside the database for
+  each verb that writes it (`load`). It runs the container through the
+  engine's `hold-lock`, which keeps the lock for as long as `docker run`
+  runs.
+- `wealthdb load` holds the same lock, shared, while it reads the
+  source.
+- A load that finds a collector writing waits ten seconds, then skips
+  that source, says so, and loads the others. Its exit status is not 0.
+  A reload leaves the rows of a source it skips as they were.
+- `wealthdb status` does not read a database that a collector writes at
+  that moment: the source shows no "new data" note.
+- A collector that finds a load reading waits for it.
+
+Collectors on a Python venv need none of this: they run on the
+computer, where SQLite's locks work. The container engine takes no lock
+either: it is in the virtual machine with the collectors that run in
+containers.
+
+## Days are UTC days
+
+The engine counts days in UTC. Left to itself, DuckDB reads a moment in
+time as a day in the computer's time zone. A container is always in
+UTC, and a program on a laptop is not. So every DuckDB session the
+engine opens is set to UTC (`internal/duckconn`), and no other code
+opens a DuckDB database. The same data gives the same figures in any
+time zone.
 
 ## Building a release's packages
 
@@ -451,6 +477,7 @@ runs:
   packages it (`shared/deb/package.sh`) and checks what the package
   holds.
 
-The container runs in a time zone far from UTC, so an instant read as a
-local day fails a test. `shared/native/e2e.sh` also runs outside the
-container, against any tree of the native engine.
+The container runs in a time zone far from UTC, so a test fails when
+code reads a moment in time as a day in the local time zone.
+`shared/native/e2e.sh` also runs outside the container, against any tree
+of the native engine.

@@ -173,6 +173,43 @@ a `load --force` rebuild must produce identical silver.
   does not fetch.** It refreshes the stored token and signs in to
   nothing, so it serves as a connectivity test that fires no 2FA.
 
+#### Bronze layout
+
+Each run writes one dump under the data dir:
+
+```
+$XDG_DATA_HOME/wealthdb/schwab-api/
+├── 20260101T120000Z/               one bronze dump per run
+│   ├── run.json                    status manifest, never compressed
+│   ├── account_numbers.json.zst    /accounts/accountNumbers
+│   ├── user_preference.json.zst    /userPreference
+│   ├── accounts_positions.json.zst /accounts?fields=positions
+│   ├── transactions_NNN.json.zst   /accounts/{hash}/transactions, one per account and window
+│   ├── open_orders.json.zst        /orders, non-terminal statuses only
+│   └── instruments.json.zst        /marketdata/v1/instruments
+└── schwab-api.db                   silver SQLite database
+```
+
+- `run.json` follows the fleet's status lifecycle
+  ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)).
+  `load` skips a dump that is not complete. [prune](README.md#prune) states the
+  rule.
+- Each data file is zstd-compressed as it lands. If compression fails,
+  the plain `.json` stays and the run still succeeds. `load` reads
+  either form. Older dumps may hold plain `.json`.
+- Transaction files are numbered, not named after the account hash. A
+  directory listing shows no account identifier.
+- Open orders are filtered to non-terminal statuses (working, pending,
+  queued and so on). Filled, canceled, rejected, expired and replaced
+  orders are dropped. An order with any other status is kept. Order
+  history is not captured.
+- `--no-instruments` skips the instrument lookup. Schwab omits
+  `description` on equity positions and transactions, and this lookup
+  fills it in.
+- `--debug` writes an HTTP trace to `<run>/screenshots/http-trace.jsonl`.
+  It holds one metadata line per request, retries included, and no
+  bodies or credentials. `load` ignores it.
+
 ### 3.3 `load.py` — bronze → silver
 
 Owns "parse bronze JSON, apply migrations, insert into SQLite".
@@ -251,6 +288,36 @@ the separate manual `recompress` verb's job — it rewrites load inputs
 envelope plus a verify-then-unlink rule and is never scheduled (§3.2).
 
 ## 4. Silver schema design
+
+### Silver tables
+
+Every table except `dump_runs` and `transaction_legs` keeps the source
+record as canonical JSON in `payload`. `account_external_id` is always
+the Schwab account hash.
+
+| Table | Rows | Key | Promoted columns |
+| --- | --- | --- | --- |
+| `accounts` | one per account, when its metadata changes | `snapshot_at`, `account_external_id` | `account_number` (plaintext), `account_type` (`CASH` / `MARGIN`), `preference_type`, `nickname` |
+| `user_preference` | one per dump, when the preferences change | `snapshot_at` | — |
+| `account_balances` | one per account and balance block per dump | `snapshot_at`, `account_external_id`, `balance_kind` (`initial` / `current` / `projected` / `aggregated`) | — |
+| `positions` | one per holding per dump | `snapshot_at`, `account_external_id`, `instrument_key` (CUSIP, else symbol) | `average_cost`, `unrealized_gain_loss`, `asset_type`, `instrument_type`, `cusip`, `symbol`, `description`, `maturity_date`, `variable_rate`, `long_quantity`, `short_quantity`, `market_value` |
+| `open_orders` | one per open order per dump | `snapshot_at`, `account_external_id`, `order_external_id` | `status` |
+| `transactions` | one per Schwab activity | `activity_id` | `timestamp`, `account_external_id`, `kind` |
+| `transaction_legs` | one per element of a transaction's `transferItems` | `activity_id`, `leg` | `asset_type`, `cusip`, `symbol`, `amount`, `cost`, `price` |
+| `instruments` | one per symbol, when its record changes | `snapshot_at`, `symbol` | — |
+| `dump_runs` | one per loaded dump | `snapshot_at` | `silver_schema_version`, `run_dir` |
+
+Reload rules:
+
+- **Snapshot tables** append rows per dump. `accounts`,
+  `user_preference` and `instruments` insert a row only when the payload
+  differs from the latest row for that entity. `user_preference` first
+  drops `schwabClientCorrelId`, which Schwab regenerates on every call.
+- **`transactions`** is replaced per account and window. The loader
+  deletes the window's rows, then inserts what the dump returned. This
+  catches transactions Schwab later removed.
+- `instruments` also holds descriptions that the loader builds for bonds
+  and options that `/instruments` does not cover.
 
 ### 4.1 Storage: SQLite + JSON1
 

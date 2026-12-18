@@ -49,7 +49,7 @@ PSN silver:
 | `account_holders` | — | Not an account. The holders' names tell a conversion between own accounts from a payment abroad (§7). |
 | `cash_accounts` | `accounts` (kind `cash`) | IBAN as `account_external_id`. |
 | `cash_accounts.payload.BookBalAmt` | `cash_balances` (kind `closing`) | See below. |
-| `safekeeping_accounts` | `accounts` (kind `safekeeping`) | PSN's safekeeping id as `account_external_id`. |
+| `safekeeping_accounts` | `accounts` (kind `safekeeping`) | PSN's safekeeping id as `account_external_id`. `AcctSubTypeDesc` gives `management_style`. A named mandate is a portfolio whose safekeeping account states an `AcctDesc`. Its cash and overlay accounts take its style as it stands on each day. |
 | `portfolios` | `portfolios` | `PrtflId` as `portfolio_external_id`. |
 | `instruments` | `instruments` | §4 derives the `(asset_class, vehicle)` pair. |
 | `holdings` | `positions` | One securities holding per row. The book value is the MT535 BOOK amount (§12). |
@@ -60,7 +60,7 @@ PSN silver:
 | `option_contracts`, `money_market_contracts`, `otc_contracts` | — | Not projected. |
 | `pending_securities` | — | Mostly "no activity" markers (`ACTI//N`). Not projected. |
 | `portfolio_performance` | — | Monthly TDPOPF analytics. Not projected. |
-| `cash_account_pricing` | — | TDCAPI interest-rate configuration. Not projected. |
+| `cash_account_pricing` | — | Service-charge and interest bookings (TDCAPI). Not projected. |
 
 Web silver:
 
@@ -68,7 +68,7 @@ Web silver:
 | --- | --- | --- |
 | `accounts`, `portfolios`, `positions` | `accounts`, `portfolios`, `instruments` | Accounts and portfolios before PSN starts. The web feed's instrument descriptions read better than PSN's names; the latest snapshot's wins. Live positions reach gold as `payload.web` on PSN's position rows, and their `Rating` as `rating_sp` there. |
 | `transactions` | `transactions` | §5, §7. |
-| `mortgages`, `historical_mortgages` | `accounts` (kind `mortgage`) + a negative `mortgage` position | No PSN cut: PSN carries no mortgages. |
+| `mortgages`, `historical_mortgages` | `accounts` (kind `mortgage`) + a negative `mortgage` position | No PSN cut: PSN carries no mortgages (§9, *Mortgages*). |
 | `historical_position_snapshots`, `historical_cash_balances` | `positions`, `cash_balances` | §9. The positions also feed the valor index and road 3 of a dividend's security (§7). |
 | `statement_overview_totals` | `positions` | The USD copy's precious-metals total, one position per date and portfolio (§9). |
 | `card_accounts`, `card_invoices`, `card_transactions` | `accounts`, `cash_balances`, `transactions` | §10. |
@@ -120,7 +120,7 @@ pair ([../TAXONOMY.md](../TAXONOMY.md)):
 | CFI category (first char) | Gold `(asset_class, vehicle)` |
 | --- | --- |
 | `E` Equities | `(public_equity, stock)`. Group `EY` (tracker and actively managed certificates) is `(public_equity, structured_product)`, or `(foreign_exchange, structured_product)` when the name reads currency-linked (`currencyLinkedRe`: "currency", "FX", "forex", "dual currency"). |
-| `C` Collective investment | Vehicle `etf` for group `CE` (ISO 10962:2015 ETFs), else `fund`. The exposure is `silver.RefineETFExposure(name)`: crypto → `crypto`, bullion → `metal`, bond keywords → `fixed_income`, else `public_equity`. A fund's `UacAsstClsCd` overrides the name read: `0100` (Liquidity) → `(cash, fund)`; `0400` (Hedge funds & private markets) → `privateMarketsPair` ("infrastructure" → `(infrastructure, fund)`, "hedge" → `(hedge_fund, fund)`, else `(private_equity, fund)`). |
+| `C` Collective investment | Vehicle `etf` for group `CE` (ISO 10962:2015 ETFs), else `fund`. The exposure is read from the name: crypto → `crypto`, bullion → `metal`, bond keywords → `fixed_income`, else `public_equity` (`silver.RefineETFExposure`). A `fund` whose name reads money market is `cash` first (`silver.FundExposure`). A fund's `UacAsstClsCd` overrides the name read: `0100` (Liquidity) → `(cash, fund)`; `0400` (Hedge funds & private markets) → `privateMarketsPair` ("infrastructure" → `(infrastructure, fund)`, "hedge" → `(hedge_fund, fund)`, else `(private_equity, fund)`). |
 | `D` Debt | `(fixed_income, bond)` |
 | `R` Entitlements (rights) | `(public_equity, right)` |
 | `O` Listed / `H` non-listed and complex options | `(public_equity, option)` |
@@ -167,23 +167,14 @@ NULL. One bad payload does not fail the load.
 
 ## 5. `events.kind` mapping
 
-UBS's `silver.events.kind` maps to gold's `kind`:
+The collector writes three kinds to `silver.events`. They map to gold's
+`kind` as below. Any other kind books as `other`.
 
 | UBS | Gold | Adapter notes |
 | --- | --- | --- |
 | `cash_movement` | `deposit` / `withdrawal` / `fee` / `interest` / `tax` / `dividend` / `buy` / `sell` / `fx` | From the MT940 `:86:` narrative, with the `:61:` type code as a floor (§6). A deposit or withdrawal whose same-day mirror books on another own account carries the conduit verdict in its payload (same-day offset veto, `buildSameDayOffsetVeto`). A converted movement (`/OCMT/`) whose other account the feed does not speak for gets a counter-leg, `mirror:<event id>` (§7). A dividend line whose confirmation states its gross reads the gross, with the tax withheld beside it as `<event id>:tax`. A reversal of a dividend credit is a dividend reversal (§7, *Dividends: the security and the gross*). |
-| `securities_movement` | `transfer_in` / `transfer_out` | By the credit/debit mark. |
-| `trade_confirmation` | `buy` or `sell` | MT515 payload `side`, which the collector reads off the order's business function (`:22H::BUSE//`). A market trade names the holder's role (`BUYI` / `SELL`, folded to `BUY` / `SELL` at load). A fund order names the operation (`SUBS` subscribes, `REDM` redeems, kept verbatim). Dated to the trade day, not the settlement day. Booked against the settlement's cash account, resolved to its IBAN (`cashAccountIBANs`). The MT940 line for the same settlement drops (§7, *A trade on two PSN rails*). |
-| `fx_confirmation` | `fx` | MT300. |
-| `fx_option_confirmation` | `fx` | MT305. No dedicated option kind: the settlement is an FX cash effect. |
-| `loan_deposit_confirmation` | `other` | MT320/MT330/MT350. |
-| `corporate_action_notification` | `corporate_action` | MT564. |
+| `trade_confirmation` | `buy` or `sell` | MT515 payload `side`, which the collector reads off the order's business function (`:22H::BUSE//`). A market trade names the holder's role (`BUYI` / `SELL`, folded to `BUY` / `SELL` at load). A fund order names the operation (`SUBS` subscribes, `REDM` redeems, kept verbatim). Dated to the trade day, not the settlement day. Booked against the settlement's cash account, resolved to its IBAN (`cashAccountIBANs`). The MT940 line for the same settlement drops (§7, *A trade on two PSN rails*). A cancellation books nothing and withdraws the confirmation it names (§7, *A trade's message function*). |
 | `corporate_action_confirmation` | `corporate_action` | MT566. A cash dividend (`DVCA`) or interest (`INTR`) paid into a cash account the MT940 feed does not speak for is also booked on that account as `<event id>:cash` (§7). A dividend's confirmation also names the security and the gross of the MT940 line it pairs with (§7, *Dividends: the security and the gross*). A cancellation or a reversal books no money and withdraws the confirmation it names (§7, *The message function*). Every confirmation keeps its marker row. |
-| `corporate_action_narrative` | `corporate_action` | MT568. |
-| `securities_settlement_advice` | `transfer_in` / `transfer_out` | MT544–548. |
-| `precious_metal_trade` | `buy` or `sell` | MT600/MT601. A credit is a sale, anything else a purchase. |
-| `charges_advice` | `fee` | MT590/MT990. |
-| `debit_credit_confirmation` | `deposit` / `withdrawal` | MT900/MT910. |
 
 ### `ubs-web` booking types
 
@@ -197,7 +188,10 @@ or the export's `Description2` label.
   the booking it reverses.
 - On an export row whose booking-type column is empty or holds a
   reference, the first segment of the promoted counterparty stands in
-  (`webKindHint`). Such rows carry the product there.
+  (`webKindHint`). Such rows carry the product there. A `;Reversal`
+  suffix on the reference stays on the stand-in, so the row still reads
+  as a reversal. A statement row, an advice, and an export row whose
+  type is a known one keep their own type.
 
 | Booking type (any case) | Gold `kind` |
 | --- | --- |
@@ -272,7 +266,7 @@ in order:
 
 | Narrative | Gold `kind` |
 | --- | --- |
-| contains `TIMBRE`, `UMSATZABGABE`, `STEMPEL` or `STAMP` anywhere | `tax` |
+| names the stamp duty anywhere, as a whole phrase (`DROIT DE TIMBRE`, `DROITS DE TIMBRE`, `TIMBRE DE NEGOCIATION`, `STAMP DUTY`, `STEMPELSTEUER`, `STEMPELABGABE`, `UMSATZABGABE`), or is the bare word `TIMBRE` | `tax` |
 | first word `INT` / `INTERESTS` / `INTERETS` / `ZINSEN` | `interest` |
 | first word `COMM` / `COMMISSION` / `FRAIS` / `GEBUEHREN` / `FEE` / `FEES` | `fee` |
 | first word `IMP` / `IMPOT` / `STEUER` / `TAX` | `tax` |
@@ -345,9 +339,9 @@ candidates the rules before it left standing.
 
 - **The keys differ** because the rails state one booking differently.
   The booking key is signed cents (*Statement copies*). The settlement
-  key is an unsigned figure on the day the cash lands (*A trade on two
-  PSN rails*). The list states a value no cash record shares, so its key
-  has no amount (§11).
+  key is a figure and a direction on the day the cash lands (*A trade
+  on two PSN rails*). The list states a value no cash record shares,
+  so its key has no amount (§11).
 - **1:1 counts.** N winners take at most N losers, so a second equal
   booking survives. Pairs go in id order. Rules 9 and 10 take their
   losers in the order the silver lists them.
@@ -469,8 +463,8 @@ as its only narrative.
 - The export prints the same marker as a zero-amount `Balance closing
   of service prices` row without a booking type. It is dropped the same
   way (`isServicePriceClose`).
-- The adapter logs both counts. The adapter interface carries no
-  per-source diagnostics.
+- The adapter logs one count of every zero-amount row it drops. The
+  adapter interface carries no per-source diagnostics.
 - With a non-zero figure the same booking types are a real fee or
   interest booking, and the row stays. Its description is the booking
   type alone and its counterparty is the bank. The provider tier places
@@ -585,6 +579,10 @@ wrapped in a fold (`psnWebTextFold`). It fills such a column from
 the export's record of the same entry, matched on (account, bank
 reference).
 
+- A transfer's charge shares the transfer's reference, so one number can
+  name several export rows. Then the signed amount decides as well: the
+  MT940 row takes the text of the first export row, by id, of the same
+  signed cents. With no such row it takes none.
 - It works per column and only downward. A column that is empty or a
   bare code takes the export's value, unless that is a bare code too.
   A bare code has no separator and at most a few alphanumerics, a
@@ -615,7 +613,7 @@ adapter's own projection of the row, never from the raw silver columns:
 | Account | `transactions.account_external_id` | `payload.account`, else `events.account_external_id` |
 | Value day | `value_date`, floored to UTC midnight | `events.timestamp`, floored to UTC midnight |
 | Signed amount | the projected `net_amount`, rounded to the minor unit | the projected `net_amount`, rounded the same way |
-| Currency | `currency_iso`, trimmed and upper-cased | `payload.funds`, else `events.currency_iso`, with the builder's `XXX` fallback |
+| Currency | `currency_iso`, trimmed and upper-cased | `events.currency_iso`, with the builder's `XXX` fallback |
 
 **Why the projection.** The two web eras write the amount columns to
 different conventions. A statement prints a debit as a positive figure
@@ -697,8 +695,9 @@ rails state (`settlementKey`):
 
 - the cash account;
 - the currency;
-- the unsigned figure: the confirmation states direction in its side,
-  the line in its debit/credit mark;
+- the figure, unsigned;
+- the direction: the confirmation states it in its side, the line in
+  its debit/credit mark;
 - the settlement day: `:98A::SETT//` on the confirmation, the value
   date on the line.
 
@@ -707,6 +706,10 @@ rails state (`settlementKey`):
 - Only a line the bank typed `NSEC` is eligible, or `NMSC`, under which
   the bank books a fund redemption's cash. An ordinary payment that
   matches a trade's account, day and figure stays.
+- Only a line marked `C` or `D` is eligible. A reversal (`RC`, `RD`)
+  undoes a settlement and is not one.
+- A canceled confirmation and the one it withdraws take no part
+  (*A trade's message function*).
 - A trade settling on a cash account outside the MT940 delivery keeps
   its confirmation alone.
 
@@ -731,10 +734,10 @@ row reaches gold and the export's text folds onto it.
 
 ### The accounts the feed does not speak for
 
-The MT940 feed is delivered per account, and a relationship's delivery
-need not reach every account, and an account outside it receives no
-statements. `psnCashCoverage` records, per account, the first value day
-the feed carried a movement. Three decisions read it.
+The MT940 feed is delivered per account. A relationship's delivery need
+not reach every account. An account outside it receives no statements.
+`psnCashCoverage` records, per account, the first value day the feed
+carried a movement. Three decisions read it.
 
 **The hard cut is per account** (`psnCut`). The cut gives a web row to
 the feed only where the feed holds that account's bookings by that day.
@@ -1081,6 +1084,19 @@ Two things stay, because they are not money:
   confirmation states the same posting, the line pairs with that one,
   at its gross.
 
+**A trade's message function.** An MT515 states its function in `:23G:`
+as well, and the same rule withdraws one (`voidTrades`).
+
+- A cancellation or a reversal books nothing.
+- It withdraws the confirmation its linkage block names
+  (`:20C::PREV//<SEME>`).
+- One that names none withdraws a new confirmation of the same account,
+  ISIN, side, quantity, net amount and trade day.
+- A withdrawn confirmation books no trade.
+- Neither row enters the reconcile table, so neither excuses an MT940
+  line or a portfolio-list row (*A trade on two PSN rails*).
+- A trade keeps no marker row.
+
 **A correction.** The bank corrects a dividend by reversing its credit
 and booking the corrected amount. The reversal is an MT940 line marked
 `RC` (a reversal of a credit) whose narrative names the same security.
@@ -1245,8 +1261,8 @@ No date a row states counts toward the change number:
   payment order set for a later day;
 - the statement reconstructions and historical mortgages widen
   `Status`'s snapshot range;
-- they, the card ledger and statements, and the portfolio transaction
-  list widen the load window (§9, §10.3, §11).
+- they, the card ledger and statements, the portfolio transaction list
+  and the quarterly reports widen the load window (§9, §10.3, §11, §13).
 
 `ChangeWindow` never advances the watermark to those dates. A date past
 the latest dump would otherwise hold the watermark ahead of every later
@@ -1272,8 +1288,8 @@ source from ever reading as up to date.
 - Web: a dump past the watermark triggers a load, and its time is the
   new change number. The window spans the dump and the value dates of
   the transactions it wrote (`transactions.snapshot_at`), which can lie
-  before the watermark. It then widens to every historical, card and
-  portfolio-transaction date.
+  before the watermark. It then widens to every historical, card,
+  portfolio-transaction and quarterly-report date.
 
 **Observed through.** The report feed is observed through its latest
 report. The web feed is observed through its latest run for the
@@ -1323,7 +1339,7 @@ row.
 | `cost_basis` | `positions.book_value` (§12). Without it, or without `market_value_currency`, the book value is NULL and the cost figures travel in the payload |
 | `accrued_interest` | `positions.accrued_interest`, where `market_value_currency` is set; a printed 0 adds nothing |
 | `description` | `instruments.name` |
-| `sector` | payload only |
+| `sector` | not read |
 
 A portfolio held in precious-metals custody has no detailed positions
 page. Its overview total is one position (`preciousMetalsTotals`):
@@ -1359,8 +1375,9 @@ leading words are a reliable signal:
 - precious-metals and gold-bar lines → `(metal, physical)`;
 - anything else → `(other, other)`.
 
-Where PSN describes the ISIN, its CFI-derived pair wins. The
-description decides only for instruments PSN never described.
+Where PSN describes the ISIN, its CFI-derived pair wins, on the
+instrument and on every statement position of it. The description
+decides only for instruments PSN never described.
 
 ### Cash balances
 
@@ -1375,13 +1392,17 @@ balance_kind)` as the matching month-end row and collide on the
 | `period_start`, `opening_balance` | `cash_balances` row, `balance_kind=opening`, `snapshot_at=period_start` |
 | `period_end`, `closing_balance` | `cash_balances` row, `balance_kind=closing`, `snapshot_at=period_end` |
 | `account_external_id` | `cash_balances.account_external_id`; also an `accounts` row (kind `cash`) once per period |
-| `total_debits`, `total_credits` | payload only |
+| `total_debits`, `total_credits` | not read: monthly sums, not balances at a point in time |
 
 A row writes zero, one or two balances, one per non-NULL side. A NULL
 side (a closed account's statement, a period not yet closed) is skipped,
 not read as 0. Silver keeps NULL apart from a real zero.
 
 ### Mortgages
+
+PSN carries no mortgages. The web feed states them twice: in the
+Maturity Notices (`historical_mortgages`) and in the live dumps that
+read the positions export (`mortgages`).
 
 A Maturity Notice states a mortgage's balance "as at" a date. Silver
 holds the principal as printed. The adapter gives the position its
@@ -1391,7 +1412,35 @@ instrument and position triple as a live mortgage. It only
 joins a snapshot that already exists. UBS issues the next quarter's
 notice ahead of time. A mortgage-only snapshot at that future date
 would end every account last observed beside the mortgage
-([../DESIGN.md](../DESIGN.md) §10.7).
+([../DESIGN.md](../DESIGN.md) §10.7). With both feeds configured, a
+notice dated on or after the first PSN holdings day is dropped. The
+live mortgages state those days.
+
+A live mortgage's position joins each PSN snapshot that holds positions
+(`webMortgages`, in the fold stream `psnWebFold`):
+
+- A dump is evidence about a mortgage when it holds a `mortgages` row of
+  the mortgage's banking relationship. Two rows compare by
+  `banking_relationship_id` where both state one, else by
+  `portfolio_external_id` where both state one. A mortgage that states
+  neither takes any mortgage row of the dump. Position rows are never
+  evidence about a mortgage.
+- For each mortgage, a PSN day takes the newest evidence dump at or
+  before it. Where that dump lists the mortgage, the day has the figure
+  it states.
+- A PSN day before the first evidence dump takes that dump's figure.
+- A mortgage an evidence dump leaves out, which an earlier one listed,
+  is repaid. It takes one row of zero value on the first PSN holdings
+  day at or after that dump. The row ends it in gold. It has no row
+  after that.
+- So a partial dump never ends a mortgage. A positions pass over one
+  portfolio view writes no mortgage row, and the mortgage keeps the
+  figure of the dump before it.
+- When the last mortgage of a relationship is repaid, no later dump
+  lists a mortgage of it. The mortgage then keeps its last figure until
+  a dump does.
+- The live web stream emits the mortgage's account and instrument at
+  the dump's own time. The position comes from the fold alone.
 
 ### Window semantics
 
@@ -1773,8 +1822,10 @@ composition on that day, one line per investment.
   nothing. Each split is in percent and sums to 100.
 - **The labels.** The table's geographies map onto the regions. "Rest
   of World" reads as `other`; "Global" and an unknown label read as
-  `unknown`. A sector maps by the first word stem it contains, such as
-  "software" for `technology`; no match reads as `unknown`. Health
+  `unknown`. A sector maps by the first word stem that opens a word of
+  the label, such as "software" for `technology`; no match reads as
+  `unknown`. A stem inside a word does not count, so "Biotechnology"
+  reads as `health_care` by "biotech", not as `technology`. Health
   comes before technology, so "Healthcare Technology" reads as
   `health_care`.
 - **The composition.** Each line above zero is a line of the

@@ -9,7 +9,8 @@ Design notes for the Chase retail collector. Sections:
 - §4 how login, download and load work, and the card scope decision;
 - §5 operation.
 
-The README holds the quick start, the bronze layout and the silver tables.
+The README holds the quick start. §4, "Where the output goes", holds
+the bronze layout and the silver tables.
 
 ## 1. Scope & what is known
 
@@ -97,6 +98,26 @@ Mechanics worth knowing before reading the code:
   ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze),
   "Captures carry credentials"). Response bodies still carry full account
   data, so the whole debug dir is treated as sensitive.
+
+### Discovery harness
+
+```sh
+wealthdb collect chase explore                  # drive the live UI over VNC and record it
+```
+
+`explore` prints the VNC connection details at startup. The login form is
+pre-filled from the env file; 2FA is done by hand. Recording stops when the
+last browser window closes or on Ctrl-C. `--max-duration SECONDS` adds a
+time limit. `--fresh` wipes the browser profile first, so the session meets
+the first-login challenge. That also drops the device token, so the first
+sign-in after it offers the app push only ([DESIGN.md](DESIGN.md) §A).
+
+The recording lands in the host debug dir,
+`~/.cache/wealthdb/debug/chase/<UTC-ts>/` (override: `CHASE_DEBUG_DIR`).
+[DESIGN.md](DESIGN.md) §2 lists the artifacts. The dir is sensitive.
+Network bodies and downloads carry real account and routing numbers,
+balances and payees. Never commit anything derived from it without
+stripping identifiers.
 
 ## 3. The discovery flows
 
@@ -745,6 +766,37 @@ break two things:
   transaction by its account's `product`.
 
 A record with no `product` key reads as a deposit account.
+
+### Where the output goes
+
+Each `download` writes one bronze run dir under the collector's data dir
+([data layout](../README.md#conventions-shared-across-collectors)):
+
+| Path | Content |
+| --- | --- |
+| `run.json` | status manifest, plus a per-product coverage block |
+| `accounts.json` | the account roster, with card detail on card records |
+| `raw/*.json` | the raw roster responses, for provenance |
+| `raw/svc/*.json` | with `--debug`, every other `/svc/` JSON body; `prune` removes them |
+| `transactions/<id>.csv`, `transactions/<id>.qfx` | the two activity exports per account |
+| `statements/<id>/<YYYY-MM-DD>.pdf` | statement PDFs |
+
+`load` writes the silver SQLite `chase.db` beside the run dirs. Both
+products share the tables; `accounts.product` tells them apart (`dda` or
+`card`).
+
+| Table | One row per | Main columns |
+| --- | --- | --- |
+| `accounts` | account and snapshot, deduplicated on content | `product`, `account_type` (`CHK`, `SAV`, `BAC`), `nickname`, `mask` (last 4), `currency`, `balance`, `pending_charges` (cards), `payload` |
+| `transactions` | ledger row | `fitid` (content-derived id), `posted_at`, `account_external_id`, `amount`, `kind`, `description`, `check_number`, `balance`, `source` (`qfx`, `csv` or `statement`), card-only `txn_date` / `merchant` / `category`, `payload` |
+| `documents` | statement PDF, deduplicated on its SHA-256 | `account_external_id`, `doc_date`, `doc_kind`, `filename`, `size_bytes` |
+| `statement_balances` | card and statement period | `period_start`, `period_end`, `opening`, `closing`, `transactions_covered` |
+
+Amounts and balances stay as Chase states them. A card's `balance` is the
+positive amount owed, and card spend is negative. The gold adapter turns
+the card sign. [DESIGN.md](DESIGN.md) §4 explains the export join, the
+transaction ids, the statement backfill and the reconstructed card
+balances.
 
 ### Gold adapter
 

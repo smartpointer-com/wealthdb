@@ -9,7 +9,7 @@ phased playbook below takes a new source from an empty directory to a
 validated gold adapter in one or two days.
 
 The file has five parts: how to run a build, a copy-paste **kickoff
-prompt template**, the **user protocol** (what the human does), the
+prompt template**, the **user protocol** (what the user does), the
 **review checklist** (the questions a fresh reviewer answers before
 sign-off), and the **fleet lessons** — the recurring traps every
 earlier build paid for. The template references the other sections; an
@@ -33,11 +33,12 @@ names.
    client on Linux). Commands below invoke the wrapper directly
    (`collectors/<name>/<name> <verb>`); after `make install`,
    `wealthdb collect <name> <verb>` is equivalent. Credentials live
-   in a file the user creates by hand — `~/.secrets/<name>.env`,
-   chmod `0600` — when the agent states the exact variable names at
-   the end of scaffolding (explore occasionally adds one later, such
-   as a region or contract code). The agent never sees credential
-   values, only the file's variable *names*.
+   in `~/.secrets/<name>.env`, chmod `0600`. The collector's first
+   `login` at a terminal asks for them and writes the file, or the
+   user creates it by hand. The agent states the exact variable names
+   at the end of scaffolding. Explore occasionally adds one later,
+   such as a region or a contract code. The agent never sees
+   credential values, only the file's variable *names*.
 2. **Have an agent draft the kickoff — do not hand-fill the
    template.** Start a throwaway *authoring* session in the repo root
    and say, roughly:
@@ -104,10 +105,11 @@ on its own.
 A load-only sideload answers neither question. It has no source to
 fetch: hand-dropped files and a documented no-op `prune`.
 
-Find the siblings in the Auth and Runtime columns of the roster table
-in [collectors/README.md](collectors/README.md), newest first (date
-candidates with `git log --diff-filter=A -- collectors/<name>`). Copy
-the newest sibling that matches both answers. Where none does, copy
+Find the siblings in the "How it signs in" and "Runs in" columns of
+the roster table in [collectors/README.md](collectors/README.md),
+newest first (date candidates with
+`git log --diff-filter=A -- collectors/<name>`). Copy the newest
+sibling that matches both answers. Where none does, copy
 the sign-in from a sibling that matches the first answer and the reads
 from one that matches the second.
 
@@ -222,12 +224,12 @@ and move on.
    silver plumbing. Credentials from ~/.secrets/<name>.env
    (<NAME>_USERNAME / <NAME>_PASSWORD — map onto whatever the login
    form actually asks for once explore shows it); env only, never
-   argv; ask the user to create the file, stating the exact variable
-   names. A setup.txt beside the wrapper declares those variables, the
-   provider steps, how the sign-in runs and the commands of a first run
-   (format: collectors/README.md, "The setup declaration"). Then a
-   bare `login` with a credential missing asks for it at a terminal,
-   or prints what to set up.
+   argv; state the exact variable names. A setup.txt beside the
+   wrapper declares those variables, the provider steps, how the
+   sign-in runs and the commands of a first run (format:
+   collectors/README.md, "The setup declaration"). The user then runs
+   a bare `login`. With a credential missing, it asks for the value at
+   a terminal and writes the file, or prints what to set up.
    test_setup_check.sh in make test-wrappers fails a collector without
    one, and holds it to ENV_VARS and to the credential names in the
    code. Verify make build-<name> and make test-<name> resolve via
@@ -604,20 +606,23 @@ stop and ask for the first explore session to be run.
 
 ## Writing the "knowns" section
 
-The single highest-leverage part of the template. Spend thirty minutes
-in the bank's UI before the authoring interview and note what the
-login asks for, which 2FA factor fires, what export buttons exist, how
-far back statements go, and anything idiosyncratic about the login
-screen — the answers land here whether typed directly or elicited by
-the authoring agent's questions. Frame every item as *verify, do not re-derive*: the agent
-treats each as a hypothesis, and explore confirms or refutes it. Both
-outcomes are wins — a confirmed known skips discovery; a refuted one
-gets corrected for free, and can drop a whole phase whose premise
-was false. What no prompt can know (an unusual login control, an
-undocumented endpoint) surfaces during explore; the user's eyes on
-the live UI can catch what captures miss. Narrating observations
-back in prose — and wandering off-script — can surface load-bearing
-endpoints that no scripted walk would visit.
+This section saves the most work. Spend thirty minutes in the bank's
+UI before the authoring interview. Note what the sign-in asks for,
+which 2FA factor fires, which export buttons exist, how far back the
+statements go, and anything unusual on the login screen. The answers
+land here, typed directly or drawn out by the authoring agent's
+questions.
+
+Frame each item as *verify, do not re-derive*. The agent treats it as
+a guess, and explore confirms or refutes it. A confirmed item skips
+discovery. A refuted one is corrected early and can remove a whole
+phase that rested on it.
+
+No prompt can know everything, such as an unusual control or an
+undocumented endpoint. Those show up during explore. The user watches
+the live UI and describes what it shows, which catches what a capture
+misses. A screen the script does not name can reveal an endpoint that
+no scripted walk would reach.
 
 ## The user protocol
 
@@ -632,7 +637,7 @@ Either side may start the container — it carries no credentials until
 the user types them — and the agent hands over the VNC address plus
 a scripted walk (which screens to visit, which controls never to
 click). The user signs in and drives —
-credentials and 2FA are always submitted by the human; the harness
+credentials and 2FA are always submitted by the user; the harness
 only pre-fills and records. Closing the browser ends the capture. Run
 the short second pass without `--fresh` when asked: whether 2FA fires
 again is the single measurement that decides the collector's verb
@@ -780,11 +785,10 @@ finding. Each question says what a pass looks like.
 
 ## Fleet lessons
 
-The distilled scar tissue of the existing fleet. The kickoff template
-compresses these into rules; this section records them with their
-reasons, grouped by theme. Several were hit repeatedly *after* being
-written down as prose warnings — which is why the template states them
-as hard rules rather than advice.
+This section records what earlier builds learned, with the reasons,
+by theme. The kickoff template states the same points as hard rules,
+because several mistakes were made again after they had been written
+down as advice.
 
 ### Authentication and sessions
 
@@ -827,7 +831,7 @@ as hard rules rather than advice.
   path deliberately with `--fresh`, not by waiting for natural expiry.
   `--fresh` wipes the profile. That is the fleet convention for every
   verb that offers it.
-- **No cleverness in auth flows.** Submit exactly what the human
+- **No cleverness in auth flows.** Submit exactly what the user
   entered, surface the provider's own error text verbatim, fail fast.
   Guessed provider policy (code lifetimes, reuse, prefixes) is
   unverifiable and every "clever" retry design has been rejected.
@@ -856,10 +860,11 @@ as hard rules rather than advice.
 - **A probe has three answers.** `login --check` says alive, dead, or
   that it could not tell (exit 3): no network, a site outage, a browser
   that did not start. An outage reported as a dead session sends a
-  person to sign in for nothing. A probe signs in nowhere, unless nothing short of a sign-in tells
-  whether the credentials work. Then it may submit the sign-in form on a
-  trusted device, as long as it sends no code and fires no challenge
-  (root AGENTS.md §2).
+  person to sign in for nothing. A probe signs in nowhere. The one
+  exception is a source where only a sign-in tells whether the
+  credentials work. There it may submit the sign-in form on a trusted
+  device, as long as it sends no code and fires no challenge (root
+  AGENTS.md §2).
 - **The check answers one question: does the next download need a
   person?** An app can sign itself out while its last token still
   reads the API. A check that probes that token says alive, and the
@@ -918,8 +923,8 @@ as hard rules rather than advice.
 
 - **Escalate a known ladder, and record each rung's result empirically
   — even when the answer is "none".** Vanilla Chromium → Camoufox →
-  Camoufox + humanize/geoip + one VNC-seeded human login to plant the
-  vendor trust cookie → BYO cookie (the human signs into a stock,
+  Camoufox + humanize/geoip + one VNC-seeded login by the user to plant
+  the vendor trust cookie → BYO cookie (the user signs into a stock,
   un-instrumented browser and the tool lifts the session). Akamai-class
   defenses block vanilla Chromium outright at credential submit;
   score-based invisible challenges can flag an automation fingerprint

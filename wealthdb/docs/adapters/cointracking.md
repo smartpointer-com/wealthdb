@@ -15,7 +15,7 @@ own per-portfolio valuations in each portfolio's quote currency.
 - Upstream: [`collectors/cointracking`](../../../collectors/cointracking).
 - Silver schema: the collector's
   [migrations](../../../collectors/cointracking/migrations).
-- Silver README: [`cointracking/README.md`](../../../collectors/cointracking/README.md).
+- Silver tables: [`cointracking/DESIGN.md`](../../../collectors/cointracking/DESIGN.md#silver-schema).
 
 The silver is **DuckDB**, not SQLite. Crypto amounts need
 DECIMAL(38,18), and the holdings replay uses window functions. The
@@ -66,7 +66,12 @@ is the complete portfolio state on that day, forward-filled from the
 latest per-(portfolio, wallet, instrument) entry at or before it.
 Dimensions (portfolios, accounts, instruments, fx_rates) ride only the
 latest batch. A silver with no `positions_daily` rows yet gets one
-dimensions-only batch at the window's end.
+dimensions-only batch, at the latest date the silver holds.
+
+Each batch states every wallet with a `positions_daily` row on or
+before its day as whole (`snapshot_coverage`). A balance a batch leaves
+out ends in gold at that batch. That is a balance at zero or below, a
+wallet emptied into another, or the last wallet emptied.
 
 - **`quantity`** is the wallet's balance from `positions_daily`. The
   silver loader's full-history replay computes it.

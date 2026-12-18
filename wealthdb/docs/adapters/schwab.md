@@ -62,10 +62,11 @@ The web silver's tables are in §7 and §8.
 ## 4. Position routing
 
 Schwab models cash as positions with `assetType` `CASH_EQUIVALENT` or
-`CURRENCY`. Gold keeps cash in `cash_balances`, so the adapter emits
-such a row as a `current` `CashBalanceChange` in USD, at its
-`marketValue`. A purchased money-market fund stays a position,
-`(cash, fund)` (below).
+`CURRENCY`. Gold keeps cash in `cash_balances`, so the adapter adds such
+a row's `marketValue` to the account's `current` USD balance of that
+snapshot. Gold keeps one balance per account, currency and kind, so the
+account's stated `cashBalance` and each such position sum into one row.
+A purchased money-market fund stays a position, `(cash, fund)` (below).
 
 Every other position lands in `positions`. `taxonomyFor` derives the
 `(asset_class, vehicle)` pair from `instrument.assetType`, plus
@@ -180,7 +181,7 @@ to gold's `kind` (`kindFor`):
 
 | Schwab | Gold | Adapter notes |
 | --- | --- | --- |
-| `TRADE` | `buy`, `sell` or `other` | sign of `netAmount` (negative = buy); zero is `other` (see below) |
+| `TRADE` | `buy`, `sell` or `other` | a negative quantity on the security leg is `sell`; else the sign of `netAmount` (negative = buy); zero is `other` (see below) |
 | `JOURNAL` | `tax`, `fee`, `corporate_action` or `journal` | from the description (see below) |
 | `DIVIDEND_OR_INTEREST` | `dividend` or `interest` | from the description: a cash-sweep, margin or bond interest prefix, or a Treasury note or bond, is `interest` |
 | `WIRE_IN` / `CASH_RECEIPT` / `ELECTRONIC_FUND`(+) | `deposit` | |
@@ -192,6 +193,9 @@ A `TRADE` with a zero `netAmount` buys and sells nothing. Schwab books
 a "System transfer" this way. It restates a holding at its cost, and the
 shares stay in the account. The row is `other` with the action
 `ignore`, and the lot engine skips it.
+
+A sale whose fees exceed its proceeds has a negative `netAmount`. Its
+security leg still states a negative quantity, so it is a `sell`.
 
 A `JOURNAL` moves cash or shares inside the holder's accounts. Schwab
 books some cash rows as journals too, and the adapter types them by the
@@ -262,9 +266,10 @@ the transaction-history export. `webKind` (`web_kindmap.go`) maps it:
 
 | Web `kind` | Gold |
 | --- | --- |
-| `Buy`, `Buy to Open`, `Buy to Close`, `Purchase`, `Reinvest`, `Reinvest Shares` | `buy` |
-| `Sell`, `Sell to Open`, `Sell to Close`, `Sale`, `Redemption` | `sell` |
-| dividend words (`Cash Dividend`, `Qualified Dividend`, `Reinvest Dividend`, …) | `dividend` |
+| `Buy`, `Buy to Open`, `Buy to Close`, `Purchase` | `buy` |
+| `Reinvest`, `Reinvest Shares`, `Reinvestment` | `buy`; `dividend` for the dividend side (below) |
+| `Sell`, `Sell to Open`, `Sell to Close`, `Sell Short`, `Sale`, `Redemption` | `sell` |
+| dividend words (`Cash Dividend`, `Qualified Dividend`, `Reinvest Dividend`, …) | `dividend`; `tax` for a withholding (below) |
 | interest words (`Bond Interest`, `Credit Interest`, `Margin Interest`, …) | `interest` |
 | `Fee`, `Service Fee`, `ADR Mgmt Fee` | `fee` |
 | `Foreign Tax Paid`, `NRA Tax Adj`, `Pr Yr NRA Tax`, `Tax` | `tax` |
@@ -274,12 +279,18 @@ the transaction-history export. `webKind` (`web_kindmap.go`) maps it:
 | `Transfer In` | `transfer_in` |
 | `MoneyLink Transfer`, `Transfer` | `deposit` / `withdrawal` by the amount's sign; `journal` without one |
 | `Security Transfer`, `Journal`, `Journaled Shares` | `journal` |
-| corporate-action words (`Split`, `Reverse Split`, `Spin-off`, `Exchange`, `Cash In Lieu`, …) | `corporate_action` |
+| corporate-action words (`Split`, `Reverse Split`, `Spin-off`, `Spin-Off`, `Merger`, `Exchange`, `Cash In Lieu`, …) | `corporate_action` |
 | `Unknown` | see below |
-| anything else | `other` |
+| anything else, `Adjustment` and `Distribution` included | `other` |
 
 - A reinvested dividend is two rows: `Reinvest Dividend` (a dividend)
-  and `Reinvest Shares` (a buy). They net to zero cash.
+  and `Reinvest Shares` (a buy). They net to zero cash. A statement can
+  file both rows under `Reinvest` or `Reinvestment`. The row whose
+  action or description opens with `Div For Reinvest` is the dividend.
+- A statement prints the tax withheld from a dividend under `Dividend`,
+  with the action `NRATax`. That row is `tax`.
+- `Adjustment` and `Distribution` say neither whether the row moves cash
+  or shares, nor which way. They stay `other`.
 - The undirected transfer words take their direction from the amount.
   The API books the same movements as deposits and withdrawals, so the
   kinds stay continuous across the two feeds.
@@ -292,10 +303,12 @@ the transaction-history export. `webKind` (`web_kindmap.go`) maps it:
   journal, an in-kind transfer, a corporate action, an expiry) stays
   `other`.
 
-**Signs.** The web feeds print most figures as magnitudes, so the kind
-orients the figure. A minus printed on an inflow kind is kept: the
-statements print one only on a correction. The `Unknown` bucket keeps
-every figure as printed, a debit in parentheses.
+**Signs.** The transaction-history export states a signed amount, and
+the adapter keeps it: a tax or a fee refunded is a credit. The
+statements and the distribution letters print most figures as
+magnitudes, so the kind orients the figure. A minus printed on an
+inflow kind is kept: the statements print one only on a correction. The
+`Unknown` bucket keeps every figure as printed, a debit in parentheses.
 
 **Narrative.** A web row's description is the movement, then the
 security (`webNarrative`). The movement is the export's `Action`, or a
@@ -326,6 +339,11 @@ reading as up to date.
 - The web window then widens to every statement-period date, so the
   loader's window-DELETE covers the historical gold rows before they
   are re-inserted.
+- Each feed's window also widens to its whole ledger. A run can add
+  rows dated before the watermark: a journal Schwab books days late,
+  the rows of a longer lookback, or a statement loaded late. No row
+  names the run that wrote it. So a load with changes re-emits every
+  transaction of the feed.
 
 Each feed is observed through its latest run. The source is observed
 through the later of the api and web feeds: each reads every account
@@ -420,9 +438,14 @@ Each web account resolves in two tiers:
      statement header, and the bridge fails loudly.
    - Two api accounts matching one full number also fail the bridge.
    - A full number that matches no api account falls through to the
-     suffix tier: the api roster may lag the statements.
+     suffix tier.
 2. **Suffix.** The web suffix is matched against the trailing digits of
    every api account number. Two matches fail the bridge loudly.
+   - With a full number on the web side, an api number counts only if
+     one of the two numbers ends in the other: a print can drop leading
+     digits.
+   - Any other api number belongs to a different account, whatever its
+     last digits.
 
 A web account that bridges to no api account is skipped, with all its
 rows. Emitted under the raw suffix, they would be orphaned gold rows.
@@ -436,10 +459,17 @@ A per-row match across them would be heuristic and risk counting a
 transaction twice. So each account's history splits at its api
 coverage start:
 
-- the web emits the rows strictly before it;
-- the api emits the rows from it on, with its real `activityId` and no
-  parser approximation;
+- the web emits the rows of the days before that start's day;
+- the api emits the rows from the start on, with its real `activityId`
+  and no parser approximation;
 - an account with no api transactions takes every web row.
+
+The split is by UTC day. The web stamps a row at midnight, and the api
+at its real time. The api download asks for whole days, so it holds
+every row of its first day. A cut at the start's instant would keep the
+web's copy of each of those rows. A web row dated by settlement, or an
+api row whose UTC day is not the day the web prints, can still fall on
+the other side of the cut.
 
 The coverage start is the account's first api row, unless that row is
 a stray. The api can return one trade from months before its history

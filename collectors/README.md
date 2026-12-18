@@ -1,16 +1,24 @@
 # collectors
 
-A **collector** is a self-contained toolkit that pulls one
-financial source (a bank, broker, or pension provider) into the
-pipeline. Each collector owns the **bronze** and **silver** layers
-for its source; the gold engine under [`../wealthdb/`](../wealthdb/)
-reads every collector's silver and merges them into one canonical
-store. For the full bronze → silver → gold model see
-[../DESIGN.md](../DESIGN.md).
+A **collector** fetches data from one source: a bank, a broker, a
+pension fund, or a public source of rates and fund facts. It keeps what
+it fetches on your computer, in two forms:
 
-This file covers what is **common** to all collectors. Each
-subdirectory's own `README.md` covers only what is specific to that
-source (its auth method, what it produces, its quirks).
+- the files it downloaded, exactly as the source sent them;
+- a database of its own, which it fills from those files.
+
+wealthdb then reads every collector's database into its main database,
+the one the reports read. [../DESIGN.md](../DESIGN.md) describes the
+whole path.
+
+One command does all of it: `wealthdb refresh`. It runs every collector
+your config names, sets up a new one with you, and loads the data
+([Every collector at once](#every-collector-at-once-wealthdb-refresh)).
+
+This page covers what all collectors share. Each collector's own README
+covers its source: how it signs in, what it fetches, and its quirks. The
+first part of this page is for running collectors.
+[For developers](#for-developers) describes how a collector is built.
 
 > [!WARNING]
 > Collectors hold **fully privileged financial-account
@@ -21,26 +29,126 @@ source (its auth method, what it produces, its quirks).
 > prior independent security audit and is entirely at your own
 > risk; SmartPointer AG accepts no liability.
 
+## The collectors
+
+The table names each collector, what it reads, how it signs in, and
+where it runs. Each name links to the collector's README, which has its
+setup.
+
+| Collector | What it reads | How it signs in | Runs in |
+| --- | --- | --- | --- |
+| [`schwab-api`](schwab-api/) | Schwab, through the Schwab Trader API | Schwab app keys (OAuth). A browser sign-in renews access every 7 days. | Python, with the sign-in in a container |
+| [`schwab-web`](schwab-web/) | Schwab's client website | A browser sign-in and a code (2FA) | a container, with Camoufox |
+| [`ubs-psn`](ubs-psn/) | The UBS PSN feed | An SSH key for UBS's file server (SFTP) | Python |
+| [`ubs-web`](ubs-web/) | UBS netbanking | A browser sign-in and a QR code to scan | a container |
+| [`swissquote`](swissquote/) | Swissquote eBanking | A browser sign-in and a push to approve | a container |
+| [`fidelity-web`](fidelity-web/) | Fidelity's website | A browser sign-in and a code (2FA) | a container, with Camoufox; Python for the steps that only read files |
+| [`chase`](chase/) | Chase retail banking: checking and savings | A browser sign-in and a code (2FA) | a container, with Camoufox |
+| [`firstcitizens`](firstcitizens/) | First Citizens retail banking: checking and savings | A browser sign-in and a code typed in the terminal. The computer then stays a trusted device. Then direct requests. | a container, with Camoufox for the sign-in |
+| [`raiffeisen_at`](raiffeisen_at/) | Raiffeisen in Austria, Mein ELBA: checking and savings. Listings the bank supplies, put in `supplied/`, fill in the years further back. | A browser sign-in and a pushTAN, then direct requests | a container, with Camoufox for the sign-in |
+| [`erstebank_at`](erstebank_at/) | Erste Bank und Sparkassen in Austria, George: checking and credit cards | A browser sign-in and a push, as part of the download. A download that finds a live session needs neither. Then direct requests. | a container, with Camoufox for the sign-in |
+| [`amex`](amex/) | The American Express card portal: credit and charge cards | A browser sign-in, as part of each download. A one-time passcode only when the portal asks for one: a computer it trusts needs none. Then direct requests. | a container, with Camoufox for the sign-in |
+| [`trumpaccount`](trumpaccount/) | Trump accounts at trumpaccount.com: 530A accounts for minors | A browser sign-in and an SMS code, as part of the download. A download that finds a live session needs neither. Then direct requests. | a container, with Camoufox for the sign-in |
+| [`relevate`](relevate/) | Relevate / Pensexpert (Pillar 2) | Direct requests and an SMS code (mTAN) | a container |
+| [`viac`](viac/) | VIAC (Pillar 3a) | Direct requests and an SMS code (mTAN) | a container |
+| [`cointracking`](cointracking/) | CoinTracking, a crypto aggregator | A browser sign-in and a code (2FA) | a container, with Camoufox |
+| [`angellist`](angellist/) | The AngelList LP portal: SPVs (companies set up to hold one deal) and fund deals | A browser sign-in | a container, with Camoufox |
+| [`carta`](carta/) | Carta: private holdings and cap tables | A browser sign-in | a container, with Camoufox |
+| [`equityzen`](equityzen/) | EquityZen: pre-IPO shares, bought second-hand through SPVs | A browser sign-in | a container, with Camoufox |
+| [`svb`](svb/) | SVB brokerage, deposit and mortgage statements of the past, which you add as files | None: it only loads | Python |
+| [`manual`](manual/) | Private holdings with no portal, from CSV files you write | None: you enter them by hand | Python |
+| [`ecb`](ecb/) | The ECB Data Portal: the euro reference rates, about thirty currencies, every business day | None: public data | Python |
+| [`fred`](fred/) | FRED, the US Fed's H.10 and H.15 releases: past exchange rates and Treasury yields | An API key | Python |
+| [`curves`](curves/) | The ECB and SNB data portals: the euro and franc government yield curves | None: public data | Python |
+| [`refdata`](refdata/) | Public facts about funds and securities. What each fund holds and states about itself: issuers' holdings files and fund pages, SEC N-PORT and N-MFP filings, fund reports, a local inbox. What each security is, with each company's reported figures: SEC EDGAR, GLEIF, OpenFIGI. The distributions of each fund and share: issuers' fund pages, SEC EDGAR, SIX, JPX, FINRA. | Public data, except its `finra` provider, which is off by default: a FINRA API client id and secret (`finra.env`) | Python |
+| [`plaid`](plaid/) | Banks, brokers and card issuers, through the Plaid aggregator | Plaid app keys, and one access token per linked institution. You sign in on Plaid's own page. | Python |
+| [`practice`](practice/) | The practice bank: a stand-in bank with invented data, to try wealthdb without a real bank. It has a checking and an investment account. | Any username and password, and a one-time code shown in the terminal. It uses no network. | Python |
+
+What the table's words mean:
+
+- **A browser sign-in**: the collector opens the source's website in a
+  browser of its own and reads it the way a person would. Camoufox,
+  where the table names it, is a browser built on Firefox.
+- **Part of the download**: there is no separate sign-in step. The
+  download signs in when it needs to. A code or a push comes only when
+  the source asks for one.
+- **Direct requests**: the collector asks the source's web service (its
+  REST API) for the data, instead of reading its pages. After a browser
+  sign-in, these requests go through that browser. relevate and viac use
+  no browser at all.
+- **A code**, **a push**, **a pushTAN**, **an mTAN**: the second step of
+  a sign-in (2FA or MFA), usually on your phone.
+- **Runs in**: a container, or Python on the computer
+  ([Two runtimes](#two-runtimes)).
+
+One kind of source has no collector: `synthetic`. A generator writes its
+database instead of a download.
+[`demo/generate.py`](../demo/generate.py) writes the demo household in
+it, and tests build their test data with it
+([`synthetic.md`](../wealthdb/docs/adapters/synthetic.md)).
+
+## Setting up a collector
+
+Most collectors need a credential: a username and a password, an API
+key, or a key file. Some also need a step at the provider before the
+first sign-in. Each collector's README says what it needs.
+
+Before a command that signs in, the collector checks that what it needs
+is in place:
+
+- At a terminal, it asks for each missing value and saves it in
+  `~/.secrets/<name>.env`. Only your account can read that file. A
+  password does not show as you type it. Ctrl+C before the last answer
+  saves nothing.
+- Where it cannot ask, it prints what to set up, step by step, and
+  stops with exit status `78`. That happens, for example, without a
+  terminal, when a key file is missing, or when the env file is one you
+  wrote yourself. The check never changes such a file.
+- When everything is in place, it prints nothing, and the command runs.
+
+When a first sign-in at a terminal ends well, one line names the next
+command, normally `wealthdb refresh`, which does the rest. The env file
+is a bash script, so bash's quoting rules apply to it
+([Conventions shared across collectors](#conventions-shared-across-collectors)).
+[The setup declaration](#the-setup-declaration--setuptxt) has every rule
+of the check.
+
 ## The lifecycle
 
-Every collector exposes the same four steps:
+Every collector works in the same four steps. `wealthdb refresh` runs
+the first three for you, so you need none of them for a normal run.
+Nothing runs `prune` but the command itself. Each step is also a command
+of its own. Here they are for the practice bank:
 
-| Step | Produces | What it does |
+```sh
+wealthdb collect practice login      # sign in
+wealthdb collect practice download   # fetch the last 90 days
+wealthdb collect practice load       # read the new downloads into its database
+wealthdb collect practice prune      # delete what no later step needs
+```
+
+| Step | What it does | Where the result goes |
 | --- | --- | --- |
-| `login` | a session/token in `~/.secrets/` | Authenticate; usually prompts for MFA. Where `download` mints its own session, `login` is a no-op that says so. When a credential is missing, `login` asks for it at a terminal, or says what to set up (see [The setup declaration](#the-setup-declaration--setuptxt)). |
-| `download` | **bronze** under `$XDG_DATA_HOME/wealthdb/<source>/<UTC-ts>/` | Fetch raw artifacts (JSON / CSV / XLS / PDF / zip), exactly as the source returns them. |
-| `load` | **silver** `$XDG_DATA_HOME/wealthdb/<source>/<source>.db` | Parse bronze into a source-shaped SQLite. Idempotent — already-loaded dumps are skipped. |
-| `prune` | reclaimed disk | Delete debug artifacts from complete dumps + whole non-complete dumps, plus aged-out entries of the host-side debug cache. Never touches a `load` input. See [Debug artifacts, run status, and pruning bronze](#debug-artifacts-run-status-and-pruning-bronze). |
+| `login` | Signs in, usually with a second step on your phone, such as a code or a push (MFA). Where `download` signs in by itself, `login` does nothing and says so. When a credential is missing, `login` asks for it at a terminal, or says what to set up ([Setting up a collector](#setting-up-a-collector)). | a saved session in `~/.secrets/` |
+| `download` | Fetches the raw files (JSON, CSV, XLS, PDF, zip), exactly as the source returns them. | a new folder for the run, `$XDG_DATA_HOME/wealthdb/<source>/<UTC-ts>/` |
+| `load` | Reads the downloads into the collector's own database, a SQLite file shaped like the source's data. A download that is loaded already is skipped, so a second `load` changes nothing. | `$XDG_DATA_HOME/wealthdb/<source>/<source>.db` |
+| `prune` | Frees disk. It deletes the debug files of complete downloads, every download that did not complete, and old entries of the debug cache on the computer. It never deletes a file that `load` reads ([Debug artifacts, run status, and pruning bronze](#debug-artifacts-run-status-and-pruning-bronze)). | disk space |
 
-Bronze is immutable raw capture; silver is the parsed, queryable
-form and the **input contract** to gold. One silver DB per source.
+A download is never changed once it is written. The collector's database
+is what wealthdb reads, one database per source. `login --check` tells
+whether the saved session still works, and sends no code or push.
+`$XDG_DATA_HOME` is `~/.local/share` unless it is set. `wealthdb collect
+list` names every
+collector, and `wealthdb collect <name> --help` prints a collector's own
+flags.
 
 ### Every collector at once: `wealthdb refresh`
 
-`wealthdb refresh` runs the lifecycle for every collector whose data the
-config reads. Then it runs `wealthdb load -a` and the dashboards'
-refresh. A source with no data yet is collected for the first time, so
-this is the one command a person has to know:
+`wealthdb refresh` signs in, downloads and loads every collector whose
+data the config reads. Then it runs `wealthdb load -a`, which loads the new
+data of every source into the main database, and refreshes the
+dashboards. A source with no data yet is collected for the first time,
+so this is the one command a person has to know:
 
 ```sh
 wealthdb refresh                # every collector; sign-ins first, then the rest
@@ -50,17 +158,20 @@ wealthdb refresh plaid fred     # some collectors only
 
 `wealthdb refresh -h` prints the flags.
 
-It takes the collectors in config order, and reads each one's
-declaration ([`collector.py`](#the-declaration--collectorpy)):
+It takes the collectors in the order of the config. Before a download,
+it may check a collector: it asks `login --check` whether the saved
+sign-in still works. How each collector signs in decides whether it is
+checked and what happens to it. Each collector states that in its
+[declaration](#the-declaration--collectorpy):
 
 - A collector with no download (svb, manual) is only loaded.
-- A collector whose download signs in on a trusted device
-  (`trusted_device`: amex, firstcitizens, fidelity-web) is never
-  checked. At a terminal it runs with the person, like the next kind.
-  Without one, it runs with the rest: while the trust holds it fires no
-  challenge, and a lapsed trust ends its download at once.
-- A collector whose download signs in otherwise (`unattended=False`)
-  needs a person every time. It is never checked.
+- A collector whose download signs in on a trusted device (amex,
+  firstcitizens, fidelity-web) is never checked. At a terminal, it runs
+  with the person, like the next kind. Without a terminal, it runs with
+  the rest. While the trust holds, it fires no challenge (a code or a
+  push to approve). A lapsed trust ends its download at once.
+- A collector whose download signs in any other way needs a person
+  every time. It is never checked.
 - A public source (ecb, curves) takes no key and no sign-in, so it is
   never checked. Its download says whether it answers.
 - Every other collector is asked `login --check`, which signs in nowhere
@@ -73,29 +184,36 @@ declaration ([`collector.py`](#the-declaration--collectorpy)):
 - A source with no data yet takes the [first run](#a-first-run) below.
 
 At a terminal, the collectors that need a person run first, one at a
-time. Each is announced (Enter to go on, `s` to skip). It runs its start
-verb, then its download, and every challenge is answered at the
-terminal. Without a terminal, with `--unattended` or with `--dry-run`,
-such a collector is skipped. The summary names it with
-`wealthdb refresh <name>`, to run at a terminal. A dry run also leaves
-out the collectors on a trusted device, since their dry run signs in. A
-collector whose check gives no verdict, or that is not set up, is
-skipped and named too.
+time. Each is announced (Enter to go on, `s` to skip). It runs its
+sign-in (`login`, or Plaid's `link`), then its download, and every
+challenge is answered at the terminal. Without a terminal, with
+`--unattended` or with `--dry-run`, such a collector is skipped. The
+summary names it with `wealthdb refresh <name>`, to run at a terminal.
+A dry run also leaves out the collectors on a trusted device, since
+their dry run signs in. A collector whose check gives no verdict, or
+that is not set up, is skipped and named too.
 
 After the sign-ins, the rest needs no one. Their downloads get no
 terminal, so nothing can ask for a code. Then come every collector's
 load and `wealthdb load -a`. A collector whose download was skipped or
 failed is loaded too: a load signs in nowhere, and a run downloaded by
 hand does not wait for the next sign-in. Only a collector that is not
-set up is not loaded. Next, the collectors whose download reads gold
-(refdata, for the wanted list) download and load, and `wealthdb load -a`
-runs again. Then `wealthdb collect dedup` shares the identical files of
-each collector that downloaded and loaded. Then the dashboards refresh
-when they are on and something loaded. Last, outside a dry run, an MCP
-server that still runs an older engine, after an upgrade or a build, is
-restarted (`wealthdb mcp restart --if-outdated`). One collector's
-failure stops none of the others, and the summary says what happened to
-each.
+set up is not loaded.
+
+These steps follow, in order:
+
+- The collectors whose download reads the main database download and
+  load. refdata does: it asks the main database which funds and
+  securities to look up. Then `wealthdb load -a` runs again.
+- `wealthdb collect dedup` saves disk. The identical files of each
+  collector that downloaded and loaded share one copy.
+- The dashboards refresh, when they are on and something loaded.
+- Last, outside a dry run, an MCP server that still runs an older
+  engine, after an upgrade or a build, is restarted
+  (`wealthdb mcp restart --if-outdated`).
+
+One collector's failure stops none of the others, and the summary says
+what happened to each.
 
 A last list names each collector whose sign-in needs a person again,
 with the command to run at a terminal:
@@ -110,16 +228,16 @@ no challenge that needs one. It signs in only on a trusted device.
 
 #### A first run
 
-A source has no data yet while its silver file does not exist. At a
-terminal, a list names each such source and what it needs of a person.
-The same list, of what is left, closes the run. It names the one
-command that goes on: `wealthdb refresh`.
+A source has no data yet while its own database file does not exist.
+At a terminal, a list names each such source and what it needs of a
+person. The same list, of what is left, closes the run. It names the
+one command that goes on: `wealthdb refresh`.
 
 - A source that needs a person runs first. The setup check asks for a
   missing key or password, then the sign-in runs. Enter at a first
   question leaves the source for the next run.
-- It runs the commands of its
-  [`then` lines](#the-setup-declaration--setuptxt), then its download.
+- It runs any further setup commands the collector names (its
+  [`then` lines](#the-setup-declaration--setuptxt)), then its download.
   Its data is loaded at once. A Plaid login runs `setup --item NAME`,
   which does all of it.
 - The download asks for the whole history, as far back as the source
@@ -138,8 +256,8 @@ command that goes on: `wealthdb refresh`.
   one key is optional.
 - A source whose files a person brings (svb, manual) says which folder
   they go in, and makes it. It is loaded once they are there.
-- The database is made before the first load into it. The accounts show
-  after each new bank when another sign-in follows, and at the end.
+- The main database is made before the first load into it. The accounts
+  show after each new bank when another sign-in follows, and at the end.
 - A sign-in and the download of a bank show their log. Each step that
   needs no one prints one line: the loads, a public source's download,
   dedup and the dashboards' refresh. Its warnings show too, and all it
@@ -152,9 +270,9 @@ command that goes on: `wealthdb refresh`.
   start that server in any case.
 
 With `--unattended`, only a public source and one that is signed in
-already get a first run. Any other is skipped and named. No database is
-made: a missing one fails the load, as it may be in a folder that is not
-mounted.
+already get a first run. Any other is skipped and named. The main
+database is not made: a missing one fails the load, as it may be in a
+folder that is not mounted.
 
 #### Exit status
 
@@ -166,10 +284,162 @@ mounted.
   sign-in or its files), or a download came back short;
 - `130`: stopped with Ctrl-C. The summary still prints.
 
-## Two runtimes
+## A collector's exit status
 
-A collector's runtime is set by whether it ships a Dockerfile (the
-[Runtime column](#the-collectors) below records which each one is):
+A `download` and a `login --check` end with one of these statuses.
+`wealthdb refresh` reads them to decide what comes next.
+
+- `0`: done. For `login --check`: the credential or the session is
+  alive, or there is nothing to sign in to.
+- `1`: failed. For `login --check`: the session is dead. The source
+  shows its sign-in, or refuses the credential.
+- `2`: a usage error, such as a flag the command does not take.
+- `3`: no verdict. The check, or a download, could not tell whether the
+  session is alive: no network, an outage, or a browser that did not
+  start.
+- `4`: the download came back short. An account is missing, or has
+  fewer rows than the source states. Or a listing, a document, a series,
+  a balance or an account's details that it asked for did not come.
+- `5`: fred, curves and ecb only. The download fetched nothing usable.
+- `6`: a person has to sign in first. There is no session, or a dead
+  one, or a trusted device whose trust has lapsed.
+  `wealthdb refresh <name>` at a terminal runs the sign-in with you.
+- `78`: the setup check stopped the command before it ran. Something
+  it needs is not set up yet
+  ([Setting up a collector](#setting-up-a-collector)).
+
+A full `login`, the one that signs in, may give codes of its own.
+
+## Conventions shared across collectors
+
+Every collector keeps its credentials, its sessions and its data in the
+same places. [INSTALL.md](../INSTALL.md#your-files) says how to move
+them.
+
+**Credentials** live in `~/.secrets/<source>.env` (chmod `0600`,
+never committed). The file is a bash script. The wrappers and the
+collectors both read it through bash, so bash's quoting rules apply:
+
+- Single quotes keep every character as written. Use them around a
+  password.
+- A single quote inside a value is written `'\''`.
+- Inside double quotes, `$`, backticks and `\` are special.
+- An unquoted space ends the value, and an unquoted ` #` starts a
+  comment.
+
+Credentials reach a collector only through environment variables, never
+a `--password` flag. Each collector's README names its variables. The
+full authentication policy is in the repo-root [AGENTS.md](../AGENTS.md)
+§3.
+
+**Session state** (cookie jars, token bundles, browser profiles) also
+lives under `~/.secrets/` (`<source>-state.json`, `<source>-token.json`,
+or `<source>-profile/`), chmod `0600`. A browser profile keeps only
+what a session needs: cookies, keys, certificates and settings. Firefox
+keeps one cache that no setting turns off, `startupCache/`. wealthdb
+moves it out of the profile, into a folder for that profile under
+`${XDG_CACHE_HOME:-~/.cache}/wealthdb/startupcache`
+(`WEALTHDB_STARTUPCACHE_DIR` names another). So no cached bytes sit
+next to the session cookie.
+
+**Data layout** is the same for every collector. Each source has one
+folder:
+
+```
+$XDG_DATA_HOME/wealthdb/<source>/
+├── 20260101T120000Z/      one download per run, named for its UTC time (bronze)
+│   └── …                  the raw files
+└── <source>.db            the collector's own database, SQLite (silver)
+```
+
+**Caches.** A load keeps its caches in
+`${XDG_CACHE_HOME:-~/.cache}/wealthdb/<source>`. The folder holds text
+read from statements and the rows parsed from them, so only its owner
+can open it (mode `0700`). Everything in it can be made again: deleting
+it costs one slower load.
+
+## The container engine of an installed copy
+
+A person who installed wealthdb with Homebrew may have no Docker. So
+an installed copy on a Mac runs its containers in an engine of its
+own: a Colima profile named `wealthdb`, a small virtual machine with
+2 CPUs, 4 GB of memory and a disk of up to 60 GB. It holds the
+collectors' images and nothing else.
+[`shared/wrappers/engine-lib.sh`](../shared/wrappers/engine-lib.sh)
+does this. It runs the images the copy's `images.lock` pins. A copy
+with no lock runs the images of its checkout, in the Docker that
+answers.
+
+- **It starts by itself.** Before a verb that needs a container, the
+  wrapper starts the engine when it does not run, and says so in one
+  line. The first start takes about a minute, a later one seconds.
+- **It leaves other Docker work alone.** The wrapper's Docker calls go
+  to the engine's own socket. The active Docker context and the ssh
+  config stay as they are. `wealthdb collect status` says whether it
+  runs and which images it holds; `docker --context colima-wealthdb ps`
+  shows its containers.
+- **It stops by itself.** A timer inside the machine powers it off
+  when no container has run, and no verb has begun, for 10 minutes.
+- **It sees only the home folder.** A verb that mounts a folder
+  outside it stops with status 2 before anything starts. The message
+  names each such folder: the secrets, the data, the caches, the debug
+  folder or the folder of a `--silver-db`. Move them under the home
+  folder, or set the engine to `existing` (below).
+- **It installs what it needs after asking.** When Colima or Docker is
+  missing, the wrapper shows the command (`brew install colima
+  docker`), asks, and runs it. Without a terminal it names the command
+  and stops. `WEALTHDB_SETUP_ASK` decides as for the setup check: `1`
+  asks without a terminal, `0` never.
+- **It can be removed.** `colima delete --profile wealthdb` removes
+  the engine and the images it fetched. No data lives in it, and the
+  next run makes it anew.
+
+The `containers` block of `wealthdb.cfg` changes this:
+
+```json
+"containers": { "engine": "existing", "idle_minutes": 30 }
+```
+
+- `engine` is `own`, the default, or `existing`. With `existing` the
+  wrapper uses the Docker that answers, and starts and stops nothing.
+- `idle_minutes` is the time the own engine stays up with nothing to
+  run. `0` never stops it. A change takes effect at the engine's next
+  start.
+- `WEALTHDB_CONTAINER_ENGINE` and `WEALTHDB_ENGINE_IDLE_MINUTES` set
+  either for one run, ahead of the config. `WEALTHDB_ENGINE_PROFILE`
+  names another Colima profile than `wealthdb`.
+- A config that is not written or not finished yet leaves the
+  defaults. So does a config the engine refuses: the wrapper then says
+  so in one line, names `wealthdb config validate`, and goes on.
+
+A checkout uses the Docker that answers, since `make` builds its
+images there. So does an installed copy on Linux, where Docker needs
+no virtual machine.
+
+## For developers
+
+The rest of this page is the contract every collector follows, for
+someone who writes or changes one. It uses the names of
+[../DESIGN.md](../DESIGN.md) for the three stages of the data:
+
+- **bronze**: the raw downloads, exactly as the source returned them.
+  Nothing changes them once they are written.
+- **silver**: the collector's own database, parsed from bronze and
+  queryable, one per source. It is the input contract to gold.
+- **gold**: the main database. The gold engine under
+  [`../wealthdb/`](../wealthdb/) reads every collector's silver and
+  merges them into one canonical store.
+
+Each collector owns the bronze and silver layers of its source. Agent
+ground rules shared by every collector are in the repo-root
+[AGENTS.md](../AGENTS.md); each subdirectory's `AGENTS.md` adds only
+source-specific rules.
+
+### Two runtimes
+
+A collector runs either in a container or in Python on the computer.
+Whether it ships a Dockerfile decides which (the
+[Runs in column](#the-collectors) above names each one's):
 
 | Runtime | Marker | Invocation |
 | --- | --- | --- |
@@ -191,48 +461,20 @@ computer's Python. One that needs packages makes an environment of its
 own at its first run, from the wheels its `requirements.lock` pins
 ([NATIVE.md](../wealthdb/docs/NATIVE.md#installing-a-copy)).
 
-## Conventions shared across collectors
+### Mounts, caches and sessions
 
-**Credentials** live in `~/.secrets/<source>.env` (chmod `0600`,
-never committed). The file is a bash script. The wrappers and the
-collectors both read it through bash, so bash's quoting rules apply:
+This section adds what a collector's code needs to know about the
+folders and sessions of
+[Conventions shared across collectors](#conventions-shared-across-collectors).
 
-- Single quotes keep every character as written. Use them around a
-  password.
-- A single quote inside a value is written `'\''`.
-- Inside double quotes, `$`, backticks and `\` are special.
-- An unquoted space ends the value, and an unquoted ` #` starts a
-  comment.
+**Docker mounts.** For a collector that runs in a container, the wrapper
+mounts these folders of the computer into it:
 
-Credentials reach a tool via env vars only, never a `--password`
-flag. Each tool's README lists its specific variable names. See the
-repo-root [AGENTS.md](../AGENTS.md) §3 for the full authentication
-policy.
-
-**Session state** (cookie jars, token bundles, browser profiles)
-also lives under `~/.secrets/` (`<source>-state.json`,
-`<source>-token.json`, or `<source>-profile/`), chmod `0600`.
-A browser profile keeps only session state — cookies, keys, certs,
-prefs; its one cache no pref can disable (Firefox's `startupCache/`)
-is relocated to a non-sensitive per-profile cache dir under
-`${XDG_CACHE_HOME:-~/.cache}/wealthdb/startupcache` (override with
-`WEALTHDB_STARTUPCACHE_DIR`), so no cache bytes accrue next to the
-session cookie.
-
-**Data layout** is uniform:
-
-```
-$XDG_DATA_HOME/wealthdb/<source>/
-├── 20260101T120000Z/      one bronze dump per run (UTC timestamp)
-│   └── …                  raw artifacts
-└── <source>.db            silver SQLite
-```
-
-**Docker mounts** (the containerized collectors): the wrapper
-bind-mounts `~/.secrets → /secrets` and `$XDG_DATA_HOME/wealthdb/<source> →
-/data`, so inside the container credentials are at
-`/secrets/<source>.env` and bronze/silver at `/data`. It also mounts the
-browser's startup cache dir at `/cache/startupcache`.
+- `~/.secrets` at `/secrets`, so the credentials are at
+  `/secrets/<source>.env`;
+- `$XDG_DATA_HOME/wealthdb/<source>` at `/data`, which holds the
+  downloads and the collector's database (bronze and silver);
+- the browser's startup cache folder at `/cache/startupcache`.
 
 **Caches.** A load keeps its caches in
 `${XDG_CACHE_HOME:-~/.cache}/wealthdb/<source>`, on the host as in the
@@ -246,26 +488,24 @@ container:
   that several collectors share: a load sweeps the entries it does not
   use.
 
-The dir holds extracted statement text and parsed rows, so it is kept
-mode `0700`. It is derived data: deleting it costs one slower load.
+**Session discipline:** `login --check` tests the saved session without
+sending a new code or push (MFA). Where a session is kept between runs,
+`download --dry-run` walks the source with it but exports nothing. The
+one-shot collectors keep no session between runs, so their `download`
+signs in itself: schwab-web, chase, raiffeisen_at, amex, fidelity-web
+and firstcitizens. There a dry run signs in too. erstebank_at reuses a
+live session. Once it has lapsed, its `download` signs in, dry run
+included. trumpaccount reuses a live session too, and its dry run never
+signs in. practice reaches no bank at all, so each of its verbs runs
+without asking. Which dry runs an agent may start without asking is set
+by root [AGENTS.md](../AGENTS.md) §2 and each collector's own
+`AGENTS.md`; amex is the case that matters (see
+[the exceptions](#collector-cli-conventions)).
 
-**Session discipline:** `login --check` probes the stored session
-without a new MFA push. Where a session persists, `download --dry-run`
-walks with it but exports nothing. The one-shot collectors keep no
-session between runs, so their `download` signs in itself: schwab-web,
-chase, raiffeisen_at, amex, fidelity-web and firstcitizens. There a dry
-run signs in too. erstebank_at reuses a live session. Once it has
-lapsed, its `download` signs in, dry run included. trumpaccount reuses a
-live session too, and its dry run never signs in. practice reaches no
-bank at all, so each of its verbs runs without asking. Which dry runs an
-agent may start without asking is set by root [AGENTS.md](../AGENTS.md)
-§2 and each collector's own `AGENTS.md`; amex is the case that matters
-(see the exceptions below).
+### Gold consumes silver — not the other way round
 
-## Gold consumes silver — not the other way round
-
-Silver is the contract gold reads; a collector never knows or
-dictates what gold does with it. The gold-side mapping (how a
+Silver is what gold reads, its contract with a collector. A collector
+never knows or decides what gold does with it. The gold-side mapping (how a
 source's silver columns become canonical `account_kind` /
 `tax_wrapper` / `management_style`, instrument joins, sign
 conventions) is owned by the per-source adapter in
@@ -276,12 +516,12 @@ design doc exists. A collector's docs describe its **silver
 columns** (what they contain, where scraped from); they point to
 the adapter for the gold interpretation rather than restating it.
 
-## Anatomy of a collector
+### Anatomy of a collector
 
-A collector lives in `collectors/<name>/`. Its one hard requirement is
-an **executable `collectors/<name>/<name>`** — the wrapper that
-`wealthdb collect` dispatches to; everything else (Python scripts,
-migrations, Dockerfile, tests) is convention. The closest existing
+A collector lives in `collectors/<name>/`. The one file it must have is
+an **executable `collectors/<name>/<name>`**, the wrapper that
+`wealthdb collect` runs. Everything else (Python scripts, migrations,
+Dockerfile, tests) is convention. The closest existing
 collector is usually the best starting point — pick it via the
 archetype tables in
 [../NEW-COLLECTOR-PROMPT.md](../NEW-COLLECTOR-PROMPT.md), which also
@@ -306,12 +546,12 @@ collectors/<name>/
 ├── Dockerfile             Docker collectors only
 ├── entrypoint.sh          Docker collectors only — maps subcommand → script
 ├── tests/                 pytest / unittest (bronze→silver at minimum)
-├── README.md              what this source produces + its silver columns
-├── DESIGN.md              source-specific reverse-engineering notes (optional)
+├── README.md              what this source fetches, and how to set it up and run it
+├── DESIGN.md              how it works inside: its silver columns, reverse-engineering notes
 └── AGENTS.md              source-specific agent rules (allowed UI surface, etc.)
 ```
 
-### The declaration — `collector.py`
+#### The declaration — `collector.py`
 
 Each collector declares itself once, as `SPEC` in its `collector.py`.
 `SPEC` is a `collectorkit.spec.Collector`. It names:
@@ -345,11 +585,12 @@ checks that the default paths in its scripts are the ones `spec.paths()`
 derives from the name. A collector without a `collector.py` fails that
 suite.
 
-### The wrapper — the `wealthdb collect` contract
+#### The wrapper — the `wealthdb collect` contract
 
-`wealthdb collect <name> <verb> [flags]` resolves the repo and execs
-`collectors/<name>/<name> <verb> [flags]` unchanged; a source appears in
-`wealthdb collect list` when `collectors/<name>/<name>` is executable.
+`wealthdb collect <name> <verb> [flags]` finds the repo and runs
+`collectors/<name>/<name> <verb> [flags]` with the arguments unchanged.
+A source appears in `wealthdb collect list` when
+`collectors/<name>/<name>` is executable.
 `wealthdb-collect` is the same command for the default config.
 The wrapper therefore:
 
@@ -413,10 +654,11 @@ A bare `login` then prints a notice and starts no container.
 `wrapper_main` and `wrapper_login_folds` run the setup check first.
 `wrapper_main` runs `build`, and runs `prune` on the host through
 `wrapper_host_prune`; fidelity-web and schwab-api route `prune`
-themselves. The library bind-mounts the dirs listed under Docker mounts
-and Caches, plus the collector's code over `/app` (and `/silver` and
-`/debug` when applicable), and runs as `--user $(id -u):$(id -g)`. A
-release's image holds its code, so nothing is mounted over `/app` for
+themselves. The library bind-mounts the dirs listed under
+[Docker mounts and Caches](#mounts-caches-and-sessions), plus the
+collector's code over `/app` (and `/silver` and `/debug` when
+applicable), and runs as `--user $(id -u):$(id -g)`. A release's image
+holds its code, so nothing is mounted over `/app` for
 it.
 
 The library runs an image built on this computer, or, in an installed
@@ -431,8 +673,8 @@ first, before any folder is made or a credential is asked for:
   `sudo systemctl start docker`, or the command that adds this account
   to the `docker` group. No such command is run.
 - An installed copy on a Mac starts a container engine of its own
-  first, for an image its `images.lock` pins (The container engine of
-  an installed copy, below).
+  first, for an image its `images.lock` pins ([The container engine of
+  an installed copy](#the-container-engine-of-an-installed-copy)).
 - An installed copy builds no image. It runs the image its
   `images.lock` names for the collector, pinned by digest. A missing
   one is fetched once, by that digest, after a line that says so; Docker
@@ -466,7 +708,7 @@ and calls these:
   source with no session. `--check` runs SCRIPT. Otherwise it returns,
   and the wrapper prints its notice.
 
-### The setup declaration — `setup.txt`
+#### The setup declaration — `setup.txt`
 
 Each collector states what its first sign-in needs in `setup.txt`,
 beside its wrapper. It names the env file, each variable to put in it,
@@ -590,12 +832,12 @@ its collector. Every variable must be one the wrapper forwards
 (`ENV_VARS`) or sources on the host, and every credential name in the
 collector's code must be declared.
 
-### Collector CLI conventions
+#### Collector CLI conventions
 
-The same concept wears the same flag, default, and env var on every
-collector — the principle of least surprise, and the one precedent a new
-collector author copies. The **default no-optional-flags path always pulls
-everything**: `wealthdb collect <source> download` (then `load`) fetches all
+Every collector spells the same idea with the same flag, default and
+env var, so none of them surprises. A new collector copies them. The
+**default no-optional-flags path always pulls everything**:
+`wealthdb collect <source> download` (then `load`) fetches all
 documents and all detail with nothing to remember; the `--no-*` flags below
 are the escape, not opt-ins. The canonical spelling per concept:
 
@@ -735,11 +977,11 @@ structurally cannot narrow a fetch, the collector says so at runtime
   sign-in. That takes the dry run out of the run-without-asking set of
   root [AGENTS.md](../AGENTS.md) §2 ([amex/AGENTS.md](amex/AGENTS.md) §0).
 
-### login.py — the session
+#### login.py — the session
 
-`login.py` authenticates and persists session state to
-`<secrets>/<name>-state.json` (cookies/CSRF) or `<name>-token.json`
-(OAuth) at chmod `0600`, via
+`login.py` signs in and saves the session at chmod `0600`: cookies and
+CSRF data in `<secrets>/<name>-state.json`, or an OAuth token in
+`<name>-token.json`. It saves them through
 [`collectorkit.session`](../shared/collectorkit/collectorkit/session.py)
 (`save_state`, `secure_file`, `load_state`). Secrets come **only** from env
 vars (sourced from `<secrets>/<name>.env`), never a `--password` flag, and
@@ -828,7 +1070,7 @@ first. The collectorkit suite fails one that does not.
 
 The full authentication policy is in root [AGENTS.md](../AGENTS.md) §3.
 
-#### Browser launches
+##### Browser launches
 
 A collector that drives a browser keeps its session in a persistent profile
 dir (`<secrets>/<name>-profile`, Camoufox/Firefox) or an ephemeral context
@@ -865,10 +1107,11 @@ uses `--trace`, which is a richer artifact than a cache blob store.
 A launch site that skips the helper — including an entrypoint that
 hand-writes prefs — fails `make test-collectorkit`.
 
-### download.py — bronze
+#### download.py — bronze
 
-`download.py` writes raw artifacts, exactly as the source returns them,
-into a fresh UTC-stamped run dir under `--bronze-dir` (the resolved data dir),
+`download.py` writes the raw files, exactly as the source returns them,
+into a new run dir named for the UTC time, under `--bronze-dir` (the
+resolved data dir),
 via [`collectorkit.bronze`](../shared/collectorkit/collectorkit/bronze.py)
 (`ts_slug` / `run_dir` for the directory; `atomic_write_bytes` /
 `atomic_write_json` so an interrupted run leaves no half-written file).
@@ -878,11 +1121,12 @@ The shared window flag comes from
 source but exports nothing; where the collector keeps no session between
 runs, that walk signs in first.
 
-### load.py — silver
+#### load.py — silver
 
-`load.py` parses each bronze run into source-shaped tables. Silver is the
-**input contract to gold**: its columns follow the source's shape, not
-gold's, and are documented in the collector README.
+`load.py` reads each bronze run into tables shaped like the source's
+data. Silver is the **input contract to gold**: its columns follow the
+source's shape, not gold's, and are documented in the collector's
+DESIGN.md.
 
 A loader states what is its own in a
 [`collectorkit.loader`](../shared/collectorkit/collectorkit/loader.py)
@@ -1020,15 +1264,15 @@ Two more prove that a restructuring kept the code and the calls:
   pins their order. `COLLECTORKIT_RECORD_TRACES=1` writes the fixtures
   anew after an intended change to a walk.
 
-### Debug artifacts, run status, and pruning bronze
+#### Debug artifacts, run status, and pruning bronze
 
 A bronze run dir holds **only what `load` reads**, plus the run's
-manifest (`run.json`, and any always-on provenance sidecar the
-collector's own docs name — e.g. ubs-psn's `listing.json`, the pre-pull
-SFTP listing). Diagnostics a run
-writes for troubleshooting — screenshots, HTML/DOM dumps, Playwright
-traces, failure captures — are not `load` inputs and are governed by one
-uniform convention:
+manifest: `run.json`, and any always-on provenance sidecar the
+collector's own docs name (ubs-psn's `listing.json`, the SFTP listing
+taken before the pull). A run may also write files for
+troubleshooting: screenshots, HTML/DOM dumps, Playwright traces,
+failure captures. These are not `load` inputs, and one rule governs
+them on every collector:
 
 - **`--debug` (default off).** No debug artifact lands in a bronze run
   dir unless `download` (or `login`) is passed `--debug`. Left on for
@@ -1172,10 +1416,11 @@ takes its statement PDFs in a `<data-dir>/bronze/` subdir. Each documents a
 `prune` that is a justified no-op (nothing to reclaim; the inputs are the
 only copy).
 
-### Build scaffolding
+#### Build scaffolding
 
-The [Makefile](../Makefile) auto-discovers collectors (immediate subdirs
-of `collectors/`); **the presence of a Dockerfile decides the runtime.**
+The [Makefile](../Makefile) finds the collectors by itself: each folder
+directly under `collectors/` is one. **Whether it has a Dockerfile
+decides the runtime.**
 
 - A **Docker** collector has a `Dockerfile` + `entrypoint.sh`. The
   Dockerfile `FROM`s a shared base
@@ -1213,7 +1458,7 @@ of `collectors/`); **the presence of a Dockerfile decides the runtime.**
 
 `make build-collectors` / `make all` builds everything.
 
-### The Camoufox browser
+#### The Camoufox browser
 
 `wealthdb/base-camoufox` carries one pinned build of the Camoufox
 browser. `CAMOUFOX_BUILD` in
@@ -1257,7 +1502,7 @@ names it.
 - A test build never replaces a base-camoufox that carries the browser:
   it rebuilds that one with the browser.
 
-### Release images
+#### Release images
 
 An installed copy (a Homebrew or Debian install) has no checkout to
 mount, so it runs a release's image of each Docker collector, which
@@ -1287,71 +1532,14 @@ holds the collector's folder at `/app`.
   nothing else either. A session, an env file or a download in that
   folder stays out.
 
-### The container engine of an installed copy
+#### Unit tests
 
-A person who installed wealthdb with Homebrew may have no Docker. So
-an installed copy on a Mac runs its containers in an engine of its
-own: a Colima profile named `wealthdb`, a small virtual machine with
-2 CPUs, 4 GB of memory and a disk of up to 60 GB. It holds the
-collectors' images and nothing else.
-[`shared/wrappers/engine-lib.sh`](../shared/wrappers/engine-lib.sh)
-does this. It runs the images the copy's `images.lock` pins. A copy
-with no lock runs the images of its checkout, in the Docker that
-answers.
-
-- **It starts by itself.** Before a verb that needs a container, the
-  wrapper starts the engine when it does not run, and says so in one
-  line. The first start takes about a minute, a later one seconds.
-- **It leaves other Docker work alone.** The wrapper's Docker calls go
-  to the engine's own socket. The active Docker context and the ssh
-  config stay as they are. `wealthdb collect status` says whether it
-  runs and which images it holds; `docker --context colima-wealthdb ps`
-  shows its containers.
-- **It stops by itself.** A timer inside the machine powers it off
-  when no container has run, and no verb has begun, for 10 minutes.
-- **It sees only the home folder.** A verb that mounts a folder
-  outside it stops with status 2 before anything starts. The message
-  names each such folder: the secrets, the data, the caches, the debug
-  folder or the folder of a `--silver-db`. Move them under the home
-  folder, or set the engine to `existing` (below).
-- **It installs what it needs after asking.** When Colima or Docker is
-  missing, the wrapper shows the command (`brew install colima
-  docker`), asks, and runs it. Without a terminal it names the command
-  and stops. `WEALTHDB_SETUP_ASK` decides as for the setup check: `1`
-  asks without a terminal, `0` never.
-- **It can be removed.** `colima delete --profile wealthdb` removes
-  the engine and the images it fetched. No data lives in it, and the
-  next run makes it anew.
-
-The `containers` block of `wealthdb.cfg` changes this:
-
-```json
-"containers": { "engine": "existing", "idle_minutes": 30 }
-```
-
-- `engine` is `own`, the default, or `existing`. With `existing` the
-  wrapper uses the Docker that answers, and starts and stops nothing.
-- `idle_minutes` is the time the own engine stays up with nothing to
-  run. `0` never stops it. A change takes effect at the engine's next
-  start.
-- `WEALTHDB_CONTAINER_ENGINE` and `WEALTHDB_ENGINE_IDLE_MINUTES` set
-  either for one run, ahead of the config. `WEALTHDB_ENGINE_PROFILE`
-  names another Colima profile than `wealthdb`.
-- A config that is not written or not finished yet leaves the
-  defaults. So does a config the engine refuses: the wrapper then says
-  so in one line, names `wealthdb config validate`, and goes on.
-
-A checkout uses the Docker that answers, since `make` builds its
-images there. So does an installed copy on Linux, where Docker needs
-no virtual machine.
-
-### Unit tests
-
-Tests live in `tests/` (or `test_*.py`); `make test-<name>` builds the
-collector when its inputs changed and runs **pytest** — in-container for
-Docker collectors, in the `.venv` for host ones. At minimum they cover
-**bronze → silver**: a *synthetic* bronze dump (no real IDs/balances —
-see root [AGENTS.md](../AGENTS.md) §4) and assertions that `load.py`
+Tests live in `tests/` (or `test_*.py`). `make test-<name>` builds the
+collector when its inputs changed and runs **pytest**: in the container
+for a Docker collector, in the `.venv` for a host-venv one. At minimum
+they cover **bronze → silver**: a *synthetic* bronze dump (no real
+IDs/balances — see root [AGENTS.md](../AGENTS.md) §4) and assertions
+that `load.py`
 projects the expected silver rows; pure-stdlib `unittest` works too.
 The tests of a Docker collector, a hybrid aside, also run inside its
 release image, with nothing mounted and no network
@@ -1378,13 +1566,13 @@ catches all of it: run the privacy review
 ([../.claude/skills/wealthdb-pii-review/SKILL.md](../.claude/skills/wealthdb-pii-review/SKILL.md))
 over a branch before it is pushed.
 
-### The gold adapter
+#### The gold adapter
 
-A collector stops at silver. A source reaches the canonical store
-through a Go **adapter** under
-[`../wealthdb/internal/silver/`](../wealthdb/internal/silver/) that reads
-the silver DB and emits canonical snapshot/transaction batches, mapping
-into the canonical enums (`account_kind`, `tax_wrapper`,
+A collector stops at silver. Gold reads each source through a Go
+**adapter** under
+[`../wealthdb/internal/silver/`](../wealthdb/internal/silver/). The
+adapter reads the silver DB and emits canonical snapshot/transaction
+batches, mapping into the canonical enums (`account_kind`, `tax_wrapper`,
 `management_style`, `asset_class` and the transaction kind, `TxKind`)
 and the transaction sign convention. The adapter registers its `silver.Source` from
 `init()` via `silver.Register`, and `internal/silver/all` imports it;
@@ -1395,43 +1583,3 @@ gold side — see [`../wealthdb/docs/DESIGN.md`](../wealthdb/docs/DESIGN.md)
 and an existing adapter doc (e.g.
 [`schwab.md`](../wealthdb/docs/adapters/schwab.md)) — rather than being
 restated here.
-
-## The collectors
-
-| Collector | Source | Auth | Runtime |
-| --- | --- | --- | --- |
-| [`schwab-api`](schwab-api/) | Schwab Trader API | OAuth (7-day refresh) | host venv + Docker login |
-| [`schwab-web`](schwab-web/) | Schwab client web | scraped session + 2FA | Docker (Camoufox) |
-| [`ubs-psn`](ubs-psn/) | UBS PSN feed | SFTP key | host venv |
-| [`ubs-web`](ubs-web/) | UBS netbanking | scraped session + QR | Docker |
-| [`swissquote`](swissquote/) | Swissquote eBanking | scraped session + push | Docker |
-| [`fidelity-web`](fidelity-web/) | Fidelity web | scraped session + 2FA | hybrid: Docker (Camoufox) + host venv |
-| [`chase`](chase/) | Chase retail banking (checking + savings) | scraped session + 2FA | Docker (Camoufox) |
-| [`firstcitizens`](firstcitizens/) | First Citizens retail banking (checking + savings) | Q2 REST + terminal 2FA (persistent device trust) | Docker (Camoufox login + REST download) |
-| [`raiffeisen_at`](raiffeisen_at/) | Austrian Raiffeisen retail banking, Mein ELBA (checking + savings) | Camoufox login + pushTAN, then REST | Docker (Camoufox login + REST fetch); bank-supplied listings in `supplied/` backfill the deep past |
-| [`erstebank_at`](erstebank_at/) | Erste Bank und Sparkassen Austria, George (checking + credit cards) | Camoufox sign-in + push (login folds into `download`), then REST | Docker (Camoufox sign-in + REST fetch) |
-| [`amex`](amex/) | American Express card portal (credit + charge cards) | scraped session + one-time passcode (login folds into `download`), then REST | Docker (Camoufox sign-in + REST fetch) |
-| [`trumpaccount`](trumpaccount/) | Trump accounts, trumpaccount.com (530A accounts for minors) | Camoufox sign-in + SMS code (login folds into `download`), then REST | Docker (Camoufox sign-in + REST fetch) |
-| [`relevate`](relevate/) | Relevate / Pensexpert (Pillar 2) | REST + mTAN | Docker |
-| [`viac`](viac/) | VIAC (Pillar 3a) | REST + mTAN | Docker |
-| [`cointracking`](cointracking/) | Crypto aggregator | scraped session + 2FA | Docker (Camoufox) |
-| [`angellist`](angellist/) | AngelList LP portal (SPVs / fund deals) | scraped session | Docker (Camoufox) |
-| [`carta`](carta/) | Carta (private holdings / cap table) | scraped session | Docker (Camoufox) |
-| [`equityzen`](equityzen/) | EquityZen (pre-IPO secondary SPVs) | scraped session | Docker (Camoufox) |
-| [`svb`](svb/) | SVB brokerage, deposit and mortgage statements (historical sideload) | none — load-only | host venv |
-| [`manual`](manual/) | Private holdings with no portal (CSV) | none — manual entry | host venv |
-| [`ecb`](ecb/) | ECB Data Portal (the euro reference rates: about thirty currencies, every business day) | none — public reads | host venv |
-| [`fred`](fred/) | FRED / US Fed H.10 and H.15 (historic FX rates, Treasury yields) | API key | host venv |
-| [`curves`](curves/) | ECB and SNB data portals (the euro and franc government yield curves) | none — public reads | host venv |
-| [`refdata`](refdata/) | Public reference data: what each fund holds and states about itself (issuers' holdings files and fund pages, SEC N-PORT and N-MFP filings, fund reports, a local inbox), and what each security is, with each company's reported figures (SEC EDGAR, GLEIF, OpenFIGI), and the distributions of each fund and share (issuers' fund pages, SEC EDGAR, SIX, JPX, FINRA) | FINRA API client id + secret (`finra.env`) for its `finra` provider, off by default; the rest are public reads | host venv |
-| [`plaid`](plaid/) | Banks, brokers and card issuers through the Plaid aggregator | Plaid app keys + one access token per linked institution (sign-in on Plaid's hosted page) | host venv |
-| [`practice`](practice/) | The practice bank: a stand-in bank with invented data, to try wealthdb without a real bank (a checking and an investment account) | any username and password + a one-time code shown in the terminal; no network | host venv |
-
-One silver kind has no collector. `synthetic` is written by a generator,
-not downloaded: [`demo/generate.py`](../demo/generate.py) writes the demo household
-in it, and tests build fixtures with it
-([`synthetic.md`](../wealthdb/docs/adapters/synthetic.md)).
-
-Agent ground rules shared by every collector are in the repo-root
-[AGENTS.md](../AGENTS.md); each subdirectory's `AGENTS.md` adds
-only source-specific rules.

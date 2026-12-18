@@ -134,7 +134,7 @@ a provider states it:
 A later run's row of the same distribution replaces the earlier one.
 An answer that lists every distribution of a ref also drops the
 earlier rows it leaves out, so a corrected day leaves no stale row
-([collectors/refdata/README.md](../../../collectors/refdata/README.md)).
+([collectors/refdata/DESIGN.md](../../../collectors/refdata/DESIGN.md#the-dividend-calendar)).
 Gold mirrors silver per ref and provider (§4).
 
 An empty day or amount reads as none. An amount that is no decimal, a
@@ -462,7 +462,7 @@ before the first load.
 
 ## 6. The synthetic kind
 
-The `synthetic` kind repeats the ten reference tables column for column
+The `synthetic` kind repeats the eleven reference tables column for column
 ([synthetic.md](synthetic.md) §12), and reads them through the same
 stream. A generator such as the demo household can write any of these
 records beside its accounts.

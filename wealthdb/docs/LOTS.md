@@ -1,24 +1,108 @@
 # Lots
 
-The lot engine replays a source's trades into lots. On a source it
-fills (§1), it writes a cost basis on every position row, and a
-realized lot for every sale, where the source states none. A rebuilt
-figure says so: its basis stamp is
-`rebuilt/<method>/<fees>` (DESIGN.md §7.4). A stated figure is never
-replaced.
+Some banks and brokers do not say what was paid for a holding, or what
+the shares a sale sold had cost. The lot engine works it out from the
+trades. It replays a source's trades in order and keeps each purchase
+as a lot: one purchase, with its date, quantity and cost. A sale takes
+shares from those lots, and what those shares cost is the sale's cost
+basis.
 
-Related: DESIGN.md §7.4 (the stated cost basis), §7.5 (the engine's
-place), §8.1 (where the pass runs), docs/GAINS.md (the readers),
-migrations 0118 and 0121 (the tables), and `derived/50_gains.sql` (the
-macros).
+On a source it fills (§1), the engine gives every holding a cost basis,
+and every sale a realized lot. It does so only where the source states
+none. A realized lot records what one part of a sale brought in, what
+it cost, and the gain. A rebuilt figure says so: its basis stamp is
+`rebuilt/<method>/<fees>` (DESIGN.md §7.4). A figure a source states is
+never replaced.
+
+## Reading the results
+
+The lot engine has no report of its own. Its figures show in the gains
+report ([GAINS.md](GAINS.md)) and in `wealthdb holdings positions`. They
+answer questions like these:
+
+- What did the shares a sale sold cost, when the bank does not say?
+- What is still held, lot by lot, and what did each lot cost?
+- Where do the rebuilt costs disagree with what a bank states?
+
+Some examples:
+
+```sh
+wealthdb lots rebuild                          # replay the trades (every load does this by itself)
+wealthdb lots rebuild --force                  # replay even when nothing changed
+wealthdb gains lots                            # each lot still held, with its date and cost
+wealthdb gains realized 2025 -C +basis_stamp   # each sale of 2025, and where its cost basis comes from
+wealthdb gains check                           # the rebuilt figures beside what the banks state
+```
+
+A few words, explained once:
+
+- **Cost basis** is what was paid for a holding, with the costs of
+  buying it.
+- **A snapshot** is a bank's list of what an account held on a day.
+- **A method** says which lot a sale takes first. **First in, first
+  out** (`fifo`, the default) takes the oldest lot first. The others
+  take the newest lot, the lot with the highest or the lowest cost per
+  unit, or every lot alike at the average cost (§3.2).
+- **A seed** is a lot of unknown cost and date. The engine opens one
+  where a snapshot holds more than the trades explain: shares bought
+  before the history starts, say.
+- **A wash sale** is a loss on a sale close to a purchase of the same
+  holding. A US tax rule defers such a loss. The engine does not apply
+  that rule (§5.3).
+
+The columns to read:
+
+- `basis_stamp`: where a cost basis comes from. `rebuilt/fifo/included`
+  is the engine's, at the `fifo` method, with purchase fees included.
+- `quantity_without_basis` on `wealthdb holdings positions` (add it
+  with `-C +quantity_without_basis`): the quantity held with no known
+  cost.
+- `engine_cost`, `stated_cost` and `cost_delta` on `wealthdb gains
+  check`: the engine's cost, the bank's, and the difference (§9).
+
+The gains report's `quality` column carries the engine's markers:
+
+- `seed_lots=N`: the engine opened N lots of unknown cost.
+- `implied_disposals=N`: N times a snapshot held less than the trades
+  explain. The missing shares left with no proceeds.
+- `snapshot_blips=N`: N times a snapshot was off for less than 45 days.
+  The lots stand as the trades left them.
+- `dated_by_settlement`: the source dates its trades by settlement, so
+  a sale held about a year can land on the wrong side of the one-year
+  line.
+- `wash_sales_not_applied=N`: N rebuilt losses fall within 30 days of
+  a purchase of the same holding.
+
+[GAINS.md §6](GAINS.md#6-quality) lists every marker.
+
+When a figure looks wrong:
+
+- **Shares of unknown cost** (`seed_lots`). `lots.basis` in
+  wealthdb.cfg states their cost per unit and their purchase date (§7).
+- **A rebuilt cost that differs from the bank's.** `wealthdb gains
+  check` shows where. A difference is a finding, not a failure (§9).
+  On a sale, it says which lots the bank sold: banks sell the oldest
+  lot first unless a specific lot was chosen. On a holding, it says
+  where the bank's own cost and the trades disagree, such as over a fee
+  the amounts leave out.
+- **A source the engine should treat another way.** The `mode` of the
+  source in `lots.sources` changes it (§1, §7).
+
+The numbered sections below are the reference: the exact rules the
+engine follows.
+
+**For developers.** DESIGN.md §7.4 (the stated cost basis), §7.5 (the
+engine's place), §8.1 (where the pass runs), docs/GAINS.md (the
+readers), migrations 0118 and 0121 (the tables), and
+`derived/50_gains.sql` (the macros).
 
 ---
 
 ## 1. What it covers
 
-Each source kind states a lot policy in its `silver.Source`
-([DESIGN.md](DESIGN.md) §6.3). The policy says how the engine treats
-the source:
+The engine does not treat every source alike. Each kind of source has a
+lot policy, set in its code (`silver.Source`, [DESIGN.md](DESIGN.md)
+§6.3). The policy says how the engine treats the source:
 
 | kind | mode | what the engine does |
 |---|---|---|
@@ -42,33 +126,39 @@ Config can change a source's mode and grain (§7).
 
 ## 2. Where it runs
 
-The engine is a pass over gold, like the enrichment pass. `wealthdb
-load` and `wealthdb reload` run it after the enrichment pass.
-`wealthdb lots rebuild` runs it by hand.
+The engine runs at every load: `wealthdb load` and `wealthdb reload` run
+it after the enrichment pass. `wealthdb lots rebuild` runs it by hand.
+Like the enrichment pass, it is a pass over wealthdb's main database.
 
 - One pass replays every fill and shadow source, together, and realizes
-  the stated sources' sales. A move links two sources of one kind:
-  securities that move between them carry
-  their cost with them (§3.4).
+  the stated sources' sales. A move can link two sources: securities
+  that move between them carry their cost with them (§3.4).
 - A pass replays nothing when no input changed since the last one: the
   rows the engine reads, the config, the engine's version. It still
   replays when a reload dropped what the last pass wrote.
   `wealthdb lots rebuild --force` replays anyway.
-- One gold transaction writes the whole result. A reader sees the last
-  pass or this one.
+- One database transaction writes the whole result. A reader sees the
+  last pass or this one.
 
 ## 3. The replay
 
+The engine reads each holding's trades and snapshots in time order, and
+keeps its open lots up to date. The subsections say how it reads each
+kind of row, which lot a sale takes, and what it does when a snapshot
+disagrees with the trades.
+
 ### 3.1 Keys and events
 
-A key is an instrument held in one account of one source. A pooled
-source keys on the portfolio instead of the account (§6). A key's open
-lots are its book.
+The engine keeps one book of lots per holding: one instrument held in
+one account of one source. It calls that holding a key. A pooled source
+keys on the portfolio instead of the account (§6). A key's open lots are
+its book.
 
-The feed reads gold into events, per key, in time order. A row reads
-by its kind and the sign of its quantity, or by its action where the
-adapter states one (`transactions.action`): the source's own words
-tell a deposit from an airdrop, or name a corporate action's rule.
+The feed reads wealthdb's main database into events, per key, in time
+order. A row reads by its kind and the sign of its quantity, or by its
+action where the adapter states one (`transactions.action`): the
+source's own words tell a deposit from an airdrop, or name a corporate
+action's rule.
 
 | event | from |
 |---|---|
@@ -99,7 +189,8 @@ for an instrument the source ever holds short: the book is long only.
 
 ### 3.2 Methods
 
-A method is the order a book is relieved in:
+A method says which lot a sale takes first: the order a book is
+relieved in:
 
 | method | relieves first | structure |
 |---|---|---|
@@ -121,7 +212,8 @@ date.
 
 ### 3.3 Reconciliation
 
-Each snapshot is compared with the book, within max(1e-8, 1e-6 ×
+A snapshot can disagree with what the trades add up to. Each snapshot
+is compared with the book, within max(1e-8, 1e-6 ×
 quantity):
 
 - **The snapshot holds more.** A **seed** opens for the difference: a
@@ -153,6 +245,12 @@ Which snapshots observe:
 
 ### 3.4 Transfers
 
+Shares that move from one account to another keep their cost and their
+purchase date, where the engine pairs the two halves of the move. This
+section says how it pairs them. A transfer in that nothing pairs opens a
+lot of unknown cost and date, unless a ledger row or the config states
+its cost (below).
+
 A move one row of the equity-transfer ledger states (DESIGN.md §13.9)
 pairs its two legs first, where they name one instrument at sources of
 one kind. Every other transfer out and transfer in of the same holding
@@ -161,11 +259,9 @@ pair when they are one move, as the returns engine pairs them
 
 - **The same holding** is one where any identity of the two
   instruments agrees: the same ISIN, the same CUSIP, or the same
-  instrument id among the sources of one kind, whose ids mean the same
-  thing. So shares moved between two brokers pair by ISIN whatever their
-  kinds, and a sender whose instrument states an ISIN still pairs with a
-  receiver whose instrument states only the CUSIP, or only the id, both
-  share.
+  instrument id among the sources of one kind (RETURNS-NOTES,
+  *Identity*). So shares moved between two brokers pair by ISIN
+  whatever their kinds.
 - **Days** count calendar days, not hours.
 
 What one move is depends on the asset class and vehicle, each the row's
@@ -173,19 +269,14 @@ own where it states one, else the instrument's:
 
 - **A coin** (class `crypto`, vehicle `physical`) can arrive short by a
   network fee, so it pairs by the coin rule the transfer matcher applies
-  (SPENDING.md §3, "The matcher"). The receipt lies within 2 days of the
-  departure, in either order. It is at most 0.1% more than the coin sent,
-  or short by a fee of at most the larger of 0.1% of the coin sent and
-  100 USD's worth at the coin's rate that day, and less than a quarter of
-  it. The rate is the latest one at most 7 days old. A coin with no such
-  rate may lose 1%. The smallest shortfall pairs first.
+  (SPENDING.md §3, "The matcher"). The smallest shortfall pairs first.
 - **Everything else is a security** (a share, an option contract, a fund
   unit, a bond): a share of a fund or trust that holds coins (class
-  `crypto`, vehicle `etf` or `fund`), and a class or vehicle gold does not
-  state, among them. A security never arrives short. Its legs pair within
-  7 calendar days, on the exact quantity only: 100 shares out and 99 in
-  do not. A receipt late on the 7th day after the departure still pairs,
-  one on the 8th does not.
+  `crypto`, vehicle `etf` or `fund`), and a class or vehicle wealthdb
+  does not state, among them. A security never arrives short. Its legs
+  pair within 7 calendar days, on the exact quantity only: 100 shares
+  out and 99 in do not. A receipt late on the 7th day after the
+  departure still pairs, one on the 8th does not.
 
 Every pair then follows these rules:
 
@@ -239,8 +330,9 @@ out-row is not a twin: it stays, and pairs or relieves as any other.
 
 ### 3.5 Corporate actions
 
-A corporate action's rule is its action. A row that states none is a
-reorganization:
+A merger, a split or a spin-off changes what is held without a trade.
+Each such corporate action follows the rule its action names. A row
+that states none is a reorganization:
 
 | action | the engine does |
 |---|---|
@@ -266,9 +358,9 @@ The reorg legs of one account and day:
 
 ### 3.6 Income in kind and fees
 
-Income received in kind (staking, interest, rewards) opens a lot at its
-market value on the day, from `fx_daily`. A day with no rate within
-seven days leaves the lot without a cost.
+Income received in kind, as an asset instead of cash (staking, interest,
+rewards), opens a lot at its market value on the day, from `fx_daily`. A
+day with no rate within seven days leaves the lot without a cost.
 
 A trade whose action is `third_currency_fee` has its fee valued the
 same way.
@@ -277,7 +369,9 @@ A fee without a rate is a finding (`fee_unvalued`).
 
 ## 4. Anchors and splicing
 
-A source that states lots at a snapshot anchors the book:
+Some banks list the lots an account holds on a day. Those lists correct
+the engine's own book. A source that states lots at a snapshot anchors
+the book:
 
 - **The check.** The book's lots are matched to the stated lots by
   acquisition date and quantity. The matched quantity and both costs go
@@ -303,9 +397,13 @@ What stays unresolved stays unknown. Nothing is guessed.
 
 ## 5. Output
 
+The engine writes its results to tables of its own. It also fills in
+the holdings and the sales a source leaves without a cost.
+
 ### 5.1 The ledger
 
-Every pass rewrites the first five tables whole and adds its rows to
+The engine's ledger is six tables. Every pass rewrites the first five
+whole and adds its rows to
 `lot_runs`:
 
 | table | one row per |
@@ -322,8 +420,10 @@ gives the lots open at each instant with what is left of them.
 
 ### 5.2 Positions
 
-On a fill source, every observation writes its book onto the position
-rows of its snapshot that state no basis:
+On a source the engine fills, each holding the source lists without a
+cost takes the engine's figures. On a fill source, every observation
+writes its book onto the position rows of its snapshot that state no
+basis:
 
 - `book_value` the complete cost basis, stamped `rebuilt/<method>/<fees>`;
   both stay NULL while any part is unknown;
@@ -339,8 +439,11 @@ holds: the quantity that already left has no basis there.
 
 ### 5.3 Realized lots
 
-A disposal that realizes (a sell, a fee or spend at market value, a
-cash merger, cash in lieu, an expiry) with known proceeds writes one
+A sale with known proceeds gets one realized lot for each lot it took
+shares from. On a stated source, each sale gets one realized lot
+instead, against the cost basis its position states (below). In detail,
+a disposal that realizes (a sell, a fee or spend at market value, a cash
+merger, cash in lieu, an expiry) with known proceeds writes one
 `lot_realized` row per lot it relieved:
 
 - `document_kind` `engine`, `realized_lot_external_id` the sale's id,
@@ -359,8 +462,8 @@ row stays beside the stated one, for the check (§9).
 
 On a stated source the engine replays nothing and writes one row per
 sale instead, against the cost basis the position states as of the last
-snapshot before the sale: the proceeds, less a fee the sale's own row
-names (`fee_for`), against that basis pro rata by quantity where the
+snapshot before the sale: the proceeds, less any fee whose row names
+the sale (`fee_for`), against that basis pro rata by quantity where the
 sale and the position both state one. A sale that states no quantity
 takes what of the basis the earlier such sales of the holding left: an
 SPV's payout takes the whole stake's basis, a later tranche of the same
@@ -379,10 +482,11 @@ of a purchase of the same key is a `wash_sale_window` finding.
 
 ## 6. Per-source policies
 
-A policy holds what a kind knows of its feed: its mode and grain, what
-its fees mean, whether its trades are dated by settlement, and the
-instruments that are never keys (`lots.Policy`). The kind's adapter
-states the actions of its rows (§3.1).
+Each kind of source reports its trades its own way. Its policy holds
+what the engine knows of its feed: its mode and grain, what its fees
+mean, whether its trades are dated by settlement, and the instruments
+that are never keys (`lots.Policy`). The code that reads the kind (its
+adapter) states the actions of its rows (§3.1).
 
 - **cointracking.** Pooled per portfolio: coins sweep between wallets on
   arrival, so a wallet holds no lots of its own. Fees included: the
@@ -396,7 +500,7 @@ states the actions of its rows (§3.1).
   |---|---|---|
   | Deposit, Income (non taxable) | `in` | a transfer in |
   | Withdrawal, Expense (non taxable) | `out` | a transfer out |
-  | Staking, Reward / Bonus, Income, Airdrop, Gift / Tip | `income` | income in kind |
+  | Staking, Reward / Bonus, Income, Airdrop, Airdrop (non taxable), Gift / Tip | `income` | income in kind |
   | Other Fee | `fee` | a fee disposal |
   | Spend, Other Expense | `spend` | a spend at market value |
   | Lost, Stolen | `lost` | lots that leave with no proceeds |
@@ -427,7 +531,9 @@ states the actions of its rows (§3.1).
 
 ## 7. Config
 
-The `lots` block of wealthdb.cfg (DESIGN.md §5.1):
+The `lots` block of wealthdb.cfg picks the method, changes how the
+engine treats a source, and states a cost no trade shows (DESIGN.md
+§5.1):
 
 ```json
 "lots": {
@@ -445,8 +551,8 @@ The `lots` block of wealthdb.cfg (DESIGN.md §5.1):
 `basis` states the cost basis of an instrument's lots the engine opens
 without one in a source: a seed, a receipt nothing pairs, a transfer in
 with no ledger cost. Shares that reach a custodian from a transfer
-agent arrive with no cost; the holder knows it, often from the lots
-the custodian states later. Each lot costs quantity × `per_unit`, in
+agent arrive with no cost. The lots the custodian states later often
+give it. Each lot costs quantity × `per_unit`, in
 the instrument's currency, and takes `acquired` as its acquisition
 date when it has none, so its term is right. `account` scopes a rule
 to one key account; absent, it covers the source. A lot so costed
@@ -457,20 +563,20 @@ The method in force for a key is its account's, else its portfolio's,
 else its source's, else the source kind's own (`average` for the shadow
 kinds), else the global one. A pooled key has no account. A method
 change replays on the next pass. The replay is deterministic: the same
-gold and config give the same ledger, lot ids included.
+data and config give the same ledger, lot ids included.
 
 `missing_basis` is the readers' default (§8). Every source id must name
 a configured source.
 
 ## 8. A missing cost basis
 
-The ledger holds NULL where a cost is unknown. [GAINS.md §8](GAINS.md#8-a-missing-cost-basis)
+Where a cost is unknown, the ledger holds no value (NULL). [GAINS.md §8](GAINS.md#8-a-missing-cost-basis)
 says how the readers count it.
 
 ## 9. The check
 
-`wealthdb gains check [FROM [TO]]` compares the engine with what the
-sources state, per account, in the output currency:
+`wealthdb gains check [FROM [TO]]` compares the engine's figures with
+what the sources state, per account, in the output currency:
 
 - **realized**, per account and tax year: the sales both the engine
   and a stated primary lot cover, on the instruments both name, where
@@ -515,9 +621,9 @@ The ledger is the size of the history, not of the snapshots.
 
 The test suite holds the engine to a million events, with a hundred
 thousand lots open at the end, in under ten seconds and a gigabyte
-(`TestMillionEventsBudget`). Every table goes into gold column by column
-in one statement per hundred thousand rows, and no ledger table carries
-an index to slow the rewrite.
+(`TestMillionEventsBudget`). Every table goes into the database column
+by column in one statement per hundred thousand rows, and no ledger
+table carries an index to slow the rewrite.
 
 ## 11. What the engine does not do
 

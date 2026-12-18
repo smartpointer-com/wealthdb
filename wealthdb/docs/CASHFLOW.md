@@ -1,19 +1,189 @@
 # Cashflow
 
-The household's cash flow statement, and the Sankey that draws it. It
-shows where cash came from and where it went over a window, across the
-household's accounts. Moves inside the household are removed. Buying
-and selling show as one net movement, not two gross ones.
+The cash flow report shows where the household's cash came from and
+where it went over a period, across all of its accounts. It prints a
+cash flow statement and draws it as a Sankey diagram. In that chart,
+each band is as wide as the money it carries. Moves between the
+household's own accounts are left out. Buying and selling investments
+shows as one net figure, not as two large gross ones.
 
 It also projects the months ahead: the income the holdings are
 expected to pay against the outflows of the months before (§12).
+
+## Reading the report
+
+The report answers questions such as these:
+
+- What came in, what went out, and how much cash was left over?
+- How much went into investments, and how much came back out?
+- How much went to a mortgage or a loan, and how much was borrowed?
+- How much was paid into retirement, education or health savings
+  plans, or drawn from them?
+- Does the statement agree with the balances of the accounts?
+- What do the coming months look like, from today's holdings and the
+  months just past?
+
+The household's cash is the cash on its own accounts. These sit
+outside it, even when wealthdb collects them:
+
+- a retirement plan;
+- an education or health savings account;
+- a trust that is a separate taxpayer;
+- a charitable or custodial account.
+
+Money paid into one of them leaves the household, and money drawn from
+one arrives (§3).
+
+Some examples:
+
+```sh
+# The year 2025 as one statement row
+wealthdb cashflow summary 2025 --period annual
+
+# The 2025 diagram, as a list of its bands
+wealthdb cashflow sankey 2025
+
+# The last twelve months per class, such as consumption or yield
+wealthdb cashflow flows --level class --period total
+
+# The statement checked against the account balances
+wealthdb cashflow summary -C +cash_measured,+fx_effect,+cash_flow_measured,+unexplained
+
+# Per account and month: do its transactions explain its balance?
+wealthdb cashflow coverage
+
+# The months ahead
+wealthdb cashflow projection
+```
+
+With no dates, a view covers the last twelve months, and `projection`
+the months after the current one. A year, a month or a day picks that
+period, and two dates pick a range. `projection` takes whole months
+only. `-x` sets the currency. A view
+prints a table, and `-f csv` or `-f json` prints the same rows for
+another program. The Cash Flow dashboard shows the statement, the
+diagram and the projection in a browser (§9).
+
+### The main columns
+
+Positive is cash arriving, and negative is cash leaving. `summary`
+shows the statement:
+
+- `operating_in`: money received, such as earnings, dividends,
+  interest, rent, benefits and other receipts.
+- `operating_out`: money spent, such as consumption, fees, taxes and
+  giving.
+- `operating`: the two together.
+- `investing`: securities bought and sold, and capital sent to an
+  investment or returned from one, as one net figure.
+- `financing`: payments on a mortgage or a loan, and money borrowed.
+- `vehicles`: money paid into or drawn from retirement, education and
+  health plans, trusts and a bank's own deposit products. Moves to the
+  household's own accounts that nothing paired count here too.
+- `net_cash_flow`: the four sections summed, the change in the
+  household's cash.
+
+`flows` shows each node, a box of the diagram, with its `inflow`, its
+`outflow` and their `net`. `share_pct` is the node's share of the
+diagram's total at that level (§6).
+
+`operating_in` and `operating_out` are not the totals of
+`wealthdb income` and `wealthdb spending`, and on purpose. The
+statement leaves out, for example, what a retirement plan earns and
+pays inside the plan
+([§8, *The gap to the family reports*](#the-gap-to-the-family-reports)).
+
+### What the markers mean
+
+- **Unpaired transfers** (`unpaired`): a move of the household's own
+  money to or from an account outside its cash. It splits in two:
+  - **No far account** (`unnamed`): nothing paired the line, so the
+    other account is unknown;
+  - **Fenced-out account** (`out_of_pool`): the other account is one
+    that `cashflow.accounts` takes out of the household's cash (§4).
+- **Uncategorized** (`(uncategorized)`): a line neither the income nor
+  the spending report could place.
+- **Untracked investments** (`elsewhere`): money invested where nothing
+  says in what (§4). `transactions` shows it. So do `flows` and
+  `sankey` under `--investing class`. The default, `--investing whole`,
+  counts it in **Investments**.
+- `unexplained`, in the check against the balances: what the
+  statement does not explain. Near zero, though not zero, means the
+  statement agrees with the balances
+  ([§8, *Reconciliation*](#reconciliation)).
+- `status`, on `coverage`:
+  - `measured`: the gap is real, and zero when the account reconciles;
+  - `obscured`: the account also moved money whose direction cannot
+    be read, such as a currency conversion or securities moved in
+    kind. That amount is at least as large as the gap, so the gap
+    proves nothing;
+  - `opening`: the account's balances begin inside the period;
+  - `ended`: its balances stopped before the period;
+  - `unmeasurable`: the account has no balances at all.
+- `quality`, on `projection`:
+  - `projected`: the parts that come from the income projection;
+  - `trailing`: the parts that are monthly averages of past months;
+  - `terms`: a mortgage's installments end at its maturity;
+  - `thin`: under six past months to average.
+
+### When a figure looks wrong
+
+- **One huge Unpaired transfers node, right after an upgrade.** The
+  first load after it has not run yet. `wealthdb load -a` ends that
+  state
+  ([§10, *Until the first load, the statement is wrong*](#until-the-first-load-the-statement-is-wrong)).
+- **A move to the household's own account at a bank wealthdb does not
+  collect shows as Unpaired transfers.** Collect that account. Or
+  declare it under `declared_accounts`. Then add a rule to
+  `spending.rules` that places the move as `internal_transfer`, or to
+  `income.rules` for money that arrives. Set the rule's `far` to the
+  declared account's id
+  ([§4, *Own-account moves are sorted by the far account*](#own-account-moves-are-sorted-by-the-far-account)).
+- **A retirement or health account counts as household cash.** Its
+  trades then show as household investing, and payments into it do not
+  show. Its tax wrapper is not set. Set it as `tax_wrapper` under
+  `account_overrides`, then run `wealthdb reload` on that source so the
+  whole history moves. `wealthdb status -v` counts the accounts with no
+  tax wrapper ([§3](#3-the-household-boundary),
+  [§7](#7-configuration)).
+- **A kind of account sits on the wrong side of the household.**
+  `cashflow.wrappers` moves a tax wrapper across
+  ([§7](#7-configuration)).
+- **An account should not count as household cash.** List it under
+  `cashflow.accounts.exclude` ([§7](#7-configuration)).
+- **`unexplained` is large.** `wealthdb cashflow coverage` names the
+  account behind it
+  ([§8, *Coverage*](#coverage-which-accounts-the-statement-can-be-trusted-on)).
+- **A line sits in the wrong class.** Correct its category in the
+  spending or income report, with a rule or a pin there. The statement
+  reads their answers ([§7](#7-configuration)).
+- **Money invested reads Untracked investments.** Add `asset_class` to
+  the rule or the pin that places the line ([§4](#4-the-resolution),
+  [§7](#7-configuration)).
+
+These changes take effect at the next `wealthdb load -a`, and
+`wealthdb refresh` runs a load too:
+
+- `cashflow.accounts`, `cashflow.wrappers` and `declared_accounts`;
+- the spending and income reports' rules, pins and transfer overrides.
+
+A `tax_wrapper` under `account_overrides` reaches only the rows a load
+touches. `wealthdb reload` of that source applies it to the whole
+history.
+
+Cash flow shares its sorting with the income and spending reports.
+Where a step is shared, the sections below link to the section of
+[SPENDING.md](SPENDING.md) or [INCOME.md](INCOME.md) that explains it.
+
+The numbered sections below are the reference: the exact rules each
+step follows.
+
+## For developers
 
 This document is a **delta against [SPENDING.md](SPENDING.md) and
 [INCOME.md](INCOME.md)**. Cashflow is the third reading of one engine.
 It shares one enrichment pass, one precedence lattice, one
 internal-transfer matcher, one signature normalizer and one taxonomy.
-Where a mechanism is shared, this file points at the section that
-explains it.
 
 What cashflow adds is small:
 
@@ -23,8 +193,8 @@ What cashflow adds is small:
   the adapters and collectors that can state one do (§4).
 - **No new tier and no model.** The precedence lattice is unchanged,
   `categorize` gains nothing, and the backlog is the two families'.
-- **No new store.** Nothing is bought from a model, so `reload -a`
-  carries nothing new across.
+- **No new verdict store.** Nothing is bought from a model. `reload -a`
+  carries one small table across (§10).
 - **The center of gravity is SQL.** One resolution macro maps each line
   to a node. Everything above it is reports over that macro.
 
@@ -32,9 +202,10 @@ What cashflow adds is small:
 
 ## 1. Scope: both directions, and the movements neither family claims
 
-Income reads what arrived, and spending reads what left. Cashflow reads
-both, adds the movements neither family books, and closes the
-arithmetic:
+The income report counts what arrived, and the spending report what
+left. Cash flow counts both. It adds the movements neither of them
+counts, such as investments bought and sold or a loan paid down. The
+sections then sum to the change in cash, which closes the arithmetic:
 
 ```
 operating + investing + financing + vehicles = change in cash
@@ -48,7 +219,7 @@ in, what went out, and what was left.
 | `operating_in` | the income verdicts, plus the reimbursements income excludes that no road links | + (net of reversals) |
 | `operating_out` | the spending verdicts, plus moves into a charitable or custodial vehicle | − (net of refunds and linked reimbursements) |
 | `investing` | buys and sells; private capital called and returned; capital deployed to or returned from a destination the product does not track | net |
-| `financing` | what the mortgage rule places, an own-account move to a mortgage account (matched or stated), `mortgage_transfer`, `loan_proceeds`, `debt_repayment` | net |
+| `financing` | an own-account move to a mortgage account (matched or stated), `mortgage_transfer`, `loan_proceeds`, `debt_repayment` | net |
 | `vehicles` | moves to or from a retirement plan, an education or health account, a non-grantor trust, or a bank's own deposit product; and the own-account moves nothing paired | net |
 | `cash` | the residual: the four summed, seen from the pool's side | computed |
 
@@ -76,15 +247,16 @@ What is deliberately **not** here:
 - **The vehicles' own statements.** Giving routed through a vehicle,
   such as a plan distribution paid straight to a charity, is that
   vehicle's, not the household's.
-- **Accrual, a budget, a forecast, or gross payroll.** Income is what
-  arrived, as the income family decided.
+- **Accrual, a budget, or gross payroll.** Income is what arrived, as
+  the income family decided. The projection (§12) is not a budget.
 
 ---
 
 ## 2. The pool
 
-Cashflow measures movement across the edge of the household's **cash
-pool**: cash and cash equivalents on the household's accounts. That
+The report measures money that enters or leaves the household's
+**cash pool**: the cash, and what counts as cash, on the household's
+accounts. In accounting terms, that is cash and cash equivalents. It
 covers:
 
 - deposit balances, brokerage cash and exchange fiat;
@@ -114,10 +286,11 @@ residual.
 
 A household does not count its retirement plan, its education accounts,
 its health savings account, its donor-advised fund or a trust it funded
-as itself, even when it holds every login. The boundary is drawn by
-**tax wrapper**: the `defaultWrapperSides` table, which
-`canonical.WrapperBoundaries` reads. A deployment can override it per
-wrapper (§7).
+as its own money, even when it can sign in to all of them. Each
+account's **tax wrapper**, the tax registration it is held under,
+decides which side of the line it is on. The sides are the
+`defaultWrapperSides` table, which `canonical.WrapperBoundaries` reads.
+A deployment can override it per wrapper (§7).
 
 Two questions decide where a wrapper sits. They are asked in order:
 
@@ -170,7 +343,7 @@ both count pooled accounts with no wrapper (§10).
 - **A vehicle's accounts contribute no lines.** Its dividends, trades
   and fees are not the household's cash flow. They stay in the income
   and spending reports, which count the holder's accounts. So the
-  totals here are smaller than those reports' by **four** terms (§8).
+  totals here differ from those reports' by a few terms (§8).
 - **A crossing is one line, on the household's side.** A contribution
   is the household account's outgoing leg, sorted by the far account.
   The plan's incoming leg is the vehicle's and is not a line. So the
@@ -214,9 +387,12 @@ both count pooled accounts with no wrapper (§10).
 
 ## 4. The resolution
 
-`cashflow_txn_nodes(from, to)` maps every transaction to a node,
-`section.class.group`. It also gives a `disposition` saying whether the
-row is a line at all:
+Every transaction gets a place in the statement, its node, on three
+levels: a section, a class within it, and a group within that. An
+example is operating out, consumption, food and drink. Some
+transactions are not drawn at all. `cashflow_txn_nodes(from, to)` maps
+every transaction to a node, `section.class.group`. It also gives a
+`disposition` saying whether the row is a line at all:
 
 - `line`: drawn on the statement;
 - `internal`: pool-internal, and invisible;
@@ -273,7 +449,8 @@ The first matching step places a row:
 7. **`distribution`** goes to `investing`. It floors to
    `capital_return`, so step 6 usually places it first. A rule or a pin
    that promotes it to an income type moves it to operating in. A
-   distribution from a `cash`-class instrument is pool-internal.
+   distribution from a `cash`-class instrument is pool-internal, ahead
+   of step 6, unless a rule or a pin promotes it to an income type.
 8. **`buy`, `sell` and `contribution`** go to `investing`, classed by
    the instrument's asset class. A `cash`-class instrument is
    pool-internal.
@@ -454,7 +631,9 @@ account. A servicer the product holds no account for has none.
 
 ## 5. The vocabulary
 
-Three levels, whose leaves are the two families' own values:
+The statement sorts money on three levels, from coarse to fine. The
+finest level, the leaves, uses the spending categories and income
+types themselves, with a few of its own (*The leaves*, below):
 
 - **section**: the six values of §1.
 - **class**: the diagram's inner nodes.
@@ -487,7 +666,8 @@ alike:
 Yield is what the household's assets produce without its labor, so
 rental income and royalties sit beside the dividends. A card credit or
 a referral bonus is a receipt, not income from wealth. The lists live
-in `cashflow_txn_nodes`. An income value they do not name lands in
+in `canonical.categoryRoles`, which the load stamps into
+`spend_categories`. An income value they do not name lands in
 `other_receipts`.
 
 **Four lifts and no new tier.** Yield is lifted out of income, and
@@ -530,12 +710,12 @@ makes readable. The two differ:
 - A **delta** is primary-level, so `card_spend`, `cash_withdrawal` and
   `other` are their own leaves either way.
 - **One detailed value is promoted**: `GENERAL_SERVICES_EDUCATION`
-  (`cashflow_txn_nodes`). `GENERAL_SERVICES` is a catch-all rather than a
-  category, and school fees are a bigger line in most households than
-  several primaries that get an edge. The criterion is a property of
-  the vendored vocabulary, not of any deployment's data: a detailed
-  value whose primary does not describe it. Its siblings under the
-  catch-all still group by primary.
+  (`canonical.categoryRoles`). `GENERAL_SERVICES` is a catch-all
+  rather than a category, and school fees are a bigger line in most
+  households than several primaries that get an edge. The criterion is
+  a property of the vendored vocabulary, not of any deployment's data:
+  a detailed value whose primary does not describe it. Its siblings
+  under the catch-all still group by primary.
 
 The vehicle classes are named for the act, not the subject
 (`cashflow_class_label`): **Education savings** and **Retirement savings**, not
@@ -546,7 +726,7 @@ diagram. `Health` and `Trusts` keep their names. "Health savings" is
 right for an HSA and wrong the day the class holds anything else, and
 nobody says "Trust savings".
 
-Eight leaves are cashflow's own, where no family value says the right
+Ten leaves are cashflow's own, where no family value says the right
 thing:
 
 - `trades`, `private_capital` and `corporate_actions`, on the
@@ -557,13 +737,14 @@ thing:
 - `mortgage_interest`, `mortgage_amortization` and `mortgage_drawdown`.
   `cashflow_lines_base` mints these from direction and the derived
   split. No family value names half a row, or money borrowed against an
-  account the product holds.
+  account the product holds;
+- `unnamed` and `out_of_pool`, the two halves of `unpaired` (§4).
 
-On the vehicles and on cash the class **is** the leaf, because nothing
-finer exists. The diagram attaches them to the hub, and their leaf level
-shows in `flows --level group`, not in the Sankey. A class with no
-leaves enters the hub in its own right. A class with leaves enters as
-their sum, and the leaves draw below it.
+On cash and on every vehicle but `unpaired` the class **is** the leaf,
+because nothing finer exists. The diagram attaches them to the hub,
+and their leaf level shows in `flows --level group`, not in the
+Sankey. A class with no leaves enters the hub in its own right. A
+class with leaves enters as their sum, and the leaves draw below it.
 
 **Investing is held out of that stage**, at either grain. Its classes
 do have leaves, which `flows --level group` shows: `trades`,
@@ -616,10 +797,11 @@ the two really occur in on a closing. The balance is **observed**: the
 lender's own figure, carried as the mortgage account's position. So
 this estimates the split, not the debt.
 
-A snapshot is the balance **before** that day's installment posts. An
-interval runs from one observation up to, but not including, the next.
-A tranche that closes stops being snapshotted. Its last interval
-retires whatever was left.
+A snapshot is the balance **before** that day's installment posts. A
+day's first snapshot is its balance: two runs of one day make one
+observation. An interval runs from one observation up to, but not
+including, the next. A tranche that closes stops being snapshotted. Its
+last interval retires whatever was left.
 
 A mortgage's end is the ending every reader takes ([DESIGN.md](DESIGN.md)
 §10.7), so the cash flow and holdings agree on it. Where its last
@@ -646,8 +828,9 @@ inventing a repayment. Not holding the mortgage costs more:
 - the built-in rule that places the payment fires on words a feed
   prints (`MORTGAGE`, `HYPOTHEK`, `HYPOTHEKARZINS`, and the phrases
   `HOME LOAN` and `MORTGAGE PAYMENT`);
-- a feed that stops printing them drops its mortgage rows into
-  `vehicles · Unpaired transfers`, and nothing in the statement says so.
+- a feed that stops printing them leaves its mortgage rows in operating
+  out, uncategorized or under whatever the model calls them, and nothing
+  in the statement says so.
 
 `mortgage_transfer` (below) answers that: a pin reaches
 `financing · Mortgage` on the verdict alone. A rule sees one row's text
@@ -684,9 +867,11 @@ is a distribution.
 
 `mortgage_transfer` is also family **both**, but it is not a crossing.
 It reaches `financing · Mortgage`, where the interest/principal split
-applies, not the vehicles section. Two tiers place it:
+applies, not the vehicles section. Three things place it:
 
 - the built-in mortgage rule, on a row whose narrative names a mortgage;
+- the provider tier, where the source's own category is a mortgage
+  payment or drawdown (Plaid);
 - a config rule or a pin, for a servicer whose narrative is its own
   legal entity. That name cannot go in a tracked built-in.
 
@@ -739,6 +924,10 @@ everything, and it outranks a rule. Giving needs no delta of its own:
 
 ## 6. Netting
 
+Each node of the statement shows a net figure: what came in less what
+went out. So a period's buys and sells show as one figure, not as two
+large bands.
+
 > A node is a net. The level a view groups by decides what nets, and
 > the sign of that net decides the side.
 
@@ -781,6 +970,12 @@ window for the diagram.
 
 ## 7. Configuration
 
+The `cashflow` block of the config has three settings, all optional:
+
+- which accounts count as the household's cash;
+- which side of the household boundary a tax wrapper sits on;
+- how many past months the projection averages.
+
 ```json
 "cashflow": {
     "accounts": { "exclude": { "<source>": ["<account-id>"] } },
@@ -788,8 +983,6 @@ window for the diagram.
     "projection": { "lookback_months": 12 }
 }
 ```
-
-One block, three fields, all optional.
 
 `cashflow.accounts` is the pool, and the only account gate cashflow
 applies. **It inherits neither family's scope.** An account one family
@@ -847,13 +1040,23 @@ config surfaces would let a deployment carry half of it.
 
 ## 8. Reading it: `wealthdb cashflow <view>`
 
+`wealthdb cashflow` has six views:
+
+- `summary`: the statement, one row per period;
+- `flows`: each node of the statement, per period;
+- `sankey`: the diagram, as a list of its bands;
+- `transactions`: every line, with its place in the statement;
+- `coverage`: each account checked against its own balances;
+- `projection`: the months ahead (§12).
+
 ```
 wealthdb cashflow <view> [FROM [TO]] [--period P] [--level L] [--investing G]
                          [--rates R] [--maturing M] [--shift BP] [-f FORMAT] [-C COLS] [-F COND]... [-x CCY] [-p]
 ```
 
-The families' idiom, unchanged. The flags and their defaults are in
-[DESIGN.md](DESIGN.md) §4.14 and `wealthdb cashflow -h`. Six views:
+It takes dates and flags as the spending and income reports do. The
+flags and their defaults are in [DESIGN.md](DESIGN.md) §4.14 and
+`wealthdb cashflow -h`. The six views:
 
 | view | a row is | default columns |
 |---|---|---|
@@ -1034,27 +1237,32 @@ that stopped covering an account mid-window shows up there.
 
 ### The gap to the family reports
 
-Cashflow's income differs from `wealthdb income`'s total by exactly
-four terms, each computed separately:
+Cashflow's income differs from `wealthdb income`'s total by these
+terms:
 
-1. the **vehicles' own income**: a plan's dividends are not the
-   household's cash flow;
+1. the **vehicles' own income**, which cashflow leaves out: a plan's
+   dividends are not the household's cash flow;
 2. the **reimbursements** that no road links, which cashflow keeps and
    income drops;
-3. the **re-homed verdicts**: `capital_return` and `investment` to
-   investing, `loan_proceeds` to financing;
+3. **receipts from a giving vehicle**, which cashflow counts and income
+   drops as own-account moves;
 4. any account the families' own **scopes** exclude but the pool keeps.
 
-If the four do not close the gap, the resolution is wrong somewhere,
-and that bridge is the cheapest place to see it.
+The outflow side has terms 1 and 4 too. Its third term is the moves
+into a giving vehicle, which cashflow counts and spending drops.
+
+A gap these terms do not explain is the first place to look for a wrong
+resolution.
 
 ---
 
 ## 9. The dashboard
 
-**Cash Flow**, in the Spending and Income dashboards' shape, with a
-privacy twin linked from the top row. It also shows why net worth
-moved, beside the statement. It has nine pickers:
+The **Cash Flow** dashboard shows the statement, the diagram and the
+projection in a browser. It is laid out like the Spending and Income
+dashboards. Its privacy twin, a copy that shows shares instead of
+amounts, is linked from the top row. Beside the statement it also shows
+why net worth moved. It has nine pickers:
 
 - time range;
 - source;
@@ -1135,9 +1343,10 @@ month's.
 
 ## 10. Storage and lifecycle
 
-Cashflow has no store of its own. It adds one column to each family
-overlay, reads `transfer_links`, and keeps four stamped tables and one
-serving table:
+Cash flow buys nothing from a model, so it has no store of answers of
+its own. Every table below is rebuilt from the data, the config or the
+code. It adds one column to each family overlay, reads
+`transfer_links`, and keeps four stamped tables and one serving table:
 
 | table / column | grain | survives `reset`? | carried by `reload -a`? |
 |---|---|---|---|
@@ -1245,7 +1454,7 @@ Each names a way the statement can be quietly wrong:
 
 - **What the boundary removes has no memo.** The vehicles' own income
   and spending, and the tax they withheld before the household saw the
-  money, appear on no line and in no memo (§3).
+  money, appear on no line of the statement and in no memo column (§3).
 - **The two families' limits show here too:**
   - reimbursements no road links
     ([SPENDING.md](SPENDING.md) §3, *Reimbursements*);

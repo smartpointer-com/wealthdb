@@ -1480,14 +1480,14 @@
               <p class="hero-sub">
                 wealthdb collects every bank, brokerage, pension and private-market account into one
                 private database on your own machine. You and your AI agent ask it questions. No
-                advisor, no sales desk, no cloud in the loop.
+                advisor, no sales desk, no cloud service in between.
               </p>
             </div>
             <div class="install-card">
               <div class="install-tabs" role="tablist" aria-label="Ways to get started">
                 <button class="install-tab is-on" role="tab" aria-selected="true" data-pane="agent" type="button">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.4 5.6L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.6-1.4z" /></svg>
-                  Agentic
+                  AI agent
                 </button>
                 <button class="install-tab" role="tab" aria-selected="false" data-pane="manual" type="button">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-5-6-5M12 19h8" /></svg>
@@ -1507,7 +1507,7 @@
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
                     </button>
                   </div>
-                  <p class="install-after">The AI agent builds and configures. You sign in to each source and answer its MFA prompt yourself. No AI agent ever logs into your bank.</p>
+                  <p class="install-after">The agent installs wealthdb and sets it up. You sign in to each bank yourself and answer its security check. No AI agent ever signs in to your bank.</p>
                 </div>
                 <div class="install-pane" data-pane="manual" role="tabpanel">
                   <p class="install-note">On a Mac with Apple silicon, with Homebrew</p>
@@ -1526,17 +1526,17 @@
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
                     </button>
                   </div>
-                  <p class="install-after">Then <code>wealthdb config</code> and <code>wealthdb init</code>. The setup names the commands that collect each source&#39;s data. <a href="https://github.com/smartpointer-com/wealthdb/blob/main/INSTALL.md">INSTALL.md</a> has what each way needs, the install from a checkout, and how to upgrade or remove it.</p>
+                  <p class="install-after">Then <code>wealthdb config</code> picks your banks, and <code>wealthdb refresh</code> collects their data. <a href="https://github.com/smartpointer-com/wealthdb/blob/main/INSTALL.md">INSTALL.md</a> has what each way needs, the install from a checkout, and how to upgrade or remove it.</p>
                 </div>
                 <div class="install-pane" data-pane="demo" role="tabpanel">
-                  <p class="install-note">No bank needed. An invented household with every report and dashboard.</p>
+                  <p class="install-note">No bank needed. A checkout builds an invented household with every report and dashboard.</p>
                   <div class="install-line">
                     <code><span class="p">❯ </span>make demo &amp;&amp; make demo-web</code>
                     <button class="install-copy" type="button" aria-label="Copy command" data-copy="make demo && make demo-web">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
                     </button>
                   </div>
-                  <p class="install-after">Dashboards on <code>http://127.0.0.1:3100/</code>. Add <code>make demo-mcp</code> to point an AI agent at it. Every screenshot on this page comes from that demo.</p>
+                  <p class="install-after">The dashboards open at <code>http://127.0.0.1:3100/</code>. Add <code>make demo-mcp</code> to point an AI agent at it. Every screenshot on this page comes from that demo.</p>
                 </div>
               </div>
             </div>
@@ -1582,8 +1582,8 @@
                date pinned in the Makefile (SITE_SEED, SITE_AS_OF). `make site-shots`
                retakes the screenshots and prints the figures the page quotes. -->
           <p class="showcase-caption">
-            Eleven dashboards, served locally over a read-only snapshot, in light or dark. All but Gains have
-            a privacy twin that shows shares instead of amounts. The data shown is the invented demo household.
+            Eleven dashboards that run on your computer and read a copy of your data, in light or dark. All but
+            Gains have a privacy twin that shows shares instead of amounts. The data shown is the invented demo household.
           </p>
         </section>
       </div>
@@ -1614,17 +1614,17 @@
               <span class="why-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="10" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg></span>
               <h3>Private</h3>
               <p>
-                Your data lands in local databases and nowhere else. The collectors only read. No
-                tech company keeps a copy, and no AI agent ever touches a credential.
+                Your data is saved in databases on your computer and nowhere else. The collectors only
+                read. No tech company keeps a copy, and no AI agent ever handles your sign-in details.
               </p>
             </div>
             <div class="card reveal reveal-delay-2">
               <span class="why-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16M6 16l4-6 4 3 5-8" /></svg></span>
               <h3>Yours to question</h3>
               <p>
-                Returns the way a fund reports them, exposure with every fund looked through, yield and
-                rate risk, income, spending and cash flow. From the command line, the dashboards, or an AI
-                agent of your choice that reads the same reports.
+                Returns measured the way a fund reports them, what you really own inside every fund, yield
+                and rate risk, income, spending and cash flow. Ask in a terminal, in the dashboards, or
+                through an AI agent of your choice that reads the same reports.
               </p>
             </div>
           </div>
@@ -1636,49 +1636,49 @@
         <div class="container">
           <div class="section-head reveal">
             <span class="eyebrow" data-n="02">How it works</span>
-            <h2>Collectors download. The engine consolidates. The reports read.</h2>
+            <h2>Download each account, combine them in one database, then ask.</h2>
             <p>
-              Three layers. Each source keeps its raw downloads and its own parsed database. The engine
-              merges them into one canonical store. Three surfaces read it.
+              Each source keeps its raw downloads, and a database of its own made from them. The engine
+              combines every source in one main database. You read it in three ways.
             </p>
           </div>
           <div class="pipeline reveal">
             <div class="stage stage--bronze">
-              <div class="stage-label">Collectors · bronze</div>
+              <div class="stage-label">Collectors · download</div>
               <h3>One program per source</h3>
-              <p>A static, auditable script signs in with your credentials and your MFA answer, then downloads everything the provider has: not just today's balances, but the full history, every transaction, every PDF statement and tax form. No AI agent ever logs into your bank.</p>
+              <p>A fixed program you can read and check signs in with your password and your security code. It downloads everything the provider has: not just today's balances, but the full history, every transaction, every PDF statement and tax form. No AI agent ever signs in to your bank.</p>
               <ul><li>login</li><li>download</li><li>load</li><li>prune</li></ul>
             </div>
             <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></div>
             <div class="stage stage--silver">
-              <div class="stage-label">Silver</div>
-              <h3>One SQLite per source</h3>
-              <p>The raw downloads parsed into a relational database: every detail the provider returned, from a JSON export or a PDF statement, in a compact, queryable form.</p>
+              <div class="stage-label">Per source</div>
+              <h3>One SQLite file per source</h3>
+              <p>The raw downloads read into tables. Every detail the provider returned is kept, from a data export or a PDF statement, in a compact form you can query.</p>
               <ul><li>holdings</li><li>transactions</li><li>documents</li></ul>
             </div>
             <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></div>
             <div class="stage stage--gold">
-              <div class="stage-label">Engine · gold</div>
-              <h3>One DuckDB store</h3>
-              <p>Every source merged into one canonical model: accounts, positions, lots and flows across all your banks and brokers. FX, transfer pairing between your own accounts, categories, look-through, returns and yield are computed once, over the whole.</p>
+              <div class="stage-label">Engine · combine</div>
+              <h3>One DuckDB database</h3>
+              <p>Every source combined in one common form: accounts, holdings, tax lots and money flows across all your banks and brokers. Exchange rates, matched transfers between your own accounts, categories, what each fund holds, returns and yield are worked out once, over the whole.</p>
             </div>
             <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></div>
             <div class="stage stage--reports">
               <div class="stage-label">Reports · read</div>
-              <h3>One engine, three surfaces</h3>
+              <h3>One engine, three ways to read</h3>
               <p>All the reports, however you ask.</p>
               <div class="surfaces">
                 <div class="surface">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-5-6-5M12 19h8" /></svg>
-                  <div><strong>CLI</strong><span>tables, CSV or JSON</span></div>
+                  <div><strong>Command line</strong><span>tables, CSV or JSON</span></div>
                 </div>
                 <div class="surface">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2" /><path d="M7 14l3-4 3 2 4-5" /></svg>
-                  <div><strong>Dashboards</strong><span>Metabase, over a read-only snapshot</span></div>
+                  <div><strong>Dashboards</strong><span>Metabase, over a read-only copy</span></div>
                 </div>
                 <div class="surface">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M8 21h8M6 6h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" /><circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" /></svg>
-                  <div><strong>MCP server</strong><span>the reports as read-only tools for agents</span></div>
+                  <div><strong>MCP server</strong><span>the reports, read-only, for AI agents</span></div>
                 </div>
               </div>
             </div>
@@ -1707,17 +1707,17 @@
             </div>
             <div class="card reveal reveal-delay-2">
               <h3>Gains and cost basis</h3>
-              <p>Realized and unrealized gains from the lots the providers state. Where a provider states none, a lot engine rebuilds them from the trades and says so.</p>
+              <p>Realized and unrealized gains, from the tax lots the providers report. Where a provider reports none, wealthdb rebuilds them from the trades and says so.</p>
               <code class="report-cmd"><span class="p">❯</span> wealthdb gains realized 2025</code>
             </div>
             <div class="card reveal">
               <h3>Exposure</h3>
-              <p>What is really owned once every fund is looked through: asset class, sector, country, currency, credit, maturity, issuer, and where each holding legally sits.</p>
+              <p>What you really own once every fund is opened up to what it holds. By asset class, sector, country, currency, credit, maturity, issuer, and where each holding legally sits.</p>
               <code class="report-cmd"><span class="p">❯</span> wealthdb exposure countries</code>
             </div>
             <div class="card reveal reveal-delay-1">
               <h3>Yield and rate risk</h3>
-              <p>What the holdings earn, their duration, and how their value moves with interest rates. Cash is set against its currency's benchmark rate.</p>
+              <p>What the holdings earn, their duration, and how their value moves with interest rates. Cash is compared with its currency's benchmark rate.</p>
               <code class="report-cmd"><span class="p">❯</span> wealthdb yield global -x CHF</code>
             </div>
             <div class="card reveal reveal-delay-2">
@@ -1772,9 +1772,9 @@
         <div class="container">
           <div class="section-head center reveal">
             <span class="eyebrow" data-n="04">Sources</span>
-            <h2>Every relationship, one collector each</h2>
+            <h2>Every provider, one collector each</h2>
             <p>
-              Banks and brokers, pensions and platforms. Each collector is a small, auditable program that reads one provider and nothing else.
+              Banks and brokers, pensions and platforms. Each collector is a small program you can check, and it reads one provider and nothing else.
             </p>
           </div>
           <div class="grid-3">
@@ -1800,12 +1800,12 @@
             </div>
             <div class="card source-card reveal reveal-delay-1">
               <h3><i style="background: var(--gold)"></i>Crypto</h3>
-              <p>Exchange and wallet history, custodial and self-custody, with the trades that rebuild a cost basis.</p>
+              <p>Exchange and wallet history, custodial and self-custody, with the trades that rebuild what each coin cost.</p>
               <ul><li>CoinTracking</li></ul>
             </div>
             <div class="card source-card reveal reveal-delay-2">
               <h3><i style="background: var(--pink)"></i>Reference and manual</h3>
-              <p>Public data about what each fund holds and pays, FX and yield curves, a CSV for holdings with no portal such as property or private loans, and a practice bank with invented data, to try wealthdb without a real bank.</p>
+              <p>Public data about what each fund holds and pays, exchange rates and yield curves, a CSV file for holdings with no website, such as property or private loans, and a practice bank with invented data, to try wealthdb without a real bank.</p>
               <ul><li>refdata</li><li>ECB</li><li>FRED</li><li>curves</li><li>manual</li><li>statement archives</li><li>practice bank</li></ul>
             </div>
           </div>
@@ -1814,8 +1814,8 @@
               <h3><i style="background: var(--accent)"></i>Thousands more through Plaid</h3>
               <p>
                 Plaid links the banks, brokers and card issuers it covers, one login at a time. Where
-                wealthdb has no collector of its own, Plaid is the door: the same reports, the same
-                local database. Its tokens read data and cannot move money.
+                wealthdb has no collector of its own, Plaid fills the gap, with the same reports and the
+                same local database. Each linked login gets a key that reads data and cannot move money.
               </p>
             </div>
             <ul><li>Checking and savings</li><li>Cards</li><li>Mortgages and loans</li><li>Brokerage</li><li>Retirement plans</li></ul>
@@ -1827,8 +1827,8 @@
                 Missing yours? Add it, and share it.
               </h3>
               <p>
-                A new source is one small program dropped in beside the others. A playbook walks a
-                coding agent through writing it while you handle the logins. Pull requests are welcome.
+                A new source is one small program added beside the others. A playbook guides a coding
+                agent through writing it, while you do the sign-ins. Pull requests are welcome.
               </p>
             </div>
             <div class="btn-row" style="justify-content: flex-start">
@@ -1847,7 +1847,7 @@
             <h2>An agent that knows your finances, and cannot touch them</h2>
             <p>
               Bring your own agent. wealthdb ships no model and no chat window. It serves its reports
-              over MCP to whatever you already use: OpenClaw, Claude, a coding agent, or a model that runs
+              over MCP, the standard way AI agents reach tools, to whatever you already use: OpenClaw, Claude, a coding agent, or a model that runs
               entirely on your own hardware, so the numbers never leave the machine. Whichever you pick,
               the agent reads the reports, and only the reports.
             </p>
@@ -1893,36 +1893,36 @@
               <div class="guarantee">
                 <span class="n">1</span>
                 <div>
-                  <strong>Credentials never meet an agent</strong>
-                  <span>The collectors are static, reviewable code. A person starts each run and answers each MFA prompt. No agent drives a banking session.</span>
+                  <strong>Your sign-in details never reach an agent</strong>
+                  <span>The collectors are fixed code that anyone can review. A person starts each run and answers each security check. No agent drives a session at a bank.</span>
                 </div>
               </div>
               <div class="guarantee">
                 <span class="n">2</span>
                 <div>
                   <strong>The collectors only read</strong>
-                  <span>Navigate, filter, export. No code path submits a form, places an order or changes a setting, and no flag can enable one.</span>
+                  <span>They open pages, filter and export. No code submits a form, places an order or changes a setting, and no option can turn that on.</span>
                 </div>
               </div>
               <div class="guarantee">
                 <span class="n">3</span>
                 <div>
-                  <strong>The data lands locally</strong>
-                  <span>Parsed into local databases and consolidated into one queryable store on your machine.</span>
+                  <strong>The data stays on your computer</strong>
+                  <span>Read into databases on your machine, and combined into one that you can query.</span>
                 </div>
               </div>
               <div class="guarantee">
                 <span class="n">4</span>
                 <div>
-                  <strong>Agent access is read-only by construction</strong>
-                  <span>The MCP server has no tool that writes, opens the database read-only, and mounts the data read-only. A redacted endpoint keeps amounts out of a transcript. A shell agent runs the CLI with <code>--read-only</code>.</span>
+                  <strong>An agent can only read, by design</strong>
+                  <span>The MCP server has no tool that writes, and it opens the database and the data read-only. A privacy address keeps amounts out of the chat. An agent at the terminal runs wealthdb with <code>--read-only</code>.</span>
                 </div>
               </div>
               <div class="guarantee">
                 <span class="n">5</span>
                 <div>
                   <strong>Any agent, including a local one</strong>
-                  <span>OpenClaw, Claude Desktop, Claude Code, or a model served from your own machine. Point it at the MCP endpoint, or let a shell agent run the CLI with the bundled skill. No subscription is required.</span>
+                  <span>OpenClaw, Claude Desktop, Claude Code, or a model served from your own machine. Point it at the MCP server, or let an agent at the terminal run wealthdb with the bundled skill. No subscription is required.</span>
                 </div>
               </div>
             </div>
@@ -1945,26 +1945,29 @@
             <div class="card reveal">
               <h3>Open files, your tools</h3>
               <ul>
-                <li>Each source is a SQLite file, the consolidated store a DuckDB file. Open them with any client, notebook or spreadsheet.</li>
+                <li>Each source is a SQLite file, the combined database a DuckDB file. Open them with any database tool, notebook or spreadsheet.</li>
                 <li>Every report exports CSV or JSON. Back up with a copy, delete with a delete.</li>
-                <li>Dashboards and the MCP server bind to loopback only. The dashboards read a snapshot. The MCP server opens the live store read-only.</li>
+                <li>The dashboards and the MCP server answer on your computer only. The dashboards read a copy. The MCP server opens the live database read-only.</li>
               </ul>
             </div>
             <div class="card reveal reveal-delay-1">
               <h3>Privacy mode for shared screens</h3>
               <ul>
-                <li>The CLI redacts every amount with <code>-p</code>; the shape of the answer stays.</li>
+                <li>The command line hides every amount with <code>-p</code>; the shape of the answer stays.</li>
                 <li>Every dashboard but Gains has a twin that shows shares instead of amounts.</li>
-                <li>The MCP server has a redacted endpoint, so a transcript can hold the picture without the numbers.</li>
+                <li>The MCP server has a privacy address, so an agent sees the picture without the numbers.</li>
               </ul>
             </div>
           </div>
           <p class="caveat reveal">
-            <sup class="caveat-mark">*</sup> Three things do leave the machine, each one opt-in. A login linked
-            through <strong>Plaid</strong>: Plaid reads that institution and keeps a copy of its data. The
-            <strong>language model</strong> that categorizes merchants and resolves tickers, if it runs on a
-            remote endpoint: it sees merchant, payer and instrument names, never an amount, and it can run
-            locally instead. The <strong>public reference sources</strong> the refdata collector asks about
+            <sup class="caveat-mark">*</sup> A few things do leave the machine, and
+            <a href="https://github.com/smartpointer-com/wealthdb#what-leaves-the-computer">the README</a> lists
+            every one. Three of them matter most, and each one is opt-in. A login linked through
+            <strong>Plaid</strong>: Plaid reads that institution and keeps a copy of its data. The
+            <strong>language model</strong> that categorizes merchants and finds tickers, if it runs on another
+            computer: it sees the names of merchants, payers and securities. A transaction line that names no
+            security goes as the bank wrote it, which can hold a date or an amount, and a wider setting adds
+            dates and amounts. It can run locally instead. The <strong>public reference sources</strong> the refdata collector asks about
             each fund and security: they see which identifiers are asked about, never an amount, an account
             or a bank.
           </p>
@@ -1972,8 +1975,8 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>
             <p>
               <strong>Read before you configure a credential.</strong> The collectors sign in with the same
-              fully privileged login a human uses to move money. Most providers do not offer a read-only sub-scope.
-              Only the code's own discipline restricts them to reading. You are responsible for auditing
+              login a person uses to move money, with full rights. Most providers offer no login that can only
+              read. Only the way the code is written keeps the collectors to reading. You are responsible for auditing
               this code, its dependencies and its images before trusting it with credentials, and your use
               may breach a provider's terms. Provided as is, without warranty, under the MIT license.
               <a href="https://github.com/smartpointer-com/wealthdb#%EF%B8%8F-security--liability-disclaimer">The full disclaimer.</a>
@@ -1989,7 +1992,7 @@
             <h2>Start with the demo. Then add your first account.</h2>
             <p>
               Open source under the MIT license. Runs on macOS and Linux with Docker. The demo household
-              shows every report and dashboard before you hand over a single credential.
+              shows every report and dashboard before you enter a single password.
             </p>
             <div class="btn-row">
               <a class="btn btn-primary" href="https://github.com/smartpointer-com/wealthdb#getting-started">

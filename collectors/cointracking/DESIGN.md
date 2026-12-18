@@ -5,8 +5,8 @@ exports the CSVs CoinTracking already produces, and loads them into a
 DuckDB silver. The stages are discovery, login, download and load; each
 is described below. `explore` is the discovery harness the login and
 download flows were written from. It stays for re-discovery when
-CoinTracking changes its UI. [README.md](README.md) has the verbs, the
-examples and the silver tables.
+CoinTracking changes its UI. [README.md](README.md) has the verbs and the
+examples.
 
 ## Why a separate collector
 
@@ -64,6 +64,30 @@ reclaims the debug dir.
 The persistent profile dir `/secrets/cointracking-profile` carries the
 post-MFA session cookie between runs. A later `explore` therefore skips
 the 2FA challenge unless `--fresh` wipes the profile.
+
+### Re-discovery
+
+`explore` is for the day CoinTracking changes a selector the headless
+flow depends on. It launches Camoufox in the container's Xvfb display and
+serves it over VNC. While the browser is driven by hand, it records a
+redacted HAR, a network log, a click log and every downloaded file. A
+Playwright trace is opt-in with `--trace`, because nothing redacts one.
+
+```sh
+wealthdb collect cointracking explore --fresh   # --fresh wipes the profile, so 2FA is asked again
+#  explore: VNC ready on 127.0.0.1:<port>
+#  explore: password (single-use):  <16 hex chars>
+#  explore: tunnel from your laptop with
+#  explore:   ssh -L <port>:127.0.0.1:<port> <host>
+#  explore: then on the laptop:
+#  explore:   open vnc://localhost:<port>
+```
+
+The record lands in a UTC-stamped subdir of the debug dir
+(`${XDG_CACHE_HOME:-~/.cache}/wealthdb/debug/cointracking/` by default).
+Closing the browser window or pressing Ctrl-C flushes it.
+[collectors/README.md](../README.md#the-wrapper--the-wealthdb-collect-contract)
+lists the env vars that move the secrets, data and debug dirs.
 
 ## Login — headless Playwright Firefox, CLI-MFA
 
@@ -683,8 +707,21 @@ naive version would need.
 
 ## Silver schema
 
-The tables and what they hold are in
-[README.md](README.md#output); the columns are in
+Silver is a DuckDB file, not SQLite. This is a recorded fleet exception;
+[Data model](#data-model) gives the reasons. Its tables:
+
+| Table | Contents |
+| --- | --- |
+| `portfolios` | One row per linked CoinTracking account (`cu_<id>`), with its display name and the `timezone` its dates were read in. |
+| `wallets` | One row per portfolio and wallet. A wallet is an exchange account or a self-custody wallet: the export's `Exchange` column. |
+| `transactions` | One row per trade-CSV row. `type` as printed; buy, sell and fee amounts as `DECIMAL(38, 18)` with their currencies; `comment`, `lpn`. `trade_group`, `tx_id` and `occurred_local` hold the `Group`, `Tx-ID` and `Date` text as printed. `occurred_at` is `occurred_local` in UTC. |
+| `positions_daily` | Computed by `load`: the amount per (day, portfolio, wallet, instrument). A row exists only on days the amount changed; a reader forward-fills. |
+| `portfolio_prices` | CoinTracking's own daily price per (day, portfolio, coin), from the overview CSV, in the portfolio's main fiat (`quote_currency`). |
+| `coin_prices` | Daily USD price per coin or fiat, with its `source`: `binance`, `frankfurter`, or `cointracking` and `backfill` for a derived price. |
+| `coin_mapping` | CoinTracking ticker → price-provider symbol, per provider. |
+| `dump_runs` | One row per loaded dump, with the schema version it was loaded under. |
+
+The columns are in
 [`migrations/`](migrations/). The Go gold adapter
 (`wealthdb/internal/silver/cointracking/`) opens this DuckDB silver
 read-only and maps portfolios, positions, prices and transactions into

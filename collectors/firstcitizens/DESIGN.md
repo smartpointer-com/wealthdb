@@ -334,6 +334,19 @@ The roster keeps a row only when an account changed. The
 `run_accounts` table records the accounts each run listed, so a run
 that still listed an unchanged account is visible.
 
+#### Silver tables
+
+- Silver is `$XDG_DATA_HOME/wealthdb/firstcitizens/firstcitizens.db`,
+  with these tables:
+  - `accounts`: the deposit roster per snapshot (type, nickname, last-4
+    mask, currency, current balance). A row lands only when an account
+    changed;
+  - `run_accounts`: the accounts each run listed;
+  - `transactions`: the ledger, keyed by the source's `transactionId`
+    (signed amount, description, check number, running balance);
+  - `documents`: the statement PDFs, keyed by content hash;
+  - `statement_rates`: the interest rate each statement states.
+
 ### 4.4 Gold adapter
 
 `wealthdb/internal/silver/firstcitizens/` follows chase's model:

@@ -1,7 +1,115 @@
 # Gains
 
-What was gained or lost on what the household holds, realized and
-unrealized, over a window. This is the read side of the cost basis gold
+The gains report shows what the household's investments gained or lost
+in price over a stretch of time. It covers two kinds of gain:
+
+- A **realized** gain is the gain on a sale: what the sale brought in,
+  less what was paid for what was sold.
+- An **unrealized** gain is the gain on paper on what is still held:
+  what a holding is worth, less what was paid for it.
+
+Every figure is a sum or a difference of figures a source states, such
+as a market value or a cost basis. Where a source states none, the
+figure comes from the lot engine. It is the part of wealthdb that
+rebuilds what was paid from the trades ([LOTS.md](LOTS.md)). Where
+neither knows a figure, it is blank, and the coverage view says so. The
+one exception is a missing cost basis counted as 0 on request (§8).
+
+## Reading the report
+
+The report answers questions like these:
+
+- How much did the investments gain or lose in price this year?
+- What did each sale gain or lose, against what was paid?
+- How much gain sits on paper in each holding?
+- Where is a figure incomplete, because no one states what was paid?
+
+Some examples:
+
+```sh
+wealthdb gains summary                        # the last twelve months, month by month
+wealthdb gains summary 2025 --period annual   # the year 2025 in one row
+wealthdb gains positions 2025                 # each holding: what was paid, what it is worth, what it gained
+wealthdb gains realized 2025                  # each sale of 2025, with what it brought in and what it cost
+wealthdb gains coverage                       # each account: is what was paid known?
+```
+
+A few words, explained once:
+
+- **Cost basis** is what was paid for a holding, with the costs of
+  buying it. Where a bank adjusts it for later events, such as a split,
+  the report reads the adjusted figure.
+- **A lot**, or tax lot, is one purchase of a holding, with its own
+  date, quantity and price. A sale takes shares from one or more lots.
+- **First in, first out** (`fifo`) is the rule that a sale takes the
+  oldest lot first.
+- **Clean value** is a holding's value without the income it has earned
+  but not yet paid, such as a bond's interest since its last coupon.
+  That income is not gain.
+
+The main columns, by the names `-C` takes (an amount prints with its
+currency, such as `realized_CHF`, and a share with `_pct`):
+
+- `realized`: the gain or loss of the sales in the period.
+- `unrealized_start` and `unrealized_end`: the gain on paper at the
+  period's start and at its end.
+- `unrealized_change`: how much the gain on paper moved in the period.
+- `gain`: `realized` plus `unrealized_change`. A sale moves gain from
+  paper to realized, so a sale alone does not change `gain`.
+- `cost_basis`: what was paid, on the `positions`, `realized` and
+  `lots` views.
+- `basis_stamp`: what kind of cost basis a figure is, in three parts.
+  The first says where it comes from: `stated` as the source prints
+  it, `derived` worked out from the source's figures, `rebuilt` by the
+  lot engine, or `seeded` by hand. The second says how it is counted,
+  such as `lots` for the sum of the source's tax lots, `average` for an
+  average cost, `paid_in` for capital paid in, or the lot engine's
+  method, such as `fifo`. The
+  third says whether purchase fees are in it: `included`, `excluded`,
+  `none` or `unknown`. So `stated/lots/included` is a bank's sum of its
+  lots, fees included.
+- `basis_coverage`: the share, by value, of the holdings that need a
+  cost basis and have one.
+- `quality`: what a row misses, and how much.
+
+The main quality markers (§6 lists every one):
+
+- `sells_without_documents=N`: N sales have no document and no rebuilt
+  lot. `realized` misses them, and `gain` with it.
+- `sells_rebuilt=N`: no document states N sales, so the lot engine
+  rebuilt them from the trades.
+- `basis_changed=N`: N holdings began or stopped having a known cost
+  basis inside the period. Their change is left out.
+- `in_kind_moves=N`: N holdings moved between accounts as securities.
+  Their change then holds gain from before the period.
+- `seed_lots=N`: the lot engine found N lots it cannot trace to a
+  purchase. What they cost is unknown.
+- `fx_missing=N`: N figures have no exchange rate, so they are left out.
+
+When a figure looks wrong:
+
+- **A blank gain, or a low `basis_coverage`.** `wealthdb gains
+  coverage` names the accounts. [LOTS.md §1](LOTS.md#1-what-it-covers)
+  says which sources the lot engine fills from their trades. Shares
+  whose cost no trade shows take a cost from `lots.basis` in
+  wealthdb.cfg ([LOTS.md §7](LOTS.md#7-config)).
+- **An unknown cost that should count as 0.** `--missing-basis zero`
+  counts it so, for one run. `lots.missing_basis` in wealthdb.cfg makes
+  it the default (§8).
+- **A sale that does not meet its holding** (`unmatched_lots`). The
+  source names one holding in two ways. `holding_aliases` in
+  wealthdb.cfg pairs the two names (§5).
+- **A rebuilt cost that differs from the bank's.** `wealthdb gains
+  check` compares the two ([LOTS.md §9](LOTS.md#9-the-check)). The
+  `lots` block of wealthdb.cfg picks another method for a source, a
+  portfolio or an account ([LOTS.md §7](LOTS.md#7-config)).
+- **A gain that differs from `wealthdb returns`.** The two measure
+  different things (§7).
+
+The numbered sections below are the reference: the exact rules behind
+each figure.
+
+**For developers.** This is the read side of the cost basis gold
 carries: the stamped cost basis of each position, the open lots and the
 realized lots. [DESIGN.md §7.4](DESIGN.md) defines that data and its
 per-source mapping; this file defines the figures the readers compute
@@ -12,20 +120,16 @@ income), §7.4 (cost basis), §10.13 (the report macros), docs/LOTS.md
 (the lot engine), `derived/50_gains.sql` (the macros), and migrations
 0117, 0118, 0120 and 0121 (the tables).
 
-Every figure here is a sum or a difference of figures a source states,
-or that the lot engine rebuilt from the trades where a source states
-none (docs/LOTS.md). Where neither knows a figure, it is blank and the
-coverage says so, unless the reader asks to count a missing cost basis
-as 0 (§8).
-
 ---
 
 ## 1. Words
 
+This section defines the words the rest of the file uses.
+
 - **Cost basis** is what a statement calls it: the purchase price plus
   transaction costs, adjusted for later events (wash sales, returns of
-  capital, splits) where the source adjusts. Gold stores it as
-  `book_value`; the readers call it `cost_basis`.
+  capital, splits) where the source adjusts. wealthdb's main database
+  stores it as `book_value`; the reports call it `cost_basis`.
 - **The basis stamp** says which notion of cost basis a figure is, as
   one token `origin/method/fees`, for example `stated/lots/included`. A
   brokerage lot's tax basis, a fund's capital paid in and an exercised
@@ -33,10 +137,10 @@ as 0 (§8).
   same thing. A basis the lot engine rebuilt names its method:
   `rebuilt/fifo/included`. The third part says whether purchase fees
   are in. The readers never add a fee a source leaves out.
-- **Clean value** is `market_value − accrued_interest`. Gold's market
-  value includes accrued interest and declared dividends (DESIGN.md
-  §7.1). That part is income, not gain, so every unrealized gain is
-  measured on the clean value.
+- **Clean value** is `market_value − accrued_interest`. The market value
+  wealthdb stores includes accrued interest and declared dividends
+  (DESIGN.md §7.1). That part is income, not gain, so every unrealized
+  gain is measured on the clean value.
 - **Where a cost basis applies.** It describes every holding except
   cash held as a position, a mortgage, and an FX forward, whose value is
   itself the gain. Those carry no unrealized gain, even where the source
@@ -49,6 +153,9 @@ as 0 (§8).
   and prints as `realized_<CCY>`.
 
 ## 2. Definitions
+
+This section says how each gain is worked out: on a holding, on a sale,
+and over a period.
 
 For a position with a cost basis:
 
@@ -91,6 +198,9 @@ is the same case.
 
 ### Sold and held
 
+The Gains dashboard splits a period's gain another way: what the lots
+sold gained, and what the holdings kept gained.
+
 A sale realizes the whole gain since its purchase, and the same amount
 leaves the unrealized change. So in a bucket with a sale, `realized`
 and `unrealized_change` move apart. The Gains dashboard splits the gain
@@ -130,6 +240,9 @@ and unrealized change, which statements reconcile to.
 
 ## 3. Time
 
+This section says which day each figure belongs to: the holdings at a
+period's start and end, and the date of a sale.
+
 - **Boundaries.** A bucket's start is the holdings as of the second
   before it opens; its end is the holdings as of its last second. Each
   account contributes its active snapshot at the instant (DESIGN.md
@@ -137,17 +250,20 @@ and unrealized change, which statements reconcile to.
   with `holdings` at that date. An account that has lines at one
   boundary only, while its source has lines at the other, is flagged
   `accounts_unobserved`: a run of its source ended it without a
-  closing row.
+  closing row. An account is not flagged when it was first seen inside
+  the bucket, or when a sale, a transfer of securities or a corporate
+  action in the bucket explains the change.
 - **A realized lot's date** is its disposal date (the trade date, which
   is what a 1099-B files under), else its settlement date, else the last
   day of its tax year. The last case is counted as `undated_lots`, and
   the realized view marks the lot `undated`.
-- **The window** opens no earlier than the first data gold holds, so an
-  open start does not produce empty buckets.
+- **The window** opens no earlier than the first data wealthdb holds, so
+  an open start does not produce empty buckets.
 
 ## 4. Currency
 
-Every amount converts at the rate of its own date.
+Every amount converts to the output currency at the exchange rate of
+its own date.
 
 - An unrealized gain converts its value and its cost basis at the same
   rate, its snapshot's.
@@ -160,11 +276,12 @@ Every amount converts at the rate of its own date.
 
 ## 5. Grains and views
 
-The four aggregate views are the holdings grains: `summary` (the whole
-portfolio), `sources`, `portfolios` (a source's accounts outside any
-portfolio form one row) and `accounts`. All four, and `positions`, sum
-the same rows: one per bucket, account and instrument. So they
-reconcile bucket by bucket.
+This section describes each view and how the views add up. The four
+aggregate views sum the figures at the levels `wealthdb holdings`
+reports at: `summary` (the whole portfolio), `sources`, `portfolios` (a
+source's accounts outside any portfolio form one row) and `accounts`.
+All four, and `positions`, sum the same rows: one per bucket, account
+and instrument. So they reconcile bucket by bucket.
 
 `positions` shows those rows for the whole window. Each input to a row
 keys on an instrument:
@@ -199,8 +316,9 @@ buckets summed. A figure at the window's end reads its last month.
 
 ## 6. Quality
 
-Every aggregate and positions row carries a `quality` column. Each flag
-names one way the identity of §2 can fail.
+Every row of the four aggregate views and of `positions` has a `quality`
+column. Each flag names one way the sums of §2 can come out wrong or
+incomplete.
 
 | flag | meaning |
 |---|---|
@@ -212,7 +330,7 @@ names one way the identity of §2 can fail.
 | `in_kind_moves=N` | N securities moved in or out by a transfer or journal. A holding arrives or leaves with its whole unrealized gain, so the change includes gain from before the bucket. At a grain that holds both ends of the move, the two cancel. |
 | `corporate_actions=N` | N mergers, splits or spin-offs turned one holding into another with no realized lot. |
 | `basis_changed=N` | N holdings began or stopped carrying a cost basis between the boundaries. Their change is left out (§2). |
-| `accounts_unobserved=N` | N accounts have lines at one boundary only, while their source has a snapshot at the other. The snapshot left them out, or they closed without a closing row; their change counts the whole unrealized gain. |
+| `accounts_unobserved=N` | N accounts have lines at one boundary only, while their source has a snapshot at the other (§3). The snapshot left them out, or they closed without a closing row; their change counts the whole unrealized gain. |
 | `paid_in_basis` | A private-market holding is in the row. Its unrealized gain is its value less the capital paid in, gross. Cash paid back is a capital return in `cashflow`, never realized here. |
 | `onboarded_in_window=<source>` | The source's first snapshot falls inside the bucket, so its start value is zero by absence. |
 | `seed_lots=N` | The lot engine opened N lots of unknown cost: a snapshot held more than the trades explain, or a sale took more. |
@@ -231,10 +349,11 @@ because a bank can book the sale on the portfolio's cash account and
 print the lots against its custody account.
 
 `basis_coverage` (it prints as `basis_coverage_pct`) is the share, by
-value, of the holdings a cost basis applies to (§1) that carry one. The
-aggregate views leave a holding with no rate into the output currency
-out of the share and count it in `fx_missing`. The `coverage` view
-leaves the share blank instead, so its verdict cannot read `ok`.
+value, of the holdings a cost basis applies to (§1) that carry one. A
+holding with no rate into the output currency blanks the share, in the
+aggregate views and in `coverage`. The aggregate views count it in
+`fx_missing`. In `coverage`, a blank share keeps the verdict from
+reading `ok`. The dashboard's share leaves such a holding out.
 
 The `coverage` view gives one verdict per account: `ok` (positions at
 least 99% covered by value and every sell documented or rebuilt),
@@ -265,8 +384,9 @@ the seeds it opened, and names the source's mode and the methods.
 
 ## 8. A missing cost basis
 
-A cost basis no source states and the lot engine could not rebuild is
-missing. A reading says what it means:
+Sometimes no one knows what was paid for a holding. No source states
+it, and the lot engine could not rebuild it. That cost basis is
+missing. A reading says how the reports count it:
 
 - `ignore` (the default): a figure that needs it is blank, and the
   quality column counts it.
@@ -282,4 +402,4 @@ with no known cost.
 holdings positions` picks it, as do `missing_basis` on the MCP `gains`
 and `holdings` tools and the Missing cost basis picker on the Gains
 dashboard. The default is the config's `lots.missing_basis`, else
-`ignore`.
+`ignore`. The `coverage` and `check` views refuse it.

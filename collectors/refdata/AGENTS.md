@@ -19,14 +19,15 @@ FINRA without them ([README.md, finra](README.md#finra)).
 ## 1. Public reads only
 
 - GET requests to the pages and files each provider documents in
-  [README.md](README.md). A provider may add a read-only POST only where
+  [README.md](README.md) and [DESIGN.md](DESIGN.md). A provider may add
+  a read-only POST only where
   the source's lookup has no GET form.
 - `finra` sends one more POST: its API credential to FINRA's token
   endpoint, which answers a bearer token for the run. The token is kept
   in memory only.
 - No account login, no form that changes anything at the source.
 - Every request goes through `fetcher.Client` and keeps its rules
-  ([README.md, Pace](README.md#pace)). No provider opens a connection
+  ([DESIGN.md, Pace](DESIGN.md#pace)). No provider opens a connection
   of its own.
 - A run fetches only what the wanted list names. Never crawl a product
   range or a site.

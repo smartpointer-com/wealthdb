@@ -300,3 +300,17 @@ same parameter specs and column registries the tools use.
 A change to a tool description or the instructions is best checked
 with a small local model over `make demo-mcp`: tool choice is rarely
 the problem, round trips are.
+
+## Layout
+
+```
+mcp/
+├── mcp           lifecycle script (`wealthdb mcp …` delegates here)
+├── test_mcp.sh   unit tests for it (make test-mcp)
+├── README.md     how to use it
+├── DESIGN.md     this file: how it works and why
+└── AGENTS.md     rules for changing it
+```
+
+The server's code is in the engine: `wealthdb/cmd/wealthdb/mcp_*.go`
+and `cmd_mcp_serve.go`.

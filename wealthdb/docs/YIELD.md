@@ -1,32 +1,142 @@
 # Yield
 
-What the holdings earn, and how their value moves with interest rates,
-as of a day. The yield report gives each holding its yields, its
-duration and its rate sensitivity, and sums them by currency at every
-grain `holdings` has. This file defines every figure the report shows
-and the rules behind them.
+The yield report shows what the household's holdings earn, and how
+their value moves when interest rates move. It reads every holding on
+one day: a deposit, a bond, a fund, a stock, a mortgage. For each, it
+shows the income the holding pays, its yield, and how much its value
+falls when rates rise. It adds these up by currency for each account,
+each portfolio, each source and the whole household, the same levels
+`wealthdb holdings` reports at. This file defines every figure the
+report shows and the rules behind them.
 
-Related design:
+Every figure belongs to one holding first. A row for a larger level
+sums the figures of its holdings, or weighs them by value. So the
+levels always agree with each other. A holding is valued exactly as
+`wealthdb holdings global` values it.
+
+## Reading the report
+
+The report answers questions like these:
+
+- What do the holdings yield, in each currency?
+- What income are they expected to pay over the next twelve months?
+- Which cash earns less than the going rate?
+- How much value would be lost if interest rates rose?
+- What is each bond, fund or stock yielding?
+
+Some examples:
+
+```sh
+wealthdb yield global                       # what the holdings yield, by currency, with a total
+wealthdb yield cash                         # each cash balance and its rate, the worst-paid first
+wealthdb yield positions                    # each holding: its yield, its duration and its terms
+wealthdb yield curve                        # how much value a rise in rates takes, term by term
+wealthdb yield global --period quarterly    # the yield at the end of each quarter of the last year
+wealthdb yield coverage                     # what the figures rest on, and what is missing
+```
+
+A few words, explained once:
+
+- **A yield** is income as a percentage of value, for a year.
+- **Yield to maturity** is the yearly return a bond pays when it is
+  bought at today's price and held to the end. It counts the coupons
+  and the gain or loss to the face value. The report's implied yield is
+  this yield. A bond above par with a known call date yields to the call
+  instead, where that yield is lower and the call is not make-whole
+  (§3).
+- **Duration**, in years, measures how much a bond's price moves with
+  rates. A duration of 5 means the price falls about 5% when rates rise
+  by one percentage point.
+- **A basis point** is a hundredth of a percentage point.
+- **The benchmark** is a currency's risk-free rate. It is the
+  three-month rate of the currency's interest rate curve, else the
+  curve's shortest term (§4).
+
+The main columns, by the names `-C` takes (an amount prints with its
+currency, such as `value_CHF`, and a rate or a share with `_pct`):
+
+- `value`: what the holdings are worth. A debt, such as a mortgage, is
+  negative.
+- `income_yield`: the income expected in the twelve months after the
+  month of the day read (`-d`), as a percentage of value.
+- `implied_yield`: the yield the price implies, as above.
+- `realized_yield`: the income received in the last twelve months,
+  as a percentage of the average value.
+- `duration`: the duration in years.
+- `dv01`: the value lost when rates rise by one basis point. A debt's is
+  negative, so it offsets the assets'.
+- `rate`, `benchmark` and `gap` on `cash`: the rate a
+  balance earns, the benchmark, and the rate less the benchmark.
+- `quality`: what the figures rest on, as tags with a share of the
+  value: `stated=61%`.
+
+The main quality tags (§7 lists every one):
+
+- `implied`: the yield is worked out from the price. It is the norm, so
+  it prints only where it covers part of a row.
+- `stated`: a bank or a fund states the rate.
+- `declared`: a record written by hand states it. Such records live in
+  the declarations ledger (§9).
+- `realized`: nothing else is known, so the figure comes from the
+  income received.
+- `aged`: a fund's list of holdings is more than 35 days older than the
+  day read.
+- `stale_price`: a fund's yield comes from its list of holdings, which
+  carry the prices of the list's own day. A price move since then is
+  not in the yield.
+- `floating`: the income resets with market rates. A floating note
+  implies no yield.
+- `unknown`: no source and no record gives a figure.
+
+When a figure looks wrong:
+
+- **Cash that reads `unknown`.** The bank states no rate for it.
+  `wealthdb yield coverage` lists it under `no rate`. A `rate` record in
+  the declarations ledger fills it (§9, §10).
+- **A bond, a fund or a stock that reads `unknown`.** `wealthdb yield
+  coverage` lists it under its reason, with the record that fills it
+  (§10):
+  - `no terms`: a bond, a note or a liability lacks its terms. A `terms`
+    record fills them.
+  - `no figures`: no source gives a bond fund's or a money-market fund's
+    figures. A `terms` record fills them.
+  - `no dividend`: no source gives the dividend of a stock, an equity
+    fund or a multi-asset fund. A `dividend` record fills it.
+
+  `wealthdb yield coverage -f ndjson` prints an empty record (a
+  skeleton) for each holding, ready to fill in and add to the ledger.
+  The next load reads it.
+- **A bond without a rating.** `coverage` lists it under `no rating`,
+  and a `rating` record fills it. A missing rating does not make a
+  holding `unknown`.
+- **No benchmark and no gap.** The currency has no rate curve. The
+  `curves` collector gives the curves of the euro and the franc. The
+  dollar's curve needs an entry in `yield.curves` in wealthdb.cfg (§8).
+- **A blank `withheld` in the income projection.** `yield.withholding`
+  in wealthdb.cfg states the tax withheld at source, by country (§8).
+
+The numbered sections below are the reference: the exact rules behind
+each figure.
+
+**For developers.** Related design:
 
 - DESIGN.md §4.18: the `yield` command;
-- DESIGN.md §7.6: the reference, config and derived tables;
+- DESIGN.md §7.2 and §7.6: the reference, config and derived tables,
+  and the migration each comes from;
 - DESIGN.md §10.15: the code;
 - [EXPOSURE.md §9](EXPOSURE.md#yield-records): the ledger's yield
   records;
 - [INCOME.md §12](INCOME.md#12-the-forward-views): the income
   projection;
-- migrations 0134 and 0135 for the tables, 0138 for the dashboard's;
 - `derived/70_yield.sql` for the holdings macro, and `fund_filing_kinds`
   in `derived/60_exposure.sql` for what a fund's filing states of its
   lines.
 
-Every figure belongs to one holding first. A grain sums or weighs the
-figures of its holdings, so the grains reconcile by construction. A
-holding is valued exactly as `holdings global` values it.
-
 ---
 
 ## 1. Words
+
+This section defines the words the rest of the file uses.
 
 - **A rate** is in percent a year: `4.25` is 4.25%. It is in its
   currency's terms.
@@ -39,13 +149,17 @@ holding is valued exactly as `holdings global` values it.
 - **Gross value** is the sum of the holdings' values with a liability
   counted whole. Quality and coverage shares are shares of it.
 - **The twelve months to the day** start the day after the same day a
-  year earlier, and end with the day.
+  year earlier, and end with the day. A year to a February 29 starts on
+  March 1.
 - **A holding** is a position or a cash balance with an amount on the
   day. One whose amount rounds to no cent of its currency is no holding
   and has no row. Like a position sold, its income counts for its
   security, and the income views list it as a holding no longer held.
 
 ## 2. The views
+
+This section lists the report's views, what each row is, the flags they
+take, and the columns.
 
 `wealthdb yield <view> [-d DATE] [--converted] [-f FORMAT] [-C COLS] [-F COND]... [-x CCY] [-p]`
 
@@ -78,7 +192,7 @@ largest fund first.
   defaults to the twelve months to today and ends no later than today.
   It refuses `-d`.
 - `-f ndjson` is `coverage`'s alone: the ledger records still to write
-  (§10). It takes no `-C`, `-p` or `--period`.
+  (§10). It takes no `-C`, `-F`, `-p` or `--period`.
 - `-p` stars the amounts: value, DV01, the income amounts and
   `tier_up_to`. It stars the price in `positions` and `securities`
   alike, and every account id. Rates, durations, shares, labels and
@@ -164,7 +278,9 @@ $ wealthdb yield cash -x CHF
 
 ## 3. What each kind reads
 
-A fund is a holding of vehicle `etf` or `fund`. A figure no source
+The report sorts each holding into a kind, such as a deposit, a bond or
+an equity fund. The kind decides where its yield and its duration come
+from. A fund is a holding of vehicle `etf` or `fund`. A figure no source
 gives stays blank, and the holding carries `unknown`.
 
 | Kind | What it is | Its yield | Its duration |
@@ -194,9 +310,11 @@ period (`fixed_until`). Terms that state no fixed period fix the coupon
 to maturity, unless it floats.
 
 **Deposits.** A balance at or above zero earns its account's credit
-rate in its currency. One below zero pays the debit rate. A tiered rate
-is blended over the balance: each tier's rate on the part of the
-balance up to its limit. The rates are `account_rates` (DESIGN.md
+rate in its currency. One below zero pays the debit rate. A rate that
+names the balance's currency wins: where the account has one, its rates
+that name no currency do not count for that balance. A tiered rate is
+blended over the balance: each tier's rate on the part of the balance
+up to its limit. The rates are `account_rates` (DESIGN.md
 §7.6). A rate a snapshot states holds as the newest snapshot on or
 before the day states it, among the rates that hold from on or before
 the day. A rate a source states once holds from its
@@ -204,8 +322,8 @@ the day. A rate a source states once holds from its
 `declared`. It replaces the credit rates a source states for its account
 and currency.
 
-A source states a rate on a cash balance's payload, or on an account's,
-under these keys:
+A source states a rate in the extra fields it records for a cash balance
+(its payload), or for an account, under these keys:
 
 | Key | States | Read as |
 | --- | --- | --- |
@@ -439,6 +557,10 @@ no yield.
 
 ## 4. Benchmark, income and dividends
 
+This section defines the figures that compare and look ahead: the
+benchmark rate, the expected income, the income received, and the
+dividend a stock or a fund is expected to pay.
+
 **The benchmark.** A currency's curve is the series the config names
 per tenor (§8). Each tenor takes its newest observation of the 31 days
 to the day. A tenor with none drops out. The benchmark is the curve's
@@ -545,8 +667,8 @@ twelve months to the day over the mean daily value.
   position that is no holding convert as a holding of its instrument in
   its currency does, else at the day's rate. It is over the
   instrument's mean amount on the days any account held it, summed over
-  every account. A day no account held it does not count. A holding
-  held half the year so reads half its yearly rate, and carries
+  every account. A day no account held it does not count. So a holding
+  held for half the year reads half its yearly rate, and carries
   `partial`. Every holding of the instrument shows that figure.
 - A cash balance's mean daily value is its amount on each day of the
   twelve months, at the day's rate, over the days. A day it was not
@@ -593,9 +715,11 @@ twelve months to the day over the mean daily value.
 
 The indicated dividend is the instrument's: the security's, at every
 source, as for the realized yield. Every holding of it shows the same
-one, and the projection pays it on each holding's own quantity. The
-payments of every account count, at any source, an account that sold
-the instrument included.
+one, and the projection pays it on each holding's own quantity. A
+ledger record is the exception. It holds for the source and the
+instrument it names, so a stock held at two sources takes a record for
+each. The payments of every account count, at any source, an account
+that sold the instrument included.
 
 - An account's lines of one day are one payment: a fund's distribution
   often comes as several, income and capital gains apart. Two sources'
@@ -751,18 +875,18 @@ the instrument included.
   settlement days above. A market the calendar does not list reads
   TARGET2's. So a day derived in Japan or the United States steps over
   TARGET2's closing days, not its own, and may miss by a day.
-- The currency is the one the instrument is listed in, where gold states
-  one. Else it is the one the position's newest snapshot values it in,
-  newest across every id the instrument folds under. Two positions seen
-  at that instant that give different lags give none. A statement may
-  value a position in its portfolio's currency: the position then reads
-  that currency's market.
+- The currency is the one the instrument is listed in, where wealthdb
+  states one. Else it is the one the position's newest snapshot values
+  it in, newest across every id the instrument folds under. Two
+  positions seen at that instant that give different lags give none. A
+  statement may value a position in its portfolio's currency: the
+  position then reads that currency's market.
 - A receipt's market is that of the share it stands for: its situs
   (EXPOSURE.md §13). Any position the situs rule reads as a receipt is
   one, whatever its basis. A receipt whose situs is declared reads the
   declared country as its share's. A receipt whose share is unknown has
-  no lag. A receipt gold does not know as one reads as a share of its
-  currency's market.
+  no lag. A receipt wealthdb does not know as one reads as a share of
+  its currency's market.
 - A payment rated on its record day's quantity counts in no rate where
   the account's most over its least across the record window is above
   1.1, or where some of the window is unknown. A trade near the true
@@ -779,11 +903,11 @@ the instrument included.
   account's trades since that snapshot move it. The day's own trades
   earn none of the payment.
 - A trade moves the holding of the account that held its instrument as
-  it happened, as a line belongs to one. A trade booked on an account
-  that holds none of its instrument then moves another account's
-  holding: the one other account of its portfolio that holds it then,
-  else the one account of its source that holds it under the trade's
-  id. A bank books a trade on the cash
+  it happened, as a line belongs to one. A trade may be booked on an
+  account that does not hold its instrument. It then moves the holding
+  of the one other account of its portfolio that holds it then. Where
+  there is none, it moves that of the one account of its source that
+  holds it under the trade's id. A bank books a trade on the cash
   account beside the custody account. A buy reads the first snapshot
   after it too, since its units land there. Where several accounts hold
   it, or none, the trade moves no holding, since its account is not
@@ -867,12 +991,8 @@ the instrument included.
   The quarter is the month three months off and its neighbor beyond
   it, as a pay day may drift into a neighboring month. The holding
   must cover that quarter, from as far before it as a record window may
-  reach:
-  - at least 35 days, the window of a share of the United States;
-  - 63 days for a lag of 30 days, which may be a share of the United
-    Kingdom's;
-  - for a payment the calendar dates, back to the day its quantity
-    reads.
+  reach: at least 35 days, or as far back as the furthest record window
+  of the instrument's payments reaches.
 
   So a payment due in that quarter would show. The two months then read
   2, however short the holding. Else they read as above. A quarterly
@@ -930,23 +1050,27 @@ The holding carries `units`, and the payments stay as they are, where:
 A payment or a record in another currency than the holding's converts
 at the day's rate. One that no rate converts counts for nothing.
 
-With none of these, the holding pays no dividend the records show.
-Held a year or more, it yields zero and reads `realized`. Bought within
-the year, it reads `unknown`. A holding with no acquisition day counts
-as held a year.
+With none of these, the holding pays no dividend the records show. It
+reads `unknown` where it was bought within the year, or where its
+instrument was paid within the year but the payment gives no rate. Any
+other holding yields zero and reads `realized`. A holding with no
+acquisition day counts as held a year.
 
 **Trailing twelve months** of a reported figure are its four newest
 quarters, the newest at most 135 days old. A quarter two year-to-date
 figures imply is their difference. The fourth quarter is the fiscal
 year less its nine months. Without four quarters, the newest fiscal
-year serves. The same rule a year earlier gives the growth figures.
+year serves, while its end is at most 227 days old. The same rule a
+year earlier gives the growth figures.
 
 A reported figure is read by its period's end. A figure that a later
 filing restated reads restated, on any day.
 
 ## 5. Aggregation and the currency rule
 
-A rate belongs to a currency. So an aggregate row is one entity in one
+This section says how the figures of single holdings add up to a row. A
+rate belongs to a currency. So a row of the aggregate views covers one
+entity (an account, a portfolio, a source or the household) in one
 currency.
 
 - Value, `income_12m` and `income_100bp` sum every holding of the
@@ -974,9 +1098,11 @@ currency.
 
 ## 6. Rate sensitivity along the curve
 
-`curve` gives each currency's DV01 at five tenors: 3M, 1Y, 5Y, 10Y and
-30Y. Its `dv100` is DV01 times 100, the value lost for a rise of one
-percent. Each row splits its DV01 by what holds it:
+`curve` shows where along the curve the rate risk sits: how much value a
+rise in rates takes at each of five terms. It gives each currency's DV01
+at five tenors: 3M, 1Y, 5Y, 10Y and 30Y. Its `dv100` is DV01 times 100,
+the value lost for a rise of one percent. Each row splits its DV01 by
+what holds it:
 
 - `funds`: bond funds, multi-asset funds and money-market funds;
 - `bonds`: bonds, bills and floating notes;
@@ -991,23 +1117,23 @@ between them. A time before 3M counts at 3M, one past 30Y at 30Y. The
 rows of every currency sum to the holdings' DV01, within rounding.
 
 **The sign.** A DV01 is positive where the holding loses value as rates
-rise, as a bond does. Fund filings follow no one sign convention, so
-the report reads each filing as a long fund's: one whose DV01 sums
-below zero is flipped whole. Its rows keep their signs relative to each
-other. A fund whose ledger record or page states a negative duration,
-an inverse or rate-hedged fund, reads its filing in that sign instead.
-An inverse fund that states no duration reads as long. Silver keeps
-what was filed; gold's `fund_risk_signed` reads it signed.
+rise, as a bond does. Fund filings follow no one sign convention, so the
+report reads each filing as a long fund's: one whose DV01 sums below
+zero is flipped whole. Its rows keep their signs relative to each other.
+A fund whose page states a negative duration, an inverse or rate-hedged
+fund, reads its filing in that sign instead. An inverse fund that states
+no duration reads as long. The collector's own database keeps what was
+filed; the main database's `fund_risk_signed` reads it signed.
 
 ## 7. Quality
 
-Each row says what its figures rest on, as tags separated by spaces. A
-tag carries the share of the row's gross value it covers, as `tag=NN%`:
-`stated=61%`. A share that rounds to less than one percent reads
-`tag<1%`: `aged<1%`. A bare tag covers the whole row. One that covers
-all but a sliver reads `tag=100%`. `implied` that covers the whole row
-does not print: a computed yield is the norm. A `positions` or `cash`
-row lists its holding's tags without shares.
+Each row's `quality` column says what its figures rest on, as tags
+separated by spaces. A tag carries the share of the row's gross value it
+covers, as `tag=NN%`: `stated=61%`. A share that rounds to less than one
+percent reads `tag<1%`: `aged<1%`. A bare tag covers the whole row. One
+that covers all but a sliver reads `tag=100%`. `implied` that covers the
+whole row does not print: a computed yield is the norm. A `positions` or
+`cash` row lists its holding's tags without shares.
 
 | Tag | Meaning |
 | --- | --- |
@@ -1028,7 +1154,8 @@ row lists its holding's tags without shares.
 
 ## 8. Config
 
-The `yield` block of `wealthdb.cfg` holds what no source states
+The `yield` block of `wealthdb.cfg` holds what no source states, such
+as the interest rate curves and the tax withheld on dividends
 (DESIGN.md §5.1):
 
 ```json
@@ -1101,8 +1228,9 @@ The `yield` block of `wealthdb.cfg` holds what no source states
   no rate.
 
   A holding whose situs is Switzerland has 35 withheld in any account.
-  A country the block does not name withholds nothing in the model, and
-  so does a country with no `default` for a wrapper it does not name.
+  A country the block does not name has no rate: its `withheld` is
+  blank, never zero. So has a country with no `default`, for a wrapper
+  it does not name.
   Without the block, the forward views' `withheld` is blank, and the
   Income dashboard shows the tax the sources booked.
 - `rating_funds` maps a fund sliced by credit rating to the bucket its
@@ -1146,13 +1274,14 @@ load stores it.
 
 ## 9. The ledger
 
-The declarations ledger states the yield figures no source states. It
-holds an account's `rate`, a holding's `rating` and a stock's
-`dividend`. It also holds the `terms` of a bond, a note, a mortgage, or
-a fund that files nowhere. [EXPOSURE.md §9](EXPOSURE.md#yield-records)
-defines the four records.
-A field a record states wins over the same field from any source, and
-the figure reads `declared`.
+Where no source states a figure, a record written by hand can. The
+declarations ledger is a file of such records. It states the yield
+figures no source states. It holds an account's `rate`, a holding's
+`rating`, and the `dividend` of a stock or a fund. It also holds the
+`terms` of a bond, a note, a mortgage, or a fund that files nowhere.
+[EXPOSURE.md §9](EXPOSURE.md#yield-records) defines the four records. A
+field a record states wins over the same field from any source, and the
+figure reads `declared`.
 
 The coverage view starts the ledger.
 `wealthdb yield coverage -f ndjson` prints a skeleton record for each
@@ -1167,8 +1296,8 @@ path (EXPOSURE.md §9).
 
 ## 10. Coverage
 
-`wealthdb yield coverage` says what the figures rest on, in four
-sections:
+`wealthdb yield coverage` says what the figures rest on, and what is
+missing, in four sections:
 
 - `rests_on`: one line per tag (§7), with the value, the share of the
   gross value and the count of the holdings that carry it;
@@ -1230,6 +1359,9 @@ payment also counts on the line of its record day's source.
 
 ## 11. The projection, the dashboard and MCP
 
+The same figures show in the income projection, in the Yield dashboard,
+and through the MCP server for AI agents.
+
 The income projection is the forward half of `wealthdb income`: the
 expected income month by month, per holding and per payment.
 `income_12m` is one reading of it.
@@ -1248,10 +1380,11 @@ its first and last period ends.
 
 ## 12. Benchmarks
 
-`web refresh` writes each benchmark's yield and duration to
-`benchmark_yield`, at the instants the dashboard reads. Each is the
-funds' figures, weighted. A day that lacks a figure for a fund of the
-mix has none for the benchmark.
+The dashboard shows a benchmark's yield and duration. `web refresh`
+writes each benchmark's yield and duration to `benchmark_yield`, at the
+instants the dashboard reads. Each is the funds' figures, weighted. A
+day that lacks a figure for a fund of the mix has none for the
+benchmark.
 
 - A fund's yield is the one its page or filing states: distribution,
   SEC, trailing, to worst, to maturity, in that order. Else its lines
