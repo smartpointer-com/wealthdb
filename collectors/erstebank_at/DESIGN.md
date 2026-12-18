@@ -372,7 +372,8 @@ point here.
 - **The fetch** (`download.py`):
   - the account roster and the card roster;
   - each history, newest first, paged until it reaches before
-    `--lookback`;
+    `--lookback`. One that ends first must hold the `totalElements` it
+    states. A page that repeats an earlier one stops it as incomplete;
   - each statement listing, and the PDFs inside the window. A statement
     still rendering (§E) is asked for up to six times, three seconds
     apart. One still rendering then gets a second round of six at the
@@ -381,6 +382,9 @@ point here.
     it lies inside that run's `--lookback`.
   - A credit card is keyed `<shadowAccountId>-<cardId>`. A debit card is
     not fetched: its payments are in its account's history.
+  - A checking row without its `id` or IBAN, or a credit card without
+    its `id` or `creditCardShadowAccountId`, cannot be loaded. The run
+    counts them in `unkeyed_rows` and is short.
 - **Bronze** follows the fleet layout: `run.json` (in-progress, then
   complete or dry-run), `accounts.json`, `cards.json`,
   `history/<product>.json` (with a `complete` flag), and

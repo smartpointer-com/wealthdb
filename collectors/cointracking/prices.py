@@ -24,7 +24,8 @@ from datetime import date, datetime, timezone
 import duckdb
 
 from binance import (
-    BinanceClient, build_mapping, get_api_key, PROVIDER as PRICE_PROVIDER,
+    BinanceClient, FIAT_TICKERS, build_mapping, get_api_key,
+    PROVIDER as PRICE_PROVIDER,
 )
 from frankfurter import (
     FrankfurterClient, SUPPORTED_FIATS,
@@ -61,6 +62,7 @@ def _transaction(conn: duckdb.DuckDBPyConnection) -> Iterator[None]:
 def ensure_coin_mapping(
     conn: duckdb.DuckDBPyConnection,
     client: BinanceClient,
+    retry_unmatched: bool = False,
 ) -> tuple[dict[str, str], bool]:
     """Make sure coin_mapping covers every instrument that appears
     in positions_daily with a non-zero amount. Returns the
@@ -71,9 +73,11 @@ def ensure_coin_mapping(
     The mapping is cached in silver.coin_mapping, so a fetch-prices
     run does not call the provider's master-list endpoint every time.
     Updated lazily — only when a new ticker shows up that isn't
-    already cached for the active provider. When that lookup fails, the
-    new tickers go unmapped in this run and nothing is cached for them,
-    so the next one looks them up again."""
+    already cached for the active provider. A ticker without a match is
+    cached as such; `retry_unmatched` looks those up again, for a pair
+    listed since. When the lookup fails, its tickers go unmapped in this
+    run and nothing is cached for them, so the next one looks them up
+    again."""
     held = [r[0] for r in conn.execute(
         "SELECT DISTINCT instrument_external_id FROM positions_daily "
         "WHERE amount > 0 ORDER BY 1"
@@ -88,14 +92,16 @@ def ensure_coin_mapping(
         cached[sym] = cid
 
     complete = True
-    missing = [s for s in held if s not in cached]
+    missing = [s for s in held if s not in cached
+               or (retry_unmatched and cached[s] is None
+                   and s.upper() not in FIAT_TICKERS)]
     if missing:
-        log.info("looking up %s ids for %d new ticker(s)",
+        log.info("looking up %s ids for %d ticker(s)",
                  PRICE_PROVIDER, len(missing))
         try:
             fresh = build_mapping(client, missing)
         except Exception as exc:
-            log.error("%s lookup failed: %s — skipping the new ticker(s)",
+            log.error("%s lookup failed: %s — skipping these ticker(s)",
                       PRICE_PROVIDER, exc)
             complete, missing = False, []
         now_ts = int(time.time())
@@ -105,7 +111,10 @@ def ensure_coin_mapping(
                 """INSERT INTO coin_mapping
                    (instrument_external_id, provider, provider_coin_id,
                     payload, mapped_at)
-                   VALUES (?, ?, ?, NULL, ?)""",
+                   VALUES (?, ?, ?, NULL, ?)
+                   ON CONFLICT DO UPDATE SET
+                     provider_coin_id = excluded.provider_coin_id,
+                     mapped_at        = excluded.mapped_at""",
                 [sym, PRICE_PROVIDER, cid, now_ts],
             )
             cached[sym] = cid
@@ -199,9 +208,9 @@ def _fetch_window(
 ) -> tuple[date, date, tuple[date, date] | None] | None:
     """(fetch_from, fetch_to, stale) for one instrument priced on the days
     of `span`, where `stale` is the span of days (first, last) whose
-    stored rows the fetch replaces (_store_prices).
+    stored rows the fetched ones replace (_store_prices).
 
-    'full' fetches the whole span and replaces every row. 'missing'
+    'full' fetches the whole span and replaces every row in it. 'missing'
     starts at the earlier of two days: the first day with no price row
     from `source` on which the balance changed or CoinTracking quotes a
     price in `sym`, and the latest priced day. That latest row was an
@@ -241,12 +250,21 @@ def _store_prices(
     inside `span`. A day that already has a row keeps it (ON
     CONFLICT DO NOTHING), except in the `stale` span: its rows are deleted
     first, in the same transaction, so the fetched prices replace them.
+    Only the days from the first to the last one fetched are deleted. So
+    an answer with no row deletes nothing, and one that starts later than
+    the stored prices keeps the older ones: a provider drops the history
+    of a delisted coin, and the stored prices are then the only ones.
     The caller runs this only after a fetch succeeds, so a failed fetch
     leaves the stored prices in place. Returns the rows offered."""
     first_day, last_day = span
     fetched_at = int(time.time())
     held = [(day, sym, price, source, fetched_at)
             for day, price in rows if first_day <= day <= last_day]
+    if not held:
+        return 0
+    if stale is not None:
+        days = [row[0] for row in held]
+        stale = max(stale[0], min(days)), min(stale[1], max(days))
     with _transaction(conn):
         if stale is not None:
             conn.execute(
@@ -255,15 +273,24 @@ def _store_prices(
                      AND source = ?
                      AND as_of_date BETWEEN ? AND ?""",
                 [sym, source, *stale])
-        if held:
-            conn.executemany(
-                """INSERT INTO coin_prices
-                   (as_of_date, instrument_external_id, price_usd,
-                    source, fetched_at)
-                   VALUES (?, ?, ?, ?, ?)
-                   ON CONFLICT DO NOTHING""",
-                held)
+        conn.executemany(
+            """INSERT INTO coin_prices
+               (as_of_date, instrument_external_id, price_usd,
+                source, fetched_at)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT DO NOTHING""",
+            held)
     return len(held)
+
+
+def _empty_answer(sym: str, source: str, mode: str) -> int:
+    """Log a fetch that answered with no price for a day in the span, and
+    return the failures it counts as: one in full mode, which is to replace
+    the stored prices, and none in missing mode. A coin whose history the
+    provider dropped answers so at every fill."""
+    log.warning("%s: %s answered with no price for these days; the stored "
+                "prices stay", sym, source)
+    return 1 if mode == "full" else 0
 
 
 def _drop_unfetched(
@@ -291,18 +318,20 @@ def fetch_coin_prices(
         the close price. Used by `load` (price fill is default;
         --no-fetch-prices to skip) and `fetch-prices --missing`.
       - 'full':    re-fetch the full held span per coin and replace
-        every coin_prices row sourced from the active provider.
+        the coin_prices rows sourced from the active provider.
         Used by `fetch-prices` (no flag) for corruption
         recovery (the provider occasionally returns bad values
         for individual days).
 
     A coin whose fetch fails is logged and skipped, and keeps the prices
-    it has. Returns (coins_fetched, prices_written, failures), a failed
-    coin lookup counted as one failure."""
+    it has; so does one whose fetch answers with no price (_empty_answer).
+    Returns (coins_fetched, prices_written, failures), a failed coin
+    lookup counted as one failure."""
     if mode not in ("missing", "full"):
         raise ValueError(f"unknown fetch mode: {mode!r}")
 
-    mapping, complete = ensure_coin_mapping(conn, client)
+    mapping, complete = ensure_coin_mapping(
+        conn, client, retry_unmatched=mode == "full")
     failures = 0 if complete else 1
     if not mapping:
         log.info("no held coins have a %s mapping; nothing to fetch",
@@ -343,8 +372,11 @@ def fetch_coin_prices(
             failures += 1
             continue
 
-        coins_fetched += 1
         n = _store_prices(conn, sym, PRICE_PROVIDER, rows, span, stale)
+        if not n:
+            failures += _empty_answer(sym, PRICE_PROVIDER, mode)
+            continue
+        coins_fetched += 1
         prices_written += n
         log.info("  %s: wrote %d daily price(s)", sym, n)
 
@@ -490,11 +522,12 @@ def fetch_fx_rates(
     CHF, etc. (fiat_spans). Inserted into coin_prices with
     source='frankfurter'; the same modes and failure handling as
     the crypto fetcher (missing = ON CONFLICT DO NOTHING +
-    re-fetch latest; full = replace every rate).
+    re-fetch latest; full = replace the rates).
 
     ECB doesn't publish weekend rates; the client forward-fills
     across weekends and ECB holidays (standard FX-rate
-    convention), so every day of the span carries a rate.
+    convention), so every day of the span carries a rate while the
+    ECB publishes the currency.
 
     Returns (fiats_fetched, prices_written, failures)."""
     if mode not in ("missing", "full"):
@@ -526,8 +559,11 @@ def fetch_fx_rates(
             failures += 1
             continue
 
-        fiats_fetched += 1
         n = _store_prices(conn, fiat, FX_PROVIDER, rows, span, stale)
+        if not n:
+            failures += _empty_answer(fiat, FX_PROVIDER, mode)
+            continue
+        fiats_fetched += 1
         prices_written += n
         log.info("  %s: wrote %d daily rate(s)", fiat, n)
 

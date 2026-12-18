@@ -27,7 +27,7 @@ def test_without_debug_nothing_is_captured(monkeypatch, tmp_path):
 def test_debug_traces_every_request_a_failed_one_too(monkeypatch, tmp_path):
     monkeypatch.setattr(urllib.request, "urlopen",
                         FakePortals(failing={"ecb"}))
-    assert download.main(["--bronze-dir", str(tmp_path), "--debug"]) == 0
+    assert download.main(["--bronze-dir", str(tmp_path), "--debug"]) == 4
     lines = _trace(tmp_path)
     assert [line.get("status") for line in lines] == [500, 200, 200]
     assert "data-api.ecb.europa.eu" in lines[0]["url"]

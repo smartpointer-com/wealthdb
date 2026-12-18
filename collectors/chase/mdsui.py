@@ -136,8 +136,7 @@ def role_shown(page, role: str, name: str) -> bool:
     return False
 
 
-def click_role(page, role: str, name: str, *, exact: bool = False,
-               once: bool = False) -> bool:
+def click_role(page, role: str, name: str, *, once: bool = False) -> bool:
     """Real Playwright click of `get_by_role(role, name=…)` across the chase
     frames. The first choice for MDS: its navigational list rows render as
     `<a href>` (role=link) and its buttons as role=button inside an OPEN shadow
@@ -145,7 +144,7 @@ def click_role(page, role: str, name: str, *, exact: bool = False,
     handler where a native `.click()` does not."""
     for frame in chase_frames(page):
         try:
-            loc = frame.get_by_role(role, name=name, exact=exact).first
+            loc = frame.get_by_role(role, name=name).first
             if loc.count() == 0:
                 continue
             loc.scroll_into_view_if_needed(timeout=3000)

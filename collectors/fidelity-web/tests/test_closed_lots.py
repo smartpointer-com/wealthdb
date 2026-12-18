@@ -165,7 +165,8 @@ def test_a_failed_1099_pass_rolls_back(migrated, tmp_path, stub_1099,
     def breaks(conn, parsed, sha):
         raise RuntimeError("lots break")
     monkeypatch.setattr(load, "_replace_1099_lots", breaks)
-    load._load_consolidated_1099s(migrated, [d1, d2], rederive=True)
+    assert load._load_consolidated_1099s(
+        migrated, [d1, d2], rederive=True) is False
 
     assert (_held(migrated), _documents(migrated)) == before
 

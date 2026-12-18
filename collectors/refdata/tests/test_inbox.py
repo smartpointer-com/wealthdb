@@ -108,4 +108,4 @@ def test_a_day_with_no_folder_or_no_file_is_unavailable(tmp_path):
         inbox.fetch(claim, date(2026, 4, 30), tmp_path / "a", ctx)
     with pytest.raises(Unavailable, match="holds no file"):
         inbox.fetch(claim, date(2026, 3, 31), tmp_path / "b", ctx)
-    assert inbox.probe(ctx) == "nothing to probe"
+    assert inbox.probe(ctx) is None

@@ -28,8 +28,8 @@ the per-source carry-forward (see [DESIGN.md](DESIGN.md)). The
 migrations, and MUST stay schema-compatible with that gold adapter: a
 fidelity-web migration that changes a shape svb writes or the adapter reads has
 to be copied here, while one that touches neither needs no copy (DESIGN.md
-§Pieces lists the current exceptions). Keep those in lockstep, do not let them
-drift.
+§Migrations lists the current exceptions). Keep those in lockstep, do not let
+them drift.
 
 ## Two extraction stacks, one of them OCR
 
@@ -39,12 +39,15 @@ macOS, RapidOCR elsewhere. **Neither is privileged: this suite is not macOS-only
 and a change here must keep both working.** The two do not read a page
 identically, so nothing may depend on the exact characters one of them returns.
 
-What makes that safe is that **every OCRed section is gated on the statement's
-own arithmetic**, and a section that does not close contributes nothing. Never
-relax a gate to recover coverage: a plausible wrong balance is worse than a
-missing one. The gates are also what allow the patterns to tolerate the
-characters OCR loses, and what drives the retry at a finer raster — the one
-engine-specific difference, handled once rather than per pattern.
+What makes that safe is that **every OCRed deposit section is gated on the
+statement's own arithmetic**, and a section that does not close contributes
+nothing. Never relax a gate to recover coverage: a plausible wrong balance is
+worse than a missing one. A mortgage statement states no sum to check its
+principal against, so that figure is taken as read once the loan number, the
+date and the principal come through. The gates are also what allow the
+patterns to tolerate the characters OCR loses, and what drives the retry at a
+finer raster — the one engine-specific difference, handled once rather than
+per pattern.
 
 ## 1. The statement PDFs are pure PII — never copy them into the repo
 
@@ -76,17 +79,20 @@ real account id, holder name or amount, before the first `git add`.
 
 ## 2. `load` is a full, reproducible-from-bronze rebuild
 
-`load.py` deletes and rebuilds the silver DBs from the PDFs on every run —
+`load.py` rebuilds the silver DBs from the PDFs on every run —
 `svb.db` plus the `-deposit` and `-mortgage` DBs that `silver_paths()` derives
 beside `--silver-db` — so it is idempotent and reproducible from the bronze
-archive alone. A family the archive does not hold gets no DB, so a
+archive alone. Each is built beside the old one, which it replaces once every
+family is committed. A family the archive does not hold gets no DB, so a
 single-family archive leaves none empty beside its own; one already built is
 still rebuilt after its family leaves the archive, so it empties rather than
-going stale. Every input sits under `--bronze-dir`: the statement
-PDFs, the `signature.txt` page-1 guard, and the optional `derived-marks.xlsx`
-workbook. It writes those SQLite DBs and a parse cache in `parse-cache/`
-under `--parse-cache-dir`; there is no network call and no credential, and it
-never writes back into the input PDFs.
+going stale; one whose statements are all refused stops the load instead,
+as does one at a schema version newer than the code's migrations.
+Every input sits under `--bronze-dir`: the statement PDFs, the
+`signature.txt` page-1 guard, and the optional `derived-marks.xlsx` workbook.
+It writes those SQLite DBs and a parse cache in `parse-cache/` under
+`--parse-cache-dir`; there is no network call and no credential, and it never
+writes back into the input PDFs.
 
 ## 3. Modeling invariants — do not silently change
 
@@ -128,8 +134,10 @@ reverses a large transfer instead of failing. Two verb families print against
 intuition: a withholding reversal is a credit and a dividend clawback a debit.
 The corporate-actions section's transaction-value convention flips between the
 archive's two statement templates. A sign fixture covers each of these, the
-wires, and the `TRANSFERRED` / `RECEIVED FROM YOU` rows. The `INTER BROKER`
-rows have no collector-side sign fixture, so change them with care.
+wires, and the `TRANSFERRED` / `RECEIVED FROM YOU` rows. For the four
+`INTER BROKER` verbs a fixture covers only the load, which keeps the parsed
+signs. No fixture shows how a statement prints such a row, so change their
+parse with care.
 
 ## Authentication & private data
 

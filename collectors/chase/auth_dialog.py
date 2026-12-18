@@ -61,17 +61,14 @@ SUPPORTED_FACTORS = (FACTOR_INAPP, FACTOR_OTP_SMS, FACTOR_OTP_VOICE)
 @dataclass(frozen=True)
 class Target:
     """One challenge destination — a phone (SMS/voice) or an app device
-    (push). `contact_id` is the `contactReferenceIdentifier` the invocation
-    carries; `label` is what the human sees when picking (a masked phone
+    (push). `label` is what the human sees when picking (a masked phone
     number, or a device name)."""
-    contact_id: str
     label: str
 
 
 @dataclass(frozen=True)
 class ChallengeMenu:
     """The parsed `challenge-options` body, reduced to what the dialog needs."""
-    token: str
     factors: tuple[str, ...]              # showAll, order preserved
     phones: tuple[Target, ...] = ()       # SMS / voice destinations
     devices: tuple[Target, ...] = ()      # in-app push targets
@@ -104,8 +101,8 @@ def parse_challenge_options(body: dict) -> ChallengeMenu:
     """Reduce a raw `challenge-options` JSON body to a `ChallengeMenu`.
 
     Tolerant of missing/renamed fields — a factor whose backing list is
-    absent simply won't be offerable. Never raises on shape; a body with no
-    token yields an empty token that the caller can treat as a hard error.
+    absent simply won't be offerable. Never raises on shape. The ids the
+    body carries are not kept: the page's own JS makes the challenge calls.
     (phoneList also carries `smsEnabledIndicator`; it is not read here — the
     picker shows every number and lets Chase reject a voice-only one, which
     surfaces as Chase's own error, per the fail-fast auth convention.)"""
@@ -113,17 +110,14 @@ def parse_challenge_options(body: dict) -> ChallengeMenu:
         (body.get("challengeMethodsDisplay") or {}).get("showAll") or ()
     )
     phones = tuple(
-        Target(contact_id=str(p.get("contactReferenceIdentifier", "")),
-               label=str(p.get("last4DgtsPhoneNumber", "")))
+        Target(label=str(p.get("last4DgtsPhoneNumber", "")))
         for p in (body.get("phoneList") or ())
     )
     devices = tuple(
-        Target(contact_id=str(d.get("oneTimeDeviceIdentifier", "")),
-               label=str(d.get("digitalDeviceName", "")).strip())
+        Target(label=str(d.get("digitalDeviceName", "")).strip())
         for d in (body.get("inAppDeviceList") or ())
     )
     return ChallengeMenu(
-        token=str(body.get("challengeTokenIdentifier", "")),
         factors=show_all,
         phones=phones,
         devices=devices,

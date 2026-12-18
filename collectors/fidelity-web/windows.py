@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from landmarks import (
-    ACTIVITY_OUTSIDE_RETENTION, ACTIVITY_RANGE_REFUSED,
+    ACTIVITY_OUTSIDE_RETENTION, ACTIVITY_RANGE_REFUSED, ACTIVITY_RETAINED_DAYS,
     ACTIVITY_RETENTION_FLOOR_DAYS, MAX_ACTIVITY_WINDOW_DAYS,
 )
 
@@ -50,29 +50,33 @@ def make_activity_windows(since_date, until_date):
     return windows
 
 
-def mark_outside_retention(results):
+def mark_outside_retention(results, today=None):
     """Tell the windows of an activity backfill that lie past Fidelity's
     retention apart from its gaps.
 
     The backfill starts at ``ACTIVITY_RETENTION_FLOOR_DAYS``, an assumed
     floor, so its first windows can lie before what Fidelity serves, and
     the page refuses their Custom range. A refused window that ends
-    before the first window the page accepted is outside retention: no
-    run can fetch it. It is recorded with the status
-    ``ACTIVITY_OUTSIDE_RETENTION`` and no ``ok`` flag, which keeps it
-    out of the phase's gaps. A refused window after an accepted one
-    stays a gap. So does every refused window of a run in which the
-    page accepted none, because nothing then shows where retention
-    starts."""
+    before the first window the page accepted, and more than
+    ``ACTIVITY_RETAINED_DAYS`` before ``today`` (``fidelity_today``), is
+    outside retention: no run can fetch it. It is recorded with the
+    status ``ACTIVITY_OUTSIDE_RETENTION`` and no ``ok`` flag, which keeps
+    it out of the phase's gaps. A newer refused window stays a gap: the
+    page serves that far back, so it failed to take the range. So does a
+    refused window after an accepted one, and every refused window of a
+    run in which the page accepted none, because nothing then shows
+    where retention starts."""
     accepted = [r["window"][0] for r in results
                 if r.get("window") and r.get("error") != ACTIVITY_RANGE_REFUSED]
     if not accepted:
         return results
     first = min(accepted)
+    retained = ((today or fidelity_today())
+                - timedelta(days=ACTIVITY_RETAINED_DAYS)).isoformat()
     out = [
         {"window": r["window"], "status": ACTIVITY_OUTSIDE_RETENTION}
         if r.get("error") == ACTIVITY_RANGE_REFUSED and r.get("window")
-        and r["window"][1] < first else r
+        and r["window"][1] < min(first, retained) else r
         for r in results
     ]
     outside = sum(r.get("status") == ACTIVITY_OUTSIDE_RETENTION for r in out)
@@ -168,9 +172,11 @@ def activity_export_matches(rows, first, last, since_date, until_date,
     asked for.
 
     An export with NO rows matches by default: there is nothing to
-    place, and a genuinely quiet window is legitimate. Anything else
-    is judged on content, because content is the only thing on this
-    page that cannot lie about which filter produced it.
+    place, and a genuinely quiet window is legitimate. The walk pulls
+    such an export a second time first, since an empty table can be the
+    previous window's. Anything else is judged on content, because
+    content is the only thing on this page that cannot lie about which
+    filter produced it.
 
     A window that ends on `today` (``fidelity_today``) has no upper
     bound. Fidelity books some entries ahead, such as a month-end

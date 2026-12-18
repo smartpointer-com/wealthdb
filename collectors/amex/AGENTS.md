@@ -98,11 +98,11 @@ except the login sequence itself):
   an export is a read.
 - Logout (optional; not required between runs, but harmless).
 
-These are the only `POST`s permitted besides the login sequence: none —
-every data call above is a `GET`, apart from the BFF's read-only
-`Read*` functions, which are `POST`-shaped reads carrying no mutation.
-A `functions` call whose name does not begin with `Read` is forbidden
-unless it is named in the login list above.
+Besides the login sequence, the only `POST`s permitted are the BFF's
+read-only `Read*` functions, which are `POST`-shaped reads carrying no
+mutation. Every other data call is a `GET`. A `functions` call whose name
+does not begin with `Read` is forbidden unless it is named in the login
+list above.
 
 Forbidden — do not navigate to, click, or scrape:
 

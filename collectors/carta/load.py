@@ -83,12 +83,33 @@ DEFAULT_BRONZE_DIR = Path("/data")
 DEFAULT_SILVER_DB = Path("/data/carta.db")
 
 
-def _fund_sharing_date(edir: Path) -> str | None:
-    """The LP capital account's effective / sharing date (partner-metrics)."""
+def _partner_metrics(edir: Path, entity_id) -> dict | None:
+    """The partner-metrics entry of the fund entity `entity_id`, or None.
+
+    The answer is one login's, so it lists every fund the login is a
+    partner in, and each fund entity's dir holds the same list. A lone
+    entry is the fund's. Of several, the fund's is the one whose
+    `partner.fund_id` is the entity's id; where none is, no entry is
+    read, with a warning: another fund's figures are not this one's."""
     body = _read_json(edir / "fund-admin" / "partner-metrics.json")
-    if isinstance(body, list) and body and isinstance(body[0], dict):
-        return body[0].get("sharing_date")
+    entries = [pm for pm in body if isinstance(pm, dict)] \
+        if isinstance(body, list) else []
+    if len(entries) <= 1:
+        return entries[0] if entries else None
+    for pm in entries:
+        partner = pm.get("partner")
+        if (isinstance(partner, dict) and partner.get("fund_id") is not None
+                and str(partner["fund_id"]) == str(entity_id)):
+            return pm
+    log.warning("entity %s: partner-metrics lists %d funds and none names "
+                "this one; its metrics are not read", entity_id, len(entries))
     return None
+
+
+def _fund_sharing_date(edir: Path, entity_id) -> str | None:
+    """The LP capital account's effective / sharing date (partner-metrics)."""
+    pm = _partner_metrics(edir, entity_id)
+    return pm.get("sharing_date") if pm else None
 
 
 # ---- per-table loaders ------------------------------------------------------
@@ -129,13 +150,9 @@ _PARTNER_COLUMNS = ("fund_external_id", "fund_uuid", "currency",
 
 
 def load_fund_metrics(conn, snap: int, entity_id, edir: Path) -> int:
-    body = _read_json(edir / "fund-admin" / "partner-metrics.json")
-    if not isinstance(body, list) or not body:
+    pm = _partner_metrics(edir, entity_id)
+    if pm is None:
         return 0
-    if len(body) > 1:
-        log.info("entity %s: partner-metrics has %d funds; using the first",
-                 entity_id, len(body))
-    pm = body[0]
     m = pm.get("metrics") or {}
     partner = pm.get("partner") or {}
     # An upsert over the partner-metrics columns only: the statement's
@@ -279,7 +296,7 @@ def load_run(conn, run: loader.Run) -> tuple[int, ...]:
                 # figure, not a download-time one. The full quarterly NAV
                 # history comes from the statement PDFs (load_statement_nav,
                 # after this loop).
-                sharing = _fund_sharing_date(edir)
+                sharing = _fund_sharing_date(edir, eid)
                 snap = _date_ts(sharing) or dump_snap
                 load_entity(conn, snap, ind_id, firm_id, edir)
                 n_fund += load_fund_metrics(conn, snap, eid, edir)

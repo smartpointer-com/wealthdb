@@ -94,9 +94,19 @@ def test_the_missing_fill_replaces_the_latest_priced_day(tmp_path):
 
 
 def test_the_full_fill_replaces_every_price_of_its_provider(tmp_path):
-    # Full mode fetches the whole held range in place of the stored rows,
-    # so a stored day the fetch no longer returns is gone, and so is a
-    # coin that is not held. Rows of the other provider stay.
+    # Full mode fetches the whole held range in place of the stored rows.
+    # A stored day between the first and the last day of the answer that
+    # it leaves out is gone, and so is a coin that is not held. A day
+    # before the answer and the rows of the other provider stay.
+    conn = _coin_db(tmp_path)
+    for day in (D1, D2):
+        _price(conn, day, "BTC", 7, "binance")
+    client = _Coins([(D1, 1.0), (D3, 3.0)])
+    assert prices.fetch_coin_prices(conn, client, "full") == (1, 2, 0)
+    assert _price_rows(conn, "binance") == {D1: Decimal(1), D3: Decimal(3)}
+
+
+def test_the_full_fill_keeps_a_price_from_before_the_answer(tmp_path):
     conn = _coin_db(tmp_path)
     conn.execute("INSERT INTO coin_prices VALUES (?, 'BTC', 7, 'binance', 0)",
                  [D1])
@@ -106,8 +116,25 @@ def test_the_full_fill_replaces_every_price_of_its_provider(tmp_path):
         "INSERT INTO coin_prices VALUES (?, 'EUR', 1.1, 'frankfurter', 0)", [D1])
     client = _Coins([(D2, 2.0), (D3, 3.0)])
     assert prices.fetch_coin_prices(conn, client, "full") == (1, 2, 0)
-    assert _price_rows(conn, "binance") == {D2: Decimal(2), D3: Decimal(3)}
+    assert _price_rows(conn, "binance") == {
+        D1: Decimal(7), D2: Decimal(2), D3: Decimal(3)}
     assert _price_rows(conn, "frankfurter") == {D1: Decimal("1.1")}
+
+
+@pytest.mark.parametrize("mode, failures", [("missing", 0), ("full", 1)])
+@pytest.mark.parametrize("answer", [[], [(D5, 5.0)]])
+def test_an_answer_with_no_price_keeps_the_stored_ones(tmp_path, caplog, mode,
+                                                       failures, answer):
+    # Binance purges a delisted coin's history while its pair stays listed.
+    conn = _coin_db(tmp_path)
+    _held(conn, "EUR", (D1,))
+    _price(conn, D3, "EUR", 1, "frankfurter")
+    client = _Coins(answer)
+    assert prices.fetch_coin_prices(conn, client, mode) == (0, 0, failures)
+    assert prices.fetch_fx_rates(conn, client, mode) == (0, 0, failures)
+    assert _price_rows(conn, "binance") == {D3: Decimal(100)}
+    assert _price_rows(conn, "frankfurter") == {D3: Decimal(1)}
+    assert caplog.text.count("answered with no price") == 2
 
 
 class _Asked(_Coins):
@@ -238,7 +265,7 @@ def test_a_failed_full_fill_keeps_the_prices_of_that_coin(tmp_path):
     conn.execute("INSERT INTO coin_mapping VALUES "
                  "('ETH', 'binance', 'ETHUSDT', NULL, 0)")
     conn.execute("INSERT INTO coin_prices VALUES (?, 'ETH', 9, 'binance', 0)",
-                 [D1])
+                 [D2])
     client = _Coins([(D2, 2.0)], down=("BTCUSDT",))
     assert prices.fetch_coin_prices(conn, client, "full") == (1, 1, 1)
     assert _all_prices(conn) == [(D2, "ETH", Decimal(2), "binance"),
@@ -251,7 +278,7 @@ def test_the_full_fx_fill_replaces_every_rate(tmp_path):
     conn = _fresh_db(tmp_path)
     _held(conn, "EUR", (D1, D2))
     conn.execute(
-        "INSERT INTO coin_prices VALUES (?, 'EUR', 1.1, 'frankfurter', 0)", [D1])
+        "INSERT INTO coin_prices VALUES (?, 'EUR', 1.1, 'frankfurter', 0)", [D2])
     conn.execute("INSERT INTO coin_prices VALUES (?, 'BTC', 5, 'binance', 0)",
                  [D1])
     conn.execute(
@@ -300,6 +327,27 @@ def test_the_coin_mapping_is_looked_up_once(tmp_path, monkeypatch):
     assert sorted(conn.execute(
         "SELECT instrument_external_id, provider_coin_id FROM coin_mapping"
     ).fetchall()) == [("BTC", "BTCUSDT"), ("XYZ", None)]
+
+
+def test_the_full_fill_looks_up_a_coin_without_a_pair_again(
+        tmp_path, monkeypatch):
+    # A fiat never has one, so it is not asked for.
+    conn = _fresh_db(tmp_path)
+    for sym in ("XYZ", "EUR"):
+        _held(conn, sym, (D1,))
+        conn.execute("INSERT INTO coin_mapping VALUES "
+                     "(?, 'binance', NULL, NULL, 0)", [sym])
+    calls = []
+
+    def build_mapping(client, missing):
+        calls.append(list(missing))
+        return {"XYZ": "XYZUSDT"}
+    monkeypatch.setattr(prices, "build_mapping", build_mapping)
+    client = _Coins([(D1, 1.0)])
+    assert prices.fetch_coin_prices(conn, client, "missing") == (0, 0, 0)
+    assert calls == []
+    assert prices.fetch_coin_prices(conn, client, "full") == (1, 1, 0)
+    assert calls == [["XYZ"]]
 
 
 def _lookup_down(client, missing):
@@ -380,6 +428,20 @@ def test_fetch_prices_exits_1_when_a_fetch_failed(tmp_path, monkeypatch, flags,
     assert fetch_prices.main(["--silver-db", str(
         tmp_path / "cointracking.duckdb"), *flags]) == rc
     assert modes == [mode]
+
+
+def test_fetch_prices_leaves_a_silver_newer_than_the_code(tmp_path,
+                                                         monkeypatch, caplog):
+    conn = _fresh_db(tmp_path)
+    newer = loader.apply_migrations(conn) + 1
+    conn.execute("INSERT INTO schema_meta (silver_schema_version) VALUES (?)",
+                 [newer])
+    conn.close()
+    monkeypatch.setattr(prices, "fill", lambda conn, mode: pytest.fail(
+        "a silver newer than the code was filled"))
+    assert fetch_prices.main(["--silver-db", str(
+        tmp_path / "cointracking.duckdb")]) == 1
+    assert f"schema version {newer}, newer than" in caplog.text
 
 
 @pytest.mark.parametrize("mode", ["missing", "full"])

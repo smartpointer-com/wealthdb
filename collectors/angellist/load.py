@@ -472,8 +472,8 @@ def load_documents(conn, docs_dir: Path) -> None:
     """Parse downloaded tax documents in docs_dir into tax_documents +
     k1_capital_accounts. Idempotent by content sha: a re-downloaded, updated
     K-1 CSV (e.g. an incomplete year that gained more K-1s) re-parses and
-    upserts; an unchanged file is skipped. PDFs are recorded for provenance
-    only."""
+    replaces the rows the year's earlier package wrote; an unchanged file is
+    skipped. PDFs are recorded for provenance only."""
     docs_dir = Path(docs_dir)
     if not docs_dir.is_dir():
         return
@@ -518,6 +518,10 @@ def load_documents(conn, docs_dir: Path) -> None:
                 "VALUES (?,?,?,?,?,?,?,strftime('%s','now'),?)",
                 (doc_id, doc_type, year, period, status, path.name, sha, None))
             if is_k1 and suffix == "csv" and (prior is None or prior[0] != sha):
+                # A K-1 package issued again replaces the year's rows
+                # whole: a fund it no longer lists leaves with it.
+                conn.execute("DELETE FROM k1_capital_accounts "
+                             "WHERE source_document_id = ?", (doc_id,))
                 _parse_k1_csv(conn, path, year, doc_id)
         n_docs += 1
     if n_docs:
@@ -837,8 +841,9 @@ def link_funding_transactions(conn, k1_aliases=None) -> None:
     # bounded-substring patterns over the current companies, longest first so
     # the most specific name wins (a company name appears verbatim in every
     # description type, wherever it sits — so substring beats positional
-    # parsing for matching KNOWN companies).
-    pats = [(co, re.compile(r"(?<![a-z0-9])" + re.escape(co)))
+    # parsing for matching KNOWN companies). Bounded on both sides, so a
+    # name never matches the start or end of a longer word.
+    pats = [(co, re.compile(r"(?<![a-z0-9])" + re.escape(co) + r"(?![a-z0-9])"))
             for co in sorted((c for c in norm_to_pids if c), key=len, reverse=True)]
 
     rows = conn.execute(

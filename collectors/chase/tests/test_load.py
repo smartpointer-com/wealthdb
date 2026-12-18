@@ -39,7 +39,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import load  # noqa: E402
-from collectorkit import loader, silver  # noqa: E402
+from collectorkit import bronze, loader, silver  # noqa: E402
 import statement_parser as sp  # noqa: E402
 
 MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
@@ -715,8 +715,11 @@ def test_load_run_names_the_account_whose_csv_parsed_to_nothing(
     conn = _conn()
     with caplog.at_level("WARNING"):
         assert load_run(conn, run) is True
-    assert any(CARD_EXT in r.getMessage() and "date format has drifted" in
-               r.getMessage() for r in caplog.records)
+    drift = [r.getMessage() for r in caplog.records
+             if "date format has drifted" in r.getMessage()]
+    # The account reads as its last four, as in every log line.
+    assert len(drift) == 1 and bronze.log_id(CARD_EXT) in drift[0]
+    assert CARD_EXT not in drift[0]
     # The QFX still lands the rows, without what only the CSV carries.
     assert conn.execute(
         "SELECT COUNT(*) FROM transactions WHERE account_external_id=? "
@@ -769,6 +772,51 @@ def test_merge_card_keeps_a_csv_only_row():
     assert len(merged) == CARD_ROWS
     assert all(m["source"] == "csv" for m in merged)
     assert {m["kind"] for m in merged} == {"Payment", "Sale", "Adjustment"}
+
+
+def _card_pair(*names):
+    """One (post date, amount) bucket of a card's two exports: the QFX rows
+    and the CSV rows of the named merchants, in that order."""
+    day = _epoch(2026, 7, 15)
+    return [{"fitid": f"C{n}", "posted_at": day, "amount": -4.50,
+             "kind": "DEBIT", "description": n, "memo": None,
+             "check_number": None} for n in names], \
+           [{"posted_at": day, "txn_date": day - 86400 * (1 + i),
+             "amount": -4.50, "description": n, "category": f"cat of {n}",
+             "kind": "Sale", "memo": None} for i, n in enumerate(names)]
+
+
+def test_merge_card_pairs_one_bucket_by_descriptor():
+    # Two charges of one amount on one day, listed in another order by the
+    # two files: each row takes the category and date of its own merchant.
+    qfx, _ = _card_pair("CAFE A", "CAFE B, INC")
+    _, csv_rows = _card_pair("CAFE B  INC", "CAFE A")
+    merged = load.merge_card_transactions(CARD_EXT, qfx, csv_rows)
+    assert [(m["merchant"], m["category"]) for m in merged] == [
+        ("CAFE A", "cat of CAFE A"), ("CAFE B, INC", "cat of CAFE B  INC")]
+    assert len({m["fitid"] for m in merged}) == 2
+
+
+def test_merge_card_keeps_the_row_the_qfx_left_out():
+    # The QFX omits the first of the two: its row joins the CSV row of its
+    # own merchant, and the other CSV row stays as itself.
+    qfx, csv_rows = _card_pair("CAFE A", "CAFE B")
+    merged = load.merge_card_transactions(CARD_EXT, qfx[1:], csv_rows)
+    assert [(m["merchant"], m["category"], m["source"]) for m in merged] == [
+        ("CAFE B", "cat of CAFE B", "qfx"), ("CAFE A", "cat of CAFE A", "csv")]
+    full = load.merge_card_transactions(CARD_EXT, qfx, csv_rows)
+    assert {m["fitid"] for m in merged} == {m["fitid"] for m in full}
+
+
+def test_merge_card_pairs_differing_descriptors_in_file_order():
+    # A descriptor the two files state differently still joins: what is left
+    # of a bucket is paired in file order.
+    qfx, csv_rows = _card_pair("CAFE A", "CAFE B")
+    csv_rows[0]["description"] = "CAFE A #12"
+    merged = load.merge_card_transactions(CARD_EXT, qfx, csv_rows)
+    assert [(m["merchant"], m["category"]) for m in merged] == [
+        ("CAFE A", "cat of CAFE A"), ("CAFE B", "cat of CAFE B")]
+    assert len(merged) == 2
 
 
 # ============================================================
@@ -1316,6 +1364,154 @@ def test_deposit_landing_csv_only_converges_when_the_pair_arrives(tmp_path):
                         "WHERE account_external_id=?", (EXT,)).fetchone()[0] == net
 
 
+def _deposit_rows(conn):
+    return conn.execute(
+        "SELECT posted_at, amount, balance, source FROM transactions "
+        "WHERE account_external_id = ? ORDER BY posted_at, amount",
+        (EXT,)).fetchall()
+
+
+def test_a_deposit_row_landed_qfx_only_takes_its_balance_from_the_pair(
+        tmp_path):
+    # The CSV failed in the first run: its rows land without a balance. The
+    # ids are the same when the pair arrives, so only a write on the stored
+    # row can give them the balance the CSV states.
+    conn = _conn()
+    assert load_run(conn, _make_run(tmp_path, "20260801T120000Z",
+                                    deposit_formats=("qfx",))) is True
+    assert [r[2] for r in _deposit_rows(conn)] == [None, None, None]
+
+    assert load_run(conn, _make_run(tmp_path, "20260901T120000Z")) is True
+    assert _deposit_rows(conn) == [
+        (_epoch(2026, 7, 15), -42.50, 957.50, "qfx"),
+        (_epoch(2026, 7, 16), 1500.00, 2457.50, "qfx"),
+        (_epoch(2026, 7, 17), -200.00, 2257.50, "qfx"),
+        (_epoch(2026, 7, 18), -9.99, None, "csv"),
+    ]
+
+
+def test_a_stored_balance_is_not_moved_by_a_later_export(tmp_path):
+    conn = _conn()
+    assert load_run(conn, _make_run(tmp_path, "20260801T120000Z")) is True
+    later = _make_run(tmp_path, "20260901T120000Z")
+    (later / "transactions" / f"{EXT}.csv").write_text(
+        CSV.replace("957.50", "1.00"))
+    assert load_run(conn, later) is True
+    assert _deposit_rows(conn)[0][2] == 957.50
+
+
+# The pending item of CSV, posted three days on with a balance.
+POSTED_LATER_QFX = QFX.replace(
+    "</BANKTRANLIST>",
+    "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260721<TRNAMT>-9.99<FITID>F004"
+    "<NAME>COFFEE BAR</STMTTRN>\n</BANKTRANLIST>")
+POSTED_LATER_CSV = CSV_POSTED + \
+    "DEBIT,07/21/2026,COFFEE BAR,-9.99,DEBIT_CARD,2247.51,\n"
+
+
+def _posted_later_run(root: Path, slug: str, **kwargs) -> Path:
+    run = _make_run(root, slug, **kwargs)
+    tx = run / "transactions"
+    for name, text in ((f"{EXT}.qfx", POSTED_LATER_QFX),
+                       (f"{EXT}.csv", POSTED_LATER_CSV)):
+        if (tx / name).exists():
+            (tx / name).write_text(text)
+    return run
+
+
+def _coffees(conn):
+    return [r for r in _deposit_rows(conn) if r[1] == -9.99]
+
+
+def test_a_pending_item_goes_when_a_newer_csv_states_it_posted(tmp_path):
+    # Pending on the 18th, posted on the 21st: another day is another id,
+    # so both rows would stay and the outflow would count twice.
+    conn = _conn()
+    assert load_run(conn, _make_run(tmp_path, "20260719T120000Z")) is True
+    assert _coffees(conn) == [(_epoch(2026, 7, 18), -9.99, None, "csv")]
+    assert load_run(conn, _posted_later_run(tmp_path,
+                                            "20260722T120000Z")) is True
+    assert _coffees(conn) == [(_epoch(2026, 7, 21), -9.99, 2247.51, "qfx")]
+    assert len(_deposit_rows(conn)) == 4
+
+
+def test_an_item_still_pending_stays(tmp_path):
+    conn = _conn()
+    assert load_run(conn, _make_run(tmp_path, "20260719T120000Z")) is True
+    before = conn.execute("SELECT fitid FROM transactions ORDER BY fitid"
+                          ).fetchall()
+    assert load_run(conn, _make_run(tmp_path, "20260720T120000Z")) is True
+    assert _coffees(conn) == [(_epoch(2026, 7, 18), -9.99, None, "csv")]
+    assert conn.execute("SELECT fitid FROM transactions ORDER BY fitid"
+                        ).fetchall() == before
+
+
+def test_a_newer_run_without_a_csv_drops_no_pending_item(tmp_path):
+    # Only a CSV states the pending items, so a QFX alone says nothing
+    # about them. The next CSV settles it.
+    conn = _conn()
+    assert load_run(conn, _make_run(tmp_path, "20260719T120000Z")) is True
+    assert load_run(conn, _posted_later_run(
+        tmp_path, "20260722T120000Z", deposit_formats=("qfx",))) is True
+    assert _coffees(conn) == [(_epoch(2026, 7, 18), -9.99, None, "csv"),
+                              (_epoch(2026, 7, 21), -9.99, None, "qfx")]
+    assert load_run(conn, _posted_later_run(tmp_path,
+                                            "20260723T120000Z")) is True
+    assert _coffees(conn) == [(_epoch(2026, 7, 21), -9.99, 2247.51, "qfx")]
+
+
+def test_an_older_run_loaded_late_drops_nothing(tmp_path):
+    # The newest run loaded states the item as pending. A run from before
+    # it, loaded after it, has no say in what the item is by now.
+    conn = _conn()
+    assert load_run(conn, _make_run(tmp_path, "20260719T120000Z")) is True
+    assert load_run(conn, _make_run(tmp_path, "20260725T120000Z")) is True
+    assert load_run(conn, _posted_later_run(tmp_path,
+                                            "20260722T120000Z")) is True
+    assert _coffees(conn) == [(_epoch(2026, 7, 18), -9.99, None, "csv"),
+                              (_epoch(2026, 7, 21), -9.99, 2247.51, "qfx")]
+
+
+def test_a_pending_item_older_than_the_csv_stays(tmp_path):
+    # The newer CSV starts after the item's day: it says nothing about it.
+    conn = _conn()
+    assert load_run(conn, _make_run(tmp_path, "20260719T120000Z")) is True
+    later = _make_run(tmp_path, "20260801T120000Z", deposit_formats=("csv",))
+    (later / "transactions" / f"{EXT}.csv").write_text(
+        CSV_HEADER + "DEBIT,07/20/2026,GROCER,-5.00,DEBIT_CARD,2252.50,\n")
+    assert load_run(conn, later) is True
+    assert _coffees(conn) == [(_epoch(2026, 7, 18), -9.99, None, "csv")]
+
+
+def test_a_deposit_csv_drops_no_row_of_a_card(tmp_path):
+    # A card row has no balance from either export, and a card landed
+    # CSV-only is `source='csv'` throughout: none of it is a pending item.
+    conn = _conn()
+    assert load_run(conn, _make_run(tmp_path, "20260719T120000Z", card=True,
+                                    card_formats=("csv",))) is True
+    assert load_run(conn, _posted_later_run(
+        tmp_path, "20260722T120000Z", card=True,
+        card_formats=("csv",))) is True
+    assert conn.execute(
+        "SELECT COUNT(*) FROM transactions WHERE account_external_id = ? "
+        "AND source = 'csv' AND balance IS NULL",
+        (CARD_EXT,)).fetchone()[0] == CARD_ROWS
+
+
+def test_pending_items_load_alike_one_run_at_a_time_and_under_force(tmp_path):
+    from collectorkit import incremental
+    fixture = tmp_path / "fixture"
+    runs = [_make_run(fixture, "20260719T120000Z"),
+            _make_run(fixture, "20260720T120000Z", deposit_formats=("qfx",)),
+            _posted_later_run(fixture, "20260722T120000Z")]
+    incremental.check(load.main, lambda db, bronze_dir: [
+        "--silver-db", str(db), "--bronze-dir", str(bronze_dir)],
+        runs, tmp_path / "work")
+    conn = sqlite3.connect(tmp_path / "work" / "one-by-one.db")
+    assert _coffees(conn) == [(_epoch(2026, 7, 21), -9.99, 2247.51, "qfx")]
+    conn.close()
+
+
 # ============================================================
 # Statement-PDF transactions — seam + import
 # ============================================================
@@ -1601,6 +1797,41 @@ def test_load_statement_transactions_end_to_end(tmp_path, monkeypatch):
     assert conn.execute(
         "SELECT COUNT(*) FROM transactions WHERE description LIKE '%other%'"
         ).fetchone()[0] == 0
+
+
+def test_a_seam_on_a_periods_first_day_still_anchors_the_chain(
+        tmp_path, monkeypatch, caplog):
+    # The oldest export row falls on the first day of a statement period.
+    # That statement holds every export row there is to anchor on, and has
+    # no row of its own to import. The statement before it ends the day
+    # before the seam, where no export row can be.
+    conn = _conn()
+    seam = _epoch(2024, 4, 18)
+    _seed_export_balance(conn, seam, -10.0, 1290.0)
+    _seed_export_balance(conn, _epoch(2024, 5, 10), 110.0, 1400.0)
+    holds_the_seam = _multi(date(2024, 4, 18), date(2024, 5, 17), [
+        _seg("1300.00", "1400.00", [(date(2024, 4, 18), "-10.00", "at the seam"),
+                                    (date(2024, 5, 10), "110.00", "after it")]),
+    ])
+    before_it = _multi(date(2024, 3, 19), date(2024, 4, 17), [
+        _seg("1250.00", "1300.00", [(date(2024, 4, 1), "50.00", "deposit")]),
+    ])
+    by_name = {"a.pdf": holds_the_seam, "b.pdf": before_it}
+    d = _run_dir(tmp_path, "20260801T000000Z") / "statements" / EXT
+    d.mkdir(parents=True)
+    for name in by_name:
+        (d / name).write_bytes(b"%PDF fake " + name.encode())
+    monkeypatch.setattr(load.statement_parser, "parse_statement_pdf",
+                        lambda path: by_name[path.name])
+
+    with caplog.at_level("DEBUG"):
+        assert load.load_statement_transactions(conn, tmp_path) == 1
+    assert not any("cannot attribute" in r.getMessage()
+                   for r in caplog.records)
+    assert conn.execute(
+        "SELECT posted_at, amount, balance FROM transactions "
+        "WHERE source = 'statement'").fetchall() == [
+            (_epoch(2024, 4, 1), 50.0, 1300.0)]
 
 
 def test_statement_import_gates_on_the_accounts_own_seam(tmp_path, monkeypatch):
@@ -2656,6 +2887,22 @@ def test_an_unmoved_parser_drops_nothing():
         "SELECT COUNT(*) FROM transactions").fetchone()[0] == 1
 
 
+def test_a_pass_that_dies_after_the_purge_keeps_the_old_rows(tmp_path,
+                                                             monkeypatch):
+    # The purge and the passes that re-derive the rows are one transaction.
+    db, args = _load_once(tmp_path)
+    _age_the_records(db)
+    _post_pass_calls(monkeypatch, failing="load_card_statements")
+    with pytest.raises(RuntimeError):
+        load.main(args)
+    conn = sqlite3.connect(db)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM transactions WHERE source = 'statement'"
+    ).fetchone()[0] == 1
+    conn.close()
+    assert _generations(db) == ["an older parser"]
+
+
 def _load_once(tmp_path):
     """A loaded silver DB plus the argv that reloads it."""
     root = tmp_path / "bronze"
@@ -2816,6 +3063,53 @@ def test_a_check_no_statement_covers_yet_is_tried_again(tmp_path, monkeypatch):
     assert load.annotate_export_checks(conn, tree) == 0
     assert calls == []                  # named for a period ending too early
     assert "check_statement_read" not in _check_row(conn)[1]
+
+
+def test_a_moved_parser_reads_the_payees_again():
+    # A payee the old parser misread stays on the row unless the row is
+    # read again, and so does a row it found no payee for.
+    conn = _conn()
+    _seed_export_check(conn, _epoch(2098, 4, 3), -800.0, "2002")
+    _seed_export_check(conn, _epoch(2098, 4, 4), -50.0, "2003", fitid="FCHK2")
+    conn.execute(
+        "UPDATE transactions SET description = 'Check # 2002 Acm Tax', "
+        "payload = ? WHERE fitid = 'FCHK'", (json.dumps({
+            "description": "CHECK 2002", "check_statement_read": True,
+            "description_basis": "statement_pdf", "memo": None}),))
+    conn.execute("UPDATE transactions SET payload = ? WHERE fitid = 'FCHK2'",
+                 (json.dumps({"description": "CHECK 2003",
+                              "check_statement_read": True}),))
+    load._forget_check_payees(conn)
+    assert _check_row(conn) == (
+        "CHECK 2002", {"description": "CHECK 2002", "memo": None})
+    assert conn.execute(
+        "SELECT description, payload FROM transactions WHERE fitid = 'FCHK2'"
+    ).fetchone() == ("CHECK 2003", '{"description":"CHECK 2003"}')
+
+
+def test_a_moved_parser_gives_an_export_check_its_new_payee(tmp_path,
+                                                             monkeypatch):
+    # The row holds the payee an older parser read short, and counts as read.
+    conn = _conn()
+    _seed_export_check(conn, _epoch(2098, 4, 3), -800.0, "2002")
+    conn.execute(
+        "UPDATE transactions SET description = 'Check # 2002 Acm Tax', "
+        "payload = ? WHERE fitid = 'FCHK'", (json.dumps({
+            "description": "CHECK 2002", "check_statement_read": True,
+            "description_basis": "statement_pdf", "memo": None}),))
+    load.derivations.record_derivation(
+        conn, "0" * 64, load.STATEMENT_GENERATION_SCOPE, "an older parser", 0)
+    tree = _statement_tree(tmp_path / "bronze", "2098-04-17.pdf")
+    _check_statement(monkeypatch, [(date(2098, 4, 3), "-800.00",
+                                    "Check # 2002 Acme Tax Office", "2002")],
+                     [])
+    load._post_passes(conn, loader.Load(
+        args=None, silver_db=Path(), bronze_dir=tree, log=load.log))
+    desc, payload = _check_row(conn)
+    assert desc == "Check # 2002 Acme Tax Office"
+    assert payload["description"] == "CHECK 2002"
+    assert payload["description_basis"] == "statement_pdf"
+    assert payload["check_statement_read"] is True
 
 
 def test_the_check_pass_walks_no_bronze_when_nothing_is_owed(tmp_path,

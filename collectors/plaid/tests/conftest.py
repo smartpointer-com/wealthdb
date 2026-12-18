@@ -76,6 +76,13 @@ def plaid_error(code: str, status: int = 400,
         "error_message": message, "request_id": "req-synthetic"})
 
 
+def no_plaid_error(status: int = 403) -> plaidapi.PlaidError:
+    """What the client raises for an answer that is no Plaid error, such
+    as a proxy's page."""
+    return plaidapi.PlaidError("/synthetic", status, {
+        "error_message": "the answer was not a JSON object"})
+
+
 def an_item(name="bank", environment="sandbox", n=1) -> items.Item:
     return items.Item(
         name=name, environment=environment,

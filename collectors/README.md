@@ -605,7 +605,7 @@ are the escape, not opt-ins. The canonical spelling per concept:
 | documents / heavy detail | fetched by default; opt out with `--no-documents` (and the same `--no-<detail>` pattern for other heavy passes) | **on** |
 | force reload (on `load`) | `--force` — rebuild silver from all bronze; on the load frame the old silver stays in place until the new one is complete; on the load frame and the loaders that call `rebuild.runs_without_bronze`, a warning first names each loaded run whose bronze is gone | off |
 | session probe | `login --check`: exit `0` = the credential or session is alive, or there is nothing to sign in to; `1` = dead; `3` = no verdict; `6` = a person has to sign in. See [login.py — the session](#loginpy--the-session) for what it reads and for the collectors that differ. | — |
-| exit status (`download`, `login --check`) | `collectorkit.cli`: `0` done, `1` failed, `2` usage error, `3` no verdict (a probe that could not tell), `4` a download that came back short (an account of it is missing, or has fewer rows than the source states), `6` a person has to sign in first. fred, curves and ecb give `5` to a download that fetched nothing usable. A full `login` may give its own codes. `78`: the setup check stopped the verb (see [The setup declaration](#the-setup-declaration--setuptxt)). | — |
+| exit status (`download`, `login --check`) | `collectorkit.cli`: `0` done, `1` failed, `2` usage error, `3` no verdict (a probe, or a download, that could not tell whether the session is alive), `4` a download that came back short (an account of it is missing or has fewer rows than the source states, or a listing, a document, a series, a balance or an account's details that it asked for did not come), `6` a person has to sign in first. fred, curves and ecb give `5` to a download that fetched nothing usable. A full `login` may give its own codes. `78`: the setup check stopped the verb (see [The setup declaration](#the-setup-declaration--setuptxt)). | — |
 | human-MFA wait | `--mfa-timeout SECONDS` | per source; see the list below |
 | MFA-page-appear wait | `--mfa-page-timeout SECONDS` | per source |
 | login-diagnostics dir | `--screenshot-dir` (login); `--debug-dir` on an `explore` harness, and on `prune`, which reclaims that dir | None |
@@ -1098,9 +1098,10 @@ uniform convention:
   function). `prune` reclaims the runs `load` skips. Two collectors
   depart from this rule on purpose:
   - **ubs-psn** loads every zip in a run dir, whatever the run's
-    status, and its `prune` never deletes a run dir that holds a zip.
-    UBS deletes a queue file the moment it is fetched, so the zips of a
-    crashed download are the only copy.
+    status, once no download has written to it for an hour. Its
+    `prune` never deletes a run dir that holds a zip or a `.part`
+    transfer. UBS deletes a queue file the moment it is fetched, so the
+    zips of a crashed download are the only copy.
   - **ubs-web** has a second loadable status, `partial`. A `download
     --only PASS` run covers one pass and finalizes as `partial`. `load`
     reads it, and `prune` keeps it.

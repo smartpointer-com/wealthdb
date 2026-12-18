@@ -170,8 +170,8 @@ def positions_url_for_portfolio(portfolio_uid: str,
     Anchors on the homepage carry one (portfolioUid, bankingRelationId)
     pair per portfolio. Navigating with these explicit values lets the
     walk iterate every portfolio under the active banking relationship and
-    pull a distinct positions.csv for each. Without them UBS defaults
-    to the first portfolio only (`preselectFirstPortfolio=true`)."""
+    pull a distinct positions.csv for each. The default view
+    (`preselectFirstPortfolio=true`) is the consolidated one."""
     return (
         "#/assets/asset-view?goto=positions"
         f"&portfolioUid={portfolio_uid}"

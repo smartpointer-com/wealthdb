@@ -26,9 +26,9 @@ management, settings, and the secure message center, and keep to the
 retail deposit and credit-card *read* surfaces — never any investment
 console the login may also expose.
 
-Recording stops when the last browser window is closed or after
-`--max-duration` (default 1h) as a safety net. Artifacts land under
-`/debug/<UTC-ts>/` so the bronze + silver tree under `/data` stays clean.
+Recording stops when the last browser window is closed. `--max-duration`
+adds a time limit. Artifacts land under `/debug/<UTC-ts>/` so the bronze +
+silver tree under `/data` stays clean.
 """
 from __future__ import annotations
 
@@ -86,16 +86,17 @@ CLICK_RECORDER_JS = explore.click_recorder_js(
 
 
 def _maybe_prefill_login(page, username: str, password: str,
-                         filled: set) -> bool:
+                         filled: set, *, overwrite: bool = False) -> bool:
     """Fill a Chase login form at most once per page
     (collectorkit.explore.prefill_login on the chase.com frames: the
     standalone logon host carries the form in the main frame, the
-    www.chase.com homepage in a secure*.chase.com iframe). Never submits:
+    www.chase.com homepage in a secure*.chase.com iframe). A field that
+    already has content is left alone, unless `overwrite`. Never submits:
     explore leaves Sign in + 2FA to the VNC session, and login.py, which
     reuses this fill, submits separately."""
     return explore.prefill_login(page, username, password, filled,
                                  host_re=HOST_RE, user_selector=USER_SELECTOR,
-                                 log=log)
+                                 overwrite=overwrite, log=log)
 
 
 # What the person at the VNC session is asked to walk (DESIGN.md §3).

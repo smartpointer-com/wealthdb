@@ -152,6 +152,99 @@ def test_an_endpoint_that_failed_makes_the_run_short(
     assert json.loads(run.read_text())["status"] == "complete"
 
 
+class _TextResp:
+    """A 200 whose body is not JSON, as a gateway's error page is."""
+    status_code = 200
+    content = b"<html>Service unavailable</html>"
+    headers = {"content-type": "text/html"}
+
+    def json(self):
+        raise ValueError("not JSON")
+
+
+def test_an_answer_that_is_not_json_is_an_error_and_is_not_saved(
+        tmp_path, monkeypatch):
+    # The loader reads every saved file as JSON.
+    sess = _patch_session(monkeypatch)
+    answer = sess.get
+
+    def get(url, **kw):
+        if url.endswith(download.EP_SSO_CLAIMS):
+            return _TextResp()
+        if url.endswith(download.EP_INVESTMENT_OVERVIEW):
+            return answer(url, **kw)
+        return _FakeResp(200, {})
+    sess.get = get
+    bronze_dir = tmp_path / "bronze"
+    rc = download.main(["--mode", "all", "--no-documents",
+                        "--limit-portfolios", "0",
+                        "--bronze-dir", str(bronze_dir),
+                        "--state-path", str(tmp_path / "state.json")])
+    assert rc == download.cli.EXIT_SHORT
+    [run] = bronze_dir.glob("*/run.json")
+    manifest = json.loads(run.read_text())
+    assert manifest["status"] == "complete"
+    assert manifest["errors"] == [{"endpoint": download.EP_SSO_CLAIMS,
+                                   "status": 200,
+                                   "message": "body is not JSON"}]
+    assert not (run.parent / "accounts" / "sso-claims.json").exists()
+    assert (run.parent / "accounts" / "contact-messages.json").is_file()
+    import load
+    assert load.main(["--silver-db", str(tmp_path / "relevate.db"),
+                      "--bronze-dir", str(bronze_dir)]) == 0
+
+
+def test_a_portfolio_without_an_id_makes_the_run_short(tmp_path, caplog):
+    run = bronze.run_dir(tmp_path, CUR)
+    run.mkdir()
+    manifest = download.Manifest(run, mode="all", dry_run=False)
+    download.fetch_portfolio(None, {"externalId": "ACC-SYNTHETIC-77"}, run,
+                             manifest, year_from=2024, year_to=2024)
+    assert [e["message"] for e in manifest.data["errors"]] == [
+        "a portfolio states no id or no externalId"]
+    assert "id missing, externalId …C-77" in caplog.text
+    assert "ACC-SYNTHETIC-77" not in caplog.text
+
+
+def test_the_log_masks_the_ids_in_an_endpoint():
+    assert download._masked(download.ep_deposits(1234567) + "?year=2024") == (
+        "/middlelayer/v2/Portfolio/…4567/deposits?year=2024")
+    assert download._masked(download.ep_document(7654321)) == (
+        "/middlelayer/v2/document/…4321")
+    assert download._masked(
+        "Max retries exceeded with url: /middlelayer/v2/Portfolio/proposal/"
+        "1234567/modelportfolio (Caused by timeout)") == (
+        "Max retries exceeded with url: /middlelayer/v2/Portfolio/proposal/"
+        "…4567/modelportfolio (Caused by timeout)")
+
+
+def test_a_failed_request_is_logged_without_the_portfolio_id(tmp_path, caplog):
+    class _Down:
+        def get(self, url, **kw):
+            raise download.RequestException(f"no route to {url}")
+    manifest = _FakeManifest()
+    assert download.get_and_save_json(
+        _Down(), download.ep_fees(1234567), tmp_path / "fees.json", manifest,
+        relative_to=tmp_path) is None
+    assert "1234567" not in caplog.text
+    assert "…4567/fees" in caplog.text
+    # The manifest, which stays in bronze, names the endpoint whole.
+    assert manifest.errors[0]["endpoint"] == download.ep_fees(1234567)
+
+
+def test_a_probe_that_cannot_tell_downloads_nothing(tmp_path, monkeypatch):
+    # No answer is no dead session: no one is asked to sign in.
+    _patch_session(monkeypatch)
+    monkeypatch.setattr(download, "step_probe", lambda session: None)
+    bronze = tmp_path / "bronze"
+    rc = download.main([
+        "--bronze-dir", str(bronze),
+        "--state-path", str(tmp_path / "state.json"),
+    ])
+    assert rc == download.cli.EXIT_NO_VERDICT
+    assert not bronze.exists()
+
+
 def test_no_state_file_needs_a_login(tmp_path):
     rc = download.main([
         "--dry-run",
@@ -306,13 +399,14 @@ def _fetch(run: Path, doc_id: int, file_name: str, body: bytes, *,
                          "createDate": OLD_CREATE}], {doc_id: body}, ctype)
     manifest = download.Manifest(run, mode="full", dry_run=False)
     download.fetch_documents(
-        sess, run, manifest, limit=None, documents_since=date(2000, 1, 1),
-        documents_until=date(2100, 1, 1), force=force)
+        sess, run, manifest, limit=None, since=date(2000, 1, 1),
+        until=date(2100, 1, 1), force=force)
     counts = manifest.documents()
+    counts["run_errors"] = manifest.data["errors"]
     assert counts["total"] == 1
     # The audit is flushed to the run's manifest, not only held in memory.
     on_disk = json.loads((run / "run.json").read_text())["documents"]
-    assert on_disk == counts
+    assert on_disk == {k: v for k, v in counts.items() if k != "run_errors"}
     return counts, sess.calls
 
 
@@ -532,6 +626,22 @@ def test_fetch_failure_is_error(tmp_path):
     docs = run / "documents"
     assert not (docs / f"{DOC_ID_REPORT}.pdf").exists()
     assert (docs / f"{DOC_ID_REPORT}.unexpected.html").read_bytes() == b"<html/>"
+    # A page in place of the document makes the run short.
+    assert counts["run_errors"] == [{
+        "endpoint": download.ep_document(DOC_ID_REPORT), "status": 200,
+        "message": "text/html in place of the document"}]
+
+
+def test_a_document_of_another_file_type_is_no_error_of_the_run(tmp_path):
+    # Relevate holds the document in this form, in every run: the run has
+    # it, so it is not short.
+    run = bronze.run_dir(tmp_path, CUR)
+    run.mkdir()
+    counts, _ = _fetch(run, DOC_ID_REPORT, REPORT_NAME, b"PK synthetic",
+                       ctype="application/zip")
+    assert counts["errors"] == 1
+    assert counts["run_errors"] == []
+    assert (run / "documents" / f"{DOC_ID_REPORT}.unexpected.bin").is_file()
 
 
 # ============================================================

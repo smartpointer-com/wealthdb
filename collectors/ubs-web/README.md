@@ -211,6 +211,37 @@ bisecting the request window:
 Both bisections cap at `WINDOW_MAX_DEPTH = 20` and will not sub-divide
 below `WINDOW_MIN_DAYS = 1`.
 
+### A run that comes back short
+
+`download` exits 4 when a pass brings less than it asked for. A cash
+window the export could not deliver is in the account's `csv_gaps`,
+and a card failure in `cards.errors`. The rest is named in the
+`missing` list of `run.json`:
+
+- `positions: <view>`: a positions view that gave no file in two tries.
+- `positions: no portfolio links on the homepage`: the homepage links
+  no portfolio, but the default view holds a security.
+- `transactions: <short>`: a cash account whose export raised.
+- `portfolio-transactions: no portfolio`: the homepage links no
+  portfolio, and the default positions view does not show a login
+  with cash accounts alone.
+- `portfolio-transactions: <n> of <m> views`: switcher entries whose
+  switch or export failed. It also counts the repeats when the
+  homepage links more than one portfolio and every export names the
+  same one.
+- `documents: <n>`: documents whose fetch failed.
+- `documents: <since>..<until>`: a window whose documents the list
+  could not show in full.
+
+A saved file counts only when it holds what was asked for:
+
+- A positions file opens with the positions head. A portfolio's file
+  also names other portfolios than every other portfolio's file.
+- A transactions CSV has an `IBAN:` line.
+
+After a positions view without a file, the page is loaded anew. An
+export still under way then cannot arrive at the next view.
+
 ### Bronze layout
 
 ```
@@ -406,6 +437,7 @@ A `partial` dump from `--only` is a load input, so `prune` keeps it.
   from. Both misses only warn, so this DOM is the only record of why.
 - `15-positions-<view>-no-csv`: the page a positions view gave no file
   on. Each view is tried twice, the second time with a longer wait.
+- `15-positions-failed`: the page the positions pass raised on.
 - `20-txn-<short>-failed`: the page an account's transaction export
   raised on.
 - `20-txn-<short>-no-csv`: the page a CSV export gave no file on, before

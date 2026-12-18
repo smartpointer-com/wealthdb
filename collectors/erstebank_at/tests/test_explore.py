@@ -28,7 +28,7 @@ def test_parse_args_defaults():
     assert args.profile_dir == Path("/secrets/erstebank_at-profile")
     assert args.env_file == Path("/secrets/erstebank_at.env")
     assert args.debug_dir is None          # → /debug/<UTC-ts>/ at runtime
-    assert args.max_duration == 3600       # human-in-the-loop: 1 hour
+    assert args.max_duration is None       # ends with its browser
     assert args.dom_interval == 3          # DOM snapshots on by default
     assert args.trace is False             # opt-in: a trace holds input values
     assert args.fresh is False

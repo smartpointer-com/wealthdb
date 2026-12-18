@@ -19,7 +19,10 @@ map, so the real download_all / recover_all loops run under test:
     key + per-order-type entries), before the first fetch
   * every fetched file is validated as a zip by content, never by its
     listed size; a corrupt fetch fails the run loudly with the run dir
-    kept
+    kept, and the file keeps the .part name its transfer wrote
+  * a listing that fails and a refused entry name their order type in
+    run.json and end the run with the short-run status
+  * a request UBS does not answer in time ends the run as failed
   * a pull that fetched nothing keeps its shell as status="empty" (the
     listing that explains it stays inspectable; prune reclaims it)
   * --recover fetches only the dated archive copies, lands them
@@ -84,7 +87,8 @@ def _fake_client(files=None, on_get=None):
     """An SSHClient stand-in: the transport presents a synthetic host key;
     the SFTP channel answers listdir_attr from `files` (a remote-dir ->
     {name: bytes | (bytes, listed_size)} map; an absent dir raises, as an
-    unprovisioned order type does) and serves get() from the same map.
+    unprovisioned order type does, and a dir mapped to an exception
+    raises it) and serves get() from the same map.
     `on_get(remote, local)` runs before each transfer lands."""
     files = files or {}
     client = mock.MagicMock()
@@ -99,6 +103,8 @@ def _fake_client(files=None, on_get=None):
             d = files[remote]
         except KeyError:
             raise FileNotFoundError(remote) from None
+        if isinstance(d, Exception):
+            raise d
         return [_FakeAttr(name, _entry_size(v)) for name, v in d.items()]
 
     def _get(remote, local):
@@ -161,6 +167,9 @@ def test_complete_pull_writes_complete_status(tmp_path, monkeypatch):
     assert meta["mode"] == "download"
     assert meta["downloaded"] == 2
     assert meta["empty"] == len(download.ORDER_TYPES) - 2
+    assert meta["failed"] == []
+    # No transfer keeps its .part name once it has validated.
+    assert not list(d.glob("*" + download.PART_SUFFIX))
 
 
 def test_in_progress_marker_present_during_pull(tmp_path, monkeypatch):
@@ -239,7 +248,9 @@ def test_unsafe_listing_name_is_refused(tmp_path, monkeypatch, caplog):
                          "listing.json": _zip_bytes()},
     })
     with caplog.at_level(logging.WARNING, logger="ubs-psn"):
-        assert _run_main(tmp_path, monkeypatch, client) == 0
+        # A refused entry stays on the server, so the run is short of it.
+        assert _run_main(tmp_path, monkeypatch, client) \
+            == download.cli.EXIT_SHORT
     assert _fetched_remotes(client) == ["download/ZAH/ZAH.zip"]
     refused = [r.message for r in caplog.records
                if "not a safe run-dir basename" in r.message]
@@ -248,6 +259,7 @@ def test_unsafe_listing_name_is_refused(tmp_path, monkeypatch, caplog):
     meta = _meta(d)  # run.json is still the run's own JSON metadata
     assert meta["status"] == "complete"
     assert meta["downloaded"] == 1
+    assert meta["failed"] == ["ZAH"]
     # listing.json is still the pre-pull record, not fetched zip bytes.
     listing = json.loads((d / "listing.json").read_text())
     assert listing["order_types"]["ZAH"]["status"] == "listed"
@@ -264,11 +276,122 @@ def test_stray_entry_named_like_another_queue_file_is_refused(
         "download/ZAH": {"ZAH.zip": _zip_bytes("queue.txt")},
     })
     with caplog.at_level(logging.WARNING, logger="ubs-psn"):
-        assert _run_main(tmp_path, monkeypatch, client) == 0
+        assert _run_main(tmp_path, monkeypatch, client) \
+            == download.cli.EXIT_SHORT
     assert _fetched_remotes(client) == ["download/ZAH/ZAH.zip"]
     d = _run_dirs(tmp_path)[0]
     assert zipfile.ZipFile(d / "ZAH.zip").namelist() == ["queue.txt"]
     assert _meta(d)["downloaded"] == 1
+    assert _meta(d)["failed"] == ["ZAG"]
+
+
+def test_stray_entry_named_like_a_transfer_in_flight_is_refused(
+        tmp_path, monkeypatch):
+    # A transfer writes <name>.part, so a stray entry of that name in an
+    # order type walked earlier would be overwritten by the queue file's
+    # own transfer.
+    client = _fake_client({
+        "download/ZAG": {"ZAH.zip.part": _zip_bytes("stray.txt")},
+        "download/ZAH": {"ZAH.zip": _zip_bytes("queue.txt")},
+    })
+    assert _run_main(tmp_path, monkeypatch, client) \
+        == download.cli.EXIT_SHORT
+    assert _fetched_remotes(client) == ["download/ZAH/ZAH.zip"]
+    d = _run_dirs(tmp_path)[0]
+    assert sorted(p.name for p in d.iterdir()) == [
+        "ZAH.zip", "listing.json", "run.json"]
+
+
+# ============================================================
+# A listing that fails: the run is short, and says of what
+# ============================================================
+
+def test_a_failed_listing_names_its_order_type_and_exits_short(
+        tmp_path, monkeypatch):
+    client = _fake_client({
+        "download/ZAH": PermissionError("synthetic refusal"),
+        "download/Z40": {"Z40.zip": _zip_bytes()},
+    })
+    assert _run_main(tmp_path, monkeypatch, client) \
+        == download.cli.EXIT_SHORT
+    d = _run_dirs(tmp_path)[0]
+    meta = _meta(d)
+    assert meta["status"] == "complete"
+    assert meta["downloaded"] == 1
+    assert meta["failed"] == ["ZAH"]
+    # A failed listing is not an order type with nothing queued.
+    assert meta["empty"] == len(download.ORDER_TYPES) - 2
+    assert (d / "Z40.zip").exists()
+
+
+def test_every_listing_failing_is_not_an_empty_pull(tmp_path, monkeypatch):
+    client = _fake_client({
+        f"download/{ot}": PermissionError("synthetic refusal")
+        for ot in download.ORDER_TYPES})
+    assert _run_main(tmp_path, monkeypatch, client) \
+        == download.cli.EXIT_SHORT
+    meta = _meta(_run_dirs(tmp_path)[0])
+    assert meta["failed"] == list(download.ORDER_TYPES)
+    assert meta["empty"] == 0
+
+
+def test_recover_reports_a_failed_listing_the_same_way(tmp_path, monkeypatch):
+    client = _fake_client({
+        "download/ZAH": PermissionError("synthetic refusal"),
+        "download/Z40": {".Z40_20260601.zip": _zip_bytes()},
+    })
+    assert _run_main(tmp_path, monkeypatch, client, "--recover") \
+        == download.cli.EXIT_SHORT
+    meta = _meta(_run_dirs(tmp_path)[0])
+    assert meta["downloaded"] == 1
+    assert meta["failed"] == ["ZAH"]
+
+
+# ============================================================
+# A connection that stalls: bounded, and never an empty order type
+# ============================================================
+
+def test_the_sftp_channel_gets_a_timeout_and_a_keepalive(
+        tmp_path, monkeypatch):
+    client = _fake_client({"download/ZAH": {"ZAH.zip": _zip_bytes()}})
+    assert _run_main(tmp_path, monkeypatch, client) == 0
+    sftp = client.open_sftp.return_value
+    sftp.get_channel.return_value.settimeout.assert_called_once_with(300)
+    client.get_transport.return_value.set_keepalive.assert_called_once_with(
+        download.KEEPALIVE_S)
+
+
+def test_a_listing_that_times_out_ends_the_run_as_failed(
+        tmp_path, monkeypatch):
+    client = _fake_client({
+        "download/HAC": TimeoutError("synthetic stall"),
+        "download/ZAH": {"ZAH.zip": _zip_bytes()},
+    })
+    assert _run_main(tmp_path, monkeypatch, client) \
+        == download.cli.EXIT_FAILED
+    sftp = client.open_sftp.return_value
+    # The connection is gone: no further dir is asked, nothing is fetched.
+    assert sftp.listdir_attr.call_count == 1
+    assert _fetched_remotes(client) == []
+    d = _run_dirs(tmp_path)[0]
+    assert _meta(d)["status"] == "in-progress"
+    client.close.assert_called_once()
+
+
+def test_a_transfer_that_times_out_ends_the_run_and_keeps_its_part(
+        tmp_path, monkeypatch):
+    def on_get(remote, local):
+        local.write_bytes(b"PK\x03\x04half")
+        raise TimeoutError("synthetic stall")
+
+    client = _fake_client({"download/ZAH": {"ZAH.zip": _zip_bytes()}},
+                          on_get=on_get)
+    assert _run_main(tmp_path, monkeypatch, client) \
+        == download.cli.EXIT_FAILED
+    d = _run_dirs(tmp_path)[0]
+    assert (d / "ZAH.zip.part").read_bytes() == b"PK\x03\x04half"
+    assert not (d / "ZAH.zip").exists()
+    assert _meta(d)["status"] == "in-progress"
 
 
 def test_dry_run_creates_no_run_dir(tmp_path, monkeypatch):
@@ -338,10 +461,39 @@ def test_corrupt_fetch_fails_the_run_loudly(tmp_path, monkeypatch):
         _run_main(tmp_path, monkeypatch, client)
     # The run dir is kept as-is: the queue copy is already consumed
     # server-side, so discarding the fetch would destroy the only local
-    # trace; run.json stays non-terminal.
+    # trace; run.json stays non-terminal. The file keeps its .part name,
+    # so no load reads it as a zip.
     d = _run_dirs(tmp_path)[0]
-    assert (d / "ZAH.zip").exists()
+    assert (d / "ZAH.zip.part").read_bytes() == b"not a zip"
+    assert not (d / "ZAH.zip").exists()
     assert _meta(d)["status"] == "in-progress"
+
+
+def test_a_transfer_that_breaks_off_keeps_its_part_name(tmp_path, monkeypatch):
+    # The connection drops half way: the bytes that arrived stay under
+    # the .part name, and no ZAH.zip exists for a load to open.
+    def on_get(remote, local):
+        local.write_bytes(_zip_bytes()[:20])
+        raise OSError("synthetic drop")
+
+    client = _fake_client({"download/ZAH": {"ZAH.zip": _zip_bytes()}},
+                          on_get=on_get)
+    with pytest.raises(OSError, match="synthetic drop"):
+        _run_main(tmp_path, monkeypatch, client)
+    d = _run_dirs(tmp_path)[0]
+    assert (d / "ZAH.zip.part").read_bytes() == _zip_bytes()[:20]
+    assert not (d / "ZAH.zip").exists()
+    assert _meta(d)["status"] == "in-progress"
+
+
+def test_a_corrupt_archive_copy_keeps_its_part_name(tmp_path, monkeypatch):
+    client = _fake_client({
+        "download/ZAH": {".ZAH_20260601.zip": b"not a zip"}})
+    with pytest.raises(SystemExit, match="Corrupt zip"):
+        _run_main(tmp_path, monkeypatch, client, "--recover")
+    d = _run_dirs(tmp_path)[0]
+    assert (d / "ZAH_20260601.zip.part").exists()
+    assert not (d / "ZAH_20260601.zip").exists()
 
 
 def test_listed_size_is_never_trusted(tmp_path, monkeypatch):

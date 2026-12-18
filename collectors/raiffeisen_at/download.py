@@ -68,10 +68,13 @@ def _fetch_history(context, watch, iban: str,
     """Paginate `kontoumsaetze` (newest-first, keyset cursor) and merge the
     pages into `{iban, minBuchungstag, complete, transactions: [...]}`
     (DESIGN.md §C). `since` floors the window server-side via `buchungVon`.
-    `complete` is true only when the walk reached the last page — a later
-    page's failure, a missing cursor or the page cap leave the oldest days
-    of the window unfetched, and the loader must not treat them as covered
-    (DESIGN.md §I). Returns None if page 1 fails."""
+    `complete` is true only when the walk reached the last page, the one
+    that says no more follow — a later page's failure, an empty page that
+    says more follow, a missing cursor or the page cap leave the oldest
+    days of the window unfetched, and the loader must not treat them as
+    covered (DESIGN.md §I). A 200 whose body holds no `list` is a failed
+    page: read as an empty one it would certify the whole window. Returns
+    None if page 1 fails."""
     all_tx: list = []
     cursor = None
     min_buchungstag = None
@@ -81,18 +84,23 @@ def _fetch_history(context, watch, iban: str,
                                            cursor=cursor)
         st, body = login.api_post_json(context, watch,
                                        elba.kontoumsaetze_url(), body_req)
-        if st != 200 or not isinstance(body, dict):
+        rows = elba.umsaetze_list(body) if st == 200 else None
+        if rows is None:
             if pg == 1:
                 return None
-            log.warning("history %s page %d: HTTP %s (stopping)",
-                        bronze.log_id(iban), pg, st)
+            log.warning("history %s page %d: HTTP %s%s (stopping)",
+                        bronze.log_id(iban), pg, st,
+                        ", no list of rows" if st == 200 else "")
             break
-        rows = elba.umsaetze_list(body)
         all_tx.extend(rows)
         if min_buchungstag is None:
             min_buchungstag = elba.umsaetze_min_buchungstag(body)
-        if not elba.umsaetze_has_more(body) or not rows:
+        if not elba.umsaetze_has_more(body):
             complete = True
+            break
+        if not rows:
+            log.warning("history %s page %d: empty, though more rows are "
+                        "said to follow (stopping)", bronze.log_id(iban), pg)
             break
         cursor = elba.next_cursor(rows[-1])
         if cursor is None:
@@ -118,11 +126,13 @@ def _fetch_details(context, watch, iban: str) -> object:
 def _fetch_balances(context, watch, iban: str, since: date,
                     until: date) -> object:
     """Fetch the `kontostaende` daily closing-balance series for the window
-    (DESIGN.md §C). Returns the parsed body, or None on failure."""
+    (DESIGN.md §C). Returns the parsed body, or None on failure: another
+    status, or a body that is no JSON object."""
     st, body = login.api_get_json(
         context, watch, elba.kontostaende_url(iban, since, until))
-    if st != 200:
-        log.warning("balances %s: HTTP %s", bronze.log_id(iban), st)
+    if st != 200 or not isinstance(body, dict):
+        log.warning("balances %s: HTTP %s%s", bronze.log_id(iban), st,
+                    ", no balance series" if st == 200 else "")
         return None
     return body
 
@@ -130,12 +140,16 @@ def _fetch_balances(context, watch, iban: str, since: date,
 MAX_DOC_PAGES = 50                          # cap: 50 * 50 = 2500 documents
 
 
-def _fetch_document_archive(context, watch) -> list:
+def _fetch_document_archive(context, watch) -> tuple[list, bool]:
     """Page the whole document archive once (DESIGN.md §E). The filter is not
     per-account — every account's documents come back and are filtered
     client-side by IBAN — so this is fetched once per run, not per account.
     The listing is not date-capped server-side; page until a short page or
-    the safety cap."""
+    the safety cap.
+
+    Returns (documents, whole). `whole` is False when the listing was cut
+    off, by a page that failed or by the cap: statements may then be
+    missing from it."""
     all_docs: list = []
     skip = 0
     for _ in range(MAX_DOC_PAGES):
@@ -144,19 +158,22 @@ def _fetch_document_archive(context, watch) -> list:
             elba.dokumente_filter_body(skip=skip))
         if st != 200 or not isinstance(body, list):
             log.warning("document filter (skip %d): HTTP %s", skip, st)
-            break
+            return all_docs, False
         all_docs.extend(body)
         if len(body) < elba.DOC_PAGE_LIMIT:
-            break
+            return all_docs, True
         skip += elba.DOC_PAGE_LIMIT
-    return all_docs
+    log.warning("document filter: the %d-page cap was reached (stopping)",
+                MAX_DOC_PAGES)
+    return all_docs, False
 
 
 def _download_statements(context, watch, all_docs: list, iban: str,
-                         run_dir: Path, since: date | None) -> int:
+                         run_dir: Path, since: date | None) -> tuple[int, int]:
     """Download this account's Kontoauszug PDFs on or after `since` from the
     already-fetched archive `all_docs` (DESIGN.md §E). Returns the number of
-    PDFs written.
+    PDFs written and the number that failed. An answer that is not a PDF
+    counts as failed and is not stored.
 
     The download URL carries the document's `versionsId` when it has one
     (the older KDM-system Kontoauszüge, which 422 without it; the newer EAZ
@@ -172,7 +189,8 @@ def _download_statements(context, watch, all_docs: list, iban: str,
             row["system_id"], row["dokument_id"], row.get("version_id"))
         try:
             resp = context.request.post(url, headers=headers, data={})
-            if not 200 <= resp.status < 300:
+            data = resp.body() if 200 <= resp.status < 300 else b""
+            if not data.startswith(b"%PDF"):
                 failed_by_system[row["system_id"]] = (
                     failed_by_system.get(row["system_id"], 0) + 1)
                 continue
@@ -183,7 +201,7 @@ def _download_statements(context, watch, all_docs: list, iban: str,
             if ver not in (None, ""):
                 key += f"_v{ver}"
             stem = bronze.safe_stem(f"{row['created'][:10]}_{key}")
-            bronze.atomic_write_bytes(out_dir / f"{stem}.pdf", resp.body())
+            bronze.atomic_write_bytes(out_dir / f"{stem}.pdf", data)
             written += 1
         except Exception as exc:
             failed_by_system[row["system_id"]] = (
@@ -192,11 +210,11 @@ def _download_statements(context, watch, all_docs: list, iban: str,
             # request headers, the Bearer token included.
             log.debug("statement %s/%s failed: %s", bronze.log_id(iban),
                       row["dokument_id"], debugcap.safe_error(exc))
-    if failed_by_system:
-        total = sum(failed_by_system.values())
+    failed = sum(failed_by_system.values())
+    if failed:
         log.warning("%s: %d statement(s) could not be downloaded (by system: "
-                    "%s)", bronze.log_id(iban), total, failed_by_system)
-    return written
+                    "%s)", bronze.log_id(iban), failed, failed_by_system)
+    return written, failed
 
 
 def walk(context, watch, bronze_dir: Path, *, since: date | None = None,
@@ -232,12 +250,15 @@ def walk(context, watch, bronze_dir: Path, *, since: date | None = None,
     # The document archive is fetched once (it is not per-account) and
     # filtered per IBAN below.
     all_docs: list = []
+    # Something the run asked for did not come: an account's history,
+    # details or balances, a statement, or the end of the document listing.
+    short = False
     if documents and not dry_run:
-        all_docs = _fetch_document_archive(context, watch)
+        all_docs, whole = _fetch_document_archive(context, watch)
+        short = not whole
         bronze.atomic_write_json(run_dir / "raw" / "documents.json", all_docs)
 
     counts = {"transactions": 0, "details": 0, "balances": 0, "statements": 0}
-    short = False  # an account's history is missing, or was cut short
     for acct in accounts:
         iban = acct["iban"]
         if dry_run:
@@ -254,6 +275,8 @@ def walk(context, watch, bronze_dir: Path, *, since: date | None = None,
             bronze.atomic_write_json(
                 run_dir / "details" / f"{stem}.json", details)
             counts["details"] += 1
+        else:
+            short = True
 
         merged = _fetch_history(context, watch, iban, since)
         if merged is not None:
@@ -273,10 +296,14 @@ def walk(context, watch, bronze_dir: Path, *, since: date | None = None,
                 bronze.atomic_write_json(
                     run_dir / "balances" / f"{stem}.json", bal)
                 counts["balances"] += 1
+            else:
+                short = True
 
         if documents:
-            counts["statements"] += _download_statements(
+            written, failed = _download_statements(
                 context, watch, all_docs, iban, run_dir, since)
+            counts["statements"] += written
+            short = short or failed > 0
 
     status_str = bronze.DRY_RUN if dry_run else bronze.COMPLETE_STATUS
     run.finish(build_manifest(

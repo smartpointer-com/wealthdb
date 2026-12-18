@@ -5,8 +5,9 @@ Two modes:
 
   - Default (no flag): FULL re-fetch. Fetches the complete held span
     of every coin and fiat again, and replaces the stored rows of the
-    active provider and of Frankfurter. Use after suspected provider
-    data-quality issues (occasional bad values).
+    active provider and of Frankfurter. Looks up a coin without a
+    Binance pair again. Use after suspected provider data-quality issues
+    (occasional bad values), or once such a coin is listed.
 
   - --missing: fetch only the gaps + the days from the previous
     run's latest priced one on (that day again, because it was an
@@ -31,7 +32,8 @@ pricing days still unpriced from CoinTracking's own price, or else the
 next known price within a year (`prices.derive_prices`).
 
 A coin whose fetch fails keeps the prices it has. The other coins are
-still fetched, and the command exits 1.
+still fetched, and the command exits 1. In the default mode, a fetch
+that answers with no price counts as failed.
 """
 from __future__ import annotations
 
@@ -42,10 +44,10 @@ from pathlib import Path
 
 import duckdb
 
-from collectorkit import cli, silver
+from collectorkit import cli, rebuild, silver
 
 import prices
-from load import apply_migrations
+from load import MIGRATIONS_DIR, apply_migrations
 
 log = logging.getLogger("cointracking.fetch_prices")
 
@@ -83,9 +85,13 @@ def main(argv: list[str]) -> int:
     silver.own_only(args.silver_db)
     try:
         # Bring the schema up to date, so an older silver gains the
-        # price tables.
+        # price tables. A silver newer than this code is left as it is.
+        rebuild.migration_path_stop(conn, MIGRATIONS_DIR, args.silver_db)
         apply_migrations(conn)
         failures = prices.fill(conn, "missing" if args.missing else "full")
+    except rebuild.LoadStop as e:
+        log.error("%s", e)
+        return 1
     finally:
         conn.close()
     if failures:

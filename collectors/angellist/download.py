@@ -59,6 +59,8 @@ import os
 import re
 import sys
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from collectorkit import bronze, cli, debugcap, launch
@@ -78,7 +80,21 @@ DEFAULT_COOKIES = Path("/secrets/angellist-cookies.json")
 DEFAULT_BRONZE_DIR = Path("/data")
 
 # The ops wanted per invest account live in graphql_ops (PORTFOLIO_OPS and
-# friends); every captured name is compared through op_name.
+# friends); every captured name is compared through op_name. A run that
+# never saw one of those load reads comes back short. The others of
+# PORTFOLIO_OPS are kept where the SPA fires them.
+LOADED_OPS = {"PortfolioDashboard", "PositionsTable", *COMMITMENT_OPS,
+              *FUNDING_OPS}
+
+# The site whose cookies the jar holds (extract_cookies.py's host filter).
+# A document request carries the jar only over https to this domain or a
+# host under it, a redirect's too, so a file host elsewhere never gets
+# the session.
+COOKIE_DOMAIN = "angellist.com"
+
+# A slug in a portal path: the segment after /v/ or /i/. /v/login is no
+# slug.
+_SLUG_RE = re.compile(r"(/[vi]/)(?!login(?:/|$))[^/]+")
 
 # The positions table is infinite-scroll paginated (~20/page). Scroll
 # every scrollable element to the bottom to trigger the next page until
@@ -92,20 +108,41 @@ SCROLL_JS = """() => {
 
 
 def _abs_url(u):
-    from urllib.parse import urljoin
-    return urljoin(VENTURE, u) if u and u.startswith("/") else u
+    return urllib.parse.urljoin(VENTURE, u) if u and u.startswith("/") else u
 
 
-def _is_incomplete(taxdoc):
-    """A tax year is incomplete — its copy on disk is replaced every run
-    until it settles — when AngelList hasn't marked it 'complete', or fewer
-    K-1s have arrived than are expected (k1Count < totalK1Count). This runs
-    through ~Aug of the following tax year, after which the year goes
-    'complete' and its copy on disk is kept."""
-    if taxdoc.get("documentType") != "complete":
-        return True
-    k1, total = taxdoc.get("k1Count"), taxdoc.get("totalK1Count")
-    return isinstance(k1, int) and isinstance(total, int) and k1 < total
+def _logged_url(url) -> str:
+    """`url` as the log shows it: without its query, and with each slug
+    masked, since a slug can carry a name."""
+    parts = urllib.parse.urlsplit(url or "")
+    return urllib.parse.urlunsplit(
+        (parts.scheme, parts.netloc, _SLUG_RE.sub(r"\1<slug>", parts.path),
+         "", ""))
+
+
+def _gets_cookie(url: str) -> bool:
+    """Whether a document request for `url` may carry the session cookie:
+    over https, to COOKIE_DOMAIN or a host under it."""
+    parts = urllib.parse.urlsplit(url)
+    host = (parts.hostname or "").lower()
+    return parts.scheme == "https" and (
+        host == COOKIE_DOMAIN or host.endswith("." + COOKIE_DOMAIN))
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    """Follows a document's redirect, and drops the session cookie where
+    the new URL may not have it (_gets_cookie)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and not _gets_cookie(new.full_url):
+            new.remove_header("Cookie")
+        return new
+
+
+def _open(req: urllib.request.Request, timeout: float):
+    """urlopen, with its redirects through _Redirects."""
+    return urllib.request.build_opener(_Redirects()).open(req, timeout=timeout)
 
 
 def _exchanges(body, payload) -> list[dict]:
@@ -152,23 +189,24 @@ def _resolve_documents_dir(documents_dir: Path | None, bronze_dir: Path) -> Path
             else bronze_dir / "angellist-documents")
 
 
-def download_documents(cookies, captures, docs_dir, dry_run):
+def download_documents(cookies, captures, docs_dir, dry_run) -> int:
     """Download the tax documents AccountDocumentsQuery lists — the K-1 PDF +
     structured CSV and the quarterly financial statements — into docs_dir,
     saved with the server's own filename (the same names `login`
     produces). Every listed document is fetched, since only the response
-    names its file. A copy of a complete year already on disk is kept as it
-    is; an incomplete year's copy (documentType != 'complete', or k1Count <
-    totalK1Count, which runs through ~Aug of the following tax year) is
-    replaced. Each file is written atomically, so a crash mid-write leaves
-    no truncated copy for a later run to keep.
+    names its file. A copy already on disk is replaced where the file
+    fetched differs, so a tax year's final copy replaces its estimate. Each
+    file is written atomically, so a crash mid-write leaves no truncated
+    copy for a later run to keep. Returns the count of listed documents
+    not fetched.
 
     Browserless cookie GET — the file endpoints accept it but need a fresher
     session than GraphQL does; if the cookie is too stale they return the
-    login page, which is detected and reported without failing the run."""
+    login page, which is detected and reported, and the documents left are
+    counted as not fetched. The cookie goes only where _gets_cookie
+    allows."""
     import gzip
     import urllib.error
-    import urllib.request
     from urllib.parse import unquote
 
     ad = None
@@ -177,39 +215,37 @@ def download_documents(cookies, captures, docs_dir, dry_run):
             ad = ((c.get("data") or {}).get("invest") or {}).get("accountDocuments")
     if not ad:
         log.info("documents: no AccountDocuments query captured — skipping")
-        return
+        return 0
 
-    targets = []  # (url, incomplete)
+    targets = []
     for t in ad.get("taxDocuments", []):
-        incomplete = _is_incomplete(t)
         for key in ("csvUrl", "pdfUrl"):
             if t.get(key):
-                targets.append((_abs_url(t[key]), incomplete))
+                targets.append(_abs_url(t[key]))
     for f in ad.get("financialDocuments", []):
         if f.get("pdfUrl"):
-            targets.append((_abs_url(f["pdfUrl"]), False))
+            targets.append(_abs_url(f["pdfUrl"]))
 
     if dry_run:
-        log.info("--dry-run: %d document(s) listed (%d in incomplete years); "
-                 "none downloaded", len(targets),
-                 sum(1 for _, inc in targets if inc))
-        return
+        log.info("--dry-run: %d document(s) listed; none downloaded",
+                 len(targets))
+        return 0
 
     docs_dir = Path(docs_dir)
     docs_dir.mkdir(parents=True, exist_ok=True)
     headers = {
-        "cookie": "; ".join(f"{c['name']}={c['value']}" for c in cookies),
         "accept": "*/*", "accept-encoding": "gzip",
         "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:135.0) "
                       "Gecko/20100101 Firefox/135.0",
         "referer": f"{VENTURE}/v/",
     }
-    written = kept = 0
-    for url, incomplete in targets:
+    jar = {"cookie": "; ".join(f"{c['name']}={c['value']}" for c in cookies)}
+    written = unchanged = failed = 0
+    for i, url in enumerate(targets):
+        sent = {**jar, **headers} if _gets_cookie(url) else headers
         try:
-            with urllib.request.urlopen(
-                    urllib.request.Request(url, headers=headers),
-                    timeout=120) as resp:
+            with _open(urllib.request.Request(url, headers=sent),
+                       timeout=120) as resp:
                 raw = resp.read()
             if resp.headers.get("content-encoding") == "gzip":
                 try:
@@ -218,10 +254,14 @@ def download_documents(cookies, captures, docs_dir, dry_run):
                     pass
             ct = resp.headers.get("content-type", "")
         except urllib.error.HTTPError as e:
-            log.warning("doc fetch failed (HTTP %s): %s", e.code, url)
+            log.warning("doc fetch failed (HTTP %s): %s", e.code,
+                        _logged_url(url))
+            failed += 1
             continue
         except Exception as e:
-            log.warning("doc fetch failed (%r): %s", e, url)
+            log.warning("doc fetch failed (%s): %s", debugcap.safe_error(e),
+                        _logged_url(url))
+            failed += 1
             continue
         if "html" in ct.lower():
             log.warning("tax-doc download hit the login wall — the cookie is too "
@@ -229,19 +269,20 @@ def download_documents(cookies, captures, docs_dir, dry_run):
                         "`%s angellist login` to refresh, then download again. "
                         "(%d written before this.)",
                         os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"), written)
-            return
+            return failed + len(targets) - i
         cd = resp.headers.get("content-disposition", "")
         m = re.search(r"filename\*?=(?:UTF-8'')?\"?([^\";]+)\"?", cd)
         fname = (unquote(m.group(1)).strip() if m
                  else url.rstrip("/").rsplit("/", 1)[-1])
         dest = docs_dir / fname.replace("/", "_")
-        if dest.exists() and not incomplete:
-            kept += 1
+        if dest.is_file() and dest.read_bytes() == raw:
+            unchanged += 1
             continue
         bronze.atomic_write_bytes(dest, raw)
         written += 1
-    log.info("documents: %d fetched and written, %d complete copies kept -> %s",
-             written, kept, docs_dir)
+    log.info("documents: %d written, %d unchanged, %d not fetched -> %s",
+             written, unchanged, failed, docs_dir)
+    return failed
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -342,6 +383,8 @@ def main(argv: list[str]) -> int:
     # Every captured venture/graphql exchange, in arrival order.
     captures: list[dict] = []
     latest_by_op: dict[str, dict] = {}
+    # What the run missed, one entry each: it then comes back short.
+    short: list[str] = []
 
     def on_response(response) -> None:
         try:
@@ -410,7 +453,8 @@ def main(argv: list[str]) -> int:
                 page.goto(f"{VENTURE}/v/login",
                           wait_until="domcontentloaded", timeout=45_000)
             except Exception as exc:
-                log.warning("bootstrap goto failed: %s", exc)
+                log.warning("bootstrap goto failed: %s",
+                            debugcap.safe_error(exc))
             wait_for_ops(page, {VIEWER_OP}, args.settle + 12)
             # The identity gate: an expired cookie or a bot wall renders
             # here, and every later route depends on the slugs this page
@@ -423,23 +467,20 @@ def main(argv: list[str]) -> int:
                 # Fallback: the SPA may have redirected straight onto a
                 # slug URL even if ViewerQuery wasn't seen.
                 m = re.search(r"/v/([^/]+)/i/([^/]+)", page.url)
-                if not m and args.check:
-                    if _signed_out(viewer, page):
-                        log.error("session stale — the portal turned the saved "
-                                  "cookie away; re-run `%s angellist login`.",
-                                  os.environ.get("WEALTHDB_COLLECT",
-                                                 "wealthdb collect"))
-                        return cli.EXIT_FAILED
-                    log.warning("no verdict: neither an identity nor the login "
-                                "form appeared (landed on %s). No network, a "
-                                "bot wall, or the site is down?", page.url)
-                    return cli.EXIT_NO_VERDICT
+                if not m and _signed_out(viewer, page):
+                    # A probe reads it as a dead session; a download needs
+                    # a person to sign in first.
+                    log.error("session stale — the portal turned the saved "
+                              "cookie away; re-run `%s angellist login`.",
+                              os.environ.get("WEALTHDB_COLLECT",
+                                             "wealthdb collect"))
+                    return cli.EXIT_FAILED if args.check else cli.EXIT_NEEDS_PERSON
                 if not m:
-                    log.error("could not establish identity (no ViewerQuery, "
-                              "no slug URL — landed on %s). The session may be "
-                              "stale; re-run `%s angellist login`.", page.url,
-                              os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"))
-                    return cli.EXIT_NEEDS_PERSON
+                    log.error("no verdict: neither an identity nor the login "
+                              "form appeared (landed on %s). No network, a "
+                              "bot wall, or the site is down?",
+                              _logged_url(page.url))
+                    return cli.EXIT_NO_VERDICT
                 user_slug, accounts = m.group(1), [{"slugName": m.group(2)}]
             else:
                 user_slug = cu.get("slug")
@@ -469,7 +510,7 @@ def main(argv: list[str]) -> int:
                               wait_until="domcontentloaded", timeout=45_000)
                 except Exception as exc:
                     log.warning("portfolio goto failed for account %d: %s",
-                                n, exc)
+                                n, debugcap.safe_error(exc))
                 wait_for_ops(page, PORTFOLIO_OPS, args.settle + 14)
 
                 # Positions are infinite-scroll paginated; scroll until every
@@ -508,6 +549,8 @@ def main(argv: list[str]) -> int:
                 got, total, more = pos_state()
                 log.info("account %d: positions captured %d/%s (hasNextPage=%s)",
                          n, got, total, more)
+                if total and got < total:
+                    short.append(f"account {n}: {got} of {total} positions")
                 # Taken after the scroll loop, so the DOM shows the table as
                 # it finally settled — the evidence for a stall that stopped
                 # short of totalCount.
@@ -519,7 +562,7 @@ def main(argv: list[str]) -> int:
                               wait_until="domcontentloaded", timeout=45_000)
                 except Exception as exc:
                     log.warning("commitments goto failed for account %d: %s",
-                                n, exc)
+                                n, debugcap.safe_error(exc))
                 wait_for_ops(page, COMMITMENT_OPS, args.settle + 8)
                 capture(page, f"30-acct{n}-commitments")
 
@@ -528,7 +571,8 @@ def main(argv: list[str]) -> int:
                     page.goto(f"{base}/taxes-and-documents",
                               wait_until="domcontentloaded", timeout=45_000)
                 except Exception as exc:
-                    log.warning("taxes goto failed for account %d: %s", n, exc)
+                    log.warning("taxes goto failed for account %d: %s", n,
+                                debugcap.safe_error(exc))
                 wait_for_ops(page, DOCS_OPS, args.settle + 8)
                 capture(page, f"40-acct{n}-taxes")
 
@@ -537,7 +581,8 @@ def main(argv: list[str]) -> int:
                     page.goto(f"{base}/funding-accounts",
                               wait_until="domcontentloaded", timeout=45_000)
                 except Exception as exc:
-                    log.warning("funding goto failed for account %d: %s", n, exc)
+                    log.warning("funding goto failed for account %d: %s", n,
+                                debugcap.safe_error(exc))
                 # The funding-accounts route loads the funding account detail
                 # (InvestmentEntity), whose `transactions` is the full
                 # dated cash ledger (deposits / withdrawals / investments /
@@ -568,20 +613,31 @@ def main(argv: list[str]) -> int:
         log.warning("%d exchange(s) returned GraphQL errors: %s",
                     len(errs), sorted({e["op"] for e in errs}))
     if not captures:
-        log.error("nothing captured — session likely invalid. Re-run "
-                  "`%s angellist login`.",
-                  os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"))
-        return cli.EXIT_NEEDS_PERSON
+        # The portal settled on the account's page, yet no query answered:
+        # an outage or a bot wall, not a session it turned away.
+        log.error("nothing captured — no query of the portal answered. No "
+                  "network, a bot wall, or the site is down?")
+        return cli.EXIT_NO_VERDICT
 
+    wanted = LOADED_OPS if args.no_documents else LOADED_OPS | DOCS_OPS
+    unseen = sorted(wanted - set(latest_by_op))
+    if unseen:
+        short.append(f"no answer to {', '.join(unseen)}")
     if args.no_documents:
         log.info("--no-documents: skipping the tax-document fetches")
     else:
         docs_dir = _resolve_documents_dir(args.documents_dir, args.bronze_dir)
-        download_documents(cookies, captures, docs_dir, args.dry_run)
+        missed = download_documents(cookies, captures, docs_dir, args.dry_run)
+        if missed:
+            short.append(f"{missed} document(s) not fetched")
+    rc = cli.EXIT_OK
+    if short:
+        log.warning("the run came back short: %s", "; ".join(short))
+        rc = cli.EXIT_SHORT
 
     if args.dry_run:
         log.info("--dry-run: not writing bronze")
-        return 0
+        return rc
 
     # run_dir's slug was fixed before the walk (--debug may already have
     # created it and written captures into it), so opening the run only
@@ -615,7 +671,7 @@ def main(argv: list[str]) -> int:
         "had_errors": bool(errs),
     })
     log.info("bronze written: %s", run_dir)
-    return 0
+    return rc
 
 
 if __name__ == "__main__":

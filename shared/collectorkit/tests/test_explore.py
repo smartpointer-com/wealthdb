@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import itertools
 import json
 import logging
 import re
@@ -195,7 +196,7 @@ class ArgsTest(unittest.TestCase):
         self.assertEqual(args.profile_dir, Path("/secrets/example-profile"))
         self.assertEqual(args.env_file, Path("/secrets/example.env"))
         self.assertIsNone(args.debug_dir)       # a stamped /debug subdir
-        self.assertEqual(args.max_duration, 3600)
+        self.assertIsNone(args.max_duration)    # ends with its browser
         self.assertEqual(args.chunk_interval, 30)
         self.assertEqual(args.dom_interval, 3)
         self.assertFalse(args.trace or args.no_prefill or args.fresh
@@ -505,6 +506,32 @@ class SessionTest(_Tmp):
         self.assertEqual([e["kind"] for e in self._events()],
                          ["download", "navigation"])
 
+    def test_detector_events_mask_credential_url_parameters(self):
+        # The in-page script reports its page's address and a clicked
+        # link's target as they are, tokens included.
+        click = {"kind": "click",
+                 "url": "https://www.example.com/cb#access_token=frag-tok",
+                 "attrs": {"role": "link",
+                           "href": "/next?code=7&token=link-tok"}}
+        with contextlib.ExitStack() as stack:
+            s = self._session(stack, redact=debugcap.secret_redactor())
+            context = _Context()
+            s.attach(context, event_prefix="__EX__ ", prefill=lambda page: True)
+            page = context.new_page()
+            page.url = "https://www.example.com/login?token=page-tok"
+            (on_console,) = page.handlers["console"]
+            with self.assertLogs(log, "INFO") as caught:
+                for payload in (click, {"kind": "login-form-detected",
+                                        "url": page.url}):
+                    on_console(types.SimpleNamespace(
+                        text="__EX__ " + json.dumps(payload)))
+        text = (self.root / "debug" / "clicks.jsonl").read_text()
+        for secret in ("frag-tok", "link-tok", "page-tok"):
+            self.assertNotIn(secret, text + "".join(caught.output))
+        event = self._events()[0]
+        self.assertTrue(event["url"].startswith("https://www.example.com/cb#"))
+        self.assertEqual(event["attrs"]["role"], "link")
+
     def test_a_detected_login_form_is_filled_through_the_hook(self):
         filled = []
         with contextlib.ExitStack() as stack:
@@ -544,6 +571,27 @@ class SessionTest(_Tmp):
         self.assertEqual(reason, "timeout")
         self.assertEqual([e["kind"] for e in self._events()],
                          ["started", "stopped"])
+
+    def test_a_session_without_a_limit_ends_with_its_browser(self):
+        # Each look at the clock is a day later than the last.
+        clock = itertools.count(0.0, 86400.0)
+        stub = _playwright_stub()
+        timeout_error = stub["playwright.sync_api"].TimeoutError
+        waits = [timeout_error, timeout_error, timeout_error, None]
+
+        class _Open(_Context):
+            def wait_for_event(self, event, timeout=None):
+                if (error := waits.pop(0)) is not None:
+                    raise error
+
+        with mock.patch.dict(sys.modules, stub), \
+                mock.patch.object(explore.time, "monotonic",
+                                  lambda: next(clock)), \
+                contextlib.ExitStack() as stack:
+            s = self._session(stack)
+            s.attach(_Open())
+            self.assertEqual(s.record("walk it."), "browser-closed")
+        self.assertEqual(waits, [])
 
     def test_ctrl_c_stops_once_and_ignores_the_next(self):
         # The close after a Ctrl-C writes the HAR; a second Ctrl-C inside

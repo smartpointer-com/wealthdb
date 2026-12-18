@@ -58,6 +58,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import sys
 import tempfile
 import time
@@ -199,7 +200,6 @@ def _empty_doc_counts() -> dict[str, Any]:
         "count_outside_window": 0,
         **docdedup.empty_audit(),   # total + per-outcome buckets
         "unexpected_content_type": [],
-        "files": [],
     }
 
 
@@ -247,15 +247,12 @@ class Manifest:
         self.data["state_minted_at"] = ts
         self.flush()
 
-    def set_windows(self, *, since: date, until: date,
-                    documents_since: date, documents_until: date) -> None:
-        """Record the resolved date windows for this run. Mirrors the
-        viac/run.json shape so any future shared loader can read either."""
+    def set_windows(self, *, since: date, until: date) -> None:
+        """Record the resolved date window for this run, which the
+        deposits and the documents share."""
         self.data["windows"] = {
             "since": since.isoformat(),
             "until": until.isoformat(),
-            "documents_since": documents_since.isoformat(),
-            "documents_until": documents_until.isoformat(),
         }
         self.flush()
 
@@ -301,6 +298,14 @@ class Manifest:
 # ----------------------------------------------------------------------
 
 
+def _masked(text: object) -> str:
+    """`text` for the log, with each id in an endpoint's path masked: a
+    portfolio's, a proposal's or a document's. An error from `requests`
+    quotes the URL it asked for. The manifest keeps the endpoint whole."""
+    return re.sub(r"(?<=/)\d+(?=[/?]|$|\s)",
+                  lambda m: bronze.log_id(m.group()), str(text))
+
+
 # Stands in for callers with no run dir to write into. A disabled trace
 # swallows every record(), so the request path needs no None-guard.
 _NO_TRACE = debugcap.HttpTrace(None, log=logger, enabled=False)
@@ -319,9 +324,10 @@ def get_and_save_json(
     """
     GET an endpoint expecting JSON, save the response body verbatim
     to dest_path, return the parsed body. On error, log + record in
-    manifest.errors and return None. Idempotent at the dir level —
-    the caller is responsible for not re-fetching if the file
-    already exists.
+    manifest.errors and return None. A 200 whose body is no JSON is
+    such an error, and is not saved: the loader reads every saved file
+    as JSON. Idempotent at the dir level — the caller is responsible for
+    not re-fetching if the file already exists.
 
     One of the two request choke points, so `trace` records the exchange
     here, before the status is branched on: the 200, the 204 marker, the
@@ -336,7 +342,8 @@ def get_and_save_json(
         # No status: nothing came back to carry one.
         trace.record("GET", url, elapsed_ms=(time.monotonic() - t0) * 1000,
                      error=f"{type(exc).__name__}: {exc}")
-        logger.error("GET %s: network failure: %s", endpoint, exc)
+        logger.error("GET %s: network failure: %s", _masked(endpoint),
+                     _masked(exc))
         manifest.add_error(
             endpoint=endpoint, status=None, message=str(exc),
         )
@@ -354,12 +361,13 @@ def get_and_save_json(
             encoding="utf-8",
         )
         manifest.add_file(str(dest_path.relative_to(relative_to)))
-        logger.info("GET %s: 204 No Content (marker saved)", endpoint)
+        logger.info("GET %s: 204 No Content (marker saved)",
+                    _masked(endpoint))
         return None
     if resp.status_code != 200:
         logger.error(
             "GET %s: expected 200, got %s",
-            endpoint, resp.status_code,
+            _masked(endpoint), resp.status_code,
         )
         manifest.add_error(
             endpoint=endpoint,
@@ -367,17 +375,21 @@ def get_and_save_json(
             message=f"unexpected status {resp.status_code}",
         )
         return None
+    try:
+        body = resp.json()
+    except ValueError:
+        logger.error(
+            "GET %s: the %d-byte body is not JSON; not saved",
+            _masked(endpoint), len(resp.content),
+        )
+        manifest.add_error(
+            endpoint=endpoint, status=200, message="body is not JSON",
+        )
+        return None
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     dest_path.write_bytes(resp.content)
     manifest.add_file(str(dest_path.relative_to(relative_to)))
-    try:
-        return resp.json()
-    except ValueError:
-        logger.warning(
-            "GET %s: body wasn't JSON despite saved %d bytes",
-            endpoint, len(resp.content),
-        )
-        return None
+    return body
 
 
 def get_and_save_binary(
@@ -408,7 +420,8 @@ def get_and_save_binary(
     except RequestException as exc:
         trace.record("GET", url, elapsed_ms=(time.monotonic() - t0) * 1000,
                      error=f"{type(exc).__name__}: {exc}")
-        logger.error("GET %s: network failure: %s", endpoint, exc)
+        logger.error("GET %s: network failure: %s", _masked(endpoint),
+                     _masked(exc))
         manifest.add_error(
             endpoint=endpoint, status=None, message=str(exc),
         )
@@ -419,7 +432,7 @@ def get_and_save_binary(
     if resp.status_code != 200:
         logger.error(
             "GET %s: expected 200, got %s",
-            endpoint, resp.status_code,
+            _masked(endpoint), resp.status_code,
         )
         manifest.add_error(
             endpoint=endpoint,
@@ -432,7 +445,7 @@ def get_and_save_binary(
         logger.warning(
             "GET %s: unexpected content-type %r (expected %r); "
             "saving with .unexpected suffix",
-            endpoint, ct, expected_content_type,
+            _masked(endpoint), ct, expected_content_type,
         )
         # Choose a safe extension based on content-type.
         ext = "bin"
@@ -516,9 +529,15 @@ def fetch_portfolio(
     pid = portfolio.get("id")
     external_id = portfolio.get("externalId")
     if pid is None or not external_id:
-        logger.warning(
-            "portfolio missing id or externalId: %s",
-            {k: v for k, v in portfolio.items() if k in ("id", "externalId")},
+        logger.error(
+            "portfolio without an id or externalId (id %s, externalId %s); "
+            "not fetched",
+            *(bronze.log_id(v) if v else "missing"
+              for v in (pid, external_id)),
+        )
+        manifest.add_error(
+            endpoint=EP_INVESTMENT_OVERVIEW, status=200,
+            message="a portfolio states no id or no externalId",
         )
         return
     # bronze.short_token names the portfolio dir; load.py reads it back
@@ -710,14 +729,19 @@ def extract_relevate(run_dir: Path, manifest: dict | None):
         )
 
 
+# The content type of an answer that is a page or a message, not a
+# document's file.
+_PAGE_TYPE = re.compile(r"html|json|xml|text")
+
+
 def fetch_documents(
     session: requests.Session,
     run_dir: Path,
     manifest: Manifest,
     *,
     limit: int | None,
-    documents_since: date,
-    documents_until: date,
+    since: date,
+    until: date,
     force: bool = False,
     trace: debugcap.HttpTrace = _NO_TRACE,
 ) -> None:
@@ -742,7 +766,7 @@ def fetch_documents(
     n_outside = 0
     for entry in docs:
         d = _doc_create_date(entry)
-        if d is not None and (d < documents_since or d > documents_until):
+        if d is not None and (d < since or d > until):
             n_outside += 1
             continue
         in_window.append(entry)
@@ -752,7 +776,7 @@ def fetch_documents(
     if n_outside:
         logger.info(
             "documents window %s..%s: %d in scope, %d outside",
-            documents_since, documents_until, len(in_window), n_outside,
+            since, until, len(in_window), n_outside,
         )
     docs = in_window
 
@@ -776,7 +800,10 @@ def fetch_documents(
         """Fetch one document blob to ``<id>.pdf`` and return that path (the
         docdedup fetch contract), or None. A non-PDF body is saved to
         ``<id>.unexpected.<ext>`` by get_and_save_binary and noted here, and
-        yields no PDF -> None (the engine reports FETCH_FAILED)."""
+        yields no PDF -> None (the engine reports FETCH_FAILED). A page in
+        place of the document (_PAGE_TYPE) is an error of the run. A file
+        of another type is the document as Relevate holds it: the run has
+        it, so it is not."""
         ct = get_and_save_binary(
             session, ep_document(doc_id),
             target, manifest, relative_to=run_dir,
@@ -788,6 +815,10 @@ def fetch_documents(
         if ct is not None:
             counts["unexpected_content_type"].append(
                 {"id": doc_id, "content_type": ct})
+            if _PAGE_TYPE.search(ct):
+                manifest.add_error(
+                    endpoint=ep_document(doc_id), status=200,
+                    message=f"{ct} in place of the document")
         return None
 
     for entry in docs:
@@ -819,8 +850,8 @@ def do_dry_run(
     run_dir: Path,
     manifest: Manifest,
     *,
-    documents_since: date,
-    documents_until: date,
+    since: date,
+    until: date,
 ) -> int:
     """
     --dry-run: hit the master listing endpoints (cheap),
@@ -850,13 +881,13 @@ def do_dry_run(
     n_in_window = 0
     for entry in doc_entries:
         d = _doc_create_date(entry)
-        if d is None or (documents_since <= d <= documents_until):
+        if d is None or (since <= d <= until):
             n_in_window += 1
     logger.info(
         "dry-run: would fetch %d portfolios + %d of %d documents "
         "(window %s..%s)",
         n_portfolios, n_in_window, n_docs_total,
-        documents_since, documents_until,
+        since, until,
     )
     if docs is not None:
         manifest.documents()["count_in_index"] = n_docs_total
@@ -881,7 +912,12 @@ def do_download(args: argparse.Namespace) -> int:
         logger.error("%s", exc)
         return cli.EXIT_NEEDS_PERSON
 
-    if not step_probe(session):
+    alive = step_probe(session)
+    if alive is None:
+        logger.error("no verdict on the session: the probe got no answer it "
+                     "can read; nothing downloaded")
+        return cli.EXIT_NO_VERDICT
+    if not alive:
         logger.error(
             "session probe failed — run `%s relevate login` "
             "to mint a fresh session.",
@@ -907,12 +943,9 @@ def do_download(args: argparse.Namespace) -> int:
             logger.info("dry-run: nothing written to bronze")
             manifest = Manifest(run_dir, mode=args.mode, dry_run=True)
             manifest.set_state_minted_at(state_minted_at)
-            manifest.set_windows(since=since, until=until,
-                                 documents_since=since,
-                                 documents_until=until)
+            manifest.set_windows(since=since, until=until)
             rc = do_dry_run(session, run_dir, manifest,
-                            documents_since=since,
-                            documents_until=until)
+                            since=since, until=until)
             manifest.finish(status="dry-run")
             return rc
 
@@ -922,9 +955,7 @@ def do_download(args: argparse.Namespace) -> int:
 
     manifest = Manifest(run_dir, mode=args.mode, dry_run=False)
     manifest.set_state_minted_at(state_minted_at)
-    manifest.set_windows(since=since, until=until,
-                         documents_since=since,
-                         documents_until=until)
+    manifest.set_windows(since=since, until=until)
 
     # One trace for the whole walk. Scoped to the phases below rather than
     # the session probe above: the probe reports its own verdict and returns
@@ -962,8 +993,8 @@ def do_download(args: argparse.Namespace) -> int:
         fetch_documents(
             session, run_dir, manifest,
             limit=args.limit_documents,
-            documents_since=since,
-            documents_until=until,
+            since=since,
+            until=until,
             force=args.documents_force,
             trace=trace,
         )

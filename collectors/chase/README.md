@@ -91,12 +91,12 @@ make build-chase
 
 # 3. Sign in and scrape. 2FA runs in the terminal: pick a factor, then
 #    type the code or approve the push. Writes a bronze run dir.
-wealthdb collect chase download                 # or: wealthdb collect chase download
+wealthdb collect chase download
 wealthdb collect chase download --lookback 1y   # widen the statement window
 wealthdb collect chase download --no-documents  # skip the statement PDFs
 
 # 4. Load the bronze into silver.
-wealthdb collect chase load                     # or: wealthdb collect chase load
+wealthdb collect chase load
 wealthdb collect chase load --force             # rebuild silver from all bronze; the old one stays until the new one is complete
 ```
 
@@ -167,8 +167,8 @@ wealthdb collect chase explore                  # drive the live UI over VNC and
 
 `explore` prints the VNC connection details at startup. The login form is
 pre-filled from the env file; 2FA is done by hand. Recording stops when the
-last browser window closes, on Ctrl-C, or after `--max-duration` (default
-one hour). `--fresh` wipes the browser profile first, so the session meets
+last browser window closes or on Ctrl-C. `--max-duration SECONDS` adds a
+time limit. `--fresh` wipes the browser profile first, so the session meets
 the first-login challenge. That also drops the device token, so the first
 sign-in after it offers the app push only ([DESIGN.md](DESIGN.md) §A).
 

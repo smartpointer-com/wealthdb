@@ -142,9 +142,17 @@ CSV answer per portal asked: `ecb.csv`, `snb.csv`. The manifest records
 what each series is (its portal, currency, tenor, basis and compounding),
 so `load` rebuilds silver from bronze alone. It follows the
 [shared `status` lifecycle](../README.md#debug-artifacts-run-status-and-pruning-bronze),
-so `load` never ingests a crashed walk. A run whose every portal fails
-ends `failed`: `load` skips it and `prune` reclaims it. The silver DB is
-`curves.db`, beside the run dirs.
+so `load` never ingests a crashed walk. The silver DB is `curves.db`,
+beside the run dirs.
+
+A portal fails when it does not answer, or when its answer holds no rate
+over the window. The window is a week at least, so a working portal
+always has one. The exit status says what the run has:
+
+- `4`: one portal failed. The run holds the other's answer, and `load`
+  reads it.
+- `5`: no portal answered. The run ends `failed`: `load` skips it and
+  `prune` reclaims it.
 
 `download --debug` adds `screenshots/http-trace.jsonl` to the run dir.
 Each line records one request: its URL, status, timing, size and cache
@@ -206,7 +214,8 @@ One row per `(observation date, series)` in `rates`, the columns of the
 | `payload` | `{"currency":…,"tenor":…,"basis":…,"compounding":…}`, the series' meaning from `RATE_SERIES` as the run's manifest records it |
 
 The table upserts by date, so a later fetch overwrites a revised day.
-`load --force` deletes `curves.db` and rebuilds it from bronze.
+`load --force` rebuilds `curves.db` from bronze. The old file stays in
+place until the new one is complete.
 
 ## Terms
 

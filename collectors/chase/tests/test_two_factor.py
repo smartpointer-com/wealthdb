@@ -40,8 +40,7 @@ def flow(monkeypatch):
     def run(factor, refused=403, approved=False, invoked=False, phones=()):
         monkeypatch.setattr(
             auth_dialog, "parse_challenge_options",
-            lambda _body: auth_dialog.ChallengeMenu(token="t", factors=(),
-                                                    phones=phones))
+            lambda _body: auth_dialog.ChallengeMenu(factors=(), phones=phones))
         monkeypatch.setattr(auth_dialog, "choose_factor", lambda _menu: factor)
         watch = login._AuthWatch()
         watch.challenge_options = {}
@@ -80,8 +79,8 @@ def test_a_push_with_no_sign_of_it_is_waited_for(flow):
 @pytest.mark.parametrize("invoked, picked", [(False, ["2222"]), (True, [])])
 def test_the_phone_is_asked_for_only_while_no_code_is_out(
         flow, monkeypatch, invoked, picked):
-    phones = (auth_dialog.Target("1001", "xxx-xxx-1111"),
-              auth_dialog.Target("1002", "xxx-xxx-2222"))
+    phones = (auth_dialog.Target("xxx-xxx-1111"),
+              auth_dialog.Target("xxx-xxx-2222"))
     monkeypatch.setattr(auth_dialog, "choose_phone", lambda menu: menu.phones[1])
     monkeypatch.setattr(auth_dialog, "read_otp", lambda: "0" * 8)
     monkeypatch.setattr(login, "_enter_otp", lambda _page, _code: True)

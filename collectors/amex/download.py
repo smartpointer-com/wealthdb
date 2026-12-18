@@ -106,7 +106,9 @@ def _paginate(context, account_token: str, *, since: date | None,
     whichever works, logging which one it settled on. Dedup on the row id
     makes both readings safe regardless.
 
-    Returns the merged ledger plus the category map and balance block."""
+    Returns the merged ledger plus the category map and balance block.
+    `truncated` says the walk was cut off, by a failed page or the page cap,
+    rather than ending at the source's last row."""
     rows: list[dict] = []
     seen: set[str] = set()
     categories: dict = {}
@@ -114,6 +116,7 @@ def _paginate(context, account_token: str, *, since: date | None,
     total: int | None = None
     limit = amexclient.ACTIVITY_PAGE_SIZE
     offset, page_index, mode = 1, 1, None
+    truncated = False
 
     for _ in range(MAX_ACTIVITY_PAGES):
         body_req = amexclient.activity_body(
@@ -127,6 +130,7 @@ def _paginate(context, account_token: str, *, since: date | None,
                     f"activity fetch failed (HTTP {status})")
             log.warning("activity page at offset %d: HTTP %s (stopping)",
                         offset, status)
+            truncated = True
             break
         if total is None:
             total = amexclient.activity_total(body)
@@ -156,6 +160,10 @@ def _paginate(context, account_token: str, *, since: date | None,
         page_index += 1
         offset = (page_index if mode == "pages"
                   else (page_index - 1) * limit + 1)
+    else:
+        log.warning("activity: the %d-page cap was reached (stopping)",
+                    MAX_ACTIVITY_PAGES)
+        truncated = True
     if mode:
         # Which unit `offset` counts was never settled by a capture, so the
         # first run that needs a continuation is the one that measures it.
@@ -167,12 +175,30 @@ def _paginate(context, account_token: str, *, since: date | None,
         "accountToken": account_token,
         "paginationMode": mode,
         "totalTransactionCount": total,
+        "truncated": truncated,
         "since": since.isoformat() if since else None,
         "until": until.isoformat() if until else None,
         "categories": categories,
         "balancesDetails": balances,
         "transactions": rows,
     }
+
+
+def activity_coverage(merged: dict | None) -> dict:
+    """One account's coverage row for run.json: how the rows fetched compare
+    with the total the source stated. None stands for a fetch that failed.
+
+    `complete` is null when the walk ended normally and the source stated no
+    usable total, so a fetch that was never measured cannot read as a
+    positive claim of full coverage."""
+    if merged is None:
+        return {"transactions": 0, "expected": None, "complete": False}
+    got, total = len(merged["transactions"]), merged["totalTransactionCount"]
+    if merged["truncated"]:
+        complete = False
+    else:
+        complete = got >= total if isinstance(total, int) else None
+    return {"transactions": got, "expected": total, "complete": complete}
 
 
 def _export_account(context, acct: dict, run_dir: Path,
@@ -224,7 +250,11 @@ def _fetch_pdf(context, url: str, out: Path) -> bool:
         if not 200 <= resp.status < 300:
             log.warning("document %s: HTTP %s", out.name, resp.status)
             return False
-        bronze.atomic_write_bytes(out, resp.body())
+        data = resp.body()
+        if not data.startswith(b"%PDF"):
+            log.warning("document %s: the answer is not a PDF", out.name)
+            return False
+        bronze.atomic_write_bytes(out, data)
         return True
     except Exception as exc:
         log.warning("document %s failed: %s", out.name,
@@ -233,13 +263,17 @@ def _fetch_pdf(context, url: str, out: Path) -> bool:
 
 
 def _download_statements(context, acct: dict, run_dir: Path, *,
-                         since: date | None) -> tuple[int, int]:
+                         since: date | None) -> tuple[dict, int]:
     """List a card's statement archive and fetch each PDF in the window.
 
     The archive comes from the activity endpoint's STATEMENTS view, in one
     response, and each period carries its own opaque document URL — which is
-    used verbatim, since it cannot be constructed (DESIGN.md §E). Returns
-    (statement PDFs, year-end summary PDFs) written."""
+    used verbatim, since it cannot be constructed (DESIGN.md §E).
+
+    Returns (coverage, year-end summary PDFs written). The coverage row says
+    how many statement PDFs were written and how many the source offers in
+    the window, null when the listing failed. A period that offers no PDF is
+    not expected, and a year-end summary is never counted there."""
     key = acct["account_key"]
     status, body = login.fn_post(
         context, amexclient.FN_ACCOUNT_ACTIVITY,
@@ -247,7 +281,7 @@ def _download_statements(context, acct: dict, run_dir: Path, *,
                                  view=amexclient.VIEW_STATEMENTS))
     if status != 200 or body is None:
         log.warning("statement list %s: HTTP %s", bronze.log_id(key), status)
-        return 0, 0
+        return {"statements": 0, "expected": None, "complete": False}, 0
     bronze.atomic_write_json(
         run_dir / "raw" / f"statements-{bronze.safe_stem(key)}.json", body)
     out_dir = run_dir / "statements" / bronze.safe_stem(key)
@@ -255,17 +289,24 @@ def _download_statements(context, acct: dict, run_dir: Path, *,
     structured = sum(1 for e in entries if e.has_structured_export)
     log.info("  %s: %d statement period(s), %d with a structured export",
              bronze.log_id(key), len(entries), structured)
-    pdfs = 0
+    pdfs = expected = 0
     for entry in entries:
-        if not _statement_in_window(entry.end_date, since):
+        if not entry.offers_pdf or not _statement_in_window(entry.end_date,
+                                                            since):
             continue
+        expected += 1
         out = out_dir / f"{bronze.safe_stem(entry.end_date)}.pdf"
         pdfs += _fetch_pdf(context, entry.pdf_url, out)
     summaries = 0
     for row in amexclient.parse_year_end_summaries(body):
         out = out_dir / f"yes-{bronze.safe_stem(str(row['year']))}.pdf"
         summaries += _fetch_pdf(context, row["pdf_url"], out)
-    return pdfs, summaries
+    if pdfs < expected:
+        log.warning("statements %s: fetched %d of %d — the run stays "
+                    "loadable, and run.json flags this account as short",
+                    bronze.log_id(key), pdfs, expected)
+    return {"statements": pdfs, "expected": expected,
+            "complete": pdfs == expected}, summaries
 
 
 def build_manifest(status: str, *, created_at: str, accounts: list[dict],
@@ -273,16 +314,19 @@ def build_manifest(status: str, *, created_at: str, accounts: list[dict],
                    formats: tuple[str, ...], clamped: bool,
                    documents_since: date | None,
                    pagination: str | None = None,
-                   coverage: dict | None = None) -> dict:
+                   coverage: dict | None = None,
+                   statement_coverage: dict | None = None) -> dict:
     """The run.json body. `status` is 'in-progress' at creation, overwritten
     with 'complete' (or 'dry-run') at the end. `created_at` is the run's
     slug, the instant it opened. Account keys only — no balances, and no
     card number beyond the mask the roster already carries.
 
     `coverage` says, per account, how much of the activity window the source
-    actually honored. A run whose fetch came back short is still `complete`
-    — what it holds is real and loadable — but a consumer must be able to
-    tell it from one that got everything, which `status` alone cannot."""
+    actually honored, and `statement_coverage` how many of the statement
+    PDFs offered in the documents window were fetched. A run whose fetch
+    came back short is still `complete` — what it holds is real and loadable
+    — but a consumer must be able to tell it from one that got everything,
+    which `status` alone cannot."""
     return {
         "source": "amex",
         "status": status,
@@ -303,6 +347,7 @@ def build_manifest(status: str, *, created_at: str, accounts: list[dict],
         # Per account: rows fetched, rows the source said it had, and
         # whether the two agree. See the docstring.
         "coverage": coverage or {},
+        "statement_coverage": statement_coverage or {},
     }
 
 
@@ -351,13 +396,14 @@ def walk(context, bronze_dir: Path, *, since: date | None = None,
     if status != 200 or roster is None:
         raise RuntimeError(f"could not fetch the card roster (HTTP {status})")
     bronze.atomic_write_json(run_dir / "raw" / "overview.json", roster)
-    accounts = amexclient.parse_accounts(roster, cards_only=True)
+    accounts = amexclient.parse_accounts(roster)
     bronze.atomic_write_json(run_dir / "accounts.json", accounts)
     log.info("roster: %d card account(s)", len(accounts))
 
     counts = {"transactions": 0, "exports": 0, "statements": 0,
               "year_end_summaries": 0}
     coverage: dict = {}
+    statement_coverage: dict = {}
     pagination: str | None = None
     for acct in accounts:
         # `stem` names files (the loader joins on the full key); `shown` is
@@ -369,8 +415,7 @@ def walk(context, bronze_dir: Path, *, since: date | None = None,
             # Recorded rather than omitted: a key present in `accounts` with
             # no coverage row is indistinguishable from one the block forgot,
             # and telling a full fetch from a short one is the whole point.
-            coverage[acct["account_key"]] = {
-                "transactions": 0, "expected": None, "complete": False}
+            coverage[acct["account_key"]] = activity_coverage(None)
             continue
         if dry_run:
             try:
@@ -378,7 +423,9 @@ def walk(context, bronze_dir: Path, *, since: date | None = None,
                                    since=since, until=until)
             except RuntimeError as exc:
                 log.warning("  [dry-run] %s: %s", shown, exc)
+                coverage[acct["account_key"]] = activity_coverage(None)
                 continue
+            coverage[acct["account_key"]] = activity_coverage(merged)
             pagination = merged.get("paginationMode") or pagination
             log.info("  [dry-run] %s: %s row(s) in window (total %s); "
                      "would fetch %s exports + statements", shown,
@@ -391,35 +438,30 @@ def walk(context, bronze_dir: Path, *, since: date | None = None,
         except RuntimeError as exc:
             log.warning("activity %s: %s — the run stays loadable, and "
                         "run.json flags this account as short", shown, exc)
-            coverage[acct["account_key"]] = {
-                "transactions": 0, "expected": None, "complete": False}
+            coverage[acct["account_key"]] = activity_coverage(None)
         else:
             pagination = merged.get("paginationMode") or pagination
             bronze.atomic_write_json(
                 run_dir / "activity" / f"{stem}.json", merged)
-            got = len(merged["transactions"])
-            total = merged["totalTransactionCount"]
+            row = coverage[acct["account_key"]] = activity_coverage(merged)
+            got, total = row["transactions"], row["expected"]
             counts["transactions"] += got
-            short = isinstance(total, int) and got < total
-            # Tri-state: null when the source reported no usable total, so a
-            # fetch that was never measured cannot read as a positive claim
-            # of full coverage.
-            coverage[acct["account_key"]] = {
-                "transactions": got, "expected": total,
-                "complete": None if not isinstance(total, int) else not short}
-            if short:
-                log.warning("activity %s: fetched %d of %d rows — the run "
+            if row["complete"] is False:
+                log.warning("activity %s: fetched %d of %s rows — the run "
                             "stays loadable, and run.json flags this account "
-                            "as short", shown, got, total)
+                            "as short", shown, got,
+                            "an unstated number of" if total is None
+                            else total)
             else:
                 log.info("  %s: %d transaction(s)", shown, got)
 
         counts["exports"] += _export_account(context, acct, run_dir, formats,
                                              since=since, until=until)
         if documents:
-            pdfs, summaries = _download_statements(context, acct, run_dir,
-                                                   since=documents_since)
-            counts["statements"] += pdfs
+            row, summaries = _download_statements(context, acct, run_dir,
+                                                  since=documents_since)
+            statement_coverage[acct["account_key"]] = row
+            counts["statements"] += row["statements"]
             counts["year_end_summaries"] += summaries
 
     status_str = bronze.DRY_RUN if dry_run else bronze.COMPLETE_STATUS
@@ -427,9 +469,10 @@ def walk(context, bronze_dir: Path, *, since: date | None = None,
         status_str, created_at=slug, accounts=accounts, counts=counts,
         since=since, until=until, formats=formats, clamped=clamped,
         documents_since=documents_since, pagination=pagination,
-        coverage=coverage))
+        coverage=coverage, statement_coverage=statement_coverage))
     log.info("download %s: %s", status_str, counts)
-    short = any(c["complete"] is False for c in coverage.values())
+    short = any(c["complete"] is False
+                for c in (*coverage.values(), *statement_coverage.values()))
     return {"run_dir": str(run_dir), "accounts": len(accounts),
             "short": short, **counts}
 

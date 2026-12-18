@@ -39,7 +39,7 @@ def _stub_schwab(monkeypatch, *, open_orders_raises: bool = False) -> None:
     monkeypatch.setenv("SCHWAB_CLIENT_SECRET", "synthetic-secret")
     fake = types.ModuleType("schwab")
     fake.auth = types.SimpleNamespace(
-        client_from_token_file=lambda **_kw: object())
+        client_from_access_functions=lambda *_a, **_kw: object())
     monkeypatch.setitem(sys.modules, "schwab", fake)
 
     monkeypatch.setattr(download, "configure_timeout", lambda *_a, **_k: None)
@@ -224,3 +224,48 @@ def test_dry_run_with_debug_still_creates_no_run_dir(tmp_path, monkeypatch):
     # HttpTrace(None) swallows the records rather than resurrecting a
     # bronze shell that load/prune would then have to reason about.
     assert _run_dirs(dest) == []
+
+
+def test_an_oauth_error_in_mid_run_names_the_login(tmp_path, monkeypatch):
+    """The access token can run out between two requests of one run. The
+    refresh that fails then is explained like one at the first request."""
+    class FakeOAuthError(Exception):
+        pass
+
+    _stub_schwab(monkeypatch)
+    monkeypatch.setattr(download._tokenclient, "oauth_error_types",
+                        lambda: (FakeOAuthError,))
+
+    def _expired(_c, **_k):
+        raise FakeOAuthError("invalid_grant: synthetic")
+    monkeypatch.setattr(download, "fetch_accounts_with_positions", _expired)
+    token = tmp_path / "token.json"
+    token.write_text("{}")
+    dest = tmp_path / "bronze"
+    dest.mkdir()
+
+    with pytest.raises(SystemExit) as caught:
+        download.main(_argv(token, dest))
+    message = str(caught.value)
+    assert "Schwab rejected the stored OAuth token" in message
+    assert "schwab-api login" in message
+    [run_dir] = _run_dirs(dest)
+    assert json.loads((run_dir / "run.json").read_text()) == {
+        "status": "in-progress"}
+
+
+def test_open_orders_keep_every_status_that_is_not_terminal(monkeypatch):
+    """A terminal order is left out. An open one stays, and so does one
+    with a status the terminal list does not know."""
+    from datetime import date
+
+    orders = [{"orderId": 1, "status": "FILLED"},
+              {"orderId": 2, "status": "WORKING"},
+              {"orderId": 3, "status": "SOME_LATER_STATUS"},
+              {"orderId": 4, "status": "CANCELED"},
+              {"orderId": 5}]
+    monkeypatch.setattr(download, "_request_json",
+                        lambda what, call, **_k: orders)
+    kept = download.fetch_open_orders(object(), date(2024, 1, 1),
+                                      date(2024, 12, 31))
+    assert [o["orderId"] for o in kept] == [2, 3, 5]

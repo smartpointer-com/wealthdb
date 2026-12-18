@@ -958,7 +958,7 @@ def _txn_csv(rows: list[str], iban: str = TXN_IBAN) -> str:
         "Account number:;0000 00000000.00;",
         f"IBAN:;{iban};",
         "From:;2098-01-01;",
-        "To:;2098-12-31;",
+        "Until:;2098-12-31;",
         "Currency:;CHF;",
         "Valued in:;CHF;",
         ";",
@@ -1007,6 +1007,22 @@ def test_a_products_whole_ledger_survives_one_transaction_number(tmp_path):
             "SELECT amount_debit, amount_credit FROM transactions "
             "WHERE account_external_id = ?", (TXN_ACCT,)))
     assert amounts == [-333000.00, 56.78, 222000.00]
+
+
+def test_a_shared_transaction_number_is_logged_without_the_iban(tmp_path,
+                                                                caplog):
+    conn = fresh_db(tmp_path)
+    rows = [
+        _txn_row("02-11", "-444.44", "", "1000.00", "ZD00000TI0000000",
+                 "Example Payee; XX EXAMPLECITY 0000", "e-banking payment order"),
+        _txn_row("02-11", "-98.76", "", "901.24", "ZD00000TI0000000",
+                 "Third-Party Charges", ""),
+    ]
+    with caplog.at_level("INFO", logger="ubs-web.load"):
+        loader._load_transactions(conn, 1000, _seed_txn_bronze(tmp_path, rows))
+    assert "names 2 movements on …" in caplog.text
+    assert TXN_ACCT not in caplog.text
+    assert "ZD00000TI0000000" not in caplog.text
 
 
 def test_the_largest_movement_keeps_the_banks_own_number(tmp_path):
@@ -1929,6 +1945,114 @@ def test_a_force_names_the_loaded_dumps_whose_bronze_is_gone(tmp_path,
         assert loader.main([*argv, "--force"]) == 0
     assert ("1 loaded run(s) have no bronze under "
             f"{root} any more (20980101T000000Z)") in caplog.text
+
+
+def _changed_portfolio_export() -> str:
+    import test_portfolio_transactions as ptx
+    return ptx._csv(ptx.BUY).replace("Valor;", "Valor;New Column;", 1)
+
+
+def _known_head_without_rows() -> str:
+    import test_portfolio_transactions as ptx
+    return ptx._csv(ptx.BUY).splitlines()[0] + "\r\n"
+
+
+@pytest.mark.parametrize("subdir, name, text", [
+    ("positions", "positions_b.csv", "New column;" + HEADER + "\r\n"),
+    ("transactions", "cash_b.csv", "Account number:;0000 00000000.00;\r\n"),
+    ("portfolio_transactions", "transactions_b.csv",
+     _changed_portfolio_export()),
+])
+def test_an_export_whose_layout_changed_is_named_and_loaded_again(
+        tmp_path, caplog, subdir, name, text):
+    # The file is not read by position; the rest of its dump loads, the
+    # load exits non-zero, and the next load runs the dump again.
+    root = tmp_path / "bronze"
+    dump = _export_dump(root, "20980101T000000Z", "Example Name")
+    (dump / subdir).mkdir(exist_ok=True)
+    (dump / subdir / name).write_text(text, encoding="utf-8")
+    db = tmp_path / "ubs-web.db"
+    argv = ["--silver-db", str(db), "--bronze-dir", str(root)]
+    with caplog.at_level("ERROR", logger="ubs-web.load"):
+        assert loader.main(argv) == 1
+    assert f"{name}: " in caplog.text
+    assert "layout has changed" in caplog.text
+    conn = sqlite3.connect(db)
+    try:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM transactions").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM dump_runs").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+    caplog.clear()
+    with caplog.at_level("ERROR", logger="ubs-web.load"):
+        assert loader.main(argv) == 1
+    assert f"{name}: " in caplog.text
+    (dump / subdir / name).unlink()
+    assert loader.main(argv) == 0
+    conn = sqlite3.connect(db)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dump_runs").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("subdir, name, text", [
+    ("positions", "positions_b.csv", HEADER + "\r\nValued in: CHF\r\n"),
+    ("transactions", "cash_b.csv", _txn_csv([])),
+    ("portfolio_transactions", "transactions_b.csv",
+     _known_head_without_rows()),
+])
+def test_a_known_head_without_rows_loads(tmp_path, subdir, name, text):
+    root = tmp_path / "bronze"
+    dump = _export_dump(root, "20980101T000000Z", "Example Name")
+    (dump / subdir).mkdir(exist_ok=True)
+    (dump / subdir / name).write_text(text, encoding="utf-8")
+    assert loader.main(["--silver-db", str(tmp_path / "ubs-web.db"),
+                        "--bronze-dir", str(root)]) == 0
+
+
+def test_a_silver_newer_than_the_code_stops_the_load(tmp_path, caplog):
+    # Nothing is written into a silver this code's migrations do not
+    # reach, and the load exits non-zero.
+    root = tmp_path / "bronze"
+    root.mkdir()
+    db = tmp_path / "ubs-web.db"
+    argv = ["--silver-db", str(db), "--bronze-dir", str(root)]
+    assert loader.main(argv) == 0
+    conn = sqlite3.connect(db)
+    newer = silver.current_schema_version(conn) + 1
+    conn.execute("INSERT INTO schema_meta (silver_schema_version, applied_at) "
+                 "VALUES (?, 0)", (newer,))
+    conn.commit()
+    conn.close()
+    _export_dump(root, "20980101T000000Z", "Example Name")
+    with caplog.at_level("ERROR", logger="ubs-web.load"):
+        assert loader.main(argv) == 1
+    assert "newer than" in caplog.text
+    conn = sqlite3.connect(db)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dump_runs").fetchone()[0] == 0
+        assert silver.current_schema_version(conn) == newer
+    finally:
+        conn.close()
+
+
+def test_a_run_dir_that_names_no_instant_is_skipped(tmp_path, caplog):
+    root = tmp_path / "bronze"
+    _export_dump(root, "20980230T000000Z", "Example Name")
+    _export_dump(root, "20980101T000000Z", "Example Name")
+    db = tmp_path / "ubs-web.db"
+    with caplog.at_level("WARNING", logger="ubs-web.load"):
+        assert loader.main(["--silver-db", str(db),
+                            "--bronze-dir", str(root)]) == 0
+    assert "20980230T000000Z: not a valid run timestamp" in caplog.text
+    conn = sqlite3.connect(db)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dump_runs").fetchone()[0] == 1
+    finally:
+        conn.close()
 
 
 def test_a_dump_loaded_after_a_newer_one_updates_no_card_row(tmp_path):

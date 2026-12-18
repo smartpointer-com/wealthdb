@@ -9,6 +9,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import q2client  # noqa: E402
@@ -84,10 +86,8 @@ def test_is_mfa_url():
     assert not q2client.is_mfa_url(f"{base}#/landingPage")
 
 
-def test_mfa_selectors_and_target_prefix():
-    # The terminal-2FA driver keys the delivery button off these.
-    assert q2client.MFA_TARGET_PREFIX["sms"] == "Text:"
-    assert q2client.MFA_TARGET_PREFIX["voice"] == "Call:"
+def test_mfa_selectors():
+    # The terminal-2FA driver keys the challenge controls off these.
     assert "btnTacTarget" in q2client.SEL_MFA_TARGET
     assert q2client.SEL_MFA_CODE == "#tacEntry"
     assert "btnSubmit" in q2client.SEL_MFA_SUBMIT
@@ -209,9 +209,17 @@ def test_parse_accounts_keeps_only_deposits():
     assert {"description": "Available Balance", "value": "0.00"} in r["balances"]
 
 
-def test_parse_accounts_tolerates_junk():
-    assert q2client.parse_accounts({}) == []
+def test_parse_accounts_tolerates_junk_rows():
+    assert q2client.parse_accounts({"data": []}) == []
     assert q2client.parse_accounts({"data": [None, 3, "x"]}) == []
+
+
+@pytest.mark.parametrize("body", [{}, None, {"data": None}, {"data": {}}])
+def test_a_roster_of_another_shape_is_refused(body):
+    # Read as empty, a moved response would pass for a login without
+    # accounts, and the run would end complete with nothing in it.
+    with pytest.raises(ValueError):
+        q2client.parse_accounts(body)
 
 
 # ============================================================
@@ -230,3 +238,11 @@ def test_parse_statement_list():
         {"period": "06/30/2026", "doc_id": "DOC2"},
     ]
 
+
+def test_a_statement_listing_tells_none_from_unread():
+    # An account without statements, as this API states an empty list.
+    assert q2client.parse_statement_list({"data": []}) == []
+    assert q2client.parse_statement_list({"data": None}) == []
+    # A listing that did not read.
+    assert q2client.parse_statement_list({}) is None
+    assert q2client.parse_statement_list({"data": {"rows": []}}) is None

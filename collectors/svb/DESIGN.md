@@ -10,13 +10,44 @@ PDFs, not scraped on a schedule.
 | File | Role |
 |---|---|
 | `svb` | Host wrapper. `load` rebuilds the silver; `login`, `download` and `prune` are no-ops (no live source, nothing to reclaim). |
-| `pdf_parsers_svbdep.py` | Parser for the **SVB Private Bank deposit and mortgage** statement families. These carry no text layer at all, so they are rastered and OCRed (`collectorkit.pdf.extract_text_ocr` — Apple's Vision framework on macOS, RapidOCR everywhere else) before parsing. Every section is gated on the statement's own arithmetic: the balance summary must close to the cent, each ledger row's running balance must chain from the beginning balance to the stated ending one, and the rows must sort into the same four buckets the summary states — deposits, withdrawals, interest and charges — each to the cent. |
+| `pdf_parsers_svbdep.py` | Parser for the **SVB Private Bank deposit and mortgage** statement families. These carry no text layer at all, so they are rastered and OCRed (`collectorkit.pdf.extract_text_ocr` — Apple's Vision framework on macOS, RapidOCR everywhere else) before parsing. Every deposit section is gated on the statement's own arithmetic: the balance summary must close to the cent, each ledger row's running balance must chain from the beginning balance to the stated ending one, and the rows must sort into the same four buckets the summary states — deposits, withdrawals, interest and charges — each to the cent. A mortgage statement states no sum to check its principal against, so that figure is taken as read. |
 | `pdf_parsers_svbwa.py` | Parser for the **SVB Wealth Advisory / NFS** statement family (a different statement layout from the supplied statements, whose parser is `fidelity-web/pdf_parsers_supplied.py` in the fidelity-web collector). Equity/ETP/fund, fixed-income (inline CUSIP, with the terms its sub-lines state), and **options** rows — with parens→negative for short legs — plus the no-positions/$0 closing form, the stated beginning value, and the Activity region, where an option leg's contract line rebuilds its OCC code. |
 | `statement_tokens.py` | How this bank writes a number and a date, shared by both parsers: parentheses mean negative, a two-digit year pivots the conventional way, and a separator may come through as a colon or a dot where OCR read a hyphen. The parsers each keep the SHAPE their own layout accepts; this is only what a token MEANS once one is found. |
 | `derived_marks.py` | Reads a performance workbook of month-end account values: one per BROKERAGE account for each month no statement covers — its sheets are keyed by the `SV[MRT]-NNNNNN` serial, and only the brokerage silver DB is passed to it, so the deposit and mortgage families are out of its reach. Used only to fill an INTERIOR gap, never to extend a series, and every row it produces is marked at row level so a statement that later joins the archive takes its month back. It also reads every sheet row in full into the brokerage DB's `stated_periods` (see *Modeling decisions*). |
 | `instrument_links.py` | Links each activity row that moves a position to the holding the statements' arithmetic proves it moved, and each dividend-like row, which names a security without moving it, to the one holding the account's statements leave its name to (see *Modeling decisions*). Pure functions, imported by neither parser, so it is outside the parse cache's fingerprint. |
 | `load.py` | Standalone host builder: discovers the bronze PDFs recursively, routes each to a parser by the document family its own text declares, and writes one silver DB per family (`svb.db`, `svb-deposit.db`, `svb-mortgage.db`) in the **fidelity-web silver schema** — holdings plus the statements' Activity rows as `transactions`, linked to their instruments — synthesizing account/portfolio masters. Host venv, no docker: stdlib `sqlite3`, `collectorkit` (`cli`/`silver`/`srcfp`, and `pdf` for the OCR pass), and the two extraction stacks pinned in `requirements.txt`. |
-| `migrations/*.sql` | Copies of the fidelity-web silver schema migrations. svb copies 0001–0004, 0009–0012 and 0015, and deliberately skips 0005–0008, 0013 and 0014: 0005 (activity-id rehash) and 0006 (529 `management_style`) are data-only UPDATEs against rows svb does not have, 0007 only WIDENS the `portfolios.kind` CHECK to admit a value this build never writes (it writes the neutral `other`), and 0008 creates `parser_generations`, which only `collectorkit.silver`'s generation stamp writes — this loader never stamps one — and which the Fidelity gold adapter never reads; 0013 only clears a stamp in that table; 0014 only deletes export rows and the dump ledger so a fidelity-web load re-ingests them, and svb rebuilds every load anyway. 0009 adds the cost-basis columns to `historical_position_snapshots`, 0010 the `closed_lots` table (0012 renames its columns), and 0011 the `open_lots` table; svb statements print no basis and this build reads no 1099 and no lot table, so the columns stay NULL and the tables empty here. 0015 adds the `stated_periods` table, which the month-end workbook fills in the brokerage DB. These DBs are read by that adapter (`kind: "fidelity"`), so any fidelity-web migration that changes a shape svb WRITES or the adapter READS must be copied here — keep those in lockstep with `collectors/fidelity-web/migrations/`. |
+| `migrations/*.sql` | Copies of the fidelity-web silver schema migrations, which the Fidelity gold adapter reads (`kind: "fidelity"`). *Migrations* below says which are copied and why. |
+
+## Migrations
+
+svb copies fidelity-web's migrations 0001–0004, 0009–0012 and 0015. A
+fidelity-web migration that changes a shape svb **writes** or the adapter
+**reads** must be copied here. Keep the two in lockstep with
+`collectors/fidelity-web/migrations/`.
+
+Some copies add what svb leaves empty:
+
+- 0009 adds the cost-basis columns to `historical_position_snapshots`, 0010
+  the `closed_lots` table (0012 renames its columns), and 0011 the
+  `open_lots` table. svb statements print no basis, and this build reads no
+  1099 and no lot table. So the columns stay NULL and the tables empty here.
+- 0015 adds the `stated_periods` table, which the month-end workbook fills
+  in the brokerage DB.
+
+The others are skipped on purpose:
+
+- 0005 (activity-id rehash) and 0006 (529 `management_style`) are data-only
+  UPDATEs against rows svb does not have.
+- 0007 only widens the `portfolios.kind` CHECK to admit a value this build
+  never writes. It writes the neutral `other`.
+- 0008 creates `parser_generations`. Only `collectorkit.silver`'s
+  generation stamp writes it, this loader never stamps one, and the
+  Fidelity gold adapter never reads it.
+- 0013 only clears a stamp in that table.
+- 0014 only deletes export rows and the dump ledger, so that a fidelity-web
+  load reads them again. svb rebuilds on every load anyway.
+- 0016 replaces `parser_generations` with `document_derivations`, which
+  only fidelity-web's loader reads and writes.
 
 ## Why three gold sources, not one
 
@@ -101,6 +132,8 @@ they default cleanly and the overrides set the precise values.
 - **The statement checks the parse.** Each Activity section strikes its own
   total, and the build reconciles what it parsed against what the statement
   states, section by section, reporting any statement that does not add up.
+  The holdings table strikes none, so a brokerage statement's holdings are
+  checked against the portfolio total it states.
 - **An activity row carries the instrument its statements prove it moved.**
   The Activity region prints a security's NAME, kerned by the extraction, where
   the Holdings rows print its symbol, CUSIP or OCC code, so the key cannot be
@@ -381,7 +414,25 @@ wealthdb reload svb-mortgage
 ```
 
 A bronze dir with no PDFs fails the load without touching the existing silver —
-a mis-pointed dir must never replace a good one with an empty rebuild.
+a mis-pointed dir must never replace a good one with an empty rebuild. The
+same holds for:
+
+- an archive in which no PDF reads as a statement: a mistyped
+  `signature.txt` line refuses them all, and a dir of other PDFs holds none;
+- a family whose silver exists and whose every statement was refused;
+- a silver at a schema version newer than this code's migrations reach.
+  Older code would replace it with a silver of its own, older schema.
+
+A family whose statements left the archive is emptied, as *Pieces* says.
+Each family's DB is built beside the old one and put in place only once
+every family is committed, so a build that fails part-way, a workbook that
+does not open included, leaves the old DBs as they were.
+
+The archive is hand-filed, so one statement can sit in it twice. A file
+whose parse equals an earlier file's is the same statement in other bytes:
+the build leaves the copy out and names it. Two files that state one
+account's period differently are both loaded, since nothing says which one
+stands, and the build names them.
 
 PDF parsing dominates a rebuild and is CPU-bound. So `load.py` fans it out
 across collectorkit's process pool and keeps each parse in collectorkit's
@@ -416,7 +467,7 @@ names, or in the dir `--parse-cache-dir` names.
   parses in memory for that run only, and logs one warning.
 
 Against this static archive a warm rebuild replays every parse from the
-cache (sub-second) and emits byte-identical silver.
+cache (sub-second) and emits the same rows.
 
 A brokerage statement carrying none of the configured registrations is refused
 and counted as a `signature-mismatch` in the build census rather than ingested;
@@ -436,7 +487,9 @@ hand-dropped — and no download stage that could leave a screenshot, trace, or
 other debug artifact. `build()` discovers the PDFs with `bronze_dir.rglob`,
 ordered by relative path, and reads the guard from `<bronze>/signature.txt`;
 the workbook defaults to `<bronze>/derived-marks.xlsx` and `--derived-marks`
-overrides it.
+overrides it. The default may be absent; a file the flag names must exist.
+A name that starts with `._` is a macOS resource-fork sidecar, and is no
+statement.
 
 Because of that, `prune` is a **documented no-op**. The shared
 `collectorkit.prune` engine only reclaims debug subdirs of *complete* run dirs

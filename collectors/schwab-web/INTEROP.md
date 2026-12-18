@@ -97,20 +97,22 @@ genuinely matches; in general the same economic event carries a
 
 ```python
 api_coverage_start = MIN(api.transactions.timestamp PER ACCOUNT)
+api_coverage_day   = api_coverage_start - api_coverage_start % 86400
 
 gold.transactions ⊇
-    web.transactions  WHERE timestamp <  api_coverage_start
+    web.transactions  WHERE timestamp <  api_coverage_day
   ∪ api.transactions  WHERE timestamp >= api_coverage_start
 ```
 
 The Trader API wins for any date it covers (real `activity_id`,
 structured fields, no parser approximation). The web feed is the
-backfill for pre-api dates. Overlap is typically ≤ 24h of
-double-counting per account; gold can de-duplicate within a
-narrow window by `(account, timestamp, amount, ±description)`
-if it cares, but per-row matching across a multi-day boundary is
-not reliable — the web parser drops some Sale-row amounts and
-substitutes synthetic descriptions.
+backfill for pre-api dates. The split is by UTC day. A web row is
+stamped at midnight, and the api download holds whole days, so the
+api's first day comes from the api alone. A web row dated by
+settlement, or an api row whose UTC day is not the day the web
+prints, can still fall on the other side of the cut. Per-row matching
+across the boundary is not reliable: the web parser leaves out a row
+whose amount does not read, and substitutes synthetic descriptions.
 
 ## 3. Schwab regenerates PDFs per download (sha256 churn)
 
@@ -134,14 +136,13 @@ Effects on the web silver:
 ### Gold-layer mitigation
 
 Dedupe `documents` on `(account_external_id, doc_date,
-doc_kind, filename)`, pick the earliest-`snapshot_at`
-representative:
+doc_kind, filename)` and keep one copy of each. Which one does not
+matter: the copies hold the same statement.
 
 ```sql
 WITH logical_docs AS (
     SELECT account_external_id, doc_date, doc_kind, filename,
-           MIN(snapshot_at) AS first_seen,
-           MIN(sha256) AS canonical_sha256  -- arbitrary tiebreak
+           MIN(sha256) AS canonical_sha256  -- any one copy
     FROM web.documents
     GROUP BY account_external_id, doc_date, doc_kind, filename
 )
@@ -229,7 +230,7 @@ handles each as the table says:
 
 | Gap | Impact on gold |
 | --- | --- |
-| The statement parser occasionally returns `amount=None` on Sale rows | Some Sale rows lose their amount; gold can detect the gap with a row-count sanity check |
+| The statement parser leaves out a row whose amount does not read | The row is absent; gold can detect the gap with a row-count sanity check |
 | Overlapping transaction sources (`statement_pdf` + `tx_history_json` + `form_1099b`) | Same logical event can land more than once with different synthetic `activity_id`s. Gold dedupes statement↔tx-history by (account, timestamp, amount, ±description) preferring `tx_history_json`, and leaves `form_1099b` out of its transactions (§8.1) |
 | Per-row "More"-modal data may be absent | Captured by default (~1 click/transaction); `--no-more-detail` opts out. When the sidecar is present, silver parses each dialog into `payload._more` (`settle_date`, `cusip`, `principal`, `commission`, `industry_fee` and more; values as printed, see DESIGN.md §6.0) |
 | `form_1099b` lots have no ticker/CUSIP — `security_name` only | Gold reads the name as a ticker or an option contract and bridges it like any web key (§8.1) |

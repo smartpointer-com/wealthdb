@@ -16,7 +16,8 @@ of the ledger's own:
   meta.json's `answered` names, NAMED and each fact it asked for.
 
 Apart: every security request sent, one that failed included, for a
-provider that waits min_age_days between two (base.py).
+provider that waits min_age_days between two (base.py). One the client
+held back (its entry's `sent` is false) was not sent.
 """
 
 from __future__ import annotations
@@ -77,7 +78,8 @@ class Ledger:
         for run, manifest in complete_runs(bronze_dir):
             day = datetime.fromtimestamp(bronze.parse_run_ts(run.name), timezone.utc).date()
             for e in manifest.get("requests") or []:
-                if e.get("kind") == "security" and e.get("status") in ("ok", "error", "unavailable"):
+                if (e.get("kind") == "security" and e.get("status") in ("ok", "error", "unavailable")
+                        and e.get("sent", True)):
                     out.sent[(e["provider"], e["ref"])] = max(out.sent.get((e["provider"], e["ref"]), day), day)
                 if e.get("status") == "ok" and e.get("kind") in _READERS:
                     _READERS[e["kind"]](out, run, e, day)

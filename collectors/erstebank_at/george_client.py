@@ -237,6 +237,23 @@ def credit_cards(body: object) -> list[dict]:
     return out
 
 
+def unkeyed_credit_cards(body: object) -> int:
+    """The credit cards of the card roster that `credit_cards` leaves out
+    for want of an id that keys their data."""
+    cards = body.get("cards") if isinstance(body, dict) else None
+    credit = sum(1 for card in cards or []
+                 if isinstance(card, dict) and card.get("type") == "CREDIT")
+    return credit - len(credit_cards(body))
+
+
+def account_iban(acct: dict) -> str | None:
+    """A checking-roster row's IBAN, without spaces and in capitals, or
+    None."""
+    accountno = acct.get("accountno")
+    iban = accountno.get("iban") if isinstance(accountno, dict) else None
+    return "".join(str(iban).split()).upper() if iban else None
+
+
 def card_product_id(shadow_account_id: str, card_id: str) -> str:
     """The id a credit card's history and invoices are keyed by (§G)."""
     return f"{shadow_account_id}-{card_id}"
@@ -275,10 +292,12 @@ def oldest_booking(rows: list[dict]) -> date | None:
     return min(dates) if dates else None
 
 
-def statement_rows(body: object) -> list[dict]:
+def statement_rows(body: object) -> list[dict] | None:
+    """The statements of one listing page, or None when the page holds no
+    `statements` list."""
     if isinstance(body, dict) and isinstance(body.get("statements"), list):
         return [s for s in body["statements"] if isinstance(s, dict)]
-    return []
+    return None
 
 
 def iso_day(value: object) -> date | None:

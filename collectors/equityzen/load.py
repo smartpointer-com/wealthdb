@@ -148,8 +148,9 @@ def _position_events(snapshot_at: int, snapshot_iso: str, node: dict,
     `statement` revaluation (funds only — `statements_for_deal`), and a
     terminal `exit` when EXITED, ordered by date. Ledger marks use CLOSED
     prices (entry, then tender prices); `statement` events mark to the
-    statement's ending NAV. Returns positions rows (PK deal_external_id,
-    event_seq)."""
+    statement's ending NAV. The exit row and every row dated after it are
+    EXITED and closed (is_open 0). Returns positions rows (PK
+    deal_external_id, event_seq)."""
     deal = node.get("deal") or {}
     pt = node.get("primaryTransaction") or {}
     deal_id = deal.get("id")
@@ -187,6 +188,7 @@ def _position_events(snapshot_at: int, snapshot_iso: str, node: dict,
 
     shares = 0.0
     dist = 0.0
+    exited = False      # an event dated after the exit keeps it closed
     rows: list[tuple] = []
     for seq, (date, etype, eid, sh_d, di_d, price, nav, txn) in enumerate(raw):
         shares += sh_d
@@ -198,8 +200,9 @@ def _position_events(snapshot_at: int, snapshot_iso: str, node: dict,
             mv = shares * price if isinstance(shares, (int, float)) \
                 and isinstance(price, (int, float)) else None
         cbr = _r(shares * purchase_price) if isinstance(purchase_price, (int, float)) else None
-        status = "EXITED" if etype == "exit" else "CLOSED"
-        is_open = 0 if etype == "exit" else (1 if shares > 1e-9 else 0)
+        exited = exited or etype == "exit"
+        status = "EXITED" if exited else "CLOSED"
+        is_open = 0 if exited else (1 if shares > 1e-9 else 0)
         rows.append((deal_id, seq, date, etype, status, is_open, eid, _r(shares),
                      cbr, price, _r(mv), _r(dist), _r((mv or 0) + dist),
                      snapshot_at, canonical_json(txn)))
@@ -352,11 +355,11 @@ def _parse_documents(run_dir: Path, snapshot_at: int, node: dict):
     """For each of an offering's documents: record the tax_documents metadata
     (with content_hash + local_path when the blob was fetched), and — when a
     PDF blob is present — parse capital-account statements and K-1s. Returns
-    (tax_rows, capital_account_rows, k1_rows, parsed_statements) where the
-    last is the list fed to the positions replay for funds. Parse work is
-    served from the content-hash cache (see _prewarm_parses)."""
+    (tax_rows, capital_account_rows, k1_rows); a statement or K-1 row comes
+    as (row, parse), the parse its figures. Parse work is served from the
+    content-hash cache (see _prewarm_parses)."""
     deal_id = _g(node, "deal", "id")
-    tax_rows, cap_rows, k1_rows, parsed = [], [], [], []
+    tax_rows, cap_rows, k1_rows = [], [], []
     for doc in (node.get("documents") or []):
         did = doc.get("id")
         if not did:
@@ -376,15 +379,11 @@ def _parse_documents(run_dir: Path, snapshot_at: int, node: dict):
         kind = parse["kind"]
         if _is_statement(dtype, kind):
             p = parse["cap"]
-            cap_rows.append(_cap_row(did, deal_id, p, chash, snapshot_at))
-            if p["period_end"] and p["ending_nav"] is not None:
-                parsed.append({"document_external_id": did,
-                               "period_end": p["period_end"],
-                               "ending_nav": p["ending_nav"]})
+            cap_rows.append((_cap_row(did, deal_id, p, chash, snapshot_at), p))
         elif _is_k1(dtype, kind):
-            k1_rows.append(_k1_row(did, deal_id, _parse_k1(blob, chash),
-                                   chash, snapshot_at))
-    return tax_rows, cap_rows, k1_rows, parsed
+            k = _parse_k1(blob, chash)
+            k1_rows.append((_k1_row(did, deal_id, k, chash, snapshot_at), k))
+    return tax_rows, cap_rows, k1_rows
 
 
 def _is_statement(dtype, kind) -> bool:
@@ -431,6 +430,30 @@ _INSERT_K1 = (
     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
 
 
+def _reads_nothing(parse: dict) -> bool:
+    """Whether a statement or K-1 parse read no figure: a PDF that could
+    not be extracted, or text that holds none of the fields. The final-K-1
+    mark is no figure, as an empty text reads it as False."""
+    return all(v is None for k, v in parse.items() if k != "is_final")
+
+
+def _keeps_stored(conn: sqlite3.Connection, table: str, did: str,
+                  parse: dict) -> bool:
+    """Whether a document's stored row stays in place of `parse`: a parse
+    that read no figure never replaces a row that holds one, which the
+    load logs. `table` is capital_account_statements or k1_documents; its
+    payload is the stored parse."""
+    if not _reads_nothing(parse):
+        return False
+    stored = conn.execute(f"SELECT payload FROM {table} "
+                          "WHERE document_external_id = ?", (did,)).fetchone()
+    if stored is None or _reads_nothing(json.loads(stored[0])):
+        return False
+    log.warning("%s %s: no figure read from this copy; the stored row stays",
+                table, bronze.log_id(did))
+    return True
+
+
 # Each stored K-1 that a reader derived, with the document's type and the
 # run its row came from; pending_derivations keeps those an older reader
 # derived.
@@ -452,13 +475,13 @@ def rederive_k1s(conn: sqlite3.Connection, bronze_dir: Path) -> None:
 
     A document that no longer reads as a K-1 loses its row and its record.
     One that reads as a capital-account statement gets that run's
-    statement row instead, unless a later run gave it one already. When
-    that run is the offering's latest, its positions are replayed again,
-    so the statement's NAV joins them. A document whose copy is gone or
-    holds other bytes keeps its row and its record, and is logged."""
+    statement row instead, unless a later run gave it one already. The
+    offering's positions are then replayed again, so the statement's NAV
+    joins them. A document whose copy is gone or holds other bytes keeps
+    its row and its record, and is logged."""
     stale = derivations.pending_derivations(
         conn, K1_SCOPE, K1_GENERATION, _STORED_K1_SQL, (K1_SCOPE,))
-    replay: dict[str, int] = {}     # deal_id -> latest run given a statement
+    replay: set[str] = set()        # the offerings given a statement
     for chash, did, deal_id, dtype, snapshot_at in stale:
         run = bronze.ts_slug(datetime.fromtimestamp(snapshot_at, timezone.utc))
         blob = _find_blob(bronze_dir / run, deal_id, did)
@@ -473,8 +496,11 @@ def rederive_k1s(conn: sqlite3.Connection, bronze_dir: Path) -> None:
             continue
         parse = _parse_pdf(blob, chash)
         if _is_k1(dtype, parse["kind"]):
-            conn.execute(_INSERT_K1, _k1_row(
-                did, deal_id, _parse_k1(blob, chash), chash, snapshot_at))
+            k = _parse_k1(blob, chash)
+            if _keeps_stored(conn, "k1_documents", did, k):
+                continue
+            conn.execute(_INSERT_K1, _k1_row(did, deal_id, k, chash,
+                                             snapshot_at))
             derivations.record_derivation(conn, chash, K1_SCOPE,
                                           K1_GENERATION, 1)
             continue
@@ -489,26 +515,30 @@ def rederive_k1s(conn: sqlite3.Connection, bronze_dir: Path) -> None:
                 (did, snapshot_at)).fetchone() is None:
             conn.execute(_INSERT_CAP, _cap_row(did, deal_id, parse["cap"],
                                                chash, snapshot_at))
-            replay[deal_id] = max(snapshot_at, replay.get(deal_id, 0))
-    for deal_id, snapshot_at in replay.items():
-        _replay_positions(conn, bronze_dir, deal_id, snapshot_at)
+            replay.add(deal_id)
+    for deal_id in sorted(replay):
+        _replay_positions(conn, bronze_dir, deal_id)
 
 
 def _replay_positions(conn: sqlite3.Connection, bronze_dir: Path,
-                      deal_id: str, snapshot_at: int) -> None:
-    """Replay an offering's positions again from the run at `snapshot_at`
-    when that run is the offering's latest (`offerings.last_seen_at`):
-    load_run replays each offering from every run that lists it, so the
-    latest run's replay is the one that stays."""
-    latest = conn.execute("SELECT last_seen_at FROM offerings "
-                          "WHERE deal_external_id = ?", (deal_id,)).fetchone()
-    if latest is None or latest[0] != snapshot_at:
+                      deal_id: str) -> None:
+    """Replay an offering's positions again from the run they came from
+    (`positions.snapshot_at`), with the statements silver holds now. That
+    run's replay is the one a load keeps: load_run replays an offering from
+    each later run that holds its detail. A run that is gone is logged, and
+    the positions stay."""
+    (snapshot_at,) = conn.execute(
+        "SELECT MAX(snapshot_at) FROM positions WHERE deal_external_id = ?",
+        (deal_id,)).fetchone()
+    if snapshot_at is None:
         return
-    run_dir = bronze_dir / bronze.ts_slug(
-        datetime.fromtimestamp(snapshot_at, timezone.utc))
-    node = _run_nodes(run_dir)[deal_id]
-    parsed = _parse_documents(run_dir, snapshot_at, node)[3]
-    _replace_positions(conn, snapshot_at, node, parsed)
+    run = bronze.ts_slug(datetime.fromtimestamp(snapshot_at, timezone.utc))
+    node = _run_nodes(bronze_dir / run)[0].get(deal_id)
+    if node is None:
+        log.warning("offering %s: %s is gone; its positions stay without "
+                    "the statement", bronze.log_id(deal_id), run)
+        return
+    _replace_positions(conn, snapshot_at, node)
 
 
 def _after_runs(conn: sqlite3.Connection, load: loader.Load) -> None:
@@ -519,6 +549,19 @@ def _after_runs(conn: sqlite3.Connection, load: loader.Load) -> None:
     _sweep_extract_cache(conn, load)
 
 
+def _stored_statements(conn: sqlite3.Connection, deal_id: str) -> list[dict]:
+    """A fund's capital-account statements with a period end and an ending
+    NAV, as silver holds them: every run's, so a run without the documents
+    (--no-documents, a failed fetch) keeps the values earlier runs read."""
+    return [{"document_external_id": did, "period_end": period_end,
+             "ending_nav": nav}
+            for did, period_end, nav in conn.execute(
+                "SELECT document_external_id, period_end, ending_nav "
+                "FROM capital_account_statements WHERE deal_external_id = ? "
+                "AND period_end IS NOT NULL AND ending_nav IS NOT NULL "
+                "ORDER BY period_end, document_external_id", (deal_id,))]
+
+
 # ---- per-run load --------------------------------------------------------
 
 # The per-run counts, in load_run's order, as the log names them.
@@ -526,10 +569,12 @@ RUN_COUNTS = ("offerings", "position-events", "cash_flows", "tax_documents",
               "capital_account_statements", "k1_documents")
 
 
-def _run_nodes(run_dir: Path) -> dict[str, dict]:
-    """A run's offerings: deal_id -> node. The rich detail node wins; the
-    list node stands in for an offering whose detail is absent."""
+def _run_nodes(run_dir: Path) -> tuple[dict[str, dict], set[str]]:
+    """A run's offerings: deal_id -> node, and the deal ids whose detail the
+    run holds. The rich detail node wins; the list node stands in for an
+    offering whose detail is absent."""
     nodes: dict[str, dict] = {}
+    detailed: set[str] = set()
     inv_path = run_dir / "investments.json"
     if inv_path.exists():
         for body in (read_json(inv_path) or {}).values():
@@ -542,22 +587,23 @@ def _run_nodes(run_dir: Path) -> dict[str, dict]:
             did = _g(node, "deal", "id")
             if did:
                 nodes[did] = node
-    return nodes
+                detailed.add(did)
+    return nodes, detailed
 
 
 def _replace_positions(conn: sqlite3.Connection, snapshot_at: int,
-                       node: dict, parsed: list[dict]) -> int:
+                       node: dict) -> int:
     """Replace an offering's positions with the replay from one run's
-    ledger. Fund statements (NAV) join it as revaluation events only for
-    kind='private_fund'; SPVs stay tender-driven. Returns the number of
-    events."""
+    ledger. Fund statements (NAV), as silver holds them, join it as
+    revaluation events only for kind='private_fund'; SPVs stay
+    tender-driven. Returns the number of events."""
     deal_id = _g(node, "deal", "id")
     snapshot_iso = datetime.fromtimestamp(
         snapshot_at, timezone.utc).date().isoformat()
     is_fund = _g(node, "deal", "company", "assetClass") == "ASSET_MULTI_COMPANY_FUND"
     conn.execute("DELETE FROM positions WHERE deal_external_id = ?", (deal_id,))
     rows = _position_events(snapshot_at, snapshot_iso, node,
-                            parsed if is_fund else [])
+                            _stored_statements(conn, deal_id) if is_fund else [])
     for row in rows:
         conn.execute(
             "INSERT INTO positions(deal_external_id, event_seq, as_of_date, "
@@ -573,14 +619,14 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> tuple[int, ...]:
     order. The frame wraps it in one transaction and writes its
     `dump_runs` row (run_columns) after it."""
     run_dir, snapshot_at = run.dir, run.snapshot_at
-    nodes = _run_nodes(run_dir)
+    nodes, detailed = _run_nodes(run_dir)
     stats = dict.fromkeys(RUN_COUNTS, 0)
 
     # Extract+parse this run's PDF blobs concurrently before the serial load;
     # the cache makes the per-offering loop below a pure cache read.
     _prewarm_parses(_pdf_blobs(run_dir, nodes))
 
-    for node in nodes.values():
+    for deal_id, node in nodes.items():
         conn.execute(
             "INSERT OR REPLACE INTO offerings(deal_external_id, kind, "
             "asset_class, company_external_id, company_name, "
@@ -593,7 +639,7 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> tuple[int, ...]:
 
         # Parse this offering's document blobs (if fetched): tax_documents
         # metadata + content hashes, capital-account statements, K-1s.
-        tax_rows, cap_rows, k1_rows, parsed = _parse_documents(run_dir, snapshot_at, node)
+        tax_rows, cap_rows, k1_rows = _parse_documents(run_dir, snapshot_at, node)
         for row in tax_rows:
             conn.execute(
                 "INSERT OR REPLACE INTO tax_documents(document_external_id, "
@@ -601,18 +647,32 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> tuple[int, ...]:
                 "document_type_display, download_url, local_path, content_hash, "
                 "retrieved_at, payload) VALUES (?,?,?,?,?,?,?,?,?,?)", row)
             stats["tax_documents"] += 1
-        for row in cap_rows:
+        for row, parse in cap_rows:
+            if _keeps_stored(conn, "capital_account_statements", row[0], parse):
+                continue
             conn.execute(_INSERT_CAP, row)
             stats["capital_account_statements"] += 1
-        for row in k1_rows:
+        for row, parse in k1_rows:
+            if _keeps_stored(conn, "k1_documents", row[0], parse):
+                continue
             conn.execute(_INSERT_K1, row)
             content_hash = row[9]
             derivations.record_derivation(conn, content_hash, K1_SCOPE,
                                           K1_GENERATION, 1)
             stats["k1_documents"] += 1
 
-        stats["position-events"] += _replace_positions(
-            conn, snapshot_at, node, parsed)
+        # After the statements above, which the replay reads from silver. A
+        # list node lacks the ledger, so it stands in only for an offering
+        # silver holds no position of yet: an earlier replay stays.
+        if deal_id in detailed or conn.execute(
+                "SELECT 1 FROM positions WHERE deal_external_id = ? LIMIT 1",
+                (deal_id,)).fetchone() is None:
+            stats["position-events"] += _replace_positions(
+                conn, snapshot_at, node)
+        else:
+            log.info("offering %s: no detail in this run; its positions "
+                     "stay as an earlier run replayed them",
+                     bronze.log_id(deal_id))
 
         for row in _cash_flow_rows(snapshot_at, node):
             conn.execute(
@@ -644,9 +704,8 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
-# A walk that crashed or is still running holds a partial capture: its list
-# nodes would replace the positions a complete run replayed from the full
-# ledger, and its dump_runs row would count as an observation.
+# A walk that crashed or is still running holds a partial capture, and its
+# dump_runs row would count as an observation.
 # pending_run_dirs skips such a run, a loaded one, and a slug that names no
 # real instant. A loadable run's run.json is read as it is; one that cannot
 # be read ends the load.

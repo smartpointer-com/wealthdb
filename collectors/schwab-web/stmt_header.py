@@ -157,7 +157,7 @@ def _detect_registration_label(lines: list[str]) -> str | None:
     for i, ln in enumerate(lines):
         if not _REG_ACCOUNT_NUMBER_INLINE_RE.match(ln):
             continue
-        # Scan backwards up to 5 lines for a plausible
+        # Scan backwards up to 4 lines for a plausible
         # registration label.
         for j in range(i - 1, max(-1, i - 5), -1):
             prev = lines[j]

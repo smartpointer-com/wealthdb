@@ -5,6 +5,8 @@ time moves only when the code sleeps."""
 from __future__ import annotations
 
 import json
+import os
+import signal
 import time
 
 import pytest
@@ -16,6 +18,7 @@ from conftest import (
     leave_pending,
     link_session,
     linked,
+    no_plaid_error,
     plaid_error,
     public_token,
     store,
@@ -68,6 +71,7 @@ def test_a_new_link_stores_the_item(plaid, secrets, capsys, caplog):
             "it") in said
     assert "Linked Synthetic Bank as 'bank'" in out
     assert "The rest of the page can be finished or closed" in out
+    assert "Do not open the page again" in out
     for secret in (access_token(), public_token(), LINK_TOKEN):
         assert secret not in out
 
@@ -455,10 +459,11 @@ def test_passing_faults_do_not_end_the_wait(plaid, secrets, caplog):
     fake.link_docs = [plaidapi.TransportError("URLError: reset"),
                       plaid_error("INTERNAL_SERVER_ERROR", status=500),
                       plaid_error("RATE_LIMIT_EXCEEDED", status=429),
+                      no_plaid_error(),
                       linked()]
     will_exchange(fake)
     assert run(secrets, "--item", "bank", "--sandbox") == 0
-    assert caplog.text.count("still waiting") == 3
+    assert caplog.text.count("still waiting") == 4
 
 
 # ---- a sign-in that does not make an Item ----------------------------------------
@@ -872,14 +877,75 @@ def test_a_public_token_plaid_refuses_ends_that_sign_in(
     assert not (secrets / "plaid-token-bank.json").exists()
 
 
+@pytest.mark.parametrize("answer, said", [
+    (plaid_error("INTERNAL_SERVER_ERROR", status=500), "Plaid reports: "),
+    (plaidapi.TransportError("URLError: reset"), "No answer from Plaid: "),
+    # A refusal of the app keys, and a proxy's page: neither says that the
+    # public token is gone.
+    (plaid_error("INVALID_API_KEYS"), "Plaid reports: "),
+    (no_plaid_error(), "Plaid reports: ")])
 def test_a_fault_at_the_exchange_keeps_the_session_for_a_retry(
-        plaid, secrets):
+        plaid, secrets, capsys, answer, said):
     fake = plaid()
     fake.link_docs = [linked()]
-    fake.exchanges[public_token()] = plaid_error(
-        "INTERNAL_SERVER_ERROR", status=500)
+    fake.exchanges[public_token()] = answer
     assert run(secrets, "--item", "bank", "--sandbox") == 1
     assert (secrets / "plaid-link-bank.json").exists()
+    out = capsys.readouterr().out
+    assert said in out
+    assert "can no longer be claimed" not in out
+    # The Item waits to be claimed, and the run says how and until when.
+    assert ("The sign-in's record stays. `wealthdb collect plaid login "
+            "--sandbox` settles it") in out
+    assert "within half an hour of the sign-in" in out
+
+    # The next run claims it.
+    will_exchange(fake)
+    assert login.main(["--secrets-dir", str(secrets), "--sandbox"]) == 0
+    assert items.load_item(secrets, "bank").item_id == "item-synthetic-1"
+
+
+def test_a_ctrl_c_at_the_exchange_waits_for_the_token_file(
+        plaid, secrets, capsys):
+    # Plaid answers the access token once. A Ctrl-C that comes with the
+    # answer stops the run only after the token is stored.
+    fake = plaid()
+    fake.link_docs = [linked()]
+    will_exchange(fake)
+    answer = fake.exchange_public_token
+
+    def interrupted(token):
+        doc = answer(token)
+        os.kill(os.getpid(), signal.SIGINT)
+        return doc
+
+    fake.exchange_public_token = interrupted
+    before = signal.getsignal(signal.SIGINT)
+    assert run(secrets, "--item", "bank", "--sandbox") == 130
+    assert signal.getsignal(signal.SIGINT) is before
+    assert items.load_item(secrets, "bank").access_token == access_token()
+    assert "Stopped." in capsys.readouterr().out
+
+
+def test_the_token_is_on_the_disk_before_the_record_goes(
+        plaid, secrets, monkeypatch):
+    fake = plaid()
+    fake.link_docs = [linked()]
+    will_exchange(fake)
+    synced = []
+    real = os.fsync
+
+    def fsync(fd):
+        assert (secrets / "plaid-link-bank.json").exists()
+        synced.append(os.fstat(fd).st_ino)
+        real(fd)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    assert run(secrets, "--item", "bank", "--sandbox") == 0
+    # The file first, then the folder that names it.
+    assert synced == [(secrets / "plaid-token-bank.json").stat().st_ino,
+                      secrets.stat().st_ino]
+    assert not (secrets / "plaid-link-bank.json").exists()
 
 
 # ---- more than one Item, and tokens that cannot be kept ---------------------------

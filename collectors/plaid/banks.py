@@ -89,6 +89,18 @@ def state(data_dir: Path, name: str) -> str:
     return f"downloaded {_run_day(newest)}, not loaded yet"
 
 
+def _say_open_sign_ins(secrets_dir: Path, environment: str) -> None:
+    """The sign-ins `link` left open. One can hold an Item that nothing
+    has claimed yet."""
+    left, _ = items.open_sign_ins(secrets_dir, environment)
+    if left:
+        say()
+    for p in left:
+        say(f"A sign-in for {p.name} is left open, started "
+            f"{_day(p.created_at)}. "
+            f"{items.command('login', environment)} settles it.")
+
+
 def report(secrets_dir: Path, data_dir: Path, environment: str) -> int:
     linked = items.of_environment(secrets_dir, environment)
     link_one = items.command_line("link --item <name>", environment)
@@ -103,6 +115,7 @@ def report(secrets_dir: Path, data_dir: Path, environment: str) -> int:
         if elsewhere:
             say()
             say(elsewhere)
+        _say_open_sign_ins(secrets_dir, environment)
         return 0
     say(f"Banks linked through Plaid ({environment}):")
     say()
@@ -111,13 +124,7 @@ def report(secrets_dir: Path, data_dir: Path, environment: str) -> int:
     for i in linked:
         say(f"  {i.name:<{width}}  {i.institution_name or '-':<{bank}}  "
             f"linked {_day(i.linked_at)}  {state(data_dir, i.name)}")
-    left, _ = items.open_sign_ins(secrets_dir, environment)
-    if left:
-        say()
-        for p in left:
-            say(f"A sign-in for {p.name} is left open, started "
-                f"{_day(p.created_at)}. "
-                f"{items.command('login', environment)} settles it.")
+    _say_open_sign_ins(secrets_dir, environment)
     say()
     say(f"The name in the first column is the one the other commands take, "
         f"as in --item {linked[0].name}.")

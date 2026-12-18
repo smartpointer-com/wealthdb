@@ -48,8 +48,11 @@ import dataclasses
 import datetime
 import logging
 import os
+import signal
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from collectorkit import bronze, cli, envfile, session
@@ -208,13 +211,14 @@ def _exit_text(exit_: dict) -> str:
 def _poll(client: plaidapi.Client, link_token: str) -> dict | None:
     """One read of the token's sessions. A fault that can pass is logged
     and returns None, so an hour's wait does not end on one bad minute.
-    Such a fault is no answer, a server error or a rate limit."""
+    Such a fault is no answer, a server error, a rate limit, or an answer
+    that is no Plaid error, such as a proxy's page."""
     try:
         return client.link_token_get(link_token)
     except plaidapi.TransportError as e:
         log.warning("no answer from Plaid (%s); still waiting", e)
     except plaidapi.PlaidError as e:
-        if not e.transient:
+        if e.refusal:
             raise
         log.warning("%s; still waiting", e)
     return None
@@ -418,6 +422,26 @@ def _free_name(secrets_dir: Path, wanted: str, item_id: str) -> str:
     return "item-" + bronze.short_token(item_id, 12)
 
 
+@contextmanager
+def _interrupt_held() -> Iterator[None]:
+    """Hold Ctrl-C back while the block runs, and deliver it after. A
+    block that raises ends the run by itself, so its error stands and the
+    Ctrl-C is dropped."""
+    pressed = False
+
+    def note(signum, frame):
+        nonlocal pressed
+        pressed = True
+
+    before = signal.signal(signal.SIGINT, note)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, before)
+    if pressed:
+        signal.raise_signal(signal.SIGINT)
+
+
 def _claim(client: plaidapi.Client, secrets_dir: Path, name: str,
            added: list[dict]) -> list[items.Item]:
     """Exchange each public token and store the Item it stands for.
@@ -425,42 +449,47 @@ def _claim(client: plaidapi.Client, secrets_dir: Path, name: str,
     An item id that is stored already was claimed by an earlier run of the
     same sign-in and is left as it is. A token that cannot be written is
     revoked at Plaid, so no access exists that this deployment has no
-    record of.
+    record of. Plaid answers an access token once, so a Ctrl-C waits from
+    the exchange until the token is stored.
     """
     known = {i.item_id: i
              for i in items.of_environment(secrets_dir, client.environment)}
     claimed, lost = [], []
     for entry in added:
-        try:
-            exchanged = client.exchange_public_token(entry["public_token"])
-        except plaidapi.PlaidError as e:
-            if e.transient:
-                raise
-            # Plaid will not exchange it: a public token lives half an
-            # hour, and a sign-in settled later than that made an Item
-            # nothing can claim any more.
-            lost.append((entry.get("institution_name") or "an institution",
-                         e))
-            continue
-        if exchanged["item_id"] in known:
-            claimed.append(known[exchanged["item_id"]])
-            continue
-        item = items.Item(
-            name=_free_name(secrets_dir, name, exchanged["item_id"]),
-            environment=client.environment,
-            access_token=exchanged["access_token"],
-            item_id=exchanged["item_id"],
-            institution_id=entry.get("institution_id"),
-            institution_name=entry.get("institution_name"),
-            linked_at=session.iso_now(),
-        )
-        try:
-            items.save_item(secrets_dir, item)
-        except OSError as e:
-            raise LinkFailed(
-                f"The new Item's token could not be written "
-                f"({type(e).__name__}: {e.strerror or e}). "
-                f"{_revoke(client, item.access_token)}") from e
+        with _interrupt_held():
+            try:
+                exchanged = client.exchange_public_token(
+                    entry["public_token"])
+            except plaidapi.PlaidError as e:
+                # Only Plaid's word that the public token is gone ends the
+                # sign-in: one lives half an hour, and a sign-in settled
+                # later than that made an Item nothing can claim any more.
+                # Any other error says nothing about the token, so the
+                # record stays and a later run claims the Item.
+                if e.error_code != "INVALID_PUBLIC_TOKEN":
+                    raise
+                lost.append((entry.get("institution_name")
+                             or "an institution", e))
+                continue
+            if exchanged["item_id"] in known:
+                claimed.append(known[exchanged["item_id"]])
+                continue
+            item = items.Item(
+                name=_free_name(secrets_dir, name, exchanged["item_id"]),
+                environment=client.environment,
+                access_token=exchanged["access_token"],
+                item_id=exchanged["item_id"],
+                institution_id=entry.get("institution_id"),
+                institution_name=entry.get("institution_name"),
+                linked_at=session.iso_now(),
+            )
+            try:
+                items.save_item(secrets_dir, item)
+            except OSError as e:
+                raise LinkFailed(
+                    f"The new Item's token could not be written "
+                    f"({type(e).__name__}: {e.strerror or e}). "
+                    f"{_revoke(client, item.access_token)}") from e
         known[item.item_id] = item
         claimed.append(item)
     for institution, error in lost:
@@ -822,7 +851,19 @@ def _link(args: argparse.Namespace, client: plaidapi.Client) -> int:
     say()
     say("The link is stored. The rest of the page can be finished or "
         "closed.")
+    say("Do not open the page again: a second sign-in there makes an Item "
+        "that is not stored.")
     return status
+
+
+def _say_record_stays(args: argparse.Namespace,
+                      client: plaidapi.Client) -> None:
+    """Name the verb that settles the sign-in of this name, when a run
+    that stopped leaves its record behind."""
+    if items.pending_path(args.secrets_dir, args.item).exists():
+        say(f"The sign-in's record stays. "
+            f"{items.command('login', client.environment)} settles it, and "
+            f"claims an Item it made within half an hour of the sign-in.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -841,16 +882,16 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except plaidapi.PlaidError as e:
         say(f"Plaid reports: {e}")
+        _say_record_stays(args, client)
         return 1
     except plaidapi.TransportError as e:
         say(f"No answer from Plaid: {e}")
+        _say_record_stays(args, client)
         return 1
     except KeyboardInterrupt:
         say()
         say("Stopped.")
-        if items.pending_path(args.secrets_dir, args.item).exists():
-            say(f"The sign-in's record stays. "
-                f"{items.command('login', client.environment)} settles it.")
+        _say_record_stays(args, client)
         return 130
 
 

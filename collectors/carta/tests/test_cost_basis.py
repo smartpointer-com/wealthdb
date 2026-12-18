@@ -199,6 +199,65 @@ def _partner_metrics(edir: Path, *, sharing: str, accepted: str | None) -> None:
     }]))
 
 
+def _two_funds(edir: Path, ids: tuple) -> None:
+    """A partner-metrics answer that lists two funds, as each fund entity's
+    dir of one login holds it."""
+    (edir / "fund-admin").mkdir(parents=True, exist_ok=True)
+    (edir / "fund-admin" / "partner-metrics.json").write_text(json.dumps([
+        {"partner": {"fund_id": fund_id, "fund_currency": "USD"},
+         "metrics": {"net_asset_value": nav}, "sharing_date": sharing}
+        for fund_id, nav, sharing in zip(
+            ids, ("104286.37", "58193.12"), ("12/31/2098", "09/30/2098"),
+            strict=True)]))
+
+
+def test_each_of_two_funds_reads_its_own_partner_metrics(migrated, tmp_path):
+    for eid in (9, 12):
+        edir = tmp_path / f"fund_{eid}"
+        _two_funds(edir, (9, "12"))
+        assert load.load_fund_metrics(migrated, eid, eid, edir) == 1
+    assert load._fund_sharing_date(tmp_path / "fund_12", 12) == "09/30/2098"
+    assert migrated.execute(
+        "SELECT entity_external_id, net_asset_value, sharing_date "
+        "FROM fund_metrics ORDER BY 1").fetchall() == [
+            (9, "104286.37", "12/31/2098"), (12, "58193.12", "09/30/2098")]
+
+
+def test_two_funds_of_which_none_names_the_entity_are_not_read(
+        migrated, tmp_path, caplog):
+    edir = tmp_path / "fund_9"
+    _two_funds(edir, ("f-1", "f-2"))
+    with caplog.at_level("WARNING", logger="carta.load"):
+        assert load.load_fund_metrics(migrated, 0, 9, edir) == 0
+    assert load._fund_sharing_date(edir, 9) is None
+    assert "partner-metrics lists 2 funds and none names this one" in caplog.text
+    assert migrated.execute("SELECT COUNT(*) FROM fund_metrics").fetchone() == (0,)
+
+
+def test_a_rich_text_string_keeps_the_later_strings_in_place(tmp_path):
+    # A shared string in rich text holds one <t> per run of formatting.
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    strings = (f'<sst xmlns="{ns}">'
+               "<si><r><t>Exercise details for </t></r><r><t>ES-9</t></r>"
+               "<r><t> (Example Holder)</t></r></si>"
+               "<si><t>Grant exercised on 12/31/2098 - Cash exercise</t></si>"
+               "<si><t>Shares exercised</t></si>"
+               "<si><t>Fair market value on exercise date</t></si></sst>")
+    cells = "".join(
+        f'<row><c t="s"><v>{i}</v></c>{value}</row>'
+        for i, value in enumerate(("", "", "<c><v>40</v></c>",
+                                   "<c><v>3.5</v></c>")))
+    p = tmp_path / "x.xlsx"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("xl/sharedStrings.xml", strings)
+        z.writestr("xl/worksheets/sheet1.xml",
+                   f'<worksheet xmlns="{ns}"><sheetData>{cells}</sheetData>'
+                   "</worksheet>")
+    assert exercises._parse_exercise_xlsx(p) == {
+        "grant_label": "ES-9", "date": "12/31/2098", "shares": "40",
+        "exercise_price": None, "fmv": "3.5"}
+
+
 def test_a_fund_row_carries_its_accepted_date(migrated, tmp_path):
     edir = tmp_path / "fund_9"
     _partner_metrics(edir, sharing="12/31/2098",

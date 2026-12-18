@@ -155,10 +155,11 @@ MEMO_POSTED = "memo"
 def history_rows(account_external_id: str, transactions: list) -> list[dict]:
     """Project the `accountHistory` `transactions` list into silver ledger
     rows. A row missing a parseable posted date or amount is skipped (mirrors
-    chase's malformed-row handling), and so is a memo-posted item, which the
-    posted history books again once it clears; everything else is preserved in
-    `payload`."""
+    chase's malformed-row handling) and counted in one warning, and so is a
+    memo-posted item, which the posted history books again once it clears;
+    everything else is preserved in `payload`."""
     out = []
+    unread = 0
     for row in transactions:
         if not isinstance(row, dict):
             continue
@@ -168,6 +169,7 @@ def history_rows(account_external_id: str, transactions: list) -> list[dict]:
                                              "effectiveDate"))
         amount = _signed_amount(row)
         if posted_at is None or amount is None:
+            unread += 1
             continue
         description = _first(row, "description", "memo", "name")
         check_raw = _first(row, "checkNumber", "checkNum")
@@ -191,6 +193,10 @@ def history_rows(account_external_id: str, transactions: list) -> list[dict]:
             "source": SOURCE_HISTORY,
             "payload": row,
         })
+    if unread:
+        log.warning("history %s: %d row(s) without a readable posted date "
+                    "or amount; skipped",
+                    bronze.log_id(account_external_id), unread)
     return out
 
 
@@ -383,24 +389,23 @@ def load_statement_rates(conn, bronze_dir: Path) -> int:
     generation has not read, and record it read. Returns the documents
     read.
 
-    The rows of every pending document go first, so a moved generation
-    reads every statement into an empty table, in the pass's order. A
-    document whose file is gone is left unrecorded, so a later load reads
-    it if the file comes back, and so is one whose pdftotext timed out.
-    One pdftotext cannot read is recorded: its bytes will not read better
-    under the same parser. A missing pdftotext stops the pass. A document
-    whose statement period does not read warns: a layout the parser does
-    not know would otherwise give no rate in silence."""
-    pending = derivations.pending_derivations(
-        conn, STATEMENT_GENERATION_SCOPE, STATEMENT_GENERATION,
-        _STATEMENTS_SQL)
-    conn.executemany("DELETE FROM statement_rates WHERE source_sha256 = ?",
-                     [(row[0],) for row in pending])
-    read = 0
-    for sha, acct, filename, run_dir in pending:
+    The PDFs are read first. Then the rows of every one that was read go,
+    and the new rows are written, so a moved generation reads its
+    statements into an empty table, in the pass's order. A document whose
+    file is gone, or whose pdftotext timed out, stays pending: a later
+    load reads it, and the rate an earlier parser read from it stays until
+    then. One pdftotext cannot read is recorded: its bytes will not read
+    better under the same parser. A missing pdftotext stops the pass. A
+    document whose statement period does not read warns: a layout the
+    parser does not know would otherwise give no rate in silence."""
+    results: list[tuple[str, str, dict | None]] = []
+    for sha, acct, filename, run_dir in derivations.pending_derivations(
+            conn, STATEMENT_GENERATION_SCOPE, STATEMENT_GENERATION,
+            _STATEMENTS_SQL):
         path = _statement_path(bronze_dir, run_dir, acct, filename)
         if not path.is_file():
-            log.warning("statement %s: %s is not in bronze; not read",
+            log.warning("statement %s: %s is not in bronze; not read, and "
+                        "the rate of an earlier read stays",
                         bronze.log_id(acct), filename)
             continue
         try:
@@ -416,12 +421,15 @@ def load_statement_rates(conn, bronze_dir: Path) -> int:
             if parsed is None:
                 log.warning("statement %s: %s: no statement period read; "
                             "no rate", bronze.log_id(acct), filename)
+        results.append((sha, acct, parsed))
+    conn.executemany("DELETE FROM statement_rates WHERE source_sha256 = ?",
+                     [(sha,) for sha, _, _ in results])
+    for sha, acct, parsed in results:
         stored = (parsed is not None and parsed["interest_rate"] is not None
                   and _store_rate(conn, acct, sha, parsed))
         derivations.record_derivation(conn, sha, STATEMENT_GENERATION_SCOPE,
                                       STATEMENT_GENERATION, int(stored))
-        read += 1
-    return read
+    return len(results)
 
 
 def refresh_statement_rates(conn, bronze_dir: Path) -> None:

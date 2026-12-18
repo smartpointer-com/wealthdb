@@ -188,6 +188,15 @@ def main(argv: list[str]) -> int:
                   "re-run.)", args.host_filter, args.db)
         return 1
 
+    # A Firefox closed before the sign-in finished holds the site's
+    # anonymous cookies only. They would replace a jar that may still work.
+    if not has_valid_session(cookies):
+        log.error("the sign-in did not finish: %s holds no unexpired %s "
+                  "cookie, so %s stays as it was. Sign in again, and close "
+                  "Firefox cleanly once the portfolio shows.", args.db,
+                  SESSION_COOKIE, args.out)
+        return cli.EXIT_FAILED
+
     # A tmp file at 0600, renamed into place: a crash mid-write leaves the
     # previous jar whole, and the jar is never readable wider than 0600.
     session.save_state(args.out, cookies)

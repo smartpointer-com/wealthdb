@@ -17,6 +17,8 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import download  # noqa: E402
@@ -24,6 +26,9 @@ import download  # noqa: E402
 # Synthetic ids — 7-digit DAF account, obviously fake.
 DAF_ACCT = "9990001"
 PARTY_ID = "8880002"
+
+# The donor SPA the SSO hop lands on (DESIGN.md §12).
+DAF_SPA_URL = f"{download.DAF_ORIGIN}/cgfweb/fc-donor/?Ref_at=ng"
 
 
 # ---------------------------------------------------------------------------
@@ -57,7 +62,7 @@ class FakeApi:
 class FakePage:
     def __init__(self, api, url=None):
         self.api = api
-        self._url = url or download.DAF_SPA_URL
+        self._url = url or DAF_SPA_URL
 
     def goto(self, url, wait_until=None, timeout=None):
         self._url = url
@@ -165,9 +170,10 @@ def test_fetch_paged_follows_pages_and_stops_at_total():
         return (200, {}, body)
 
     page = FakePage(FakeApi({"/transactionHistory/grants": grants_route}))
-    items = download._daf_fetch_paged(
+    items, complete = download._daf_fetch_paged(
         page, f"{download.DAF_API}/transactionHistory/grants?accountId=x", None)
     assert len(items) == 3
+    assert complete is True
     # exactly two page fetches (stopped once total reached)
     assert len(page.api.calls) == 2
 
@@ -178,12 +184,29 @@ def test_fetch_paged_stops_on_empty_page():
             {"totalItems": 999, "items": []}).encode())
 
     page = FakePage(FakeApi({"/transactionHistory/contributions": route}))
-    items = download._daf_fetch_paged(
+    items, complete = download._daf_fetch_paged(
         page,
         f"{download.DAF_API}/transactionHistory/contributions?accountId=x",
         None)
-    assert items == []
+    assert (items, complete) == ([], True)
     assert len(page.api.calls) == 1
+
+
+def test_fetch_paged_reports_a_page_that_failed():
+    # Page 2 of 2 answers HTTP 500: the items of page 1 come back, and
+    # the fetch says it is not complete.
+    def route(q):
+        if q.get("page") == ["2"]:
+            return (500, {}, b"")
+        return (200, {}, json.dumps(
+            {"totalItems": 3, "items": [{"grantId": "g0"},
+                                        {"grantId": "g1"}]}).encode())
+
+    page = FakePage(FakeApi({"/transactionHistory/grants": route}))
+    items, complete = download._daf_fetch_paged(
+        page, f"{download.DAF_API}/transactionHistory/grants?accountId=x", None)
+    assert len(items) == 2
+    assert complete is False
 
 
 # ---------------------------------------------------------------------------
@@ -307,7 +330,7 @@ def test_scrape_daf_dry_run_reads_but_writes_nothing(tmp_path):
 
     # Land the SSO hop on the DAF host.
     def _hop(url, wait_until=None, timeout=None):
-        page._url = download.DAF_SPA_URL
+        page._url = DAF_SPA_URL
     page.goto = _hop
 
     res = download.scrape_daf(page, tmp_path, None, None, dry_run=True)
@@ -332,7 +355,7 @@ def test_scrape_daf_an_unfetched_pool_is_an_error(tmp_path):
     page = FakePage(FakeApi(routes))
 
     def _hop(url, wait_until=None, timeout=None):
-        page._url = download.DAF_SPA_URL
+        page._url = DAF_SPA_URL
     page.goto = _hop
 
     res = download.scrape_daf(page, tmp_path, None, None,
@@ -342,6 +365,108 @@ def test_scrape_daf_an_unfetched_pool_is_an_error(tmp_path):
     assert acct["status"] == "error"
     assert acct["error"] == "pool balances not fetched"
     assert res["status"] == "error"
+
+
+@pytest.fixture
+def no_sleep(monkeypatch):
+    monkeypatch.setattr(download.time, "sleep", lambda s: None)
+
+
+def _scrape_one(tmp_path, routes):
+    """A full DAF phase over ``routes``: the phase's result and that of
+    its one giving account."""
+    res = download.scrape_daf(FakePage(FakeApi(routes)), tmp_path, None,
+                              date(2026, 9, 1))
+    return res, next(iter(res["per_account"].values()))
+
+
+def _a_gap_of_an_observed_account(res, acct, part):
+    """The account's holdings came back, so neither the account nor the
+    phase is an error, and the loader keeps the dump's positions. What
+    came back short is named, and the phase reports it as a gap."""
+    assert acct["status"] == "complete"
+    assert res["status"] == "complete"
+    assert part in acct["missing"]
+    cov = download.phase_coverage(download.PASSES, {"daf_results": res})
+    assert cov["daf"]["complete"] is False
+    assert part in cov["daf"]["gaps"]
+
+
+def test_scrape_daf_a_full_read_misses_nothing(tmp_path, no_sleep):
+    res, acct = _scrape_one(tmp_path, _full_daf_routes())
+    assert acct["missing"] == []
+    cov = download.phase_coverage(download.PASSES, {"daf_results": res})
+    assert cov["daf"] == {"complete": True, "gaps": []}
+
+
+def test_scrape_daf_a_history_page_that_failed_is_a_gap(tmp_path, no_sleep):
+    def grants(q):
+        if q.get("page") == ["2"]:
+            return (500, {}, b"")
+        return (200, {}, json.dumps(
+            {"totalItems": 2, "items": [{"grantId": "g0"}]}).encode())
+
+    routes = _full_daf_routes()
+    routes["/transactionHistory/grants"] = grants
+    res, acct = _scrape_one(tmp_path, routes)
+    _a_gap_of_an_observed_account(res, acct, "grants")
+    assert acct["grants"] == 1
+
+
+def test_scrape_daf_a_pool_exchange_year_that_failed_is_a_gap(tmp_path, no_sleep):
+    def exchanges(q):
+        if q.get("year") == ["2026"]:
+            return (500, {}, b"")
+        return (200, {}, b"[]")
+
+    routes = _full_daf_routes()
+    routes["/poolExchange"] = exchanges
+    res, acct = _scrape_one(tmp_path, routes)
+    _a_gap_of_an_observed_account(res, acct, "pool exchanges 2026")
+
+
+def test_scrape_daf_a_document_listing_that_failed_is_a_gap(tmp_path, no_sleep):
+    def listing(q):
+        if q.get("documentType") == ["GRANT"]:
+            return (500, {}, b"")
+        return (200, {}, b"[]")
+
+    routes = _full_daf_routes()
+    routes["/document"] = listing
+    res, acct = _scrape_one(tmp_path, routes)
+    _a_gap_of_an_observed_account(res, acct, "GRANT document listing")
+
+
+def test_scrape_daf_a_pdf_that_did_not_come_back_is_a_gap(tmp_path, no_sleep):
+    row = {"legacyDocumentKey": "k1", "documentType": "STATEMENT",
+           "documentName": "Q3 Statement (pdf)",
+           "correspondenceDate": "2026-09-30"}
+
+    def listing(q):
+        rows = [row] if q.get("documentType") == ["STATEMENT"] else []
+        return (200, {}, json.dumps(rows).encode())
+
+    # Order matters: /document/download is the more specific path.
+    routes = {"/document/download": lambda q: (500, {}, b""),
+              **_full_daf_routes()}
+    routes["/document"] = listing
+    res, acct = _scrape_one(tmp_path, routes)
+    _a_gap_of_an_observed_account(res, acct, "document: Q3 Statement (pdf)")
+
+
+def test_scrape_daf_a_roster_entry_without_a_number_fails(tmp_path, no_sleep):
+    # A giving account the roster names without its number cannot be
+    # read: it fails as an account whose master did not come back, so
+    # the loader holds the dump's positions back.
+    routes = _full_daf_routes()
+    routes["/user/"] = lambda q: (200, {}, json.dumps(
+        [{"accountNbr": DAF_ACCT}, {"gaName": "Placeholder DAF"}]).encode())
+    res = download.scrape_daf(FakePage(FakeApi(routes)), tmp_path, None,
+                              date(2026, 9, 1))
+    assert res["status"] == "error"
+    assert res["per_account"]["roster-entry-1"]["status"] == "error"
+    cov = download.phase_coverage(download.PASSES, {"daf_results": res})
+    assert "roster entry carries no account number" in cov["daf"]["gaps"]
 
 
 _HTML = {"content-type": "text/html; charset=utf-8"}

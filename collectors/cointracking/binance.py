@@ -77,13 +77,25 @@ STABLECOINS: set[str] = {
 }
 
 # Fiat tickers — held as cash in some portfolios, but have no
-# crypto USD price. Frankfurter prices them instead.
-FIAT_TICKERS: set[str] = SUPPORTED_FIATS | {"USD"}
+# crypto USD price. Frankfurter prices them instead. It has no rate
+# for TWD, which takes CoinTracking's own price.
+FIAT_TICKERS: set[str] = SUPPORTED_FIATS | {"USD", "TWD"}
+
+# Attempts at a request that Binance answers with 418 or 429, and at one
+# that a 5xx or a broken connection ends. The second kind is worth a
+# short wait only.
+RATE_LIMIT_ATTEMPTS = 5
+ERROR_ATTEMPTS = 3
+
+# The longest wait a Retry-After may ask for. A 418 ban can run for days,
+# and the next fill makes up for a fetch given up.
+RETRY_AFTER_MAX_S = 480
 
 
 class BinanceClient:
     """Polite synchronous client. Single connection, rate-limited,
-    retries 418/429 with exponential backoff."""
+    retries 418/429 with exponential backoff or after the wait Binance
+    asks for, and a 5xx or a broken connection twice."""
 
     def __init__(self, api_key: str | None = None) -> None:
         self.session = requests.Session()
@@ -95,26 +107,59 @@ class BinanceClient:
             self.session.headers["X-MBX-APIKEY"] = api_key
             log.info("Binance API key active")
         self._last_call_at = 0.0
+        # Until when a request is given up without being sent, after
+        # Binance asked for a wait longer than this client takes.
+        self._blocked_until = 0.0
 
     def _request(self, path: str, params: dict | None = None) -> Any:
+        if time.monotonic() < self._blocked_until:
+            raise RuntimeError("Binance: not asked, as it refuses requests "
+                               "for now")
         wait = (self._last_call_at + RATE_LIMIT_DELAY_S) - time.monotonic()
         if wait > 0:
             time.sleep(wait)
-        for attempt in range(5):
-            r = self.session.get(BASE_URL + path, params=params, timeout=60)
-            self._last_call_at = time.monotonic()
+        refused = errors = 0
+        while True:
+            try:
+                r = self.session.get(BASE_URL + path, params=params,
+                                     timeout=60)
+            except (requests.ConnectionError, requests.Timeout) as exc:
+                errors += 1
+                if errors == ERROR_ATTEMPTS:
+                    raise
+                self._wait_after_error(type(exc).__name__, errors)
+                continue
+            finally:
+                self._last_call_at = time.monotonic()
             # 429 = rate-limit warning; 418 = IP banned briefly for
             # repeated 429s. Both warrant a longer backoff.
             if r.status_code in (418, 429):
-                wait_s = 30 * (2 ** attempt)
-                log.warning("Binance %d (attempt %d/5); backing off %ds",
-                            r.status_code, attempt + 1, wait_s)
+                refused += 1
+                wait_s = _retry_after(r) or 30 * (2 ** (refused - 1))
+                if refused == RATE_LIMIT_ATTEMPTS or wait_s > RETRY_AFTER_MAX_S:
+                    self._blocked_until = time.monotonic() + wait_s
+                    raise RuntimeError(
+                        f"Binance: gave up on {path} after {refused} "
+                        f"attempt(s) answered with {r.status_code}")
+                log.warning("Binance %d (attempt %d/%d); backing off %ds",
+                            r.status_code, refused, RATE_LIMIT_ATTEMPTS,
+                            wait_s)
                 time.sleep(wait_s)
                 continue
+            if r.status_code >= 500:
+                errors += 1
+                if errors < ERROR_ATTEMPTS:
+                    self._wait_after_error(str(r.status_code), errors)
+                    continue
             r.raise_for_status()
             return r.json()
-        raise RuntimeError(
-            f"Binance: gave up on {path} after 5 retries on 418/429")
+
+    @staticmethod
+    def _wait_after_error(what: str, errors: int) -> None:
+        wait_s = 2 * errors
+        log.warning("Binance %s (attempt %d/%d); trying again in %ds",
+                    what, errors, ERROR_ATTEMPTS, wait_s)
+        time.sleep(wait_s)
 
     def exchange_info(self) -> dict:
         """Full symbol metadata. Symbols field has {symbol, status,
@@ -179,6 +224,12 @@ class BinanceClient:
             last_open_ms = data[-1][0]
             start_ms = last_open_ms + 86400 * 1000
         return rows
+
+
+def _retry_after(response: requests.Response) -> int | None:
+    """The seconds a Retry-After header asks for, or None."""
+    value = response.headers.get("Retry-After", "").strip()
+    return int(value) if value.isascii() and value.isdigit() else None
 
 
 def build_mapping(

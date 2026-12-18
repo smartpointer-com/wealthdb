@@ -669,8 +669,10 @@ def parse_svbdep_statement_pdf(path, *, expected_signatures=()):
     loan is paid from already books the payment. A deposit section
     whose arithmetic did not close, or a mortgage statement whose loan
     number, date or principal did not come through, carries an
-    ``_error`` and no rows at all, so a misread can only ever cost
-    coverage, never insert a wrong number.
+    ``_error`` and no rows at all, so a deposit misread can only ever
+    cost coverage, never insert a wrong number. A mortgage statement
+    states no sum to check its principal against, so that figure is
+    taken as read.
 
     ``expected_signatures`` guards the document the same way the
     brokerage parser's does — the registration is printed on these

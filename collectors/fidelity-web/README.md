@@ -155,6 +155,9 @@ wealthdb collect fidelity-web prune --dry-run              # preview the disk re
 - `--refresh-lots` fetches the lots of every position, not only of new
   and changed ones. Each run fetches at most 200 lot tables; later runs
   fetch the rest.
+- `--exclude-accounts` skips the lots and the account master row of the
+  accounts it names. The positions and activity exports cover every
+  account, so they still hold them.
 - `--dry-run` still signs in and walks the site. It writes nothing to
   bronze.
 - `--debug` saves an HTML and PNG capture at each landmark under
@@ -164,6 +167,8 @@ wealthdb collect fidelity-web prune --dry-run              # preview the disk re
 - With no terminal, a 2FA challenge ends `download` at once with exit 6:
   the trust in its browser has lapsed, and a run at a terminal answers
   the code.
+- `load` exits 1 when a dump or a document pass failed. The failed one
+  is rolled back, and the other dumps still load.
 
 ### VNC sign-in
 

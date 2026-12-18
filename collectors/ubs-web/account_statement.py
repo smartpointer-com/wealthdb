@@ -108,8 +108,7 @@ def parse_account_statement_text(text: str, doc_token: str) -> list[dict]:
 # before the CSV feed's earliest available date can be backfilled
 # from the PDF archive.
 #
-# Layout (see docs + probing): the ledger is a visually-aligned,
-# NOT a real PDF table. Columns are:
+# Layout: the ledger is aligned text, not a PDF table. Columns are:
 #
 #   Date | Information | Debits | Credits | Value date | Balance
 #

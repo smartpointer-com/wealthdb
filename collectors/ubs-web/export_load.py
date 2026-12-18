@@ -52,6 +52,25 @@ POSITIONS_COLS = [
 ]
 
 
+class LayoutChanged(ValueError):
+    """An export whose head is not the one its reader was written
+    against. Read by position anyway, a column UBS inserts would shift
+    every value one place to the left in silence, so the file is left
+    unread and named (`load.load_dump`)."""
+
+    def __init__(self, path: Path, what: str):
+        super().__init__(f"{path.name}: {what}; the export's layout has "
+                         f"changed and the parser must be revisited")
+        self.filename = path.name
+
+
+def _left_unread(e: LayoutChanged, unread: list[str] | None) -> None:
+    """Log a file its reader refused, and add it to `unread`."""
+    log.error("%s", e)
+    if unread is not None:
+        unread.append(e.filename)
+
+
 def parse_decimal(s: str | None) -> float | None:
     """Parse a UBS decimal cell. Web CSVs use '.' as decimal sep;
     return None for empty / whitespace cells."""
@@ -103,13 +122,14 @@ def _cell(raw: list[str], idx: dict[str, int], name: str) -> str:
 # ----------------------------------------------------------------
 
 def _load_positions(conn: sqlite3.Connection, snapshot_at: int,
-                    dump_dir: Path) -> int:
+                    dump_dir: Path, *, unread: list[str] | None = None) -> int:
     """Parse every `positions/*.csv` in the dump dir; upsert into
     banking_relationships, portfolios, accounts, positions.
 
     Each per-portfolio CSV is parsed independently. The portfolio
     base currency for the `market_value` column is extracted from
-    the CSV's "Valued in: …" footer line.
+    the CSV's "Valued in: …" footer line. A file whose header is not
+    the known one is left unread and added to `unread`.
     """
     pos_dir = dump_dir / "positions"
     if not pos_dir.is_dir():
@@ -135,7 +155,12 @@ def _load_positions(conn: sqlite3.Connection, snapshot_at: int,
     consolidated_csvs = sorted(pos_dir.glob("positions.csv"))
     for csv_path in per_portfolio_csvs + consolidated_csvs:
         base_ccy = _read_positions_base_currency(csv_path)
-        for row in _iter_positions_rows(csv_path):
+        try:
+            rows = list(_iter_positions_rows(csv_path))
+        except LayoutChanged as e:
+            _left_unread(e, unread)
+            continue
+        for row in rows:
             inserted += _ingest_positions_row(
                 conn, snapshot_at, row, base_ccy,
                 seen_accounts, seen_portfolios, seen_relationships,
@@ -166,6 +191,9 @@ def _iter_positions_rows(csv_path: Path) -> Iterator[dict]:
       - blank rows
       - currency-conversion appendix rows whose column 0 is e.g.
         "EUR/CHF" instead of a "<branch> <base>" prefix.
+
+    A header that does not open with "Banking relationship" raises
+    LayoutChanged. An empty file yields nothing.
     """
     with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
         reader = csv.reader(f, delimiter=";")
@@ -173,11 +201,9 @@ def _iter_positions_rows(csv_path: Path) -> Iterator[dict]:
             header = next(reader)
         except StopIteration:
             return
-        # Header row sanity-check: must contain "Banking relationship".
         if not header or header[0].strip() != POSITIONS_COLS[0]:
-            log.warning("unexpected positions.csv header in %s: %r",
-                        csv_path.name, header[:3])
-            return
+            raise LayoutChanged(
+                csv_path, f"unexpected header ({len(header)} columns)")
         # Map header names to indices defensively (UBS may re-order).
         idx = {name: i for i, name in enumerate(header) if name}
         for raw in reader:
@@ -407,9 +433,11 @@ _PORTFOLIO_TXN_RAW_HEADER = tuple(
 
 
 def _load_portfolio_transactions(conn: sqlite3.Connection, snapshot_at: int,
-                                 dump_dir: Path) -> int:
+                                 dump_dir: Path, *,
+                                 unread: list[str] | None = None) -> int:
     """Parse every `portfolio_transactions/*.csv`; UPSERT into
-    portfolio_transactions (migration 0012).
+    portfolio_transactions (migration 0012). A file whose header is not
+    the known one is left unread and added to `unread`.
 
     A dump taken before this surface was harvested has no such dir and
     loads as it always did."""
@@ -420,8 +448,8 @@ def _load_portfolio_transactions(conn: sqlite3.Connection, snapshot_at: int,
     for csv_path in sorted(src_dir.glob("*.csv")):
         try:
             rows = _read_portfolio_txn_csv(csv_path)
-        except ValueError as e:
-            log.warning("portfolio transactions %s: %s", csv_path.name, e)
+        except LayoutChanged as e:
+            _left_unread(e, unread)
             continue
         for row in rows:
             inserted += _ingest_portfolio_txn_row(conn, snapshot_at, row)
@@ -433,9 +461,8 @@ def _read_portfolio_txn_csv(csv_path: Path) -> list[dict]:
 
     The file closes with a footer line stating the window it covers;
     that line and anything after it is not data. A header that is not
-    the one this parser was written against raises rather than being
-    read positionally anyway — a column UBS inserts would otherwise
-    shift every value one place to the left in silence."""
+    the one this parser was written against raises LayoutChanged rather
+    than being read positionally anyway."""
     text = csv_path.read_text(encoding="utf-8-sig", errors="replace")
     reader = csv.reader(io.StringIO(text), delimiter=";")
     try:
@@ -444,9 +471,8 @@ def _read_portfolio_txn_csv(csv_path: Path) -> list[dict]:
         return []
     header = [h.strip() for h in header]
     if tuple(header) != _PORTFOLIO_TXN_RAW_HEADER:
-        raise ValueError(
-            f"unexpected header ({len(header)} columns); the export's "
-            f"layout has changed and the parser must be revisited")
+        raise LayoutChanged(
+            csv_path, f"unexpected header ({len(header)} columns)")
     out: list[dict] = []
     for raw in reader:
         if not raw or not raw[0].strip():
@@ -584,11 +610,20 @@ def _txn_header_value(line: str) -> str | None:
     return line.split(";", 1)[1].rstrip(";").strip() or None
 
 
+def is_cash_export(text: str) -> bool:
+    """Whether the text is a transactions CSV: its metadata block has an
+    `IBAN:` line, which holds a value or none."""
+    return any(line.startswith(TXN_HEADER_IBAN + ";") for line in
+               text.lstrip("\ufeff").splitlines()[:TXN_HEADER_SCAN_LINES])
+
+
 def _load_transactions(conn: sqlite3.Connection, snapshot_at: int,
-                       dump_dir: Path) -> int:
+                       dump_dir: Path, *,
+                       unread: list[str] | None = None) -> int:
     """Parse every `transactions/cash_*.csv` in the dump dir;
     UPSERT into transactions keyed by (transaction_external_id,
-    account_external_id).
+    account_external_id). A file without the data header is left
+    unread and added to `unread`.
 
     Every CSV of the dump is parsed before anything is written, because
     the id a row gets depends on the other rows sharing its transaction
@@ -601,7 +636,10 @@ def _load_transactions(conn: sqlite3.Connection, snapshot_at: int,
         return 0
     rows: list[dict] = []
     for csv_path in sorted(txn_dir.glob("cash_*.csv")):
-        rows.extend(_parse_transactions_csv(csv_path))
+        try:
+            rows.extend(_parse_transactions_csv(csv_path))
+        except LayoutChanged as e:
+            _left_unread(e, unread)
     ids = _assign_export_txn_ids(rows, _bare_number_holders(conn, rows))
     for txn_id, row in zip(ids, rows, strict=True):
         _upsert_export_transaction(conn, snapshot_at, txn_id, row)
@@ -636,7 +674,9 @@ def _upsert_export_transaction(conn: sqlite3.Connection, snapshot_at: int,
 
 
 def _parse_transactions_csv(csv_path: Path) -> list[dict]:
-    """Parse the 8-line metadata block + 1-line column header + data."""
+    """Parse the 8-line metadata block + 1-line column header + data.
+    A file without the data header raises LayoutChanged; one with the
+    header and no row gives none."""
     with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
         lines = f.read().splitlines()
     # Locate the data header by literal match (UBS may add fields).
@@ -649,8 +689,7 @@ def _parse_transactions_csv(csv_path: Path) -> list[dict]:
             header_idx = i
             break
     if header_idx is None:
-        log.warning("no transactions header in %s; skipping", csv_path.name)
-        return []
+        raise LayoutChanged(csv_path, "no transactions header")
     account_ext = ubs.iban_canonical(iban) or ""
     if not account_ext:
         log.warning("no IBAN in %s; skipping", csv_path.name)

@@ -100,8 +100,8 @@ CREATE TABLE positions (
     deal_external_id         TEXT    NOT NULL,   -- → offerings.deal_external_id
     event_seq                INTEGER NOT NULL,   -- 0 = original investment; 1..n later events, in date order
     as_of_date               TEXT,               -- event date (source ISO); state effective from here
-    event_type               TEXT    NOT NULL,   -- 'investment' | 'disposition' | 'exit'
-    status                   TEXT,               -- 'CLOSED' (held) | 'EXITED' (closed out at this event)
+    event_type               TEXT    NOT NULL,   -- 'investment' | 'disposition' | 'statement' | 'exit'
+    status                   TEXT,               -- 'CLOSED' (held) | 'EXITED' (closed out at or before this event)
     is_open                  INTEGER,            -- 1 = still held after this event; 0 = closed/exited (holdings filter)
     event_external_id        TEXT,               -- source transaction id that drove the event (provenance)
     shares_held              REAL,               -- shares still held AFTER this event

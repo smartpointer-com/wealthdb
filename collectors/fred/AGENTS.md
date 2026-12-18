@@ -19,7 +19,14 @@ The only FRED endpoint this collector touches is
 to account-, billing-, or write-oriented endpoints (FRED has none that
 matter here, but keep the surface to observations).
 
-## 2. The API key is the only credential
+## 2. Live runs
+
+A download signs in nowhere and fires no challenge. So a live
+`login --check`, `download` and `download --dry-run` may run in
+development, with the key the environment holds. Keep each run small
+(`--series`, a short `--lookback`) and a few requests a minute.
+
+## 3. The API key is the only credential
 
 - `FRED_API_KEY` reaches the tool via the environment only, sourced from
   `~/.secrets/fred.env`. It takes no command-line flag: a secret there

@@ -280,14 +280,17 @@ def fetch_statements(api, account_dirs: dict[str, Path], counts: dict, *,
     account as `statements/listing.json`, and each statement's PDF beside
     it. Every account of the roster gets a listing, an empty one when it
     has no statement yet. A row of an account off the roster is left out.
-    An answer without its list, or one that names another page, raises
-    Short and writes nothing."""
+    An answer without its list, one that names another page, or a row
+    that names no account raises Short and writes nothing: such a row
+    belongs to no listing, and a renamed key would empty them all."""
     body = fetch_json(api, rh.statements_url(), "statements")
     rows = rh.statement_rows(body)
     if rows is None:
         raise Short("statements: no statement list")
     if rh.names_next_page(body):
         raise Short("statements: names another page, which is not read")
+    if any(not r.get("accountId") for r in rows):
+        raise Short("statements: a row names no account")
     left_out = [r for r in rows if r.get("accountId") not in account_dirs]
     if left_out:
         log.info("statements: left out %d row(s) of another account",

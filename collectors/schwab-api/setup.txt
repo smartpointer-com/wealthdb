@@ -5,8 +5,8 @@ envfile schwab-web.env
 var SCHWAB_CLIENT_ID required plain <client-id> The Client ID of your app on the Schwab developer portal
 flag SCHWAB_CLIENT_ID --client-id
 var SCHWAB_CLIENT_SECRET required secret <client-secret> The Client Secret of that app
-var SCHWAB_LOGIN_ID optional plain <login-id> Your Schwab Login ID, so login can fill in the sign-in
-var SCHWAB_PASSWORD optional secret <password> Your Schwab password, for the same
+var SCHWAB_LOGIN_ID optional plain <login-id> Your Schwab Login ID. Without it, sign in with vnc-login
+var SCHWAB_PASSWORD optional secret <password> Your Schwab password. Without it, sign in with vnc-login
 checks login
 provider Register an app for the Trader API - Individual product on
 provider the Schwab developer portal, with the callback URL

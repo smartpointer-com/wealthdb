@@ -172,7 +172,11 @@ def load_item(secrets_dir: Path, name: str) -> Item | None:
 
 
 def save_item(secrets_dir: Path, item: Item) -> None:
-    session.save_state(token_path(secrets_dir, item.name), asdict(item))
+    """Store the Item. Its token is on the disk when this returns: the
+    caller then removes the sign-in's record, the only other handle on
+    the Item."""
+    session.save_state(token_path(secrets_dir, item.name), asdict(item),
+                       sync=True)
 
 
 def _stored_names(secrets_dir: Path, prefix: str = _TOKEN_PREFIX

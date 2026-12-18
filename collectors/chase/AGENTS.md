@@ -47,8 +47,8 @@ submit can move real money irreversibly.
 Allowed — only these surfaces may be navigated or clicked:
 
 - The chase.com sign-in form and the 2FA challenge that follows it
-  (factor pick + code entry — push and SMS), including any "remember this
-  device" control.
+  (factor pick + code entry — push, SMS or voice), including any
+  "remember this device" control.
 - Read-only surfaces for the **deposit accounts** (checking, and savings
   if present): the accounts overview, per-account detail, and the
   transaction history with its date-range / filter / search controls.

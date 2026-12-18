@@ -90,6 +90,10 @@ OVERVIEW_CSV_BUTTON = 'button.buttons-collection:has-text("CSV"), button:has-tex
 OVERVIEW_CSV_ITEM = '.dt-button-collection button:has-text("Comma separated")'
 
 
+class SessionExpired(RuntimeError):
+    """The stored session is signed out: a person has to sign in."""
+
+
 def is_authenticated(page) -> bool:
     """True iff the current page does not show the unauthenticated
     marketing marker."""
@@ -128,7 +132,8 @@ def discover_portfolios(page) -> list[dict]:
     every portfolio reachable from the logged-in session in the
     live scrape. The "current" portfolio (master account) is read
     from the `ctfa<id>` cookie name; the linked accounts come from
-    in-page anchor hrefs. Raises if no portfolios are discovered.
+    in-page anchor hrefs. Raises SessionExpired when the page shows the
+    signed-out marker, and RuntimeError if no portfolios are discovered.
 
     Uses networkidle plus a follow-up stability poll because
     cointracking injects the portfolio-switcher anchors via JS that
@@ -138,7 +143,7 @@ def discover_portfolios(page) -> list[dict]:
     download set."""
     page.goto(ENTER_COINS_URL, wait_until="networkidle", timeout=45_000)
     if not is_authenticated(page):
-        raise RuntimeError(
+        raise SessionExpired(
             "session unauthenticated; run "
             f"`{os.environ.get('WEALTHDB_COLLECT', 'wealthdb collect')} cointracking login` first"
         )
@@ -408,6 +413,26 @@ def write_manifest(run: bronze.Run, portfolios: list[dict], ts: str,
              f"; {len(failures)} failure(s)" if failures else "")
 
 
+def exit_status(successes: list[dict], failures: list[dict],
+                scraped_ids: set[str]) -> int:
+    """The download's exit status. EXIT_FAILED when every portfolio
+    failed, EXIT_SHORT when one that CoinTracking lists did.
+
+    A portfolio known only from the cache, which discovery did not list
+    and whose pages failed too, is most likely no longer linked to the
+    account. It stays in the cache, so counting it would make every later
+    run short: it is logged and does not change the status."""
+    if failures and not successes:
+        return cli.EXIT_FAILED
+    if any(f["id"] in scraped_ids for f in failures):
+        return cli.EXIT_SHORT
+    if failures:
+        log.warning("%d portfolio(s) that CoinTracking does not list failed; "
+                    "one that is no longer linked can be removed from %s",
+                    len(failures), KNOWN_PORTFOLIOS_FILENAME)
+    return cli.EXIT_OK
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         description=__doc__.strip(),
@@ -497,6 +522,9 @@ def main(argv: list[str]) -> int:
             page = context.new_page()
             try:
                 scraped = discover_portfolios(page)
+            except SessionExpired as exc:
+                log.error("%s", exc)
+                return cli.EXIT_NEEDS_PERSON
             finally:
                 # Discovery drives the whole run: it is the auth gate, and
                 # its switcher anchors are injected by late JS that the
@@ -560,14 +588,12 @@ def main(argv: list[str]) -> int:
                     len(successes), len(portfolios), run_dir,
                     f"; {len(failures)} failed" if failures else "",
                 )
-                # Non-zero exit only when EVERY portfolio failed —
-                # partial success still progresses the silver state
-                # for the portfolios that did download.
-                return 1 if not successes and failures else 0
             else:
-                log.info("dry-run done: %d portfolios visited",
-                         len(portfolios))
-            return 0
+                log.info("dry-run done: %d/%d portfolios visited",
+                         len(successes), len(portfolios))
+            # A partial success still progresses the silver state for the
+            # portfolios that did download.
+            return exit_status(successes, failures, scraped_ids)
         finally:
             context.close()
 

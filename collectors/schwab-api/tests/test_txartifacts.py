@@ -1,10 +1,9 @@
 """The shared transactions-artifact enumerator.
 
-Both `download` (via the harvester) and `load` (via the wrapper) resolve
-a run's `transactions_*.json` set through
-`_txartifacts.transaction_files`. These tests pin its result across a
-battery of fixture run-dirs (compression variants, coexisting twins,
-decoys, non-file entries), and that the two entry points agree.
+Both `download` (the symbol harvest) and `load` resolve a run's
+`transactions_*.json` set through `_txartifacts.transaction_files`.
+These tests pin its result across a battery of fixture run-dirs
+(compression variants, coexisting twins, decoys, non-file entries).
 
 Synthetic filenames / values only.
 """
@@ -17,8 +16,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import _txartifacts  # noqa: E402
-import download  # noqa: E402
-import load as loader  # noqa: E402
 from collectorkit import compress  # noqa: E402
 
 
@@ -90,15 +87,3 @@ def test_transaction_files_resolves_each_shape(tmp_path):
     for label, run_dir, names in _build_variants(tmp_path):
         expected = [run_dir / n for n in names]
         assert _txartifacts.transaction_files(run_dir) == expected, label
-
-
-def test_entry_points_agree(tmp_path):
-    """`load.transaction_files` (wrapper) and the downloader's harvest path
-    resolve to the identical ordered list."""
-    for label, run_dir, _names in _build_variants(tmp_path):
-        expected = _txartifacts.transaction_files(run_dir)
-        assert loader.transaction_files(run_dir) == expected, label
-        # download.py harvests symbols through _txartifacts directly;
-        # assert that binding is the shared helper.
-        assert (download._txartifacts.transaction_files(run_dir)
-                == expected), label

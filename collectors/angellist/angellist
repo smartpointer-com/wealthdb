@@ -36,9 +36,11 @@ Subcommands:
   explore [args...]   Discovery harness: launch Camoufox in the
                       container's Xvfb display and expose a VNC port for
                       driving the live Investor Portal interactively;
-                      record HAR + Playwright trace + click log + saved
-                      blobs under /debug for analysis. --fresh wipes the
-                      profile so the next login forces 2FA.
+                      record a redacted HAR, network and click logs and
+                      saved downloads under /debug for analysis (--trace
+                      adds a Playwright trace, which nothing redacts).
+                      --fresh wipes the profile so the next login forces
+                      2FA.
   login [args...]     The auth path. If the saved
                       profile still holds a valid session — cookie unexpired
                       AND a headless probe confirms the server still accepts

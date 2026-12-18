@@ -202,4 +202,4 @@ page.wait_for_timeout(500)
 page.wait_for_timeout(500)
 context.close()
 browser.close()
-exit 0
+exit 4

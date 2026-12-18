@@ -563,10 +563,39 @@ def _process_document(skip, api: Api, row: dict, docs_dir: Path, *,
         usable=docdedup.is_pdf)
 
 
+class DocumentsIndexFailed(Exception):
+    """The received-documents index could not be read whole."""
+
+
+# The most index pages one run reads.
+MAX_INDEX_PAGES = 100
+
+
+def _documents_index(api: Api, iid: str) -> list[dict]:
+    """Every row of the received-documents index, page by page. Raises
+    DocumentsIndexFailed when a page does not answer with an object, or
+    the index runs past MAX_INDEX_PAGES: the rows read so far are no
+    index, and a loader that took them for one would drop the calls and
+    distributions of the documents they leave out."""
+    all_rows: list[dict] = []
+    for page_no in range(1, MAX_INDEX_PAGES + 1):
+        _, body = api.get(
+            f"{APP}/api/investors/individual/{iid}/get-all-received-documents/"
+            f"?page={page_no}")
+        if not isinstance(body, dict) or "_non_json_text" in body:
+            raise DocumentsIndexFailed(f"page {page_no} did not answer")
+        all_rows.extend(body.get("results") or [])
+        if not body.get("has_next"):
+            return all_rows
+    raise DocumentsIndexFailed(f"more than {MAX_INDEX_PAGES} pages")
+
+
 def capture_documents(api: Api, iid: str, docs_dir: Path, *,
                       skip, force: bool) -> tuple[int, int, dict]:
     """Fetch the received-documents index (all pages) and download each PDF by
-    its document_url. Returns (n_index, n_pdf, doc_counts).
+    its document_url. Returns (n_index, n_pdf, doc_counts). An index that
+    cannot be read whole raises DocumentsIndexFailed before anything is
+    written.
 
     Two dedup layers stack here. The within-run guard (a ``seen`` set of doc
     ids) collapses the same document appearing on multiple index pages in ONE
@@ -576,23 +605,7 @@ def capture_documents(api: Api, iid: str, docs_dir: Path, *,
     fetch avoided; a parsed statement, notice or tax doc is always re-fetched
     and byte-compared, so a re-issue is never missed. ``force`` bypasses the
     cross-run index. ``doc_counts`` is the per-outcome audit block."""
-    all_rows: list[dict] = []
-    page_no = 1
-    while True:
-        _, body = api.get(
-            f"{APP}/api/investors/individual/{iid}/get-all-received-documents/"
-            f"?page={page_no}")
-        if not isinstance(body, dict):
-            break
-        rows = body.get("results") or []
-        all_rows.extend(rows)
-        if not body.get("has_next"):
-            break
-        page_no += 1
-        if page_no > 100:  # safety bound
-            log.warning("documents pagination exceeded 100 pages; stopping")
-            break
-
+    all_rows = _documents_index(api, iid)
     bronze.atomic_write_json(docs_dir / "index.json",
                {"count": len(all_rows), "results": all_rows})
 
@@ -702,18 +715,26 @@ def run(context, args, bronze_run: bronze.Run, snapshot_at: int,
     # so the in-flight dump never seeds itself. link-mode reuses an identical
     # prior copy for immutable archival reports; fetch-verify re-reads statements
     # / notices / tax / unknown docs. See _document_class. --documents-force bypasses it.
+    n_docs, n_pdf = 0, 0
+    doc_counts = docdedup.empty_audit(docdedup.NO_BLOB_BUCKET)
+    index_failed = False
     if args.no_documents:
         log.info("--no-documents: skipping the documents pass")
-        n_docs, n_pdf = 0, 0
-        doc_counts = docdedup.empty_audit(docdedup.NO_BLOB_BUCKET)
     else:
         skip = docdedup.SkipSet.derive(
             run_dir.parent, extract_carta,
             freshness_days=None,   # no reliable pre-fetch doc_date (extract_carta)
             exclude_run=run_dir)
-        n_docs, n_pdf, doc_counts = capture_documents(
-            api, iid, run_dir / "documents",
-            skip=skip, force=args.documents_force)
+        try:
+            n_docs, n_pdf, doc_counts = capture_documents(
+                api, iid, run_dir / "documents",
+                skip=skip, force=args.documents_force)
+        except DocumentsIndexFailed as exc:
+            # The run keeps no index, as under --no-documents, so load
+            # leaves the documents and each fund's ledger as they were.
+            log.error("documents: the index could not be read (%s); this "
+                      "run keeps no documents", exc)
+            index_failed = True
 
     # The terminal status="complete" the prune/load lifecycle keys on. This
     # atomic write (tmp + rename) overwrites the in-progress marker main()
@@ -737,14 +758,21 @@ def run(context, args, bronze_run: bronze.Run, snapshot_at: int,
         # `indexed`); the merged docdedup audit block adds the per-outcome
         # breakdown (total/fetched/linked/verified/changed/errors/no_blob/other).
         # `skipped` distinguishes --no-documents (counts are zero because
-        # the pass never ran) from a real walk that found nothing.
+        # the pass never ran) from a real walk that found nothing, and
+        # `index_failed` a pass whose index could not be read.
         "documents": {"indexed": n_docs, "pdf_on_disk": n_pdf,
-                      **doc_counts, "skipped": args.no_documents},
+                      **doc_counts, "skipped": args.no_documents,
+                      "index_failed": index_failed},
         "errors": api.errors,
     })
     log.info("done → %s (%d entit(ies), %d doc(s) indexed, %d PDF(s) on disk, "
              "%d endpoint error(s))",
              run_dir, len(investments), n_docs, n_pdf, len(api.errors))
+    # The documents pass came back short: no index, or a document that
+    # could not be fetched. Other endpoint errors stay in the manifest
+    # alone: an entity's optional endpoints may refuse on any run.
+    if index_failed or doc_counts["errors"]:
+        return cli.EXIT_SHORT
     return 0
 
 

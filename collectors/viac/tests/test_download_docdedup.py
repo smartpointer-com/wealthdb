@@ -17,8 +17,9 @@ mapping asserts each document class gets the correctness-safe mode:
     hardlinked, a restated/corrected one KEPT — the re-issue case a
     link-everything scheme would serve stale);
   * an unrecognized type → always fetched (fail-safe);
-  * a real fetch failure → an error; the audit block carries viac's
-    `skipped` bucket.
+  * a real fetch failure → an error, and no file: a stream that breaks
+    off and an answer that is no PDF leave none; the audit block carries
+    viac's `skipped` bucket.
 
 viac has no equityzen-style "no-blob" outcome: every in-gate index entry is
 fetchable by its documentNumber (there is no separate URL that could be
@@ -289,6 +290,74 @@ def test_fetch_pdf_non_200_raises(tmp_path):
         pass
     else:
         raise AssertionError("expected a RuntimeError on HTTP 404")
+
+
+class _DyingStreamResp(_FakeStreamResp):
+    """A 200 whose body breaks off after its first chunk."""
+
+    def iter_bytes(self, chunk_size: int = 65536):
+        import httpx
+        yield self._body[:20]
+        raise httpx.RemoteProtocolError("stream reset")
+
+
+class DyingStreamClient(FakeStreamClient):
+    def stream(self, method: str, path: str) -> _FakeStreamResp:
+        self.gets.append(path)
+        return _DyingStreamResp(200, self.body)
+
+
+def test_fetch_pdf_leaves_no_file_from_a_stream_that_breaks_off(
+        tmp_path, monkeypatch):
+    # The cut body starts with %PDF-: kept, it would pass for the document
+    # and be linked forward by later runs.
+    import httpx
+    monkeypatch.setattr(download.time, "sleep", lambda s: None)
+    run = tmp_path / CUR
+    run.mkdir()
+    client = DyingStreamClient(BODY)
+    doc = {"documentNumber": REPORT_ID, "type": "REPORT",
+           "subType": "INVESTMENT_REPORTING"}
+    target = run / "documents" / f"{REPORT_ID}.pdf"
+    try:
+        download.fetch_pdf(client, doc, REPORT_ID, target,
+                           _skip(tmp_path, run))
+    except httpx.RemoteProtocolError:
+        pass
+    else:
+        raise AssertionError("expected the stream error")
+    assert len(client.gets) == 3                         # every attempt
+    assert list((run / "documents").iterdir()) == []
+
+
+def test_fetch_pdf_keeps_no_answer_that_is_not_a_pdf(tmp_path):
+    run = tmp_path / CUR
+    run.mkdir()
+    client = FakeStreamClient(b"<html>Maintenance</html>")
+    doc = {"documentNumber": CONTRACT_ID, "type": "CONTRACT",
+           "subType": "PROVISION_CONTRACT"}
+    target = run / "documents" / f"{CONTRACT_ID}.pdf"
+    try:
+        download.fetch_pdf(client, doc, CONTRACT_ID, target,
+                           _skip(tmp_path, run))
+    except RuntimeError as e:
+        assert "not a PDF" in str(e)
+    else:
+        raise AssertionError("expected a RuntimeError for a page")
+    assert list((run / "documents").iterdir()) == []
+
+
+def test_fetch_pdf_keeps_a_document_the_index_states_as_another_type(
+        tmp_path):
+    run = tmp_path / CUR
+    run.mkdir()
+    client = FakeStreamClient(b"<html>A synthetic letter</html>")
+    doc = {"documentNumber": OTHER_ID, "type": "COMMUNICATION",
+           "subType": "SOMETHING_NEW", "mimeType": "text/html"}
+    target = run / "documents" / f"{OTHER_ID}.pdf"
+    assert download.fetch_pdf(client, doc, OTHER_ID, target,
+                              _skip(tmp_path, run)) == docdedup.FETCHED
+    assert target.read_bytes() == b"<html>A synthetic letter</html>"
 
 
 # ============================================================

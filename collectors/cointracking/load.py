@@ -49,7 +49,7 @@ from pathlib import Path
 
 import duckdb
 
-from collectorkit import bronze, cli, compress, silver
+from collectorkit import bronze, cli, compress, rebuild, silver
 
 import prices
 
@@ -240,6 +240,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     cli.add_standard_args(p, verb="load")
     args = p.parse_args(argv)
+    if args.force and args.replay_only:
+        p.error("--force rebuilds silver from bronze, which --replay-only "
+                "does not read")
     items = args.timezones
     if items is None:
         items = os.environ.get(TIMEZONES_ENV, "").split()
@@ -383,6 +386,10 @@ def _optional_text(col: str, cols: set[str]) -> str:
     return f"NULLIF(\"{col}\", '')" if col in cols else "NULL"
 
 
+# The amount columns of the trade export.
+AMOUNT_COLUMNS = ("Buy", "Sell", "Fee")
+
+
 def ingest_transactions(
     conn: duckdb.DuckDBPyConnection,
     manifest: dict, run_dir: Path, snapshot_at: int,
@@ -497,10 +504,28 @@ def ingest_transactions(
             "SELECT COUNT(*) FROM transactions").fetchone()[0] - n_before
         log.info("  cu_%s: %d transactions loaded", bronze.log_id(cu_id),
                  loaded)
+        warn_unreadable_amounts(conn, cu_id)
         total += loaded
 
     conn.execute("DROP TABLE IF EXISTS raw")
     return total
+
+
+def warn_unreadable_amounts(
+    conn: duckdb.DuckDBPyConnection, cu_id: str,
+) -> None:
+    """Warn of the amounts in the staged `raw` export that are printed but
+    are no number. Each is NULL in `transactions`, so the replay leaves
+    its leg out."""
+    counts = conn.execute("SELECT " + ", ".join(
+        f"COUNT(*) FILTER (WHERE NULLIF(\"{col}\", '') IS NOT NULL "
+        f"AND TRY_CAST(\"{col}\" AS DECIMAL(38, 18)) IS NULL)"
+        for col in AMOUNT_COLUMNS) + " FROM raw").fetchone()
+    unreadable = [f"{n} in {col}"
+                  for col, n in zip(AMOUNT_COLUMNS, counts, strict=True) if n]
+    if unreadable:
+        log.warning("  cu_%s: amounts that are no number, stored as NULL: %s",
+                    bronze.log_id(cu_id), ", ".join(unreadable))
 
 
 def upsert_positions_daily(
@@ -890,15 +915,16 @@ def reconcile_balances(
 def process_snapshot(
     conn: duckdb.DuckDBPyConnection, run_dir: Path, force: bool,
     timezones: dict[str, str], schema_version: int,
-) -> None:
-    """Ingest one bronze snapshot dir into silver."""
+) -> bool:
+    """Ingest one bronze snapshot dir into silver. False when silver holds
+    it already and `force` is not set."""
     snapshot_at = parse_run_ts(run_dir)
     log.info("snapshot %s (snapshot_at=%d)", run_dir.name, snapshot_at)
 
     # Idempotency gate.
     if silver.snapshot_loaded(conn, snapshot_at) and not force:
         log.info("  already loaded; skipping (use --force to rebuild)")
-        return
+        return False
 
     manifest = json.loads((run_dir / "run.json").read_text())
 
@@ -937,6 +963,7 @@ def process_snapshot(
     except BaseException:
         conn.rollback()
         raise
+    return True
 
 
 def newest_loaded(
@@ -1031,7 +1058,11 @@ def _promote_work_db(work_db: Path, silver_db: Path) -> None:
 def run_load(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace) -> int:
     """Apply migrations and ingest bronze into the open silver
     connection, honoring --replay-only and the default price fill
-    (--no-fetch-prices to skip). Returns the process exit code."""
+    (--no-fetch-prices to skip). Returns the process exit code.
+
+    Raises rebuild.LoadStop, before anything is written, when the silver
+    is at a schema version above this code's last migration."""
+    rebuild.migration_path_stop(conn, MIGRATIONS_DIR, args.silver_db)
     version = apply_migrations(conn)
     log.info("silver schema at version %d (%s)", version, args.silver_db)
 
@@ -1056,9 +1087,15 @@ def run_load(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace) -> int:
 
     log.info("found %d bronze snapshot(s) to consider", len(snapshots))
     failed = False
+    newest_before = newest_loaded(conn, snapshots)
+    older = None
     for snap in snapshots:
         try:
-            process_snapshot(conn, snap, args.force, args.timezones, version)
+            if (process_snapshot(conn, snap, args.force, args.timezones,
+                                 version)
+                    and newest_before is not None
+                    and snap.name < newest_before.name):
+                older = snap.name
         except Exception as exc:
             log.error("snapshot %s failed: %s", snap.name, exc)
             # Continue with the next snapshot — partial progress is
@@ -1068,11 +1105,16 @@ def run_load(conn: duckdb.DuckDBPyConnection, args: argparse.Namespace) -> int:
 
     # Ingest the newest loaded export again when the schema or a
     # timezone has changed since it was loaded, so neither change waits
-    # for the next download. A portfolio missing from that export keeps
-    # its rows as last loaded.
+    # for the next download, or when an export older than it was loaded
+    # just now and replaced its rows. A portfolio missing from that export
+    # keeps its rows as last loaded.
     newest = newest_loaded(conn, snapshots)
-    reason = (reingest_reason(conn, newest, args.timezones, version)
-              if newest else None)
+    if newest is None:
+        reason = None
+    elif older is not None and newest == newest_before:
+        reason = f"the older {older} was loaded after it"
+    else:
+        reason = reingest_reason(conn, newest, args.timezones, version)
     if reason:
         log.info("ingesting %s again: %s", newest.name, reason)
         try:
@@ -1095,6 +1137,11 @@ def main(argv: list[str]) -> int:
     args = parse_args(argv)
     cli.configure_logging(args.verbose)
 
+    if args.force and not discover_bronze_snapshots(args.bronze_dir):
+        log.error("--force: no bronze snapshots under %s to rebuild from; "
+                  "silver is left as it was", args.bronze_dir)
+        return 1
+
     args.silver_db.parent.mkdir(parents=True, exist_ok=True)
     # --force rebuilds from all bronze into an empty DB. Staged in scratch,
     # the old silver DB stays in place until the promote, so a rebuild that
@@ -1112,6 +1159,9 @@ def main(argv: list[str]) -> int:
         silver.own_only(work_db)
         try:
             rc = run_load(conn, args)
+        except rebuild.LoadStop as e:
+            log.error("%s", e)
+            return 1
         finally:
             conn.close()
         # A hard failure propagates before this and leaves the silver DB

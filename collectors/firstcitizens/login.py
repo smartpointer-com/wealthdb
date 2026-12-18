@@ -173,12 +173,26 @@ def _reveal_login_form(page) -> None:
 
 
 def _prefill(page, username: str, password: str) -> bool:
-    """Poll explore's frame-aware prefill until the modal form is filled (it
-    mounts / becomes visible after the reveal click). Returns True once
-    filled."""
-    prefilled: set = set()
+    """Poll explore's frame-aware prefill until both fields of the modal
+    form are filled and read back (it mounts / becomes visible after the
+    reveal click). False when one does not appear or does not hold its
+    value.
+
+    The fill's True speaks for any one field, so each field gets a call of
+    its own, with the other marked done. `overwrite=True` writes over
+    whatever a field already shows, so a True means the env file's value."""
+    missing = [(id(page), "user"), (id(page), "pwd")]
+    both = frozenset(missing)
     for _ in range(12):
-        if _maybe_prefill_login(page, username, password, prefilled):
+        for field in list(missing):
+            done = set(both - {field})
+            held = _maybe_prefill_login(page, username, password, done,
+                                        overwrite=True)
+            if held:
+                missing.remove(field)
+            elif field in done:
+                return False        # typed, and the field did not hold it
+        if not missing:
             return True
         pump(page, 1000)
     return False
@@ -244,9 +258,21 @@ def _authed_cheap(page, watch: _LogonWatch) -> bool:
     return q2client.is_authed_url(page_url(page))
 
 
-def _is_authed(context, page, watch: _LogonWatch) -> bool:
-    """Full signed-in signal: the cheap check OR the REST probe succeeds."""
-    return _authed_cheap(page, watch) or _probe_authenticated(context)
+def _session_probe(context, page):
+    """The REST probe as a wait loop's predicate: at most one call per
+    PROBE_INTERVAL_S, and none on a `/login*` route. Fired there it poisons
+    the challenge session server-side: the Secure Access Code click still
+    sends, but the SPA never advances (DESIGN.md §4.2)."""
+    last = float("-inf")
+
+    def probe() -> bool:
+        nonlocal last
+        now = time.monotonic()
+        if now - last < PROBE_INTERVAL_S or "/login" in page_url(page):
+            return False
+        last = now
+        return _probe_authenticated(context)
+    return probe
 
 
 def _is_mfa(page, watch: _LogonWatch) -> bool:
@@ -326,31 +352,24 @@ def _read_mfa_targets(page) -> tuple:
 
 
 def _click_mfa_target(page, target) -> bool:
-    """Click the chosen delivery button (`btnTacTarget`) — by its DOM index
-    (the target's `value`, set by _read_mfa_targets), falling back to its
-    "Text:"/"Call:" prefix. Clicks the inner `<button>` (Stencil), which
-    sends the code and advances to the code-entry screen."""
+    """Click the chosen delivery button (`btnTacTarget`) by its DOM index
+    (the target's `value`, set by _read_mfa_targets). Clicks the inner
+    `<button>` (Stencil), which sends the code and advances to the
+    code-entry screen. False, with no click, when the page no longer shows
+    a button at that index: any other button is a destination nobody
+    picked."""
     btns = page.locator(q2client.SEL_MFA_TARGET)
     with contextlib.suppress(Exception):
-        n = btns.count()
-        idx = None
-        if target.value.isdigit() and int(target.value) < n:
-            idx = int(target.value)
-        else:
-            prefix = q2client.MFA_TARGET_PREFIX.get(target.kind, "")
-            for i in range(n):
-                with contextlib.suppress(Exception):
-                    if not prefix or prefix.lower() in btns.nth(i).inner_text().lower():
-                        idx = i
-                        break
-        if idx is not None:
-            return _click_q2btn(btns.nth(idx))
+        if target.value.isdigit() and int(target.value) < btns.count():
+            return _click_q2btn(btns.nth(int(target.value)))
     return False
 
 
 def _enter_mfa_code(page, code: str) -> bool:
     """Type the Secure Access Code into `#tacEntry` (its inner `<input>`) and
-    click Submit. Returns True once both happen."""
+    click Submit. Returns True once both happen. A code that does not read
+    back from the field is not submitted: a doubled or partial code would
+    use up the attempt."""
     field = None
     for sel in (f"{q2client.SEL_MFA_CODE} input", q2client.SEL_MFA_CODE):
         loc = page.locator(sel).first
@@ -365,7 +384,12 @@ def _enter_mfa_code(page, code: str) -> bool:
         field.fill("")
         field.fill(code)
         if field.input_value() != code:            # Stencil rejected a bulk fill
+            field.fill("")
             page.keyboard.type(code, delay=30)
+            if field.input_value() != code:
+                field.fill("")
+                log.debug("the code did not read back from the field")
+                return False
     except Exception as exc:
         # safe_error, never %r: a Playwright Call log can reproduce the
         # typed code.
@@ -418,7 +442,9 @@ def _drive_mfa_cli(page, args) -> bool:
             log.error("could not select the 2FA delivery method on the page. "
                       "Retry with vnc-login. (DOM captured with --debug.)")
             return False
-        picked = target.display or target.kind
+        # The kind, never `display`: that label carries the masked phone
+        # number, and this line lands in a run log.
+        picked = target.kind
     # else: a single target auto-sends and jumps straight to code entry.
     if not wait_for(lambda: q2client.URL_MARK_MFA_ENTER in page_url(page)
                     or page.locator(f"{q2client.SEL_MFA_CODE} input").count(),
@@ -450,10 +476,11 @@ REFUSED_STATUSES = (401, 403)
 
 
 def _await_outcome(context, page, watch: _LogonWatch, *,
-                   stop_on_refusal: bool = True) -> str | None:
+                   stop_on_refusal: bool = True,
+                   timeout_s: float | None = None) -> str | None:
     """Poll a submitted login until it reaches an outcome: "authed", "mfa",
     "refused" as soon as logonUser refuses the credentials, or None when
-    none appears within OUTCOME_TIMEOUT_S.
+    none appears within `timeout_s` (OUTCOME_TIMEOUT_S when not given).
 
     Without `stop_on_refusal` a refusal is no outcome: a person signing in
     by hand corrects the entry in the bank's form and submits again, so the
@@ -464,8 +491,9 @@ def _await_outcome(context, page, watch: _LogonWatch, *,
     still on a `/login*` route poisons the challenge session server-side, so
     the later Secure-Access-Code click sends but the SPA never advances. So
     the probe is gated on having left `/login`."""
-    last_probe = 0.0
-    deadline = time.monotonic() + OUTCOME_TIMEOUT_S
+    probe = _session_probe(context, page)
+    deadline = time.monotonic() + (OUTCOME_TIMEOUT_S if timeout_s is None
+                                   else timeout_s)
     while time.monotonic() < deadline:
         if _authed_cheap(page, watch):
             return "authed"
@@ -473,11 +501,8 @@ def _await_outcome(context, page, watch: _LogonWatch, *,
             return "mfa"
         if stop_on_refusal and watch.status in REFUSED_STATUSES:
             return "refused"
-        now = time.monotonic()
-        if now - last_probe >= PROBE_INTERVAL_S and "/login" not in page_url(page):
-            last_probe = now
-            if _probe_authenticated(context):
-                return "authed"
+        if probe():
+            return "authed"
         pump(page)
     return None
 
@@ -500,21 +525,27 @@ def authenticate(context, page, watch: _LogonWatch, *, two_factor: str,
 
     A form `prefilled` from the env file stops at the first refusal, which
     names the env file. One a person fills in by hand keeps the wait, so
-    the entry can be corrected in the bank's form.
+    the entry can be corrected in the bank's form, and that wait is
+    `--mfa-timeout`: the person has to reach the VNC display and type.
     """
-    state = _await_outcome(context, page, watch, stop_on_refusal=prefilled)
+    # Only `login` takes --mfa-timeout, and only its vnc-login fills in the
+    # form by hand or waits on a challenge: `download` and `--check` end at
+    # an unfilled form, and download's TWOFACTOR_NONE at a challenge.
+    wait_s = OUTCOME_TIMEOUT_S if prefilled else args.mfa_timeout
+    state = _await_outcome(context, page, watch, stop_on_refusal=prefilled,
+                           timeout_s=wait_s)
     if state == "refused":
         log.error("the bank refused the sign-in (%s). Check %s and %s in "
                   "the env file.", watch.refusal(), USER_ENV, PASS_ENV)
         return False
     if state is None and watch.status in REFUSED_STATUSES:
         log.error("the bank refused the sign-in (%s), and no sign-in "
-                  "succeeded within %ds.", watch.refusal(), OUTCOME_TIMEOUT_S)
+                  "succeeded within %ds.", watch.refusal(), wait_s)
         return False
     if state is None:
         log.error("no login outcome after submit (neither signed in nor a "
                   "2FA challenge within %ds). Retry with --debug for a DOM "
-                  "capture, or vnc-login.", OUTCOME_TIMEOUT_S)
+                  "capture, or vnc-login.", wait_s)
         return False
 
     if state == "authed":
@@ -526,8 +557,6 @@ def authenticate(context, page, watch: _LogonWatch, *, two_factor: str,
         raise NeedsLogin(
             "device trust has expired — the login hit a Secure Access Code "
             "challenge. Run `login` to re-register this device.")
-    # Only `login` gets here: `download` has no --mfa-timeout, and its
-    # TWOFACTOR_NONE never waits on a challenge.
     mfa_timeout = args.mfa_timeout
 
     if two_factor == TWOFACTOR_CLI:
@@ -542,7 +571,11 @@ def authenticate(context, page, watch: _LogonWatch, *, two_factor: str,
                  "browser over VNC (up to %ds). It registers this device for "
                  "next time.", mfa_timeout)
 
-    if not wait_for(lambda: _is_authed(context, page, watch), page, mfa_timeout):
+    # The person may still be on `#/login/mfa/*`, so the probe keeps its
+    # route gate here too.
+    probe = _session_probe(context, page)
+    if not wait_for(lambda: _authed_cheap(page, watch) or probe(), page,
+                    mfa_timeout):
         log.error("2FA submitted but no authenticated session appeared")
         return False
     log.info("2FA complete — session authenticated")
@@ -589,7 +622,8 @@ def _reveal_prefill_submit(page, args, *, by_hand: bool = False) -> str | None:
         reason = ("the sign-in form did not pre-fill" if ready
                   else "no credentials to pre-fill")
         if by_hand:
-            log.info("%s — Sign In by hand over VNC", reason)
+            log.info("%s — Sign In by hand over VNC (up to %ds)", reason,
+                     args.mfa_timeout)
             return BY_HAND
         log.error("%s; the form is not submitted blank. Retry with "
                   "vnc-login. (DOM captured with --debug.)", reason)

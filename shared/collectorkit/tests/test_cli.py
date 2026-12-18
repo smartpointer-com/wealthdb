@@ -182,6 +182,16 @@ class ChallengeDialogTest(unittest.TestCase):
             cli.read_choice("?", 2, input_fn=_Script("x", "y", "z"),
                             output_fn=self.out.append)
 
+    def test_a_digit_of_another_script_is_re_prompted(self):
+        # str.isdigit is true of a superscript, which is no number to int().
+        superscript = "\N{SUPERSCRIPT TWO}"
+        self.assertEqual(
+            cli.read_choice("?", 2, input_fn=_Script(superscript, "2"),
+                            output_fn=self.out.append), 1)
+        self.assertEqual(
+            cli.read_code(input_fn=_Script(superscript * 6, "123456"),
+                          output_fn=self.out.append), "123456")
+
     def test_a_lone_option_is_announced_not_asked(self):
         script = _Script()
         got = cli.choose_one(["sms"], str.upper, heading="Pick:",

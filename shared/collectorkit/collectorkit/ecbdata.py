@@ -45,8 +45,10 @@ def get(url: str, *, user_agent: str, timeout: float,
         trace: debugcap.HttpTrace) -> bytes:
     """The portal's answer for `url`, through debugcap.traced_get. SDMX
     answers a window with no observation with 404, which reads as an empty
-    answer; the portal also answers it with an empty 200. Any other HTTP
-    error raises."""
+    answer; the portal also answers it with an empty 200. It answers a
+    key it holds no series for the same way, so a caller whose window
+    must hold an observation treats an empty answer as a failure. Any
+    other HTTP error raises."""
     try:
         return debugcap.traced_get(url, user_agent=user_agent,
                                    timeout=timeout, trace=trace)

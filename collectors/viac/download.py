@@ -80,6 +80,8 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+import re
 import sys
 import time
 from datetime import date
@@ -258,6 +260,16 @@ def with_retry(
             time.sleep(delay)
 
 
+# A portfolio number in an endpoint's path. It embeds the customer id.
+_PORTFOLIO_IN_PATH = re.compile(r"(?<=/portfolio/)\d[\d.]*")
+
+
+def _log_path(path: str) -> str:
+    """`path` for the log, with its portfolio number masked. The manifest's
+    `endpoints` list keeps it whole."""
+    return _PORTFOLIO_IN_PATH.sub(lambda m: bronze.log_id(m.group()), path)
+
+
 def _traced_get(client: ViacClient, path: str,
                 trace: debugcap.HttpTrace) -> httpx.Response:
     """One `client.get(path)`, with the exchange recorded.
@@ -318,13 +330,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     # a date filter (the transactions and documents-index calls
     # always return the full history), so the windows apply
     # client-side: documents are filtered AT FETCH (skip the PDF
-    # binaries whose `timestamp` falls outside [documents-since,
-    # documents-until]) and transactions are written full to bronze
-    # then filtered AT SILVER-LOAD (the JSON envelope is small;
-    # keeping it complete preserves bronze faithfulness and lets the
-    # loader re-derive any window without a re-download). Both
-    # windows are persisted into run.json's `windows` block so the
-    # loader doesn't need its own CLI args.
+    # binaries whose `timestamp` falls outside the window) and
+    # transactions are written full to bronze then filtered AT
+    # SILVER-LOAD (the JSON envelope is small; keeping it complete
+    # preserves bronze faithfulness and lets the loader re-derive any
+    # window without a re-download). The window is persisted into
+    # run.json's `windows` block so the loader doesn't need its own CLI
+    # args.
     cli.add_standard_args(p, verb="download")
     p.add_argument(
         "--dry-run", action="store_true",
@@ -365,12 +377,13 @@ def fetch_json(client: ViacClient, path: str, dest_file: Path,
     line: a dropped HTTP/2 stream that was retried into a success is the
     shape of the exchange --debug exists to show, and tracing only the
     attempt that finally worked would hide it."""
-    log.debug("GET %s", path)
+    shown = _log_path(path)
+    log.debug("GET %s", shown)
     resp = with_retry(lambda: _traced_get(client, path, trace),
-                      label=f"GET {path}")
+                      label=f"GET {shown}")
     if resp.status_code != 200:
         raise RuntimeError(
-            f"GET {path}: HTTP {resp.status_code} (expected 200) — "
+            f"GET {shown}: HTTP {resp.status_code} (expected 200) — "
             f"if a /N-N suffix changed, re-discover from a fresh "
             f"login capture (see DESIGN.md §2.2).")
     if persist:
@@ -392,14 +405,14 @@ def _doc_date(doc: dict) -> date | None:
 
 
 def should_download_pdf(doc: dict, with_tx: bool,
-                        docs_since: date, docs_until: date) -> bool:
+                        since: date, until: date) -> bool:
     """True if this document should be downloaded under the gate."""
-    # Date gate first: drop anything outside [docs_since, docs_until]
+    # Date gate first: drop anything outside [since, until]
     # regardless of type. Docs with no/unparseable timestamp are kept
     # — over-fetching beats silently losing a document the source
     # didn't time-stamp.
     d = _doc_date(doc)
-    if d is not None and (d < docs_since or d > docs_until):
+    if d is not None and (d < since or d > until):
         return False
     if doc.get("type") != "TRANSACTION":
         return True  # non-tx: statements, Bescheinigungen, etc.
@@ -425,14 +438,17 @@ def fetch_pdf(client: ViacClient, doc: dict, docid: str, target: Path,
     run.json documents audit is what accounts for those."""
     path = f"/files/document/{docid}"
     url = BASE_URL + path
+    # A document the index states as another type is kept as it comes.
+    expects_pdf = "pdf" in (doc.get("mimeType") or "application/pdf").lower()
 
     def _stream_to_disk() -> int:
-        # If a prior attempt wrote a partial file, drop it — a
-        # retry restarts from scratch (VIAC's CDN shows no
-        # range-resume support, and PDFs are small enough that
-        # re-fetching is cheap).
-        if target.exists():
-            target.unlink()
+        # Each attempt streams into a temp file beside the target, which
+        # becomes the target only once the whole body is in and, where the
+        # index states a PDF, it opens as one. A stream that dies midway,
+        # or a page in place of the PDF, leaves no file. A retry restarts
+        # from scratch (VIAC's CDN shows no range-resume support, and PDFs
+        # are small enough that re-fetching is cheap).
+        part = target.with_name(target.name + ".part")
         n = 0
         t0 = time.monotonic()
         try:
@@ -444,26 +460,31 @@ def fetch_pdf(client: ViacClient, doc: dict, docid: str, target: Path,
                                  headers=resp.headers)
                     raise RuntimeError(
                         f"GET {path}: HTTP {resp.status_code} (expected 200)")
-                with target.open("wb") as fh:
+                with part.open("wb") as fh:
                     for chunk in resp.iter_bytes(chunk_size=65536):
                         fh.write(chunk)
                         n += len(chunk)
                 trace.record("GET", url, status=resp.status_code,
                              elapsed_ms=(time.monotonic() - t0) * 1000,
                              bytes_=n, headers=resp.headers)
+            if expects_pdf and not docdedup.is_pdf(part):
+                raise RuntimeError(f"GET {path}: the answer is not a PDF")
+            os.replace(part, target)
         except httpx.HTTPError as e:
             # A stream that died mid-body — the case the retry above exists
             # for, and the one a byte count alone cannot explain.
             trace.record("GET", url, elapsed_ms=(time.monotonic() - t0) * 1000,
                          error=f"{type(e).__name__}: {e}")
             raise
+        finally:
+            part.unlink(missing_ok=True)
         return n
 
     def _fetch() -> Path:
         # docdedup's fetch closure: stream the blob to `target` (with the
         # transient-error retry) and return its path. A non-transient error
-        # (non-200, exhausted retries) propagates to the walk, which tallies
-        # it as a document error.
+        # (non-200, an answer that is no PDF, exhausted retries) propagates
+        # to the walk, which tallies it as a document error.
         target.parent.mkdir(parents=True, exist_ok=True)
         log.debug("GET %s", path)
         with_retry(_stream_to_disk, label=f"GET {path}")
@@ -478,14 +499,12 @@ def fetch_pdf(client: ViacClient, doc: dict, docid: str, target: Path,
 def walk(client: ViacClient, dest_root: Path, *,
          with_tx_docs: bool, dry_run: bool, documents_force: bool = False,
          debug: bool = False,
-         since: date, until: date,
-         documents_since: date,
-         documents_until: date) -> tuple[bronze.Run, dict]:
+         since: date, until: date) -> tuple[bronze.Run, dict]:
     """Run the full bronze fetch. Returns the run and its manifest, which
     the caller finishes.
 
-    The four window bounds are recorded into run.json's `windows`
-    block so the silver loader can re-apply them at insert time
+    The window [since, until] is recorded into run.json's `windows`
+    block so the silver loader can re-apply it at insert time
     without taking its own CLI args. Per the fetch/load split:
     document PDFs are filtered AT FETCH (PDF binaries are big; don't
     download what load won't insert), but transactions are written
@@ -509,8 +528,6 @@ def walk(client: ViacClient, dest_root: Path, *,
         "windows": {
             "since": since.isoformat(),
             "until": until.isoformat(),
-            "documents_since": documents_since.isoformat(),
-            "documents_until": documents_until.isoformat(),
         },
         "endpoints": [],
         "portfolios": [],
@@ -556,7 +573,15 @@ def walk(client: ViacClient, dest_root: Path, *,
 
     # Per-portfolio (Pillar-3a only; the Pillar-2 vested-benefits
     # surface is unmapped, DESIGN.md §9 Known limits).
-    p3a_portfolios = inventory.get("p3a") if isinstance(inventory, dict) else []
+    # A customer without a Pillar-3a portfolio may have no `p3a` list, as
+    # load reads it. An answer of another shape fails the walk, as a
+    # document index of another shape does.
+    p3a_portfolios = (inventory.get("p3a") or []
+                      if isinstance(inventory, dict) else None)
+    if not isinstance(p3a_portfolios, list):
+        raise RuntimeError(
+            "portfolio inventory is not an object with a p3a list: got "
+            f"{type(inventory).__name__}")
     for pf in p3a_portfolios:
         num = pf["number"]
         log.info("portfolio %s (%s)", bronze.log_id(num), pf.get("name", "?"))
@@ -604,8 +629,7 @@ def walk(client: ViacClient, dest_root: Path, *,
         docid = doc.get("documentNumber")
         if not docid:
             continue
-        if not should_download_pdf(doc, with_tx_docs,
-                                   documents_since, documents_until):
+        if not should_download_pdf(doc, with_tx_docs, since, until):
             manifest["documents"]["skipped"] += 1
             continue
         if dry_run:
@@ -643,8 +667,9 @@ def main(argv: list[str]) -> int:
     try:
         client = ViacClient.from_state(args.state_path)
     except Exception as e:
-        log.error("could not load %s: %s", args.state_path, e)
-        return 1
+        log.error("could not load %s: %s; run login.py to mint a new one.",
+                  args.state_path, e)
+        return cli.EXIT_NEEDS_PERSON
 
     # Probe session liveness before bronze-dir-create so a dead
     # session doesn't leave an empty timestamped dir.
@@ -667,8 +692,6 @@ def main(argv: list[str]) -> int:
                 documents_force=args.documents_force,
                 debug=args.debug,
                 since=since, until=until,
-                documents_since=since,
-                documents_until=until,
             )
     except httpx.HTTPError as e:
         log.error("HTTP error during walk: %s", e)

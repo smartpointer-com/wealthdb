@@ -90,12 +90,6 @@ def _mask(number: object) -> str | None:
     return f"…{digits[-4:]}" if len(digits) >= 4 else None
 
 
-def _iban(acct: dict) -> str | None:
-    accountno = acct.get("accountno")
-    iban = accountno.get("iban") if isinstance(accountno, dict) else None
-    return "".join(str(iban).split()).upper() if iban else None
-
-
 def _payload(row: dict) -> dict:
     return {k: v for k, v in row.items() if k not in _DROPPED_FIELDS}
 
@@ -114,7 +108,7 @@ def checking_row(acct: dict) -> dict | None:
     IBAN. The display name is the product's name only: the roster's
     `description` may be a label the holder chose, so it stays in the
     payload and never names the account."""
-    iban = _iban(acct)
+    iban = george.account_iban(acct)
     if not iban:
         return None
     overdraft = acct.get("overdraftData")

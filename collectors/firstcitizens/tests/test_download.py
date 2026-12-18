@@ -47,6 +47,24 @@ def test_fetch_history_collects_all_pages(monkeypatch):
     assert merged["transactionCount"] == 250
     assert len(merged["transactions"]) == 250          # 100 + 100 + 50
     assert merged["oldestTransactionDate"].startswith("2023-08-15")
+    assert merged["truncated"] is False
+
+
+def test_a_history_cut_off_by_a_failed_page_is_truncated(monkeypatch):
+    served = _fake_history(250)
+
+    def q2_get_json(context, url):
+        return (500, None) if "page[number]=2" in url else served(context, url)
+    monkeypatch.setattr(login, "q2_get_json", q2_get_json)
+    merged = download._fetch_history(None, "A1")
+    assert len(merged["transactions"]) == 100
+    assert merged["truncated"] is True
+
+
+def test_a_history_stopped_by_the_page_cap_is_truncated(monkeypatch):
+    monkeypatch.setattr(download, "MAX_HISTORY_PAGES", 2)
+    monkeypatch.setattr(login, "q2_get_json", _fake_history(250))
+    assert download._fetch_history(None, "A1")["truncated"] is True
 
 
 def test_fetch_history_exact_multiple_of_page_size(monkeypatch):
@@ -115,13 +133,90 @@ def test_load_finds_a_statement_where_download_puts_it(tmp_path, monkeypatch):
         {"period": "07/31/2026", "doc_id": "D1"}])
     run_dir = tmp_path / "bronze" / "20260801T000000Z"
     assert download._download_statements(
-        _Context(), {"id": "7000001"}, run_dir) == 1
+        _Context(), {"id": "7000001"}, run_dir) == {
+            "statements": 1, "expected": 1, "complete": True}
 
     [pdf] = (run_dir / "statements").rglob("*.pdf")
     assert load._statement_path(tmp_path / "bronze", run_dir.name,
                                 "7000001", pdf.name) == pdf
     assert load._statement_date_from_name(pdf.name) == int(
         datetime(2026, 7, 31, tzinfo=timezone.utc).timestamp())
+
+
+class _PdfContext:
+    """Answers the statement-PDF POSTs from `bodies`, in order: bytes for a
+    200, an int for that status."""
+
+    def __init__(self, bodies):
+        self._bodies = list(bodies)
+        self.request = self
+
+    def post(self, url, headers=None, multipart=None):
+        answer = self._bodies.pop(0)
+
+        class _Resp:
+            status = answer if isinstance(answer, int) else 200
+
+            def body(self):
+                return answer if isinstance(answer, bytes) else b""
+        return _Resp()
+
+
+def _statements(monkeypatch, tmp_path, listing, bodies, *, status=200):
+    """`_download_statements` for one account against a stub listing and
+    stub PDF answers. Returns (coverage row, names of the files written)."""
+    monkeypatch.setattr(login, "q2_get_json", lambda ctx, url: (status, listing))
+    monkeypatch.setattr(login, "q2_headers", lambda ctx: {})
+    run_dir = tmp_path / "20260801T000000Z"
+    row = download._download_statements(_PdfContext(bodies),
+                                        {"id": "7000001"}, run_dir)
+    return row, sorted(p.name for p in (run_dir / "statements").rglob("*.pdf"))
+
+
+def _listing(*periods):
+    return {"data": [{"period": p, "value": f"D{i}"}
+                     for i, p in enumerate(periods)]}
+
+
+@pytest.mark.parametrize("answer", [500, b"<html>error"])
+def test_a_statement_that_is_not_a_pdf_is_missing(monkeypatch, tmp_path,
+                                                  answer):
+    # An error page served with a 200 is no more a statement than a 500 is.
+    row, names = _statements(monkeypatch, tmp_path,
+                             _listing("07/31/2030", "06/30/2030"),
+                             [answer, b"%PDF-synthetic"])
+    assert row == {"statements": 1, "expected": 2, "complete": False}
+    assert names == ["06-30-2030.pdf"]
+
+
+@pytest.mark.parametrize("status, listing", [(500, None), (200, {})])
+def test_a_statement_listing_that_did_not_read_is_a_gap(
+        monkeypatch, tmp_path, status, listing):
+    row, names = _statements(monkeypatch, tmp_path, listing, [],
+                             status=status)
+    assert row == {"statements": 0, "expected": None, "complete": False}
+    assert names == []
+
+
+@pytest.mark.parametrize("listing", [{"data": []}, {"data": None}])
+def test_an_account_without_statements_is_whole(monkeypatch, tmp_path,
+                                                listing):
+    row, _ = _statements(monkeypatch, tmp_path, listing, [])
+    assert row == {"statements": 0, "expected": 0, "complete": True}
+
+
+def test_two_statements_of_one_period_are_both_kept(monkeypatch, tmp_path,
+                                                    caplog):
+    import load
+
+    row, names = _statements(monkeypatch, tmp_path,
+                             _listing("07/31/2026", "07/31/2026"),
+                             [b"%PDF-one", b"%PDF-two"])
+    assert row == {"statements": 2, "expected": 2, "complete": True}
+    assert names == ["07-31-2026.pdf", "07-31-2026_2.pdf"]
+    assert "a second statement of this period" in caplog.text
+    # load reads the same statement date from both names.
+    assert len({load._statement_date_from_name(n) for n in names}) == 1
 
 
 # ============================================================
@@ -250,9 +345,17 @@ def test_a_run_that_came_back_short_says_so(tmp_path, monkeypatch, short,
     assert download.run_download(args) == status
 
 
+def _history(count, *, truncated=False):
+    return {"transactions": [{}], "transactionCount": count,
+            "truncated": truncated}
+
+
 @pytest.mark.parametrize("history, short", [
-    ({"transactions": [{}], "transactionCount": 1}, False),
-    ({"transactions": [{}], "transactionCount": 2}, True),
+    (_history(1), False),
+    (_history(2), True),
+    (_history(None), False),
+    # No total to measure against, but a failed page is a known gap.
+    (_history(None, truncated=True), True),
     (None, True),
 ])
 def test_an_account_without_all_its_history_makes_the_run_short(
@@ -265,3 +368,55 @@ def test_an_account_without_all_its_history_makes_the_run_short(
     summary = download.walk(object(), tmp_path, formats=("csv",),
                             documents=False)
     assert summary["short"] is short
+
+
+@pytest.mark.parametrize("row, short", [
+    ({"statements": 2, "expected": 2, "complete": True}, False),
+    ({"statements": 0, "expected": 0, "complete": True}, False),
+    ({"statements": 1, "expected": 2, "complete": False}, True),
+    ({"statements": 0, "expected": None, "complete": False}, True),
+])
+def test_a_missed_statement_makes_the_run_short(tmp_path, monkeypatch, row,
+                                                short):
+    import json
+
+    monkeypatch.setattr(login, "q2_get_json", lambda ctx, url: (200, {}))
+    monkeypatch.setattr(q2client, "parse_accounts",
+                        lambda roster: [{"id": "7000001"}])
+    monkeypatch.setattr(download, "_fetch_history",
+                        lambda *a, **k: _history(1))
+    monkeypatch.setattr(download, "_export_account", lambda *a, **k: 0)
+    monkeypatch.setattr(download, "_download_statements",
+                        lambda *a, **k: row)
+    summary = download.walk(object(), tmp_path, formats=("csv",))
+    assert summary["short"] is short
+    assert summary["statements"] == row["statements"]
+    manifest = json.loads((Path(summary["run_dir"]) / "run.json").read_text())
+    assert manifest["statement_coverage"] == {"7000001": row}
+
+
+@pytest.mark.parametrize("answer, short", [
+    ((200, {"data": {"transactionCount": 3}}), False),
+    ((500, None), True),
+])
+def test_a_dry_run_reports_a_history_it_could_not_read(
+        tmp_path, monkeypatch, caplog, answer, short):
+    # A dry run answers "would a download work".
+    monkeypatch.setattr(login, "q2_get_json", lambda ctx, url: (
+        (200, {}) if url == q2client.accounts_url() else answer))
+    monkeypatch.setattr(q2client, "parse_accounts",
+                        lambda roster: [{"id": "7000001"}])
+    summary = download.walk(object(), tmp_path, formats=("csv",),
+                            dry_run=True)
+    assert summary["short"] is short
+    assert ("HTTP 500" in caplog.text) is short
+
+
+def test_a_refused_sign_in_is_not_followed_by_advice_to_retry(
+        tmp_path, monkeypatch, caplog):
+    # The bank refused the credentials; a retry with them risks a lock-out.
+    _stub_sign_in(monkeypatch, False)
+    args = download.parse_args(["--bronze-dir", str(tmp_path)])
+    with caplog.at_level("ERROR"):
+        assert download.run_download(args) == 1
+    assert "retry" not in caplog.text

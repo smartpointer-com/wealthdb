@@ -98,6 +98,25 @@ def test_a_login_with_no_daf_is_complete_not_short():
     assert cov["daf"]["complete"] is True
 
 
+def test_an_empty_enumeration_is_a_gap_of_its_own():
+    """With no account the lot step walks nothing and reports complete;
+    the enumeration's own entry is what says the run came back short."""
+    cov = download.phase_coverage(download.PASSES, {
+        "accounts_enumerated": [],
+        "lots_results": {"status": "complete", "accounts": {}},
+    })
+    assert cov["accounts"] == {"complete": False,
+                               "gaps": ["no account enumerated"]}
+    assert cov["lots"]["complete"] is True
+    assert download.exit_code_for_coverage(cov) == download.EXIT_PHASE_INCOMPLETE
+
+
+def test_a_manifest_without_an_enumeration_has_no_accounts_entry():
+    cov = download.phase_coverage(download.PASSES, {"positions_results": [
+        {"view": "summary", "file": "p.csv", "ok": True}]})
+    assert "accounts" not in cov
+
+
 def test_documents_sub_walks_contribute_their_own_gaps():
     cov = download.phase_coverage(download.PASSES, {"documents_results": {
         "status": "walked",
@@ -295,10 +314,58 @@ def test_a_past_window_takes_no_rows_after_its_end_whatever_today_is():
 
 
 def test_a_window_with_no_rows_matches_by_default():
-    """A genuinely quiet window is legitimate and has nothing to
-    place — treating it as stale would retry for ever."""
+    """An empty export has nothing to place. The walk pulls it a second
+    time, because an empty table can be the previous window's; a second
+    empty export is accepted, as a quiet window is legitimate."""
     assert download.activity_export_matches(
         0, None, None, date(2026, 7, 1), date(2026, 7, 30)) is True
+
+
+class LaggingActivityPage:
+    """The activity page as it lags: the table catches up with a newly
+    applied range one export late, so the first export after an apply
+    holds the table of the range before. A window that starts on a day
+    in ``quiet`` holds no row; any other holds one on its first day."""
+
+    def __init__(self, quiet=()):
+        self.quiet = set(quiet)
+        self.applied = self.shown = None
+
+    def select_range(self, page, since, until, capture_dir, label):
+        self.applied = since
+        return f"{since:%Y%m%d}__{until:%Y%m%d}"
+
+    def download(self, page, capture_dir, label):
+        shown, self.shown = self.shown, self.applied
+        row = ("" if shown is None or shown in self.quiet
+               else f"{shown:%m/%d/%Y},X,BUY,-1.00\n")
+
+        class Download:
+            def save_as(self, path):
+                Path(path).write_text(
+                    "Run Date,Account,Action,Amount ($)\n" + row,
+                    encoding="utf-8")
+        return Download()
+
+
+def test_an_empty_export_is_pulled_again_before_it_is_accepted(
+        monkeypatch, tmp_path):
+    """A quiet window, then one with a row. The first export of the
+    second window is the quiet window's empty table; only a second
+    pull holds the window's own row."""
+    page = LaggingActivityPage(quiet={date(2026, 7, 1)})
+    monkeypatch.setattr(download, "_select_activity_custom_range",
+                        page.select_range)
+    monkeypatch.setattr(download, "_click_activity_download", page.download)
+    monkeypatch.setattr(download.time, "sleep", lambda s: None)
+    (tmp_path / "activity").mkdir()
+    quiet, busy = [
+        download._activity_csv_for_window(page, since, until, tmp_path, None)
+        for since, until in ((date(2026, 7, 1), date(2026, 7, 30)),
+                             (date(2026, 7, 31), date(2026, 8, 29)))]
+    assert (quiet["rows"], quiet["ok"]) == (0, True)
+    assert (busy["rows"], busy["ok"]) == (1, True)
+    assert busy["covers"] == ["2026-07-31", "2026-07-31"]
 
 
 # ------------------------------------------- failure shapes that hid before
@@ -424,6 +491,23 @@ def test_a_page_that_refuses_every_window_leaves_every_window_a_gap(backfill):
     assert results and all(r["ok"] is False for r in results)
     cov = download.phase_coverage(download.PASSES, {"activity_results": results})
     assert len(cov["activity"]["gaps"]) == len(results)
+
+
+def test_a_refused_window_of_an_ordinary_run_stays_a_gap():
+    """A 90-day run whose first window met a slow page, and whose later
+    windows worked. The page serves activity far older than that
+    window, so the page failed to take its range: a gap, not a window
+    past retention."""
+    results = download.mark_outside_retention([
+        {"window": ["2026-06-12", "2026-07-11"], "ok": False,
+         "error": "custom-range not applied"},
+        {"window": ["2026-07-12", "2026-08-10"], "ok": True, "file": "a.csv"},
+        {"window": ["2026-08-11", "2026-09-09"], "ok": True, "file": "b.csv"},
+    ], today=TODAY)
+    assert results[0]["ok"] is False
+    cov = download.phase_coverage(download.PASSES, {"activity_results": results})
+    assert cov["activity"]["gaps"] == ["2026-06-12..2026-07-11"]
+    assert download.exit_code_for_coverage(cov) == download.EXIT_PHASE_INCOMPLETE
 
 
 def test_a_window_the_page_took_bounds_retention_though_its_export_failed():

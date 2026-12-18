@@ -205,24 +205,51 @@ def test_intercepted_more_click_attempts_dismissal(monkeypatch):
     assert dismissals == [1]                # failed click still dismisses
 
 
-def test_zero_export_account_is_marked_failed(monkeypatch):
-    # The export files are the authoritative tx data; an account whose
-    # Export clicks were all eaten must not read as "ok" in run.json.
-    entries = iter([
-        {"label": "a", "suffix": "000", "exports": [],
-         "more_details_count": 0},
-        {"label": "b", "suffix": "001",
-         "exports": [{"format": "Csv"}], "more_details_count": 0},
-    ])
-    monkeypatch.setattr(download, "capture_transactions",
-                        lambda *a, **k: next(entries))
+def _tx_run(monkeypatch, entries):
+    """run_transactions over one account per entry `capture_transactions`
+    returns (or raises, for an exception)."""
+    it = iter(entries)
+
+    def capture(*_a, **_k):
+        e = next(it)
+        if isinstance(e, Exception):
+            raise e
+        return e
+    monkeypatch.setattr(download, "capture_transactions", capture)
     monkeypatch.setattr(download, "maybe_screenshot", lambda *a: None)
-    res = download.run_transactions(
-        MagicMock(), [{"label": "a", "suffix": "000", "entry_id": "e0"},
-                      {"label": "b", "suffix": "001", "entry_id": "e1"}],
-        Path("/nonexistent"), None, "Last3Months")
-    assert res[0]["error"] == "no export captured"
-    assert "error" not in res[1]
+    accounts = [{"label": f"a{i}", "suffix": f"00{i}", "entry_id": f"e{i}"}
+                for i in range(len(entries))]
+    return download.run_transactions(MagicMock(), accounts,
+                                     Path("/nonexistent"), None,
+                                     "Last3Months")
+
+
+def test_zero_export_account_is_marked_failed(monkeypatch, caplog):
+    # The export files are the authoritative tx data; an account whose
+    # Export clicks were all eaten must not read as "ok" in run.json. The
+    # load reads the rows from the JSON export alone, so an account
+    # without one is failed too; a missing CSV or XML only warns.
+    def entry(*formats):
+        return {"label": "a", "suffix": "000", "more_details_count": 0,
+                "exports": [{"format": f} for f in formats]}
+    with caplog.at_level(logging.WARNING, logger="schwab-web.download"):
+        res = _tx_run(monkeypatch, [entry(), entry("csv", "xml"),
+                                    entry("csv", "json"),
+                                    entry("csv", "json", "xml")])
+    assert [r.get("error") for r in res] == [
+        "no export captured", "no JSON export captured", None, None]
+    assert any("no xml export" in r.getMessage() for r in caplog.records)
+
+
+def test_a_failed_capture_stores_no_call_log(monkeypatch):
+    # A Playwright error quotes its call log, which can carry locators and
+    # page markup: run.json keeps the class and the first line.
+    res = _tx_run(monkeypatch, [RuntimeError(
+        "Locator.click: Timeout 10000ms exceeded.\nCall log:\n"
+        "  - waiting for locator('#synthetic-markup')")])
+    assert "Timeout 10000ms exceeded." in res[0]["error"]
+    assert "Call log" not in res[0]["error"]
+    assert "synthetic-markup" not in res[0]["error"]
 
 
 def test_wedged_overlay_takes_the_recovery_path(monkeypatch):

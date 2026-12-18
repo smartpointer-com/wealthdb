@@ -105,8 +105,8 @@ def test_state_and_user_agent_are_shared_with_download():
     assert explore.USER_AGENT == download.USER_AGENT
 
 
-def test_recording_is_time_capped_by_default():
-    assert explore.parse_args([]).max_duration > 0
+def test_recording_ends_with_its_browser_by_default():
+    assert explore.parse_args([]).max_duration is None       # ends with its browser
 
 
 def test_prefill_and_state_saving_are_on_by_default():

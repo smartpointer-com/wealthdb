@@ -14,7 +14,9 @@ under `source='frankfurter'`.
 ECB publishes weekday-only rates; the client forward-fills across
 weekends and ECB holidays (typical FX convention: the last
 business day's close applies through the next non-business day),
-so the returned series covers every calendar day.
+so the returned series covers every calendar day. The carry ends
+CARRY_MAX_DAYS after a rate: a currency the ECB stops publishing
+gets no rate from then on.
 
 The public-interface signatures (`FrankfurterClient`,
 `fetch_fiat_to_usd`) mirror the shape of the crypto clients so
@@ -37,15 +39,20 @@ RATE_LIMIT_DELAY_S = 0.2  # Conservative; service has no published cap.
 
 PROVIDER = "frankfurter"
 
+# How many days a published rate is carried forward: longer than any
+# run of weekend and holidays, and the lead-in a query starts with.
+CARRY_MAX_DAYS = 10
+
 # The fiat tickers this client converts. binance.py excludes the
-# same set, plus USD, from its lookup; frankfurter is the destination
-# for them. USD is trivially 1.0 and is excluded here, so it costs no
-# API call.
+# same set, plus the fiats without a rate here, from its lookup;
+# frankfurter is the destination for them. USD is trivially 1.0 and is
+# excluded here, so it costs no API call. RUB has rates up to March 2022,
+# when the ECB suspended it.
 SUPPORTED_FIATS: set[str] = {
     "EUR", "CHF", "GBP", "JPY", "AUD", "CAD", "NZD",
     "SEK", "NOK", "DKK", "PLN", "CZK", "HUF",
     "INR", "CNY", "KRW", "SGD", "HKD", "MXN",
-    "BRL", "ZAR", "TRY", "ILS", "THB", "RUB", "TWD",
+    "BRL", "ZAR", "TRY", "ILS", "THB", "RUB",
 }
 
 
@@ -75,7 +82,8 @@ class FrankfurterClient:
         """Daily `<fiat>` → USD rates for [from_date, to_date].
         Returns [(as_of_date, usd_per_one_fiat), …] ascending,
         forward-filled across weekends / ECB holidays so every
-        calendar day in the range carries a rate."""
+        calendar day in the range carries a rate, up to CARRY_MAX_DAYS
+        after a published one."""
         fiat_u = fiat.upper()
         if fiat_u == "USD":
             # Trivial: 1 USD = 1 USD. Synthesize the full day range.
@@ -92,10 +100,10 @@ class FrankfurterClient:
         # The result rate is "USD per 1 base" — exactly the
         # price_usd of one unit of the base fiat.
         #
-        # The query starts 10 days early, so a published rate exists
-        # to forward-fill from when the requested from_date is itself
+        # The query starts early, so a published rate exists to
+        # forward-fill from when the requested from_date is itself
         # a weekend / ECB holiday.
-        padded_from = from_date - timedelta(days=10)
+        padded_from = from_date - timedelta(days=CARRY_MAX_DAYS)
         data = self._request(
             f"/{padded_from.isoformat()}..{to_date.isoformat()}",
             {"from": fiat_u, "to": "USD"},
@@ -117,13 +125,20 @@ class FrankfurterClient:
         # holidays. Standard FX convention — Friday's close applies
         # through the weekend and stays in force until Monday
         # publishes the next rate.
+        carry = timedelta(days=CARRY_MAX_DAYS)
+        last_day = max(published)
+        if to_date - last_day > carry:
+            log.warning("%s: the last published rate is of %s; days more "
+                        "than %d days after it get none", fiat_u, last_day,
+                        CARRY_MAX_DAYS)
         result: list[tuple[date, float]] = []
-        last_known: float | None = None
+        rate_day: date | None = None
         cur = padded_from
         while cur <= to_date:
             if cur in published:
-                last_known = published[cur]
-            if last_known is not None and cur >= from_date:
-                result.append((cur, last_known))
+                rate_day = cur
+            if (rate_day is not None and cur >= from_date
+                    and cur - rate_day <= carry):
+                result.append((cur, published[rate_day]))
             cur += timedelta(days=1)
         return result

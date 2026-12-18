@@ -27,12 +27,13 @@ Read-only (AGENTS.md): every call is a GET except the two document
 downloads, whose POST body carries only the bearer.
 
 A short run is a complete one that says so: a history not read to its end,
-a listing that failed (written nowhere) or a PDF that did not download sets
-`short` in the summary. A short roster fails the run, since gold reads
-every roster as the whole one: an answer without its list, a page that is
-not the one asked for, the page cap, fewer rows than it declares, or a card
-roster that declares more than the one page read. A 401 or 403 ends the
-bearer (`george.BearerEnded`) and stops the run.
+a listing that failed (written nowhere), a PDF that did not download, or a
+roster row without the id or IBAN that keys it sets `short` in the
+summary. A short roster fails the run, since gold reads every roster as the
+whole one: an answer without its list, a page that is not the one asked
+for, the page cap, fewer rows than it declares, or a card roster that
+declares more than the one page read. A 401 or 403 ends the bearer
+(`george.BearerEnded`) and stops the run.
 """
 from __future__ import annotations
 
@@ -118,8 +119,9 @@ def fetch_roster(api, run_dir: Path) -> list[dict]:
     return rows
 
 
-def fetch_cards(api, run_dir: Path) -> list[dict]:
-    """The credit cards of the card roster. The roster is read as one
+def fetch_cards(api, run_dir: Path) -> tuple[list[dict], int]:
+    """The credit cards of the card roster, and the number of credit cards
+    left out for want of the ids that key them. The roster is read as one
     page, so an answer that declares more pages, or a total above the rows
     it holds, fails the run, as does one without its `cards` list."""
     status, body = api.get_json(george.cards_url())
@@ -136,7 +138,7 @@ def fetch_cards(api, run_dir: Path) -> list[dict]:
     if declared is not None and declared > len(rows):
         raise RuntimeError(f"the card roster holds {len(rows)} row(s) but "
                            f"declares {declared}")
-    return george.credit_cards(body)
+    return george.credit_cards(body), george.unkeyed_credit_cards(body)
 
 
 def fetch_history(api, product_id: str, since: date | None) -> dict | None:
@@ -144,9 +146,17 @@ def fetch_history(api, product_id: str, since: date | None) -> dict | None:
     page that reaches before `since`. `complete` is true only then: a
     failed later page or the page cap leave the oldest part of the window
     unread, and the run counts as short. A page without its `collection`
-    list fails as a failed request does; an empty list ends the history.
-    Returns None if the first page fails."""
+    list fails as a failed request does, and so does a later page whose
+    every row an earlier page held: a server that ignored `page`. An empty
+    list ends the history.
+
+    A history that ends before `since` is held against `totalElements`,
+    the size of the whole history: it is complete when it holds that many
+    rows, or when no total is stated. A walk that reaches before `since`
+    stops short of the total by design. Returns None if the first page
+    fails."""
     rows: list[dict] = []
+    seen: set = set()
     complete = False
     total = None
     for page in range(MAX_HISTORY_PAGES):
@@ -166,12 +176,24 @@ def fetch_history(api, product_id: str, since: date | None) -> dict | None:
         if total is None:
             total = body.get("totalElements")
         page_rows = george.history_rows(body)
+        ids = {r.get("id") for r in page_rows}
+        if page and page_rows and None not in ids and ids <= seen:
+            log.warning("history %s page %d: repeats an earlier page "
+                        "(stopping)", bronze.log_id(product_id), page)
+            break
+        seen |= ids
         rows.extend(page_rows)
         oldest = george.oldest_booking(page_rows)
-        if (not page_rows or not george.history_has_more(body, page)
-                or (since is not None and oldest is not None
-                    and oldest < since)):
+        if since is not None and oldest is not None and oldest < since:
             complete = True
+            break
+        if not page_rows or not george.history_has_more(body, page):
+            stated = isinstance(total, int) and not isinstance(total, bool)
+            complete = not stated or len(rows) >= total
+            if not complete:
+                log.warning("history %s: ended at %d of the %d rows it "
+                            "states", bronze.log_id(product_id), len(rows),
+                            total)
             break
     else:
         log.warning("history %s: stopped at the %d-page cap",
@@ -243,7 +265,12 @@ def statement_documents(api, account_id: str, out_dir: Path,
             log.warning("statements %s: page %d ignored the page asked for",
                         bronze.log_id(account_id), page)
             return None
-        listing.extend(george.statement_rows(body))
+        rows = george.statement_rows(body)
+        if rows is None:
+            log.warning("statements %s page %d: no statement list",
+                        bronze.log_id(account_id), page)
+            return None
+        listing.extend(rows)
         if not george.page_has_more(body, page):
             break
     else:
@@ -332,16 +359,24 @@ def walk(api, bronze_dir: Path, *, since: date | None = None,
 
     accounts = fetch_roster(api, run_dir)
     bronze.atomic_write_json(run_dir / "accounts.json", accounts)
-    cards = fetch_cards(api, run_dir)
+    cards, unkeyed = fetch_cards(api, run_dir)
     bronze.atomic_write_json(run_dir / "cards.json", cards)
     account_ids = [str(a["id"]) for a in accounts if a.get("id")]
     card_products = [c["product_id"] for c in cards]
     log.info("roster: %d checking account(s), %d credit card(s)",
              len(account_ids), len(cards))
+    # A row without the ids that key it is neither read nor loaded, and
+    # gold reads the roster as the whole one: its account would read as
+    # ended.
+    unkeyed += sum(1 for a in accounts
+                   if not (a.get("id") and george.account_iban(a)))
+    if unkeyed:
+        log.warning("%d roster row(s) without the id or IBAN that keys "
+                    "them; they are not loaded", unkeyed)
 
     counts = {"transactions": 0, "statements": 0, "card_statements": 0,
               "documents_failed": 0, "incomplete_histories": 0,
-              "listings_failed": 0}
+              "listings_failed": 0, "unkeyed_rows": unkeyed}
     if dry_run:
         log.info("[dry-run] would fetch history%s for each product",
                  " + statements" if documents else "")
@@ -387,5 +422,5 @@ def walk(api, bronze_dir: Path, *, since: date | None = None,
     log.info("download %s: %s",
              bronze.DRY_RUN if dry_run else bronze.COMPLETE_STATUS, counts)
     short = bool(counts["incomplete_histories"] or counts["documents_failed"]
-                 or counts["listings_failed"])
+                 or counts["listings_failed"] or counts["unkeyed_rows"])
     return {"run_dir": str(run_dir), "short": short, **counts}

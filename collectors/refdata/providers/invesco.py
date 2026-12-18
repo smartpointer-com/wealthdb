@@ -161,7 +161,11 @@ class Invesco(Provider):
             try:
                 resp = ctx.client.get(url, params=params, headers=JSON)
             except fetcher.FetchError as e:
-                if kind != "fund" and e.status in (404, 500):
+                # The API answers 404, or 500, where it holds no index of
+                # the fund. For the swaps only 404 says there are none:
+                # any other error may hide a swap fund, whose basket would
+                # then read as its holdings.
+                if (kind == "swaps" and e.status == 404) or (kind == "index" and e.status in (404, 500)):
                     continue
                 raise
             got[kind] = (resp.body, resp.json())

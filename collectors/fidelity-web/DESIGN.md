@@ -103,7 +103,7 @@ bronze subdirectory holds documents that arrive out-of-band.
 │   │                                           consolidated across accounts, Account Number
 │   │                                           column inside.
 │   ├── documents/
-│   │   ├── <fidelity-supplied-filename>.pdf    statement PDFs (where served) +
+│   │   ├── <name-from-row-label>.pdf           statement PDFs (where served) +
 │   │   │                                       per-year, per-account tax-form PDFs
 │   │   │                                       (Consolidated 1099, 1099-Q, etc.) — NOT compressed
 │   │   └── …
@@ -191,11 +191,11 @@ Filename conventions:
 
 - Activity / positions CSV filenames are content-keyed (date
   window or view name) — no account discriminator in the name.
-  `run.json` keys its `account_dimensions` block by
-  `sha256(account_external_id)[:16]` so that `ls`-ing a bronze
-  dir + a glance at the manifest does not expose the 9-digit
-  Fidelity account number; the canonical mapping lives inside
-  each CSV's `Account Number` column.
+  `run.json` keys `account_dimensions` by
+  `sha256(account_external_id)[:16]`. It also lists the account
+  numbers (`accounts_enumerated`, `accounts_in_scope`), and the
+  loader maps a key back through them. So treat `run.json` as
+  private, like the CSVs.
 - Positions: TWO CSVs, one per view, **each containing all
   in-scope accounts**. Fidelity's positions Download exports the
   consolidated all-accounts view; per-account navigation does not
@@ -211,9 +211,9 @@ Filename conventions:
   per-export cap, for a correctness reason given in §8.4.2. One
   CSV per chunk, named `activity_<YYYYMMDD>__<YYYYMMDD>.csv`. A
   window reaching past Fidelity's retention is clamped (§8.4.3).
-- Documents: Fidelity's own filenames preserved. A tax-form PDF
-  can carry an account or agreement number in the filename
-  (Fidelity-supplied; not redacted, and bronze is gitignored).
+- Documents: the file name is built from the row's label (§8.5).
+  A tax-form PDF can carry an account or agreement number in its
+  name (from the label; not redacted, and bronze is gitignored).
 
 `run.json` records the CLI config, account inventory, and
 per-phase results (success + file paths, or per-failure error
@@ -234,7 +234,8 @@ applied per phase. A gap is named the way ubs-web names one:
 `YYYY-MM-DD..YYYY-MM-DD` for a window, otherwise whatever identifies
 the attempt. A phase the run never requested has **no entry at all**,
 so "not asked for" can never be read as "asked for and came back
-empty".
+empty". The account enumeration has an entry of its own, `accounts`,
+which is a gap when the walk found no account (§3.5).
 
 **`status` — did the walk finish?** `in-progress` at run-dir
 creation, `complete` at the end, and it stays `complete` however the
@@ -278,17 +279,19 @@ loaded. After each load, `validate` warns in three cases:
 
 ### 3.1 `account_external_id`
 
-Fidelity uses **9-digit account numbers** for brokerage / trust /
-529 accounts and a 7-digit number for the DAF. Surfaces:
+Fidelity uses **9-character account numbers** for brokerage /
+trust / 529 accounts: nine digits, or one capital letter and eight
+digits. The DAF has a 7-digit number. Surfaces:
 
 | Surface | Format | Notes |
 | --- | --- | --- |
-| Account-selector `data-testid` | `NNNNNNNNN` (no dash) | `[data-testid="ap143528-accounts-selector-account-link-NNNNNNNNN"]` |
+| Account-selector `data-testid` | `NNNNNNNNN` or `ANNNNNNNN` (no dash) | `[data-testid="ap143528-accounts-selector-account-link-NNNNNNNNN"]`. The enumeration leaves out a link whose id has another form, with a warning that counts such links. |
 | CSV exports (`Account Number` column) | `NNNNNNNNN` (no dash) | |
 | Statement PDF header | `NNN-NNNNNN` (with dash) | Parser strips the dash on the way into silver |
 
-**Canonical form: 9-digit, no-dash.** Promoted as
+**Canonical form: 9 characters, no dash.** Promoted as
 `account_external_id`; the dashed form lives only in PDF payloads.
+The statement and 1099 patterns read digits only.
 
 The DAF's 7-digit id is the in-built exclusion criterion: walk()
 auto-excludes any account whose id is not exactly 9 characters.
@@ -360,19 +363,23 @@ to capture three dimensions per account:
   dimension: a single login, multiple parallel ownership
   contexts.
 - `nickname` — the user-visible link text inside each
-  `apex-kit-web-link`, with the account-id digit-sequence
+  `apex-kit-web-link`, with the account id
   stripped (so e.g. a display name
   `<Nickname> NNNNNNNNN , balance: $...` becomes just `<Nickname>`).
   Several accounts can share one nickname; `account_id` tells
   them apart.
-- `account_id` — the 9-digit account number from the
-  `data-testid` (`ap143528-accounts-selector-account-link-
-  <id>`).
+- `account_id` — the account number from the `data-testid`
+  (`ap143528-accounts-selector-account-link-<id>`, §3.1).
 
 Persisted in `run.json` under `account_dimensions`, keyed by
-`account_key(account_id)` so the run.json does not itself leak
-raw 9-digit ids if viewed standalone. The mapping back to
-canonical id lives inside the per-phase CSVs.
+`account_key(account_id)`. `accounts_enumerated` in the same file
+maps a key back to its number.
+
+A walk that enumerates no account still runs its phases. `coverage`
+then has an `accounts` entry with the gap `no account enumerated`, so
+the run exits 4, and the loader holds the dump's positions back
+(§12.3): with no account the lot step walks nothing and the DAF phase
+is not attempted.
 
 ## 4. Silver schema
 
@@ -391,8 +398,8 @@ databases always conform to the latest schema.
 | `accounts` | snapshot | `(snapshot_at, account_external_id)` | `portfolio_external_id`, `nickname`, `management_style`; rest in `payload` |
 | `positions` | snapshot | `(snapshot_at, account_external_id, instrument_key)` | `description`, `quantity`, `last_price`, `current_value`, `cost_basis_total`, `average_cost_basis`, `type`, `currency`, `asset_class`, `is_core_position`; dividend-view fields (`ex_date`, `amount_per_share`, `pay_date`, `distribution_yield`, `sec_yield`, `est_annual_income`); rest in `payload` |
 | `transactions` | event | synthetic `activity_id` (SHA-256 prefix over the row's structural columns + a per-file occurrence index; §3.3 — file-independent so overlapping windows collapse) | `timestamp`, `account_external_id`, `kind`, `instrument_key`, `quantity`, `price`, `amount`, `settlement_date`, `currency`, `source_sha256` |
-| `documents` | event | `content_sha256` | `snapshot_at` (first observation), `file_path`, `file_name`, `size_bytes`, `doc_kind` (`statement` / `tax_form` / `balances_html` / `performance_html`), `file_format`, `tax_year`, `account_external_id` |
-| `historical_position_snapshots` | snapshot | `(as_of_date, account_external_id, description)` | `instrument_key` (cross-walked from `positions.description` when available; NULL otherwise), `quantity`, `price`, `market_value`, `percent_of_total`, `cost_basis` and `unrealized_gain_loss` (USD as printed; supplied statements only, NULL where the statement states none), `currency`, `source_sha256`; rest in `payload`. Populated from two PDF archives — scraped 529 statements (`pdf_parsers.parse()`) and statements supplied out-of-band under `<bronze-dir>/supplied-statements/` (`pdf_parsers_supplied.parse()`). See §4.5. |
+| `documents` | event | `content_sha256` | `snapshot_at` (first observation), `file_path`, `file_name`, `size_bytes`, `doc_kind` (`statement` / `tax_form` / `balances_html` / `performance_html`, or a `daf_*` kind, §12.3), `file_format`, `tax_year`, `account_external_id` |
+| `historical_position_snapshots` | snapshot | `(as_of_date, account_external_id, description)` | `instrument_key` (cross-walked from `positions.description` when available; NULL otherwise), `quantity`, `price`, `market_value`, `percent_of_total`, `cost_basis` and `unrealized_gain_loss` (USD as printed; supplied statements only, NULL where the statement states none), `currency`, `source_sha256`; rest in `payload`. Populated from three PDF archives — scraped 529 statements (`pdf_parsers.parse()`), statements supplied out-of-band under `<bronze-dir>/supplied-statements/` (`pdf_parsers_supplied.parse()`), and the DAF's Giving Account statements (`pdf_parsers_daf`). See §4.5. |
 | `closed_lots` | event | synthetic `lot_id` (content plus an occurrence index within the document) | `document_kind` (`form_1099b` / `statement` / `closed_positions`), `account_external_id`, `tax_year`, `form_prepared`, `security_name`, `instrument_key`, `cusip`, `action`, `quantity`, `acquired_date` (ISO, or the form's own `Various` / `Unknown`), `disposed_date`, `settlement_date`, `proceeds`, `cost_basis`, `accrued_market_discount`, `wash_sale_disallowed`, `realized_gain_loss`, `fees`, `federal_tax_withheld`, `term` (`SHORT` / `LONG`), `covered`, `form_8949_box`, `specific_share_id`, `corrected`, `currency`, `source_sha256`; rest in `payload`. One row per realized lot as a source states it: the Form 1099-B lots of a Consolidated 1099 (§4.6), the sales of a supplied statement (§4.5), and the positions page's closed lots for a tax year (§8.3.1). The names and values match schwab-web's `closed_lots`. The same sale in two sources stays twice. Gold keeps every row and marks one kind per account and tax year as primary: the 1099-B, else the closed positions, else the statements. A statement sale has no `tax_year`, so gold takes its settlement year. A sale that settled in January after a December trade takes December's year, read off the 1099-B or the closed positions. |
 | `open_lots` | snapshot | `(snapshot_at, account_external_id, instrument_key, lot_index)` | `cusip`, `quantity`, `unit_cost`, `cost_basis`, `acquired_date` (ISO), `unrealized_gain_loss`, `current_value`, `term` (`SHORT` / `LONG`), `covered` (not stated; NULL), `currency`, `source_sha256`; the printed cells in `payload`. One row per open lot, as the positions page's lot table prints it (§8.3.1). `snapshot_at` is the dump that fetched the table; an unchanged position keeps the rows of its last fetch. Gold gives a position the lots of its latest fetch while their quantities and costs still sum to the position's. A lot carried past its fetch has no market value, and keeps its term only while that cannot have changed. |
 | `stated_periods` | snapshot | `(period_end, account_external_id, source_sha256)` | `period_start`, `beginning_value`, `ending_value`, `accrual`, `net_additions` (signed: in positive), `net_gain`, `income`, `fees` (positive), `currency`; the cells as read in `payload`. One account's period summary as a document states it; NULL where it states nothing. fidelity-web writes no row; the svb month-end workbook fills it in svb's brokerage DB. |
@@ -474,9 +481,15 @@ by underlying exposure (crypto / metal / bond ETFs leave the
 
 The `Type` column on `positions` carries `Cash` / `Margin` — that is
 the account margin bucket, NOT an instrument category; it stays
-promoted separately on `positions.type`. The `wealthdb` gold
-adapter re-routes money-market positions per its per-broker
-convention.
+promoted separately on `positions.type`. An account can hold one
+security in both buckets, one row each. The holding then loads as one
+row: quantity, current value, cost basis total and estimated income
+add up, the average cost is the summed cost over the summed quantity,
+and `type` is NULL. Its payload keeps the rows of each view as a list.
+The open lots of both positions load under the holding, numbered on.
+
+The `wealthdb` gold adapter re-routes money-market positions per its
+per-broker convention.
 
 ### 4.4 Portfolio classification
 
@@ -523,7 +536,7 @@ Fund's Giving Account statements (`pdf_parsers_daf`; see §12.3):
 document center* exposes monthly / quarterly statement PDFs for the
 account groups it serves statements for, such as 529 plan accounts.
 `download.py` scrapes these into
-`<dump>/documents/Statement<MMDDYYYY>.pdf`, parsed by `pdf_parsers.parse()`.
+`<dump>/documents/Statement_<period>.pdf`, parsed by `pdf_parsers.parse()`.
 `load.py` sends every statement through the run's parse pool
 (`collectorkit.parsecache.ParsePool`), because PDF text extraction is
 CPU-bound. The SQLite inserts stay on the main thread.
@@ -901,7 +914,7 @@ The URLs and selectors below mirror the constants in `landmarks.py`.
 | Post-auth landing | `https://digital.fidelity.com/ftgw/digital/portfolio/summary` |
 | Positions SPA | `https://digital.fidelity.com/ctgw/digital/positions/poswebex/client/` (the collector loads the wrapper URL at `/ftgw/digital/portfolio/positions` which routes through) |
 | Activity & Orders | `https://digital.fidelity.com/ftgw/digital/portfolio/activity` |
-| Documents hub | `https://digital.fidelity.com/ftgw/digital/portfolio/documents` — 302s to the Enterprise Document Center at `https://digitalservices.fidelity.com/navigate/ent-documentcenter/statements` (a **different host**). The documents phase accepts that host as a valid landing (`DOCCENTER_PREFIX`); only a redirect to `/prgw/digital/signin` is treated as a session timeout. |
+| Documents hub | `https://digital.fidelity.com/ftgw/digital/portfolio/documents` — 302s to the Enterprise Document Center at `https://digitalservices.fidelity.com/navigate/ent-documentcenter/statements` (a **different host**). The documents phase accepts that host as a valid landing (`DOCCENTER_PREFIX`); any landing outside this host and the portfolio pages is treated as a session timeout. |
 | GraphQL endpoint | `https://digital.fidelity.com/ftgw/digital/portfolio/api/graphql` (not used; §11.2) |
 
 ### 8.2 Login
@@ -1084,8 +1097,9 @@ rows is recorded `ok: false` with the span it actually held — the rows
 themselves are real and would load, but the window is not covered, and
 saying otherwise is how a hole hides.
 
-A window with no rows matches by default: a quiet window is
-legitimate, and treating it as stale would retry for ever.
+A window with no rows is pulled a second time, because an empty table
+can be the previous window's. A second empty export is accepted: a
+quiet window is legitimate.
 
 #### 8.4.2 Why windows are capped at 30 days, not 93
 
@@ -1127,13 +1141,18 @@ anything Fidelity holds.
 
 The floor is an assumption, and it can lie before what Fidelity
 serves. The page then refuses the Custom range of the first windows.
-A refused window that ends before the first window the page accepted
-in the same run is outside retention, not a gap.
-`mark_outside_retention` records it in `activity_results` with
-`"status": "outside-retention"` and no `ok` flag, so `coverage` does
-not count it and a full backfill can exit 0. A refused window after
-an accepted one stays a gap. So does every window of a run in which
-the page accepted none.
+A refused window is outside retention, not a gap, when both hold:
+
+- it ends before the first window the page accepted in the same run;
+- it ends more than `ACTIVITY_RETAINED_DAYS` (two years) before today.
+
+`mark_outside_retention` records such a window in `activity_results`
+with `"status": "outside-retention"` and no `ok` flag, so `coverage`
+does not count it and a full backfill can exit 0. Every other refused
+window stays a gap. A newer one is a page that did not take its range,
+as in a 90-day run whose first window met a slow page. So is a window
+refused after an accepted one, and every window of a run in which the
+page accepted none.
 
 The window ends on Fidelity's own date at the latest, the one in New
 York (`fidelity_today`). A run early in the European morning would
@@ -1176,7 +1195,10 @@ repeat one label (`"Consolidated Form 1099 (pdf)"`) across accounts
 under several year filters is identical bytes. The walk selects
 every year from the `--lookback` start year on (`min_year`).
 Statement-row labels carry a year, and a row before `min_year` is
-dropped; tax-form labels carry none and are always kept.
+dropped; tax-form labels carry none and are always kept. A year the
+filter did not take (the select or its Apply failed), or whose rows
+could not be counted, is a failed entry named after the type and the
+year (`statements 2025`), so `coverage` reports it as a gap.
 
 **Scope filter.** Only the personal Statements + Tax-forms types are
 walked; interested-party / prospectus / proxy categories are out of
@@ -1398,9 +1420,17 @@ to cover both channels. The full phase:
    recent events fresh while the initial backfill captures history.
 
 An account whose master or pool balances did not come back is
-recorded with `status: error`. The phase's own status is `error` when
-any giving account failed, because that account's holdings were not
-observed (§12.3).
+recorded with `status: error`, and so is a roster entry without an
+account number. The phase's own status is `error` when any giving
+account failed, because that account's holdings were not observed
+(§12.3).
+
+A part that did not come back while the holdings did is named in the
+account's `missing` list instead: a history surface whose page
+failed, a year of pool exchanges or adjustments, a document listing,
+or a PDF. `coverage` reports each name as a gap, so the run exits 4.
+The account keeps `status: complete`, so the loader keeps the dump's
+positions.
 
 Bronze layout (see §2): `daf/accounts.json` (roster) + one
 `daf/<account_key>/` per giving account, holding `account.json`,
@@ -1509,6 +1539,9 @@ it omits. The invariant is enforced at both ends:
   contributes NO positions at all, with a loud warning. Partial means
   one of:
   - a legacy `mode='daf'` dump;
+  - a run that enumerated no account (`accounts_enumerated` present
+    and empty): its walk did not attempt the DAF phase. A manifest
+    without the key stays loadable;
   - a DAF phase, or one giving account in its `per_account` map,
     with `status='error'` while other positions landed;
   - retail rows parsing to zero while the pool landed.

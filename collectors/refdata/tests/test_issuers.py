@@ -211,6 +211,18 @@ def test_invesco_fetch_skips_a_missing_index_and_swaps(tmp_path):
     assert [c["basis"] for c in got.compositions] == ["holdings"]
 
 
+@pytest.mark.parametrize("status", [500, 503])
+def test_invesco_fetch_fails_where_the_swaps_request_fails(tmp_path, status):
+    # Read as "no swaps", a swap fund's basket would count as its holdings.
+    api = FakeClient({"holdings/fund": {"effectiveDate": "2026-10-12", "holdings": [
+        {"name": "Basket Co", "isin": "XX0000000941", "weight": 100.0, "currency": "USD"}]},
+        "holdings/index": 404, "/swaps": status})
+    claim = {"ref": "isin:XX0000000940", "site": "ucits", "id": "XX0000000940"}
+    with pytest.raises(fetcher.FetchError):
+        Invesco().fetch(claim, None, tmp_path, Context(client=api))
+    assert not tmp_path.exists() or not list(tmp_path.iterdir())
+
+
 def test_invesco_fetch_fails_without_the_fund_holdings(tmp_path):
     inv = Invesco()
     ctx = Context(client=FakeClient({"holdings/fund": 500}))
@@ -269,7 +281,7 @@ def test_ishares_probe_reads_both_product_lists():
 
 def test_xtrackers_and_invesco_have_nothing_cheap_to_ask():
     for p in (Xtrackers(), Invesco()):
-        assert p.probe(Context(client=None)) == "nothing to probe"
+        assert p.probe(Context(client=None)) is None
 
 
 def test_invesco_fetch_refuses_an_answer_that_is_not_json(tmp_path):

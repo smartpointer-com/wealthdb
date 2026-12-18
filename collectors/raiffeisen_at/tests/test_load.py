@@ -269,6 +269,48 @@ def test_account_content_dedup_across_runs(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 1
 
 
+def test_a_run_without_details_keeps_the_ones_silver_holds(tmp_path):
+    # A failed details call leaves no details file. The account keeps its
+    # type and rates instead of falling back to the roster's bare type.
+    bronze_dir = tmp_path / "bronze"
+    _write_bronze_run(bronze_dir, "20260815T120000Z")
+    later = _write_bronze_run(bronze_dir, "20260816T120000Z")
+    (later / "details" / f"{IBAN}.json").unlink()
+    conn = _load_runs(tmp_path, bronze_dir)
+    rows = conn.execute("SELECT account_type, payload FROM accounts "
+                        "ORDER BY snapshot_at").fetchall()
+    assert len(rows) == 1                       # nothing changed: no new row
+    assert rows[0]["account_type"] == "Testkonto"
+
+
+def test_a_roster_change_without_details_carries_them_into_the_new_row(
+        tmp_path):
+    bronze_dir = tmp_path / "bronze"
+    _write_bronze_run(bronze_dir, "20260815T120000Z")
+    later = _write_bronze_run(bronze_dir, "20260816T120000Z")
+    (later / "details" / f"{IBAN}.json").unlink()
+    (later / "accounts.json").write_text(json.dumps([{
+        "iban": IBAN, "type": "KONTO",
+        "balance": {"amount": 1200.00, "currency": "EUR"}}]))
+    conn = _load_runs(tmp_path, bronze_dir)
+    rows = conn.execute("SELECT account_type, balance, payload FROM accounts "
+                        "ORDER BY snapshot_at").fetchall()
+    assert [r["balance"] for r in rows] == [1000.00, 1200.00]
+    assert rows[1]["account_type"] == "Testkonto"
+    assert (json.loads(rows[1]["payload"])["details"]
+            == json.loads(rows[0]["payload"])["details"])
+
+
+def test_a_first_run_without_details_falls_back_to_the_roster(tmp_path):
+    bronze_dir = tmp_path / "bronze"
+    run = _write_bronze_run(bronze_dir, "20260815T120000Z")
+    (run / "details" / f"{IBAN}.json").unlink()
+    conn = _load_runs(tmp_path, bronze_dir)
+    row = conn.execute("SELECT account_type, payload FROM accounts").fetchone()
+    assert row["account_type"] == "KONTO"
+    assert json.loads(row["payload"])["details"] == {}
+
+
 def _listings(conn) -> list[tuple[int, str]]:
     return [tuple(r) for r in conn.execute(
         "SELECT snapshot_at, account_external_id FROM run_accounts ORDER BY 1, 2")]

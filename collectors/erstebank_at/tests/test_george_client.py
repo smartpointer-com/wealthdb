@@ -125,6 +125,18 @@ def test_credit_cards_keep_credit_only_with_both_ids():
         "card_id": CARD, "shadow_account_id": SHADOW,
         "product_id": f"{SHADOW}-{CARD}"}]
     assert george.credit_cards({}) == []
+    # The credit card without its shadow account is counted, the debit
+    # card is not.
+    assert george.unkeyed_credit_cards(body) == 1
+    assert george.unkeyed_credit_cards({}) == 0
+
+
+def test_a_statement_page_without_its_list_is_no_listing():
+    assert george.statement_rows({"statements": [{"id": "1"}, 3]}) == [
+        {"id": "1"}]
+    assert george.statement_rows({"statements": []}) == []
+    assert george.statement_rows({"statements": None}) is None
+    assert george.statement_rows({}) is None
 
 
 def test_dates_are_read_in_vienna():

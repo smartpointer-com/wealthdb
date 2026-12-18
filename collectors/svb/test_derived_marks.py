@@ -2,7 +2,7 @@
 Unit tests for derived_marks.py — the performance workbook of month-end
 account values that fills the months the statement archive misses.
 
-`read_workbook` and `read_stated_periods` are exercised against a
+`read_stated_periods` and `marks_of` are exercised against a
 workbook this module builds, so the fixture is synthetic end to end:
 all-zero account serials in the `SV[MRT]-NNNNNN` shape and round
 example values. `gaps_to_fill` is a
@@ -22,6 +22,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import derived_marks as dm  # noqa: E402
+
+
+def _marks(path):
+    """The marks of the workbook at `path`, read as the loader reads them."""
+    return dm.marks_of(dm.read_stated_periods(path))
 
 
 def _workbook(tmp_path, sheets):
@@ -46,7 +51,7 @@ def test_a_sheet_per_account_becomes_month_end_marks(tmp_path):
         "M000000": [(date(2022, 2, 1), 100.0), (date(2022, 3, 1), 200.0)],
         "T000000": [(date(2022, 2, 1), 5.0)],
     })
-    marks = dm.read_workbook(path)
+    marks = _marks(path)
     got = sorted((m.account_external_id, m.as_of, m.market_value) for m in marks)
     assert got == [
         ("SVM-000000", "2022-02-28", 100.0),
@@ -59,7 +64,7 @@ def test_the_sheet_dates_a_period_by_its_start(tmp_path):
     # The value is the period's END, so a row dated the 1st is that
     # month's closing mark — not the previous month's.
     path = _workbook(tmp_path, {"M000000": [(date(2022, 2, 1), 100.0)]})
-    assert dm.read_workbook(path)[0].as_of == "2022-02-28"
+    assert _marks(path)[0].as_of == "2022-02-28"
 
 
 def test_a_month_end_is_the_months_own_length(tmp_path):
@@ -70,7 +75,7 @@ def test_a_month_end_is_the_months_own_length(tmp_path):
         (date(2024, 2, 1), 100.0),
         (date(2022, 12, 1), 100.0),
     ]})
-    assert [m.as_of for m in dm.read_workbook(path)] == [
+    assert [m.as_of for m in _marks(path)] == [
         "2022-02-28", "2024-02-29", "2022-12-31"]
 
 
@@ -80,7 +85,7 @@ def test_sheets_that_are_not_an_account_are_skipped(tmp_path):
         "530000OTHER": [(date(2022, 2, 1), 999.0)],
         "Summary": [(date(2022, 2, 1), 999.0)],
     })
-    accounts = {m.account_external_id for m in dm.read_workbook(path)}
+    accounts = {m.account_external_id for m in _marks(path)}
     assert accounts == {"SVM-000000"}
 
 
@@ -92,19 +97,19 @@ def test_blank_and_dashed_cells_are_not_values(tmp_path):
         (date(2022, 3, 1), " -   "),
         (date(2022, 4, 1), 100.0),
     ]})
-    assert [(m.as_of, m.market_value) for m in dm.read_workbook(path)] == [
+    assert [(m.as_of, m.market_value) for m in _marks(path)] == [
         ("2022-04-30", 100.0)]
 
 
 def test_a_missing_workbook_is_not_an_error(tmp_path, monkeypatch):
-    assert dm.read_workbook(tmp_path / "absent.xlsx") == []
-    assert dm.read_workbook(None) == []
+    assert _marks(tmp_path / "absent.xlsx") == []
+    assert _marks(None) == []
     # And is not an error even where there is no reader: the pass runs on
     # every build against a path that usually does not exist, so the absent
     # case must not reach the import.
     monkeypatch.setitem(sys.modules, "openpyxl", None)
-    assert dm.read_workbook(tmp_path / "absent.xlsx") == []
-    assert dm.read_workbook(None) == []
+    assert _marks(tmp_path / "absent.xlsx") == []
+    assert _marks(None) == []
 
 
 # ============================================================
@@ -206,7 +211,7 @@ def test_a_sheet_without_a_date_header_states_nothing(tmp_path):
         [datetime(2022, 2, 1), 100.0, 100.0],
     ]}, header=["Day", "BMV", "EMV"])
     assert dm.read_stated_periods(path) == []
-    assert dm.read_workbook(path) == []
+    assert _marks(path) == []
 
 
 def test_a_sheet_that_is_not_an_account_is_not_read_for_periods(tmp_path):
@@ -225,7 +230,7 @@ def test_the_marks_of_a_full_workbook_are_its_ending_values(tmp_path):
         [datetime(2022, 3, 1), 1150.0, None, 0, 0, 0, 0, 0],
     ]})
     assert [(m.account_external_id, m.as_of, m.market_value)
-            for m in dm.read_workbook(path)] == [
+            for m in _marks(path)] == [
         ("SVM-000000", "2022-02-28", 1150.0)]
 
 

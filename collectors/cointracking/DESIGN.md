@@ -54,7 +54,7 @@ downloaded file under `downloads/`.
 
 Recording stops when the last browser window closes (Camoufox's
 persistent context fires `close`) or on Ctrl-C. `--max-duration`
-(default 1 hour) stops a forgotten session.
+adds a time limit.
 
 Artifacts land under `/debug/<UTC-ts>/`, mounted from the host debug dir
 (`${XDG_CACHE_HOME:-~/.cache}/wealthdb/debug/cointracking`). They never
@@ -98,6 +98,9 @@ Flow:
 7. Fill `code_2fa`, tick `#dont_ask_again` (it plants the multi-year
    `ctfa<user_id>` device-trust cookie), and click submit.
 8. Wait for navigation to `/dashboard*`, then probe /dashboard again.
+   On another page, the log shows that page's text, with the credentials
+   and the code masked. Where the page asks for a code again, steps 6 to
+   8 repeat, for three codes in all.
 9. `context.close()` writes the updated cookies and localStorage back
    to the profile.
 
@@ -124,7 +127,8 @@ no API conflict.
 
 `download` uses the same browser stack as `login.py` and the same
 profile, so the session carries over. It never signs in. An
-unauthenticated session stops the run with a pointer to `login`.
+unauthenticated session stops the run with a pointer to `login` and
+exit status 6.
 
 **Always full history.** CoinTracking serves the full history quickly,
 and the holdings replay needs every row. So every run pulls the complete
@@ -166,8 +170,11 @@ Files land in `<bronze-dir>/<UTC-ts>/cu_<id>/{trades,balance,overview}.csv.zst`.
 
 A portfolio that raises is logged and recorded under `failures` in
 `run.json`, and the loop moves on. The manifest's `portfolios` list
-holds only the portfolios that succeeded. `download` exits nonzero only
-when every portfolio fails.
+holds only the portfolios that succeeded. The exit status is 1 when every
+portfolio failed, and 4 (came back short) when one did that discovery
+listed. A portfolio that only the cache names does not count: it is most
+likely no longer linked, and would fail in every run. A warning names the
+cache file then. `--dry-run` gives the same statuses.
 
 The collector fetches no PDFs. The CSV exports are the whole signal.
 
@@ -221,6 +228,8 @@ It checks portfolio discovery and the selectors without fetching data.
 status is not complete and a snapshot already in `dump_runs`. Each
 remaining snapshot is ingested in one DuckDB transaction. A snapshot
 that fails rolls back, is logged, and the loop goes on to the next one.
+When a snapshot older than the newest loaded one loads, the newest is
+ingested again after it, so silver always holds the newest export.
 Per snapshot:
 
 1. **transactions** — replaced for every portfolio in the manifest.
@@ -431,14 +440,19 @@ every exchange, needs only a client module with the same
 |---|---|---|
 | `load` (default) | missing | Fill the gaps, and fetch from the latest priced day of each coin to the end of its span |
 | `fetch-prices --missing` | missing | Same as above; for use after `load --no-fetch-prices` |
-| `fetch-prices` (no flag) | full | Re-fetch the full span and replace every `binance` and `frankfurter` row in `coin_prices`. Corruption recovery. |
+| `fetch-prices` (no flag) | full | Re-fetch the full span and replace the `binance` and `frankfurter` rows in `coin_prices`. Corruption recovery. |
 
 Each mode fetches the crypto prices, then the fiat rates, then derives
 the prices of the held days still unpriced (below).
 
 A fetch that fails is logged, and the fill goes on. That coin keeps the
-rows it has: its rows are replaced only after its own fetch returned. When
+rows it has: its rows are replaced only after its own fetch returned. The
+fetch replaces rows only from its first to its last answered day. So an
+empty answer, which Binance gives for a coin whose history it purged,
+deletes nothing. It logs a warning, and counts as failed in full mode. When
 the `exchangeInfo` lookup fails, the new tickers wait for the next fill.
+A coin without a pair is remembered as such. Only the full mode looks it
+up again.
 `fetch-prices` exits 1 after a failed fetch. `load` does not, as the next
 load fetches the gaps.
 
@@ -452,7 +466,11 @@ up to 1,000 daily klines. A new portfolio's first fetch takes one
 chunked series of calls per held coin, back to its first trade, and
 finishes in well under a minute. An optional `BINANCE_API_KEY` enables
 authenticated tiers with higher rate limits; the public endpoint does
-not need it.
+not need it. After a 418 or 429 the client waits as long as
+`Retry-After` asks, else 30 seconds and up, for five attempts. It gives up
+at once when Binance asks for more than eight minutes. After it gives up,
+it sends no request until that wait is over. A 5xx or a broken connection
+is tried twice more.
 
 **Why coin_prices exists beside portfolio_prices.** The two serve
 different roles. `portfolio_prices` is CoinTracking's own valuation, in
@@ -471,7 +489,11 @@ reference rates. It is free, with no key and no signup. The rates go
 into the same `coin_prices` table under `source='frankfurter'`. The ECB
 publishes on weekdays only. The client forward-fills across weekends and
 ECB holidays, the standard FX convention: Friday's rate holds until
-Monday's.
+Monday's. A rate is carried for at most 10 days. A currency the ECB no
+longer publishes gets no rate after that, and the log names the last
+published day. RUB is one, since March 2022. TWD has no ECB rate at all and
+takes CoinTracking's own price. A fill never deletes a rate stored for a
+day the answer does not reach; `load --force` starts without it.
 
 ### Derived prices: held days with no kline
 
@@ -615,7 +637,10 @@ Cost of the exception:
 - `collectorkit.silver`'s SQLite helpers (`open_db`,
   `apply_migrations`) do not fit. `load.py` keeps its own small
   DuckDB migration runner and uses only the file-level helpers
-  (`silver.reset`, `silver.own_only`).
+  (`silver.reset`, `silver.own_only`). The schema check before it,
+  `rebuild.migration_path_stop`, reads through the same SQL on DuckDB,
+  so `load` and `fetch-prices` stop and leave a silver newer than the
+  code as it is.
 - One more wheel in the image (`duckdb`, about 30 MB).
 
 **The replay** is the constant `REPLAY_SQL_TEMPLATE` in `load.py`, with

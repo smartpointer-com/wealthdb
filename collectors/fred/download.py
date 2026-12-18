@@ -322,6 +322,14 @@ def main(argv: list[str] | None = None) -> int:
         try:
             doc = fetch_observations(args.base_url, sid, api_key, since, until,
                                      trace=trace)
+            if not isinstance(doc, dict) or "observations" not in doc:
+                raise ValueError("the answer is no observations document")
+            # A download's window is three weeks at least (collector.py),
+            # so a series FRED still publishes has a dated observation in
+            # it. A shorter window may hold none.
+            n = len(dated_observations(doc))
+            if not n and (until - since).days >= SPEC.min_lookback_days:
+                raise ValueError(f"no observation from {since} to {until}")
         except urllib.error.HTTPError as e:
             body = (e.read() or b"")[:200].decode("utf-8", "replace")
             log.error("series %s: HTTP %s %s — skipping", sid, e.code, body)
@@ -331,22 +339,25 @@ def main(argv: list[str] | None = None) -> int:
             log.error("series %s fetch failed: %s — skipping", sid, e)
             failures += 1
             continue
-        n = len(dated_observations(doc))
         total += n
         manifest["series"][sid] = {**SERIES[sid], "rows": n}
         log.info("series %s (%s): %d dated observations", sid,
                  _describe(sid), n)
         run.write_json(f"{sid}.json", doc)
 
-    # A run with zero usable series is a failure worth a non-zero exit, a
-    # dry run included.
-    rc = 0 if manifest["series"] else 5
+    # A run with no usable series failed. One that missed a series came
+    # back short: load reads what it holds. A dry run exits the same way.
+    if not manifest["series"]:
+        rc, status = 5, bronze.FAILED
+    else:
+        rc = cli.EXIT_SHORT if failures else cli.EXIT_OK
+        status = bronze.COMPLETE_STATUS
     if args.dry_run:
         log.info("dry run: %d observations across %d series, %d failures "
                  "(nothing written)", total, len(manifest["series"]), failures)
         return rc
 
-    run.finish(manifest, status=bronze.FAILED if rc else bronze.COMPLETE_STATUS)
+    run.finish(manifest, status=status)
     log.info("wrote %d series (%d observations, %d failures) to %s",
              len(manifest["series"]), total, failures, run.dir)
     return rc

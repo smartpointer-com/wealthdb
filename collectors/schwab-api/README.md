@@ -83,7 +83,8 @@ failure discipline.
 3. `login` signs in with the Schwab web login. It reads
    `SCHWAB_LOGIN_ID` and `SCHWAB_PASSWORD` from
    `~/.secrets/schwab-web.env`, the file the
-   [`schwab-web`](../schwab-web/) collector uses.
+   [`schwab-web`](../schwab-web/) collector uses. Without them, `login`
+   stops before it opens the browser. `vnc-login` signs in by hand.
 4. Build both halves with `make build-schwab-api`. That builds the host
    venv and the login image.
 5. Mint the first token with `wealthdb collect schwab-api login`.
@@ -101,6 +102,10 @@ When the refresh token has expired, `download` stops. It quotes Schwab's
 error and asks for a new `login`. An `invalid_client` error is
 different: it points at the client ID or secret, not the token.
 
+Each write of the token file replaces the whole file, with mode `0600`.
+A run killed during a refresh leaves the old file whole. A file that
+holds no token stops `download` with the advice to run `login`.
+
 ## login
 
 `login` performs the OAuth 2.0 authorization-code grant against
@@ -115,6 +120,8 @@ Xvfb display, the same browser schwab-web uses. Then it:
    bundle, written with mode `0600`.
 
 The flow submits the credentials once and at most one 2FA code per run.
+A form it could not fill is never submitted. When Schwab refuses the
+sign-in with an error text, the run ends with that text.
 It clicks only on pages it has classified as consent pages. Schwab's
 terminal notice pages (`#/information/<code>`, an account lockout among
 them) end the run with the page's own message. Such a notice exits with
@@ -135,10 +142,15 @@ to five minutes (`--mfa-timeout`).
 `login --check` shows the token's age and estimated expiry. It then
 proves the token works the way `download` uses it: it refreshes the
 access token and lists the account hashes. It prints `ALIVE` and exits
-0. It prints Schwab's error and exits 1 when Schwab refuses the token or
-no token file is there: `login` mints a new one. It exits 3 when the
-probe could not tell (no network, an outage). It opens no browser and
-fires no 2FA.
+0. It exits 1 when there is no token to use, and `login` mints a new
+one:
+
+- Schwab refuses the token. The check prints Schwab's error.
+- No token file is there.
+- The file holds no token.
+
+It exits 3 when the probe could not tell (no network, an outage). It
+opens no browser and fires no 2FA.
 
 `login --manual` is a no-browser fallback: it prints the authorize URL
 and reads the redirected URL back.
@@ -163,9 +175,10 @@ needed. It then fetches, in order:
 6. instrument metadata for every symbol seen in positions and
    transactions (`/marketdata/v1/instruments`).
 
-Every response is written verbatim. Nothing is parsed or normalized at
-this stage. The code calls no write endpoint; [AGENTS.md](AGENTS.md) §1
-lists the allowed surface.
+Responses are written as they come, with two exceptions: closed orders
+are left out, and an instrument's symbol gets the dot form the other
+files use (`BRK.B`). The code calls no write endpoint;
+[AGENTS.md](AGENTS.md) §1 lists the allowed surface.
 
 ```sh
 wealthdb collect schwab-api download --dry-run            # refresh the token, list account hashes, write nothing
@@ -212,7 +225,8 @@ $XDG_DATA_HOME/wealthdb/schwab-api/
   directory listing shows no account identifier.
 - Open orders are filtered to non-terminal statuses (working, pending,
   queued and so on). Filled, canceled, rejected, expired and replaced
-  orders are dropped. Order history is not captured.
+  orders are dropped. An order with any other status is kept. Order
+  history is not captured.
 - `--no-instruments` skips the instrument lookup. Schwab omits
   `description` on equity positions and transactions, and this lookup
   fills it in.

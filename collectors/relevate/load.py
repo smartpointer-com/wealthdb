@@ -156,8 +156,10 @@ def load_accounts_phase(
         internal_id = p.get("id")
         if external_id is None or internal_id is None:
             logger.warning(
-                "portfolio missing externalId or id: %s",
-                {k: p.get(k) for k in ("id", "externalId")},
+                "portfolio without an id or externalId (id %s, externalId "
+                "%s); skipped",
+                *("missing" if v is None else bronze.log_id(v)
+                  for v in (internal_id, external_id)),
             )
             continue
         product = p.get("product") or {}
@@ -188,6 +190,15 @@ def load_accounts_phase(
                 canonical_json(p),
             ),
         )
+        if _holdings_missing(run_dir, p):
+            # The balances go with the holdings. A newer snapshot of the
+            # account with balances and no holding reads as a sale of
+            # every fund.
+            logger.warning(
+                "  portfolio %s: its model portfolio is not in this dump; "
+                "no balances and no positions loaded for it",
+                bronze.log_id(internal_id))
+            continue
         for field_name, kind in cash_balance_kinds:
             amount = p.get(field_name)
             if amount is None:
@@ -209,6 +220,17 @@ def load_accounts_phase(
         "  accounts phase: %d portfolio(s)", len(portfolios),
     )
     return overview
+
+
+def _holdings_missing(run_dir: Path, portfolio: dict[str, Any]) -> bool:
+    """Whether the dump lacks the model portfolio that `portfolio` states:
+    the fetch failed, or the run did not fetch portfolios. A portfolio
+    that states no proposal has none to fetch, and a saved answer with no
+    position is the source's statement that it holds none."""
+    if portfolio.get("portfolioProposalId") is None:
+        return False
+    slug = bronze.short_token(portfolio["externalId"])
+    return not (run_dir / "portfolios" / slug / "modelportfolio.json").is_file()
 
 
 def load_portfolio_artifacts(

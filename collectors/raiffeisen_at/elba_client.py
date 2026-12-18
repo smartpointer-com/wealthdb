@@ -246,8 +246,8 @@ def parse_produkte(body) -> list[dict]:
 def kontoumsaetze_url() -> str:
     return f"{UMSATZ_API}/kontoumsaetze"
 
-# The SPA's own page size for the Umsätze view; its CSV export uses 3001.
-# A large page keeps the paginated full-history walk short.
+# Rows per page. The SPA asks for 200, its CSV export for 3001. A large
+# page keeps the full-history walk short.
 HISTORY_PAGE_LIMIT = 500
 
 # Safety cap on pagination (500 rows/page → 250k rows). A real deposit
@@ -292,11 +292,11 @@ def kontoumsaetze_body(iban: str, *, buchung_von: date | None = None,
     return {"predicate": predicate, "limit": limit}
 
 
-def umsaetze_list(body: dict) -> list:
-    """The `list` array of a `kontoumsaetze` response (the transactions)."""
-    if isinstance(body, dict) and isinstance(body.get("list"), list):
-        return body["list"]
-    return []
+def umsaetze_list(body: dict) -> list | None:
+    """The `list` array of a `kontoumsaetze` response (the transactions),
+    or None when the body holds none."""
+    rows = body.get("list") if isinstance(body, dict) else None
+    return rows if isinstance(rows, list) else None
 
 
 def umsaetze_has_more(body: dict) -> bool:
@@ -343,11 +343,11 @@ def konto_details_url(iban: str) -> str:
     """The account-information detail endpoint (the "Kontoinformationen"
     page). Returns `{konto: {kontoart}, detailgruppen: [{ueberschrift,
     details: [{bezeichnung, inhalt}]}]}` — grouped attribute rows the roster
-    (`produkte`) doesn't carry: the account type (Kontoart), currency, holding institution + BIC, and the debit/credit
-    interest rates (Zinssatz Soll/Haben) and statement-cycle dates. Read-only
-    (DESIGN.md §C). The response also carries an incidental card-limits block;
-    it is captured as provenance but never acted on (deposit-only scope,
-    AGENTS.md)."""
+    (`produkte`) doesn't carry: the account type (Kontoart), currency,
+    holding institution + BIC, and the debit/credit interest rates (Zinssatz
+    Soll/Haben) and statement-cycle dates. Read-only (DESIGN.md §C). The
+    response also carries an incidental card-limits block; it is captured
+    as provenance but never acted on (deposit-only scope, AGENTS.md)."""
     return f"{KONTOINFO_API}/konten/{quote(iban)}/details"
 
 # The Statement-of-Fees PDF (Entgeltaufstellung) lives at

@@ -48,16 +48,22 @@ roughly two months; fetching one of those does *not* consume it.
    are never fetched by a normal pull.
 6. Refuses an unexpected name that would escape the run dir or overwrite
    a file the run holds (`run.json`, `listing.json`, any order type's
-   queue file, a file already fetched). It logs a warning and leaves the
-   file on the server.
+   queue file, a file already fetched, a `.part` name). It logs a
+   warning and leaves the file on the server.
 7. Validates each fetched file as a zip. The check reads the content,
    never the size: the served stream can undercut the listed size and
-   still be a complete zip. A corrupt fetch aborts the run loudly with
-   the run dir kept in place.
+   still be a complete zip. A transfer is written as `<name>.part` and
+   takes its name once it validates. A corrupt fetch aborts the run
+   loudly. Its file keeps the `.part` name and is never removed.
 
 An absent `download/<TYPE>/` dir is normal (order type not provisioned),
 as is a dir with nothing queued; both are recorded in `listing.json` and
 skipped.
+
+A listing that fails, and a file refused in step 6, leave data on the
+server. The run names those order types in `run.json` (`failed`) and
+exits 4. A request that UBS does not answer within five minutes ends
+the run with exit 1.
 
 ### Prerequisites
 
@@ -87,9 +93,8 @@ passes `<secrets-dir>/ubs_psn_key` as the private key.
 
 `host_fingerprints.txt` lists the SHA-256 fingerprints (OpenSSH base64,
 no `SHA256:` prefix or padding required) the SFTP server is allowed to
-present. The values shipped come from the published UBS PSN SFTP Pull
-factsheet (Switzerland). UBS may rotate these without re-issuing the
-factsheet; if the fingerprint changes, confirm the new value out-of-band
+present. The file names the source of each value. UBS may rotate the
+keys; if the fingerprint changes, confirm the new value out-of-band
 with UBS before adding it to this file.
 
 ### Usage
@@ -125,6 +130,11 @@ wealthdb collect ubs-psn download --recover                    # the whole ~2-mo
 wealthdb collect ubs-psn download --recover --lookback 4w      # only the last four weeks
 ```
 
+After a batch was missed, replay the whole archive, without
+`--lookback`. The master tables keep one row per change. A recovered
+batch that lies between two equal ones stays the latest state until the
+later batch is loaded again, and the whole replay brings it.
+
 On a normal pull `--lookback` cannot narrow anything, so it is logged
 and ignored. `--debug` is accepted and has no effect: every run already
 records `listing.json`.
@@ -142,10 +152,11 @@ Each run dir also holds two records:
   a capture stamp. It is written before the first fetch on every run.
 - `run.json` follows the fleet status lifecycle
   ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)).
-  It also records `mode`, which is `"download"` or `"recover"`. A run
-  that downloaded nothing ends with `{"status": "empty"}`. Its shell
-  stays so the listing that explains it can be read, and `prune`
-  reclaims it once quiescent.
+  It also records `mode`, which is `"download"` or `"recover"`, and
+  `failed`, the order types whose listing failed or that hold a refused
+  file. A run that downloaded nothing ends with `{"status": "empty"}`.
+  Its shell stays so the listing that explains it can be read, and
+  `prune` reclaims it once quiescent.
 
 The bronze tree is drawn in [DESIGN.md §7](DESIGN.md#7-bronze-layout-and-pruning).
 
@@ -178,7 +189,10 @@ prior state, and a re-run retries the whole dump. Already-loaded dumps
 are detected via the `dump_runs` table and skipped, so the loader is
 safe to point at a `--bronze-dir` containing a mix of new and already-
 processed snapshots. The loader reads every zip a run dir holds,
-whatever its `run.json` status.
+whatever its `run.json` status. Two things are left out. An in-progress
+run written to within the last hour waits for a later load, because a
+download may still be filling it. A zip that does not read whole is
+skipped with a warning, and the rest of its dump loads.
 
 Each dump loads:
 
@@ -247,7 +261,10 @@ Reload semantics:
   Two entries the bank booked under one `:61:` bank reference — its own
   charge alongside the transfer that incurred it — are told apart by
   their position in the statement, the second taking a `#1` suffix on
-  the shared id.
+  the shared id. An entry whose id a row of another statement holds
+  takes the next free suffix the same way. A statement that runs over
+  several messages is read page by page: the intermediate balances
+  (`:60M:`, `:62M:`) bound a page's period and give no balance row.
 
 Identifier canonicalization (migration 0002):
 
@@ -310,10 +327,6 @@ wealthdb collect ubs-psn prune             # delete it
 
 `prune` uses the fleet prune engine
 ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze))
-but is deliberately narrow here. A run dir holding any zip is never a
-deletion candidate, whatever its `run.json` says, because a fetched
-queue zip cannot be fetched again. From such a dump it reclaims only a
-legacy `screenshots/` capture. Otherwise it removes only a zip-less
-shell once quiescent: a crashed run, or a `status: "empty"` pull.
-[DESIGN.md §7](DESIGN.md#7-bronze-layout-and-pruning) gives the
-classification.
+but is deliberately narrow here. It never removes a run dir that holds
+a fetched file.
+[DESIGN.md §7](DESIGN.md#7-bronze-layout-and-pruning) gives the rule.

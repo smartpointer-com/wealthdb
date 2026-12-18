@@ -3,11 +3,12 @@ run()'s run dir and manifest, with the browser and each step of the walk
 stubbed.
 
 A run opens its dir with an in-progress run.json and ends it with the
-complete manifest. A crash in between leaves the in-progress dir for the
-crash-cleanup trap, which removes it, or keeps it under --debug. A run
-never writes into a dir of the same name, and a dry run checks its
-landmarks and writes nothing. Nothing is launched and nothing reaches the
-network; ids and files are invented.
+complete manifest. A document that does not arrive as a PDF is left out and
+the run is short; a run that finds no customer id does not finish. A crash
+in between leaves the in-progress dir for the crash-cleanup trap, which
+removes it, or keeps it under --debug. A run never writes into a dir of the
+same name, and a dry run checks its landmarks and writes nothing. Nothing is
+launched and nothing reaches the network; ids and files are invented.
 """
 
 from __future__ import annotations
@@ -24,7 +25,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import download  # noqa: E402
 import landmarks as sq  # noqa: E402
-from collectorkit import bronze  # noqa: E402
+from collectorkit import bronze, cli  # noqa: E402
+
+# The walk fixture stubs fetch_document; the document tests put it back.
+_REAL_FETCH_DOCUMENT = download.fetch_document
 
 LOOKBACK = "2025-01-01"
 CUSTOMER = "000000"
@@ -210,4 +214,104 @@ def test_a_dry_run_checks_the_landmarks_and_writes_nothing(walk):
     base = sq.TRADING_PLATFORM_BASE_URL
     assert walk.page.visited == [base + sq.ROUTE_TRANSACTIONS,
                                  base + sq.ROUTE_PORTFOLIO_OVERVIEW]
+    assert list(walk.bronze.iterdir()) == []
+
+
+# ---- documents -------------------------------------------------------------
+
+DOC_2 = {**DOC, "doc_id": "AAAA-0002",
+         "fetch_url": "https://example.invalid/getPdfDocument/AAAA-0002"}
+
+
+class _Answer:
+    def __init__(self, body: bytes, status: int = 200):
+        self._body, self.status, self.status_text = body, status, "Synthetic"
+        self.ok = status < 400
+
+    def body(self):
+        return self._body
+
+
+@pytest.fixture
+def fetch(walk, monkeypatch):
+    real = _REAL_FETCH_DOCUMENT
+    monkeypatch.setattr(download, "fetch_document", real)
+    monkeypatch.setattr(download, "discover_documents",
+                        lambda _page: [DOC, DOC_2])
+
+    def answers(by_id: dict) -> None:
+        def get(url):
+            answer = by_id[url.rsplit("/", 1)[1]]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        monkeypatch.setattr(_Context, "request",
+                            types.SimpleNamespace(get=get), raising=False)
+    return answers
+
+
+@pytest.mark.parametrize("bad, error", [
+    # F5 answers 200 with its sign-in page once the session has ended.
+    (_Answer(b"<html>Sign in</html>"), "the answer is not a PDF"),
+    (_Answer(b"gone", status=404), "HTTP 404 Synthetic"),
+    (RuntimeError("connection reset"), "RuntimeError: connection reset"),
+])
+def test_a_document_that_is_no_pdf_is_left_out_and_the_run_is_short(
+        walk, fetch, caplog, bad, error):
+    fetch({"AAAA-0001": bad, "AAAA-0002": _Answer(b"%PDF-1.4 synthetic")})
+    assert walk.main() == cli.EXIT_SHORT
+    (run_dir,) = walk.bronze.iterdir()
+    assert [p.name for p in (run_dir / "documents").iterdir()] == [
+        "AAAA-0002.pdf"]
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta["status"] == "complete"
+    assert [d["doc_id"] for d in meta["documents"]] == ["AAAA-0002"]
+    assert meta["failed_documents"] == [{
+        "doc_id": "AAAA-0001", "doc_type": "Statement", "date": "20250131",
+        "error": error}]
+    assert "AAAA-0001" not in caplog.text
+
+
+def test_a_stored_file_that_is_no_pdf_is_fetched_again(walk, tmp_path):
+    def dump(slug: str, status: str) -> Path:
+        run_dir = walk.bronze / slug
+        _write(run_dir, "run.json", json.dumps({"status": status}).encode())
+        return run_dir
+    done = dump("20250101T000000Z", "complete")
+    _write(done, "documents/GOOD.pdf", b"%PDF-1.4 synthetic")
+    _write(done, "documents/PAGE.pdf", b"<html>Sign in</html>")
+    _write(dump("20250102T000000Z", "in-progress"), "documents/HALF.pdf",
+           b"%PDF-1.4 synthetic")
+    assert download.collect_existing_doc_ids(walk.bronze) == {"GOOD"}
+
+
+# ---- the customer id -------------------------------------------------------
+
+def _no_customer_id(monkeypatch, accounts: list) -> None:
+    def scrape_accounts(_page, run_dir):
+        _write(run_dir, "accounts.json", json.dumps(accounts).encode())
+        return accounts
+    monkeypatch.setattr(download, "scrape_accounts", scrape_accounts)
+    monkeypatch.setattr(download, "export_positions", lambda _page, run_dir: (
+        _write(run_dir, "positions.xls"), None))
+    monkeypatch.setattr(download, "discover_documents", lambda _page: [])
+
+
+def test_the_one_listed_account_gives_the_customer_id(walk, monkeypatch):
+    _no_customer_id(monkeypatch, ACCOUNTS)
+    assert walk.main() == 0
+    (run_dir,) = walk.bronze.iterdir()
+    assert json.loads((run_dir / "run.json").read_text())[
+        "customer_id"] == CUSTOMER
+
+
+@pytest.mark.parametrize("accounts", [[], [
+    {"account_product": "Trading", "account_external_id": "000001"},
+    {"account_product": "Trading", "account_external_id": "000002"}]])
+def test_a_run_without_a_customer_id_does_not_finish(walk, monkeypatch,
+                                                     accounts):
+    # `load` refuses such a dump, and with it every later one.
+    _no_customer_id(monkeypatch, accounts)
+    with pytest.raises(SystemExit, match="customer id"):
+        walk.main()
     assert list(walk.bronze.iterdir()) == []

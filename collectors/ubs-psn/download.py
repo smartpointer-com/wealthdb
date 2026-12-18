@@ -20,9 +20,10 @@ Every run records the full pre-pull listing — per-order-type filenames
 and sizes, the accepted host-key fingerprint, a capture stamp — in
 ``<run>/listing.json`` before anything is fetched.
 
-Host authenticity is verified against the SHA-256 fingerprints UBS
-publishes in the SFTP Pull factsheet. A connection to a host whose key
-does not match is rejected before authentication.
+Host authenticity is verified against the SHA-256 fingerprints in
+``host_fingerprints.txt``, which names the source of each value. A
+connection to a host whose key does not match is rejected before
+authentication.
 
 `--help` lists every flag.
 """
@@ -75,6 +76,17 @@ ORDER_TYPES = (
 )
 
 log = logging.getLogger("ubs-psn")
+
+# Seconds an SFTP request waits for its answer. Paramiko's channel has no
+# limit of its own, so a connection that dies without a reset would hold
+# a listing or a transfer for ever.
+CHANNEL_TIMEOUT_S = 300
+# Seconds between keepalive packets on an idle connection.
+KEEPALIVE_S = 30
+
+# The suffix a transfer carries until its content has validated as a zip
+# (`fetch_zip`).
+PART_SUFFIX = ".part"
 
 # Run-dir names an unexpectedly-named queue entry may not land under: the
 # run's own metadata, and every order type's queue file, which a stray
@@ -273,6 +285,9 @@ def list_remote(sftp: paramiko.SFTPClient) -> dict[str, dict]:
     by name), ``"absent"`` (dir missing — how an unprovisioned order
     type looks), or ``"error"`` (listing failed; the message is kept).
     Pure observation: nothing is fetched, so nothing is consumed.
+
+    A listing that gets no answer within the channel timeout raises
+    TimeoutError: the connection is gone, so no further dir is asked.
     """
     out: dict[str, dict] = {}
     for ot in ORDER_TYPES:
@@ -281,6 +296,8 @@ def list_remote(sftp: paramiko.SFTPClient) -> dict[str, dict]:
         except FileNotFoundError:
             out[ot] = {"status": "absent"}
             continue
+        except TimeoutError:
+            raise
         except OSError as e:
             out[ot] = {"status": "error", "error": str(e)}
             continue
@@ -316,27 +333,58 @@ def validate_zip(path: Path) -> None:
     pass over every entry — never by comparing byte counts against the
     listed ``st_size``: the stream the server serves for a dated archive
     copy can undercut its listed size while still being a complete,
-    valid zip. On failure the run dir is kept as-is (a consumed queue
-    copy is already gone server-side); the batch remains recoverable
-    from its dated archive copy via ``--recover``, which is itself
-    freely retryable.
+    valid zip. On failure the file and its run dir are kept as they are
+    (a consumed queue copy is already gone server-side); the batch
+    remains recoverable from its dated archive copy via ``--recover``,
+    which is itself freely retryable.
     """
     try:
         with zipfile.ZipFile(path) as zf:
             bad = zf.testzip()
     except zipfile.BadZipFile as e:
         raise SystemExit(
-            f"Corrupt zip fetched: {path} ({e}). The run dir is kept; "
-            f"re-fetch the batch with --recover.") from e
+            f"Corrupt zip fetched: {path} ({e}). The file is kept under "
+            f"that name; re-fetch the batch with --recover.") from e
     if bad is not None:
         raise SystemExit(
             f"Corrupt zip fetched: {path} (CRC mismatch in {bad!r}). The "
-            f"run dir is kept; re-fetch the batch with --recover.")
+            f"file is kept under that name; re-fetch the batch with "
+            f"--recover.")
+
+
+def fetch_zip(sftp: paramiko.SFTPClient, remote: str, local: Path) -> None:
+    """Fetch `remote` and name it `local` once it validates as a zip.
+
+    The transfer writes ``<local>.part``. A transfer that breaks off, or
+    a file `validate_zip` refuses, keeps that name and is never removed:
+    `load` reads ``*.zip`` alone, and `prune` keeps a run dir that holds
+    a ``.part`` file as it keeps one that holds a zip.
+    """
+    part = local.with_name(local.name + PART_SUFFIX)
+    sftp.get(remote, str(part))
+    validate_zip(part)
+    part.replace(local)
+
+
+def _listed(ot: str, info: dict, failed: list[str]) -> bool:
+    """Whether order type `ot` has entries to walk. A listing that failed
+    is logged and `ot` goes to `failed`."""
+    if info["status"] == "absent":
+        log.debug("order type %s not provisioned (download/%s/ absent)",
+                  ot, ot)
+        return False
+    if info["status"] == "error":
+        # A queue file stays queued until fetched, so a failed listing
+        # postpones its pickup to the next run rather than losing it.
+        log.warning("Listing download/%s/ failed (%s) — skipping.",
+                    ot, info.get("error"))
+        failed.append(ot)
+        return False
+    return True
 
 
 def download_all(sftp: paramiko.SFTPClient, run_dir: Path,
-                 listing: dict[str, dict],
-                 verbose: bool = False) -> tuple[int, int]:
+                 listing: dict[str, dict]) -> tuple[int, int, list[str]]:
     """Fetch every queued (undotted) file named in `listing`.
 
     The expected queue file is ``<OT>.zip``; any other undotted entry is
@@ -347,31 +395,28 @@ def download_all(sftp: paramiko.SFTPClient, run_dir: Path,
     safely: a listed name that is not a plain basename (path
     separators, an absolute path, ``..``) would escape the run dir, and
     one that collides with ``run.json`` / ``listing.json``, any order
-    type's queue file, or a file already fetched would clobber what the
-    run holds — such entries are refused with a warning and left on the
-    server (a skipped fetch consumes nothing).
+    type's queue file, a file already fetched, or the ``.part`` name a
+    transfer writes would clobber what the run holds — such entries are
+    refused with a warning and left on the server (a skipped fetch
+    consumes nothing).
     Dot-prefixed entries are the dated archive trail that ``--recover``
     replays; a normal pull never touches them (the undotted queue file
     is deleted server-side by its own fetch, the archive copies are
-    not). Every fetched zip is content-validated before the run
-    finalizes.
+    not). Every fetched zip is content-validated before it takes its
+    name (`fetch_zip`).
+
+    Returns ``(downloaded, empty, failed)``: the zips fetched, the order
+    types that had nothing, and the order types whose listing failed or
+    that hold a refused entry.
     """
     downloaded = 0
     empty = 0
+    failed: list[str] = []
     for ot in ORDER_TYPES:
         info = listing.get(ot, {"status": "absent"})
-        if info["status"] == "absent":
-            if verbose:
-                print(f"order type {ot} not provisioned (download/{ot}/ "
-                      f"absent)", file=sys.stderr, flush=True)
-            empty += 1
-            continue
-        if info["status"] == "error":
-            # A queue file stays queued until fetched, so a failed listing
-            # postpones its pickup to the next run rather than losing it.
-            log.warning("Listing download/%s/ failed (%s) — skipping.",
-                        ot, info.get("error"))
-            empty += 1
+        if not _listed(ot, info, failed):
+            if ot not in failed:
+                empty += 1
             continue
         fetched = 0
         for entry in info["entries"]:
@@ -381,10 +426,13 @@ def download_all(sftp: paramiko.SFTPClient, run_dir: Path,
             if name != f"{ot}.zip":
                 if (not name or name != Path(name).name
                         or name in _RESERVED_RUN_DIR_NAMES
+                        or name.endswith(PART_SUFFIX)
                         or (run_dir / name).exists()):
                     log.warning("Refusing unexpected file in download/%s/: "
                                 "%r is not a safe run-dir basename — "
                                 "leaving it on the server.", ot, name)
+                    if ot not in failed:
+                        failed.append(ot)
                     continue
                 log.warning("Unexpected file queued in download/%s/: %s "
                             "(%s bytes) — fetching it under its server "
@@ -392,21 +440,18 @@ def download_all(sftp: paramiko.SFTPClient, run_dir: Path,
             remote = f"download/{ot}/{name}"
             local = run_dir / name
             log.info("Downloading %s (%s bytes)", remote, entry["size"])
-            sftp.get(remote, str(local))
-            validate_zip(local)
+            fetch_zip(sftp, remote, local)
             downloaded += 1
             fetched += 1
-        if not fetched:
-            if verbose:
-                print(f"no data queued for {ot} (download/{ot}/)",
-                      file=sys.stderr, flush=True)
+        if not fetched and ot not in failed:
+            log.debug("no data queued for %s (download/%s/)", ot, ot)
             empty += 1
-    return downloaded, empty
+    return downloaded, empty, failed
 
 
 def recover_all(sftp: paramiko.SFTPClient, run_dir: Path,
-                listing: dict[str, dict], since=None,
-                verbose: bool = False) -> tuple[int, int]:
+                listing: dict[str, dict],
+                since=None) -> tuple[int, int, list[str]]:
     """Fetch the dated archive copies (``.<OT>_<YYYYMMDD>.zip``) named
     in `listing`.
 
@@ -417,19 +462,16 @@ def recover_all(sftp: paramiko.SFTPClient, run_dir: Path,
     ``<OT>_<YYYYMMDD>.zip``, the shape `load` routes to the order
     type's loaders; `since` drops copies dated before it, ``None``
     replays the whole archive. Every fetched zip is content-validated,
-    as in `download_all`.
+    and the return value has the same three parts, as in `download_all`.
     """
     downloaded = 0
     empty = 0
+    failed: list[str] = []
     for ot in ORDER_TYPES:
         info = listing.get(ot, {"status": "absent"})
-        if info["status"] == "absent":
-            empty += 1
-            continue
-        if info["status"] == "error":
-            log.warning("Listing download/%s/ failed (%s) — skipping.",
-                        ot, info.get("error"))
-            empty += 1
+        if not _listed(ot, info, failed):
+            if ot not in failed:
+                empty += 1
             continue
         fetched = 0
         for entry in info["entries"]:
@@ -450,16 +492,13 @@ def recover_all(sftp: paramiko.SFTPClient, run_dir: Path,
             remote = f"download/{ot}/{name}"
             local = run_dir / f"{ot}_{m.group(1)}.zip"
             log.info("Recovering %s (%s bytes)", remote, entry["size"])
-            sftp.get(remote, str(local))
-            validate_zip(local)
+            fetch_zip(sftp, remote, local)
             downloaded += 1
             fetched += 1
         if not fetched:
-            if verbose:
-                print(f"no archive copies to recover for {ot}",
-                      file=sys.stderr, flush=True)
+            log.debug("no archive copies to recover for %s", ot)
             empty += 1
-    return downloaded, empty
+    return downloaded, empty, failed
 
 
 def _check_credential(args: argparse.Namespace) -> int:
@@ -530,6 +569,8 @@ def main() -> int:
     client = connect(args)
     try:
         sftp = client.open_sftp()
+        sftp.get_channel().settimeout(CHANNEL_TIMEOUT_S)
+        client.get_transport().set_keepalive(KEEPALIVE_S)
         log.info("SFTP session opened.")
 
         if args.dry_run:
@@ -551,22 +592,29 @@ def main() -> int:
         # The pre-pull listing both drives the fetch and is recorded first,
         # so listing.json shows every zip while it still exists server-side
         # and any later failure leaves the record of what was on offer.
-        listing = list_remote(sftp)
-        write_listing(run_dir, listing, _host_key_fingerprint(client))
+        try:
+            listing = list_remote(sftp)
+            write_listing(run_dir, listing, _host_key_fingerprint(client))
 
-        if args.recover:
-            since = None
-            if args.lookback:
-                since = cli.lookback_start(
-                    args.lookback, today=datetime.now(timezone.utc).date())
-                log.info("Recovering archive copies dated %s or later.",
-                         since)
-            downloaded, empty = recover_all(sftp, run_dir, listing,
-                                            since=since,
-                                            verbose=args.verbose)
-        else:
-            downloaded, empty = download_all(sftp, run_dir, listing,
-                                             verbose=args.verbose)
+            if args.recover:
+                since = None
+                if args.lookback:
+                    since = cli.lookback_start(
+                        args.lookback,
+                        today=datetime.now(timezone.utc).date())
+                    log.info("Recovering archive copies dated %s or later.",
+                             since)
+                downloaded, empty, failed = recover_all(
+                    sftp, run_dir, listing, since=since)
+            else:
+                downloaded, empty, failed = download_all(
+                    sftp, run_dir, listing)
+        except TimeoutError:
+            # The run dir keeps its in-progress status and what it holds.
+            log.error("UBS gave no answer within %d s; the run stops here. "
+                      "A queue file that was not fetched stays queued.",
+                      CHANNEL_TIMEOUT_S)
+            return cli.EXIT_FAILED
         log.info("Done. %d zip(s) downloaded, %d order type(s) had nothing.",
                  downloaded, empty)
         # status="empty" for a pull that found nothing: the walk finished,
@@ -575,9 +623,16 @@ def main() -> int:
         # the shell — listing.json and all — once quiescent, while the
         # listing stays inspectable in the meantime: it is the record that
         # explains a pull that brought back nothing.
-        run.finish({"mode": mode, "downloaded": downloaded, "empty": empty},
+        run.finish({"mode": mode, "downloaded": downloaded, "empty": empty,
+                    "failed": failed},
                    status=bronze.COMPLETE_STATUS if downloaded else "empty")
-        return 0
+        if failed:
+            # What these order types have queued stays on the server, so
+            # the run came back short of it.
+            log.error("Short run: %d order type(s) had a failed listing or "
+                      "a refused file: %s", len(failed), ", ".join(failed))
+            return cli.EXIT_SHORT
+        return cli.EXIT_OK
     finally:
         client.close()
 

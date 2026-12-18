@@ -65,27 +65,15 @@ TRANSACTION_WINDOW_DAYS = 365
 # of them, and an HTTP status error, a rate limit included, ends the run.
 TRANSACTION_WINDOW_PAUSE_S = 0.5
 
-# Order statuses considered "open" — i.e. the order can still execute,
-# be canceled, or be replaced. Excludes terminal states (FILLED,
-# CANCELED, REJECTED, EXPIRED, REPLACED). UNKNOWN is kept in case
-# Schwab introduces a new status this list does not yet recognize.
-OPEN_ORDER_STATUSES = {
-    "WORKING",
-    "NEW",
-    "ACCEPTED",
-    "QUEUED",
-    "PENDING_ACTIVATION",
-    "PENDING_ACKNOWLEDGEMENT",
-    "PENDING_CANCEL",
-    "PENDING_REPLACE",
-    "PENDING_RECALL",
-    "AWAITING_PARENT_ORDER",
-    "AWAITING_CONDITION",
-    "AWAITING_STOP_CONDITION",
-    "AWAITING_MANUAL_REVIEW",
-    "AWAITING_UR_OUT",
-    "AWAITING_RELEASE_TIME",
-    "UNKNOWN",
+# The terminal order statuses: such an order can no longer execute, be
+# canceled or be replaced. Every other order is kept as open, one with a
+# status this list does not know included.
+CLOSED_ORDER_STATUSES = {
+    "FILLED",
+    "CANCELED",
+    "REJECTED",
+    "EXPIRED",
+    "REPLACED",
 }
 
 # Schwab's orders endpoint caps the entered-datetime window at "not more
@@ -375,7 +363,8 @@ def fetch_open_orders(client, since: date, until: date, *,
         ),
         trace=trace,
     )
-    return [o for o in all_orders if o.get("status") in OPEN_ORDER_STATUSES]
+    return [o for o in all_orders
+            if o.get("status") not in CLOSED_ORDER_STATUSES]
 
 
 def collect_instrument_symbols_from_run(run_dir: Path) -> list[str]:
@@ -525,6 +514,23 @@ def run(args: argparse.Namespace) -> int:
     client_id = envfile.resolve_credential(args.client_id, "SCHWAB_CLIENT_ID", "--client-id")
     client_secret = _tokenclient.client_secret()
 
+    # Building the client and every request after it can force a token
+    # refresh: the access token lasts 30 minutes, and a wide --lookback
+    # makes many slow requests. An expired or revoked refresh token
+    # surfaces there as an authlib error, wherever in the run it comes,
+    # and a damaged token file when the client is built. Both are
+    # explained, with the command that mints a new token, rather than let
+    # out as a traceback.
+    try:
+        return _run(args, client_id, client_secret)
+    except _tokenclient.TokenFileError as e:
+        raise SystemExit(_tokenclient.explain_token_file_failure(e)) from e
+    except _tokenclient.oauth_error_types() as e:
+        raise SystemExit(_tokenclient.explain_token_failure(e)) from e
+
+
+def _run(args: argparse.Namespace, client_id: str, client_secret: str) -> int:
+    """The download itself, on resolved credentials (:func:`run`)."""
     # The run dir is settled before the first request so --debug's trace can
     # cover the account-hash listing too — the call that forces the token
     # refresh, and so the one most often needing an explanation. Its
@@ -539,20 +545,12 @@ def run(args: argparse.Namespace) -> int:
     run_dir = bronze_run.dir
     trace = debugcap.HttpTrace(run_dir, log=log, enabled=args.debug)
 
-    # Both building the client and the first request can force a token
-    # refresh, which is where an expired or revoked refresh token surfaces:
-    # the authlib error is explained rather than let out as a traceback.
-    oauth_errors = _tokenclient.oauth_error_types()
-    try:
-        log.info("Loading client from token at %s", args.token_path)
-        client = _tokenclient.client_from_token_file(
-            args.token_path, client_id, client_secret)
-        configure_timeout(client, args.read_timeout)
-        log.info("Listing account hashes ...")
-        account_numbers = fetch_account_numbers(client, trace=trace)
-    except oauth_errors as e:
-        raise SystemExit(
-            _tokenclient.explain_token_failure(e)) from e
+    log.info("Loading client from token at %s", args.token_path)
+    client = _tokenclient.client_from_token_file(
+        args.token_path, client_id, client_secret)
+    configure_timeout(client, args.read_timeout)
+    log.info("Listing account hashes ...")
+    account_numbers = fetch_account_numbers(client, trace=trace)
     log.info("Schwab returned %d linked account(s)", len(account_numbers))
 
     if args.dry_run:
@@ -610,7 +608,7 @@ def run(args: argparse.Namespace) -> int:
     open_orders_payload = {
         "window_start": orders_since.isoformat(),
         "window_end": today.isoformat(),
-        "status_filter": sorted(OPEN_ORDER_STATUSES),
+        "status_excluded": sorted(CLOSED_ORDER_STATUSES),
         "orders": open_orders,
     }
     write_data_artifact(run_dir / ARTIFACT_OPEN_ORDERS, open_orders_payload)

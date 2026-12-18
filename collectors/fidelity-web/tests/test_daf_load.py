@@ -244,6 +244,37 @@ def test_gate_failed_daf_account_skips_all_positions(migrated, tmp_path):
         "SELECT COUNT(*) FROM positions").fetchone() == (0,)
 
 
+def test_gate_empty_enumeration_skips_all_positions(migrated, tmp_path):
+    # The walk found no account, so it never attempted the DAF phase:
+    # the consolidated retail export alone would read as the pools
+    # having emptied.
+    dump = tmp_path / "20260101T120000Z"
+    dump.mkdir()
+    _write_retail_positions(dump, "100000001")
+    (dump / "run.json").write_text(json.dumps({
+        "status": "complete", "cli_config": {"mode": "all"},
+        "accounts_enumerated": [], "accounts_in_scope": [],
+    }))
+    load.load_dump(migrated, dump, 7)
+    assert migrated.execute(
+        "SELECT COUNT(*) FROM positions").fetchone() == (0,)
+    assert migrated.execute(
+        "SELECT positions_present FROM dump_runs").fetchone() == (0,)
+
+
+def test_gate_a_manifest_without_an_enumeration_loads(migrated, tmp_path):
+    # The non-vacuity check above: a manifest that does not record the
+    # enumeration keeps its positions.
+    dump = tmp_path / "20260101T120000Z"
+    dump.mkdir()
+    _write_retail_positions(dump, "100000001")
+    (dump / "run.json").write_text(json.dumps({
+        "status": "complete", "cli_config": {"mode": "all"}}))
+    load.load_dump(migrated, dump, 7)
+    assert migrated.execute(
+        "SELECT COUNT(*) FROM positions").fetchone() == (1,)
+
+
 def test_gate_retail_zero_with_pool_skips_all_positions(migrated, tmp_path):
     # The inverse: the DAF pool landed but the retail export parsed to
     # zero rows while retail accounts were in scope (the 2026-07

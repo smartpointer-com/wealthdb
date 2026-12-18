@@ -63,7 +63,7 @@ inbox, xtrackers, invesco, vanguard) says so. The check exits:
 
 - 1 when FINRA's credential is not set, or FINRA refuses it;
 - 3 (no verdict) when FINRA does not answer or its answer says neither,
-  and when no provider answers;
+  and when none of the providers asked answers;
 - 0 otherwise. A public source that fails is named, and a download asks
   the others. Its log names each request that failed.
 
@@ -182,8 +182,15 @@ The line names the ref a rerun asks for: the fund, the security, or the
 bulk request that failed. A fund is named by the facts it lost. Its
 composition is named only where it lost nothing else, as the rerun asks
 for it too. The rerun recovers the want, and asks only the dates still
-missing. A line names `--backfill` only where the run had it. A `lost:`
-line does not change the exit code, so one timeout does not fail a
+missing. A line names `--backfill` only where the run had it. Where the
+provider waits some days after a request, a rerun asks nothing, so the
+line names the day from which a run asks again:
+
+```text
+lost: isin:CH0000000001: this run failed on dividend_calendar; six is asked again from 2026-08-15
+```
+
+A `lost:` line does not change the exit code, so one timeout does not fail a
 nightly run. A provider can answer that it has nothing for a fund. That
 loses nothing, and no line names the fund.
 
@@ -659,7 +666,8 @@ Invesco's ETFs, from the data API its fund pages read.
 - A fund is claimed when its name names the issuer. A UCITS fund is
   asked for by ISIN, a US fund by CUSIP.
 - UCITS: the fund's holdings, its index's constituents and its swap
-  counterparties. A fund with swap counterparties holds a substitute
+  counterparties. A fetch fails where the swaps request fails in any
+  way but a 404, which says the fund has none. A fund with swap counterparties holds a substitute
   basket: its holdings count as `collateral`, the look-through reads the
   index lines, and each counterparty is a row of role `swap`.
 - US: the holdings with ticker, CUSIP, units and security type.
@@ -861,7 +869,8 @@ final.
 
 A ticker abroad may be another company's in New York. So a security
 quoted abroad is asked for only where its name and the SEC's agree on
-the first word. Quoted abroad means an ISIN from outside the US, or no
+the first word. One the wanted list gives no name is asked for by its
+ticker alone. Quoted abroad means an ISIN from outside the US, or no
 ISIN and a price in another currency than US dollars. A depositary
 receipt's registrant (SIC 8880, or a name ending in `/ADR`) files from
 its depositary's address, so its business address states nothing.
@@ -1013,7 +1022,8 @@ Swiss Exchange's share pages and its ex-dividend notices.
 - The list is asked for again once the calendar is older than
   `max_age_days`. The collector asks for a share's list once a month at
   most, whatever `max_age_days` says. A request that failed also waits
-  the month.
+  the month. Once SIX refuses a request for its rate, the run sends it
+  no more, and the shares it did not ask for are due on the next run.
 - `six-asked.json` in the data dir keeps the day of each share's last
   request, mode 0600. It is written as each request ends, so a run that
   stops early still counts what it asked. A file that does not read
@@ -1026,7 +1036,7 @@ Swiss Exchange's share pages and its ex-dividend notices.
 - The search answers SIX's notices of every type, 1,000 a page, and
   states how many it holds in all. The collector asks for each page
   until it has them all. Pages that stop short of that count fail the
-  search.
+  search, and so does a full page that states no count.
 - A search goes through its days in spans of 31 days, the oldest first,
   and asks for at most 40 pages a run. A daily search takes one page;
   the first one takes a few dozen.
@@ -1143,7 +1153,8 @@ and their lines, its attributes, counterparties and rate sensitivities,
 the figures it states for itself, each security's identifiers and
 facts, each company's figures by period, and the distributions of each
 fund and security (`dividend_events`). A fund and day served again
-replaces what silver held for them; a provider's figure for a fund and
+replaces what silver held for them. An index file dated on another day
+than its fund's holdings replaces only the index of that day. A provider's figure for a fund and
 day replaces that provider's same figure. Distributions replace and drop
 rows as the dividend calendar's notes under [Use](#use) say.
 [adapters/refdata.md](../../wealthdb/docs/adapters/refdata.md)

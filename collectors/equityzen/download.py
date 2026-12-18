@@ -255,6 +255,16 @@ def extract_equityzen(run_dir, manifest):
                                       relpath=str(f.relative_to(run_dir)))
 
 
+def _blob_suffix(content_type: str, body: bytes) -> str:
+    """The file suffix a document blob is saved under. A PDF is known by
+    its content type or by its first bytes, as one can come as
+    application/octet-stream; load.py parses only a `.pdf` blob."""
+    content_type = content_type.lower()
+    if "pdf" in content_type or body.startswith(b"%PDF-"):
+        return ".pdf"
+    return ".zip" if "zip" in content_type else ".bin"
+
+
 def _process_document(skip, *, deal_slug: str, doc: dict, target_dir: Path,
                       fetch_blob, force: bool = False) -> str:
     """Decide and execute one document's download-avoidance outcome, returning a
@@ -277,6 +287,16 @@ def _process_document(skip, *, deal_slug: str, doc: dict, target_dir: Path,
         target_dir=target_dir, stem=doc_slug,
         fetch=(lambda: fetch_blob(doc.get("downloadUrl"), target_dir / doc_slug)),
         force=force, usable=docdedup.is_pdf)
+
+
+def _verdict(short: list[str]) -> int:
+    """A walk's exit status: 4 (EXIT_SHORT) when it missed a stage's list,
+    an offering's detail or a document, which it names; 0 otherwise. The
+    manifest does not change, and load reads what the walk wrote."""
+    if not short:
+        return cli.EXIT_OK
+    log.warning("the run came back short: %s", "; ".join(short))
+    return cli.EXIT_SHORT
 
 
 def main(argv: list[str]) -> int:
@@ -367,6 +387,7 @@ def main(argv: list[str]) -> int:
             return cli.EXIT_NEEDS_PERSON
         stage_bodies: dict[str, dict] = {}
         deal_ids: list[str] = []
+        short: list[str] = []       # what the walk missed: exit 4 (EXIT_SHORT)
         for stage, label in (("ONGOING", "Ongoing"), ("CLOSED", "Closed"), ("EXITED", "Exited")):
             tab = page.locator(f".ant-tabs-tab-btn:has-text('{label}')").first
             clicked = False
@@ -380,7 +401,11 @@ def main(argv: list[str]) -> int:
                                match=lambda v, s=stage: v.get("stage") == s,
                                wait_ms=(timeout_ms if clicked else 5000))
             if cap is None:
-                log.info("stage %-7s: no tab / no data", stage)
+                if clicked:
+                    log.warning("stage %-7s: the tab gave no list", stage)
+                    short.append(f"the {stage} list")
+                else:
+                    log.info("stage %-7s: no tab / no data", stage)
                 continue
             stage_bodies[stage] = cap["body"]
             ids = _deal_ids_from(cap["body"])
@@ -399,7 +424,7 @@ def main(argv: list[str]) -> int:
                 log.info("  would fetch offering %s (deal #%s)",
                          bronze.short_token(did), _deal_numeric(did) or "?")
             log.info("--dry-run: no bronze written")
-            return 0
+            return _verdict(short)
 
         # First on-disk artifact of a real walk: drop an in-progress marker so
         # a crash here leaves a run.json whose status flags the dump
@@ -439,9 +464,8 @@ def main(argv: list[str]) -> int:
                     log.warning("blob fetch %s -> HTTP %d", shown, resp.status)
                     return None
                 body = resp.body()
-                ct = resp.headers.get("content-type", "").lower()
-                ext = "pdf" if "pdf" in ct else ("zip" if "zip" in ct else "bin")
-                path = dest_no_ext.with_suffix("." + ext)
+                path = dest_no_ext.with_suffix(_blob_suffix(
+                    resp.headers.get("content-type", ""), body))
                 bronze.atomic_write_bytes(path, body)
                 return path
             except Exception as exc:
@@ -457,6 +481,7 @@ def main(argv: list[str]) -> int:
             if not n:
                 log.warning("offering %s: deal id did not decode; skipping detail", slug)
                 offerings_meta.append({"slug": slug, "detail": False})
+                short.append(f"offering {slug}")
                 continue
             log.info("fetching offering %s (deal #%s)", slug, n)
             page.goto(f"{BASE}/portfolio/{n}/", wait_until="domcontentloaded")
@@ -472,6 +497,7 @@ def main(argv: list[str]) -> int:
                 # names line up with offerings/<slug>/.
                 capture(page, f"20-offering-{slug}-nodetail")
                 offerings_meta.append({"slug": slug, "detail": False})
+                short.append(f"offering {slug}")
                 continue
             bronze.atomic_write_json(run / "offerings" / slug / "detail.json", cap["body"])
             doc_counts = docdedup.empty_audit(docdedup.NO_BLOB_BUCKET)
@@ -489,6 +515,9 @@ def main(argv: list[str]) -> int:
                     document_blobs[k] += doc_counts[k]
                 log.info("  offering %s: documents %s", slug,
                          docdedup.audit_summary(doc_counts))
+                if doc_counts["errors"]:
+                    short.append(f"{doc_counts['errors']} document(s) of "
+                                 f"offering {slug}")
             offerings_meta.append({"slug": slug, "detail": True,
                                    "documents": doc_counts})
 
@@ -507,7 +536,7 @@ def main(argv: list[str]) -> int:
                  run, sum(1 for o in offerings_meta if o["detail"]), len(offerings_meta))
         if args.documents:
             log.info("documents: %s", docdedup.audit_summary(document_blobs))
-        return 0
+        return _verdict(short)
 
 
 if __name__ == "__main__":

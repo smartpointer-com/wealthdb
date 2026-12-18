@@ -521,6 +521,34 @@ def test_an_interrupted_wait_withdraws_the_push(tmp_path):
     assert page.clicked.count(george.SEL_CANCEL) == 1
 
 
+def test_an_interrupt_before_the_code_shows_withdraws_the_push(tmp_path):
+    # The submit went out, and the run is still waiting for the wait
+    # screen's code: the push is pending all the same.
+    class Interrupted(SignInPage):
+        def wait_for_timeout(self, ms):
+            super().wait_for_timeout(ms)
+            if self.state == "push":
+                raise KeyboardInterrupt
+
+    page = Interrupted(code_after=10 ** 9, approve_after=10 ** 9)
+    with pytest.raises(KeyboardInterrupt):
+        _sign_in(tmp_path, page)
+    assert page.clicked.count(george.SEL_SUBMIT) == 1
+    assert page.clicked.count(george.SEL_CANCEL) == 1
+
+
+def test_an_interrupt_before_the_submit_clicks_nothing(tmp_path):
+    class Interrupted(SignInPage):
+        def goto(self, url, **kw):
+            super().goto(url, **kw)
+            raise KeyboardInterrupt
+
+    page = Interrupted()
+    with pytest.raises(KeyboardInterrupt):
+        _sign_in(tmp_path, page)
+    assert page.clicked == []
+
+
 def test_a_withdrawal_that_fails_ends_the_run_as_before(
         tmp_path, caplog, monkeypatch):
     monkeypatch.setattr(login, "CHALLENGE_SCREEN_TIMEOUT_S", 1)

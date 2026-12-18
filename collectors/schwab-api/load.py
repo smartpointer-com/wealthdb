@@ -145,13 +145,6 @@ def read_optional(path: Path, *, warn: bool = True):
     return read_json(path)
 
 
-def transaction_files(dump_dir: Path) -> list[Path]:
-    """On-disk `transactions_*.json` artifacts in a dump, resolving
-    compressed variants. Thin wrapper over the shared enumerator so the
-    loader and downloader agree on artifact resolution."""
-    return _txartifacts.transaction_files(dump_dir)
-
-
 # --------------------------------------------------------------------------
 # Database / migrations
 # --------------------------------------------------------------------------
@@ -661,7 +654,8 @@ def pending_dumps(conn: sqlite3.Connection, bronze_dir: Path, *,
     account rows built without their positions. Sharing prune's
     predicate keeps the two in step: a dump load skips is one prune
     reclaims, and a legacy dump prune keeps (no manifest, terminal
-    artifact present) still loads."""
+    artifact present) still loads. A dir whose name is no real instant
+    (a 30 February) is skipped with a warning."""
     if not bronze_dir.is_dir():
         raise SystemExit(f"Bronze directory not found: {bronze_dir}")
     dumps = list(bronze.iter_run_dirs(bronze_dir))
@@ -669,7 +663,13 @@ def pending_dumps(conn: sqlite3.Connection, bronze_dir: Path, *,
     loaded = silver.loaded_snapshots(conn)
     pending: list[Path] = []
     for dump_dir in dumps:
-        if bronze.parse_run_ts(dump_dir.name) in loaded:
+        try:
+            ts = bronze.parse_run_ts(dump_dir.name)
+        except ValueError:
+            log.warning("  %s: skipped (not a valid run timestamp)",
+                        dump_dir.name)
+            continue
+        if ts in loaded:
             log.info("  %s: skipped (already loaded)", dump_dir.name)
             continue
         state, reason = prune.classify(dump_dir, PRUNE_CONFIG)
@@ -710,7 +710,8 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> tuple[int, ...]:
     user_preference = read_optional(dump_dir / "user_preference.json")
     open_orders = read_optional(dump_dir / "open_orders.json")
     instruments = read_optional(dump_dir / "instruments.json", warn=False)
-    windows = [read_json(p) for p in transaction_files(dump_dir)]
+    windows = [read_json(p)
+               for p in _txartifacts.transaction_files(dump_dir)]
     merged_accounts = _build_account_metadata(
         accounts_data, positions_wrappers, user_preference,
     )

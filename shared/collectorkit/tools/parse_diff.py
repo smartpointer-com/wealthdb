@@ -177,7 +177,9 @@ def main(argv: list[str] | None = None) -> int:
         prog="parse_diff.py",
         description="Run parser functions from two checkouts over the unique "
                     "documents of a bronze directory and compare their "
-                    "results. Prints counts and file hashes, never data.")
+                    "results. Prints counts and file hashes, never data.",
+        # No color in the help (AGENTS.md §6).
+        **({"color": False} if sys.version_info >= (3, 14) else {}))
     p.add_argument("specs", nargs="+", metavar="MODULE:FUNCTION",
                    help="A parser function, importable from each root; it is "
                         "called with one document path.")

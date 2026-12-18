@@ -18,8 +18,12 @@ These tests drive the real ``download.main`` with a fake ViacClient
     did not change what a real download persists.
   * ``--debug``: every walked request lands one trace line, a retried
     transient failure included; without the flag, no capture dir at all.
-  * no session: a missing state file, or a heartbeat that turns the
-    session away, exits 6 (a person has to sign in) and writes nothing.
+  * no session: a missing or unreadable state file, or a heartbeat that
+    turns the session away, exits 6 (a person has to sign in) and writes
+    nothing.
+  * the portfolio inventory: one without a Pillar-3a list walks no
+    portfolio; one of another shape fails the walk.
+  * the log masks the portfolio number in an endpoint's path.
 
 Synthetic fixtures only — empty portfolio inventory + empty document
 index, so no real portfolio numbers / holdings / doc ids appear.
@@ -334,6 +338,16 @@ def test_no_state_file_needs_a_person(tmp_path):
     assert not dest.exists()
 
 
+def test_an_unreadable_state_file_needs_a_person(tmp_path):
+    state = tmp_path / "viac-state.json"
+    state.write_text("not json")
+    dest = tmp_path / "bronze"
+    rc = download.main(["--bronze-dir", str(dest),
+                        "--state-path", str(state)])
+    assert rc == download.cli.EXIT_NEEDS_PERSON
+    assert not dest.exists()
+
+
 def test_a_dead_heartbeat_needs_a_person(tmp_path, monkeypatch):
     class _EndedClient(FakeClient):
         def get(self, path, **kwargs):
@@ -385,3 +399,75 @@ def test_dry_run_with_debug_persists_nothing_to_bronze(tmp_path, patched_client)
     assert _under_dest(dest) == []
     # The walk still ran — it just captured nothing.
     assert any("portfolio-inventory" in c for c in patched_client.calls)
+
+
+# ============================================================
+# the portfolio inventory and the log
+# ============================================================
+
+def _inventory_client(monkeypatch, inventory):
+    class _Inventory(FakeClient):
+        def get(self, path, **kwargs):
+            if "portfolio-inventory" in path:
+                self.calls.append(path)
+                return FakeResponse(200, inventory)
+            return super().get(path, **kwargs)
+
+    fake = _Inventory()
+    monkeypatch.setattr(download.ViacClient, "from_state",
+                        staticmethod(lambda path: fake))
+    return fake
+
+
+def test_an_inventory_without_a_pillar_3a_list_walks_no_portfolio(
+        tmp_path, monkeypatch):
+    fake = _inventory_client(monkeypatch, {"pvb": [], "inv": []})
+    dest = tmp_path / "bronze"
+    assert download.main(["--bronze-dir", str(dest),
+                          "--state-path", str(_state_file(tmp_path))]) == 0
+    assert not any("/p3a/portfolio/" in c and "transactions" not in c
+                   for c in fake.calls)
+    (d,) = bronze.iter_run_dirs(dest)
+    assert json.loads((d / "run.json").read_text())["status"] == "complete"
+
+
+@pytest.mark.parametrize("inventory", [[], {"p3a": {"number": "x"}}])
+def test_an_inventory_of_another_shape_fails_the_walk(
+        tmp_path, monkeypatch, inventory):
+    _inventory_client(monkeypatch, inventory)
+    dest = tmp_path / "bronze"
+    with pytest.raises(RuntimeError, match="p3a list"):
+        download.main(["--bronze-dir", str(dest),
+                       "--state-path", str(_state_file(tmp_path))])
+    (d,) = bronze.iter_run_dirs(dest)
+    assert not bronze.run_is_loadable(d)
+
+
+def test_the_log_masks_the_portfolio_number_in_a_path():
+    assert download._log_path(
+        "/rest/web/p3a/portfolio/3.111.222.333.01/assetsOverview") == (
+        "/rest/web/p3a/portfolio/…3.01/assetsOverview")
+    assert download._log_path("/rest/web/p3a/portfolio/transactions") == (
+        "/rest/web/p3a/portfolio/transactions")
+
+
+def test_a_failed_portfolio_endpoint_names_no_portfolio_number(
+        tmp_path, monkeypatch, caplog):
+    number = "3.111.222.333.01"
+
+    class _NoAssets(FakeClient):
+        def get(self, path, **kwargs):
+            if "portfolio-inventory" in path:
+                return FakeResponse(200, {"p3a": [{"number": number}]})
+            if "assetsOverview" in path:
+                return FakeResponse(500, None)
+            return super().get(path, **kwargs)
+
+    monkeypatch.setattr(download.ViacClient, "from_state",
+                        staticmethod(lambda path: _NoAssets()))
+    with pytest.raises(RuntimeError) as err:
+        download.main(["--bronze-dir", str(tmp_path / "bronze"),
+                       "--state-path", str(_state_file(tmp_path)), "-v"])
+    assert "HTTP 500" in str(err.value)
+    assert number not in str(err.value)
+    assert number not in caplog.text

@@ -496,8 +496,6 @@ class BodyCapture:
         return written
 
 
-
-
 def sample_api_calls(page) -> list:
     """The current document's XHR/fetch calls, as ``[url, ms]`` pairs.
 

@@ -652,6 +652,22 @@ def test_reserved_comes_from_the_roster_not_the_ledger():
         {ACCOUNT_NO: -35.0})
 
 
+def test_a_card_the_roster_reaches_twice_is_counted_once():
+    # The roster nests an account again under a sibling's related
+    # accounts, and that copy carries its cards as well.
+    def other():
+        return _account_node(OTHER_ACCOUNT, cards=[_card_node(
+            OTHER_CARD, OTHER_ACCOUNT, balance="-50.00",
+            with_reserved="-55.00")])
+    roster = _roster(
+        _account_node(ACCOUNT, cards=[_card_node(
+            CARD, balance="-100.00", with_reserved="-130.00")],
+            relatedCardAccounts=[other()]),
+        other())
+    assert card_parsers.roster_reserved(roster) == pytest.approx(
+        {ACCOUNT_NO: -30.0, OTHER_ACCOUNT_NO: -5.0})
+
+
 def test_reserved_rows_are_counted_but_never_summed():
     _, counts = card_parsers.parse_transactions(
         [_page([_reserved("-7.00"), _reserved("-3.00")])], {})

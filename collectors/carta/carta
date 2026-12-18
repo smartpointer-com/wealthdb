@@ -37,9 +37,10 @@ Subcommands:
   explore [args...]   Discovery harness: launch Camoufox in the
                       container's Xvfb display and expose a VNC port for
                       driving the live holder UI interactively; record
-                      HAR + Playwright trace + click log + saved blobs
-                      under /debug for analysis. --fresh wipes the
-                      profile so the next login forces 2FA.
+                      a redacted HAR, network and click logs and saved
+                      downloads under /debug for analysis (--trace adds a
+                      Playwright trace, which nothing redacts). --fresh
+                      wipes the profile so the next login forces 2FA.
   login [args...]     Mint a Carta holder session via the SPA login form.
                       Prompts for the 2FA code on stdin; the Camoufox
                       profile in /secrets/carta-profile keeps future runs

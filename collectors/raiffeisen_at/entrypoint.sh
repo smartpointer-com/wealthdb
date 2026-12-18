@@ -60,7 +60,8 @@ Subcommands:
               probes a session read-only (exit 0 alive / 1 dead / 3 no
               verdict; dead between runs is expected).
   load        Ingest bronze into the SQLite silver (accounts, transactions,
-              daily balances, statements). --force rebuilds from all bronze.
+              daily balances, statements), and the transaction listings in
+              supplied/. --force rebuilds from all bronze.
   prune       Delete non-complete dumps from the bronze tree. --dry-run
               prints the plan. Usually run host-side via the wrapper.
   sh|bash     Open an interactive shell.

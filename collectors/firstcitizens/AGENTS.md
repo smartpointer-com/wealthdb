@@ -126,7 +126,7 @@ The First Citizens session cookie is the keys to the kingdom (it can
 move money via the flows above).
 
 - `/secrets/firstcitizens-profile/` is the persistent Camoufox profile
-  dir. It holds the session cookie and any "remember this device"
+  dir. It holds the device-trust cookie, the "remember this device"
   state. Keep it at 0700; treat the whole dir as a credential.
 - Device trust persists across runs, for a lifetime the source does
   not state (DESIGN.md §3, flow 1). Do not invalidate it without cause.

@@ -370,6 +370,14 @@ def main(argv: list[str] | None = None) -> int:
                                       bronze_dir=args.bronze_dir, trace=trace)
             answer = None if body is None else PARSERS[portal](
                 body.decode("utf-8"))
+            # A download's window is a week at least (collector.py), and
+            # both portals publish every business day. An answer with no
+            # rate over such a window is a key the portal no longer knows,
+            # or a changed layout. A shorter window may hold no business
+            # day.
+            if (answer is not None and not any(map(answer.get, sids))
+                    and (until - since).days >= SPEC.min_lookback_days):
+                raise ValueError(f"no rate from {since} to {until}")
         except urllib.error.HTTPError as e:
             body = (e.read() or b"")[:200].decode("utf-8", "replace")
             log.error("%s: HTTP %s %s — skipping", portal, e.code, body)
@@ -394,15 +402,20 @@ def main(argv: list[str] | None = None) -> int:
                       _describe(sid), n)
         run.write_bytes(entry["file"], body)
 
-    # A run that fetched nothing and found nothing unchanged is a failure
-    # worth a non-zero exit, a dry run included.
-    rc = 0 if manifest["series"] or unchanged else 5
+    # A run that fetched nothing and found nothing unchanged failed. One
+    # that missed a portal came back short: load reads what it holds. A
+    # dry run exits the same way.
+    if not (manifest["series"] or unchanged):
+        rc, status = 5, bronze.FAILED
+    else:
+        rc = cli.EXIT_SHORT if failures else cli.EXIT_OK
+        status = bronze.COMPLETE_STATUS
     if run.dir is None:
         log.info("dry run: %d observations across %d series, %d failures "
                  "(nothing written)", total, len(manifest["series"]), failures)
         return rc
 
-    run.finish(manifest, status=bronze.FAILED if rc else bronze.COMPLETE_STATUS)
+    run.finish(manifest, status=status)
     log.info("wrote %d series (%d observations, %d failures) to %s",
              len(manifest["series"]), total, failures, run.dir)
     return rc

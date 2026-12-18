@@ -129,16 +129,20 @@ def parse_transactions_csv(path: Path) -> list[dict]:
     """Read one transactions_NNN.csv into a list of row dicts."""
     with path.open("r", encoding="utf-8", newline="") as fh:
         reader = csv.reader(fh, delimiter=";")
-        header = next(reader)
+        header = next(reader, None)
+        if header is None:
+            log.warning("%s is empty: no header and no transaction", path)
+            return []
         _check_csv_header(header, path)
         rows = []
         for raw in reader:
             if not raw or all(not c.strip() for c in raw):
                 continue  # tolerate trailing blank lines
             if len(raw) != len(EXPECTED_CSV_HEADER):
+                # The row itself holds amounts and stays out of the log.
                 raise SystemExit(
-                    f"{path}: row has {len(raw)} fields, expected "
-                    f"{len(EXPECTED_CSV_HEADER)}: {raw}"
+                    f"{path}: line {reader.line_num} has {len(raw)} fields, "
+                    f"expected {len(EXPECTED_CSV_HEADER)}"
                 )
             d = dict(zip(EXPECTED_CSV_HEADER, raw, strict=True))
             rows.append(d)
@@ -512,9 +516,10 @@ def load_positions(
         symbol = r["symbol"] or ""
         currency = r["currency"] or ""
         if not currency:
+            # The row itself holds a holding and stays out of the log.
             raise SystemExit(
-                f"positions row missing CCY: {r}. The XLS schema may "
-                f"have shifted; investigate."
+                f"{xls_path}: position {n + 1} has no CCY. The XLS schema "
+                f"may have shifted; investigate."
             )
         # Look up by (symbol, currency) first; fall back to symbol
         # alone (None-currency entry from position_details.json,

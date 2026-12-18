@@ -20,6 +20,7 @@ import pytest
 
 import download
 import load
+from collectorkit import cli
 from conftest import FakePortals, ecb_csv, snb_csv
 
 ECB_HOST, SNB_HOST = "data-api.ecb.europa.eu", "data.snb.ch"
@@ -172,17 +173,29 @@ def test_the_ecb_is_given_the_portals_download_timeout(monkeypatch, tmp_path):
     assert asked == {"timeout": download.ecbdata.DOWNLOAD_TIMEOUT}
 
 
-def test_a_failed_portal_is_left_out_and_the_run_completes(monkeypatch,
-                                                           tmp_path):
+def test_a_failed_portal_is_left_out_and_the_run_comes_back_short(
+        monkeypatch, tmp_path):
     portals = FakePortals(failing={"ecb"})
     monkeypatch.setattr(urllib.request, "urlopen", portals)
-    assert _download(tmp_path) == 0
+    assert _download(tmp_path, "--dry-run") == cli.EXIT_SHORT
+    assert _download(tmp_path) == cli.EXIT_SHORT
     run = _runs(tmp_path)[0]
     manifest = _manifest(run)
     assert manifest["status"] == "complete"
     assert set(manifest["portals"]) == {"snb"}
     assert set(manifest["series"]) == set(_of("CHF"))
     assert not (run / "ecb.csv").exists()
+    # What was read still loads.
+    db = tmp_path / "curves.db"
+    assert load.main(["--silver-db", str(db), "--bronze-dir",
+                      str(tmp_path)]) == 0
+    conn = sqlite3.connect(db)
+    try:
+        loaded = {sid for (sid,) in conn.execute(
+            "SELECT DISTINCT series_id FROM rates")}
+    finally:
+        conn.close()
+    assert loaded == set(_of("CHF"))
 
 
 def test_a_run_with_no_answer_exits_nonzero_and_fails(monkeypatch, tmp_path):
@@ -196,23 +209,39 @@ def test_a_run_with_no_answer_exits_nonzero_and_fails(monkeypatch, tmp_path):
     assert manifest["status"] == "failed"
 
 
-def test_an_empty_ecb_window_has_no_rows(monkeypatch, tmp_path):
-    # A window of no business day: the ECB answers 200 with no body.
+@pytest.mark.parametrize("portal, asked, answer", [
+    # The ECB answers a key it holds nothing for with 404, or with an
+    # empty 200; the SNB with its opening lines and no row.
+    ("ecb", "EUR", {"failing": {"ecb"}, "code": 404}),
+    ("ecb", "EUR", {"bodies": {"ecb": b""}}),
+    ("snb", "CHF", {"bodies": {"snb": snb_csv([]).encode()}}),
+    # A page that is no answer of the SNB's API.
+    ("snb", "CHF", {"bodies": {"snb": b"<html>Maintenance</html>"}}),
+], ids=["ecb-404", "ecb-empty", "snb-no-row", "snb-html"])
+def test_a_portal_without_a_rate_over_the_window_failed(
+        monkeypatch, tmp_path, portal, asked, answer):
+    # A window is a week at least, so it always holds a business day.
+    monkeypatch.setattr(urllib.request, "urlopen", FakePortals(**answer))
+    alone, both = tmp_path / "alone", tmp_path / "both"
+    assert _download(alone, "--series", asked) == 5
+    assert _manifest(_runs(alone)[0])["status"] == "failed"
+    assert _download(both) == cli.EXIT_SHORT
+    manifest = _manifest(_runs(both)[0])
+    assert manifest["status"] == "complete"
+    assert set(manifest["portals"]) == {"ecb", "snb"} - {portal}
+
+
+def test_a_window_shorter_than_a_week_may_hold_no_rate(monkeypatch,
+                                                       tmp_path):
+    # No download asks for one, but a weekend holds no business day.
+    weekend = (date(2026, 1, 3), date(2026, 1, 4))
+    monkeypatch.setattr(cli, "resolve_lookback", lambda args, min_days: weekend)
     monkeypatch.setattr(urllib.request, "urlopen",
                         FakePortals(bodies={"ecb": b""}))
     assert _download(tmp_path, "--series", "EUR") == 0
-    series = _manifest(_runs(tmp_path)[0])["series"]
-    assert {e["rows"] for e in series.values()} == {0}
-
-
-def test_a_not_found_ecb_window_has_no_rows(monkeypatch, tmp_path):
-    # SDMX's answer to a window with no observation.
-    monkeypatch.setattr(urllib.request, "urlopen",
-                        FakePortals(failing={"ecb"}, code=404))
-    assert _download(tmp_path, "--series", "EUR") == 0
-    run = _runs(tmp_path)[0]
-    assert {e["rows"] for e in _manifest(run)["series"].values()} == {0}
-    assert (run / "ecb.csv").read_bytes() == b""
+    manifest = _manifest(_runs(tmp_path)[0])
+    assert manifest["status"] == "complete"
+    assert {e["rows"] for e in manifest["series"].values()} == {0}
 
 
 def test_a_dry_run_asks_and_writes_nothing(portals, tmp_path):
@@ -236,7 +265,7 @@ def test_a_parse_error_fails_its_portal_alone(monkeypatch, tmp_path):
         bronze = tmp_path / portal
         monkeypatch.setattr(urllib.request, "urlopen",
                             FakePortals(bodies={portal: body}))
-        assert _download(bronze) == 0
+        assert _download(bronze) == cli.EXIT_SHORT
         manifest = _manifest(_runs(bronze)[0])
         assert manifest["status"] == "complete"
         assert set(manifest["portals"]) == {"ecb", "snb"} - {portal}
@@ -322,7 +351,7 @@ def test_a_latest_update_without_its_date_fails_the_snb_alone(monkeypatch,
                                                               tmp_path):
     portals = FakePortals(published="")
     monkeypatch.setattr(urllib.request, "urlopen", portals)
-    assert _download(tmp_path) == 0
+    assert _download(tmp_path) == cli.EXIT_SHORT
     manifest = _manifest(_runs(tmp_path)[0])
     assert set(manifest["portals"]) == {"ecb"}
     assert len(portals.requested(SNB_HOST)) == 1
@@ -330,7 +359,6 @@ def test_a_latest_update_without_its_date_fails_the_snb_alone(monkeypatch,
 
 def test_a_window_shorter_than_a_week_is_widened_to_one(portals, tmp_path):
     from datetime import timedelta
-    from collectorkit import cli
     today = cli._today_utc()
     assert _download(tmp_path, "--lookback", today.isoformat()) == 0
     (ecb,) = portals.requested(ECB_HOST)

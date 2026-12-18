@@ -299,6 +299,7 @@ def test_a_single_short_page_needs_no_continuation():
     assert len(merged["transactions"]) == 2
     assert merged["totalTransactionCount"] == 2
     assert merged["categories"] == {"C1": "Groceries"}
+    assert merged["truncated"] is False
     assert ctx.request.offsets == [1]
 
 
@@ -352,6 +353,17 @@ def test_a_failed_later_page_keeps_what_was_fetched():
                         (500, None)])
     merged = download._paginate(ctx, TOKEN, since=None, until=None)
     assert len(merged["transactions"]) == size
+    assert merged["truncated"] is True
+
+
+def test_a_walk_stopped_by_the_page_cap_is_truncated(monkeypatch, caplog):
+    size = amexclient.ACTIVITY_PAGE_SIZE
+    monkeypatch.setattr(download, "MAX_ACTIVITY_PAGES", 1)
+    ctx = _StubContext([(200, _activity_body([_tx(i) for i in range(size)],
+                                             None))])
+    merged = download._paginate(ctx, TOKEN, since=None, until=None)
+    assert merged["truncated"] is True
+    assert "page cap" in caplog.text
 
 
 def test_the_window_rides_the_request_body():
@@ -365,6 +377,12 @@ def test_the_window_rides_the_request_body():
 # walk(): the two windows
 # ============================================================
 
+def _merged(rows, total, *, truncated=False):
+    """The ledger `_paginate` returns for `rows`."""
+    return {"transactions": rows, "totalTransactionCount": total,
+            "truncated": truncated, "categories": {}}
+
+
 def _stub_walk(monkeypatch, accounts=None):
     """Stub every collaborator walk() calls, recording the window each was
     handed. Returns the dict those land in. `accounts` is the roster the
@@ -375,12 +393,11 @@ def _stub_walk(monkeypatch, accounts=None):
     monkeypatch.setattr(download.login, "fn_post",
                         lambda ctx, fn: (200, {"roster": "synthetic"}))
     monkeypatch.setattr(download.amexclient, "parse_accounts",
-                        lambda body, cards_only=True: accounts)
+                        lambda body: accounts)
 
     def _paginate(ctx, token, *, since, until):
         seen["activity_since"] = since
-        return {"transactions": [{"identifier": token}],
-                "totalTransactionCount": 1, "categories": {}}
+        return _merged([{"identifier": token}], 1)
 
     def _export(ctx, acct, run_dir, formats, *, since, until):
         seen["export_since"] = since
@@ -388,7 +405,7 @@ def _stub_walk(monkeypatch, accounts=None):
 
     def _statements(ctx, acct, run_dir, *, since):
         seen["documents_since"] = since
-        return 0, 0
+        return {"statements": 0, "expected": 0, "complete": True}, 0
 
     monkeypatch.setattr(download, "_paginate", _paginate)
     monkeypatch.setattr(download, "_export_account", _export)
@@ -507,9 +524,8 @@ def test_a_short_activity_fetch_is_flagged_beside_a_complete_status(
     # — but `since` alone would claim a window the source did not honor.
     _stub_walk(monkeypatch)
     monkeypatch.setattr(download, "_paginate",
-                        lambda ctx, token, *, since, until: {
-                            "transactions": [{"identifier": "1"}],
-                            "totalTransactionCount": 500, "categories": {}})
+                        lambda ctx, token, *, since, until: _merged(
+                            [{"identifier": "1"}], 500))
     summary = download.walk(object(), tmp_path, since=date(2026, 1, 1),
                             until=date(2026, 3, 1))
     manifest = json.loads((Path(summary["run_dir"]) / "run.json").read_text())
@@ -526,14 +542,52 @@ def test_an_unmeasured_fetch_claims_nothing_either_way(tmp_path,
     # of a complete fetch.
     _stub_walk(monkeypatch)
     monkeypatch.setattr(download, "_paginate",
-                        lambda ctx, token, *, since, until: {
-                            "transactions": [{"identifier": "1"}],
-                            "totalTransactionCount": None, "categories": {}})
+                        lambda ctx, token, *, since, until: _merged(
+                            [{"identifier": "1"}], None))
     summary = download.walk(object(), tmp_path, since=date(2026, 1, 1),
                             until=date(2026, 3, 1))
     manifest = json.loads((Path(summary["run_dir"]) / "run.json").read_text())
     assert manifest["coverage"][KEY] == {"transactions": 1, "expected": None,
                                          "complete": None}
+    assert summary["short"] is False
+
+
+def test_a_truncated_walk_without_a_total_is_short(tmp_path, monkeypatch):
+    # The source stated no total to measure against, but a page that failed
+    # is a known gap.
+    _stub_walk(monkeypatch)
+    monkeypatch.setattr(download, "_paginate",
+                        lambda ctx, token, *, since, until: _merged(
+                            [{"identifier": "1"}], None, truncated=True))
+    summary = download.walk(object(), tmp_path, since=date(2026, 1, 1),
+                            until=date(2026, 3, 1))
+    manifest = json.loads((Path(summary["run_dir"]) / "run.json").read_text())
+    assert manifest["coverage"][KEY] == {"transactions": 1, "expected": None,
+                                         "complete": False}
+    assert summary["short"] is True
+
+
+def test_missed_statements_make_the_run_short(tmp_path, monkeypatch):
+    # The statements are the only channel older than 24 months, and a later
+    # run asks for 90 days: without the flag the gap would stay unseen.
+    _stub_walk(monkeypatch)
+    row = {"statements": 0, "expected": None, "complete": False}
+    monkeypatch.setattr(download, "_download_statements",
+                        lambda ctx, acct, run_dir, *, since: (row, 0))
+    summary = download.walk(object(), tmp_path, since=date(2026, 1, 1),
+                            until=date(2026, 3, 1))
+    manifest = json.loads((Path(summary["run_dir"]) / "run.json").read_text())
+    assert manifest["status"] == "complete"
+    assert manifest["coverage"][KEY]["complete"] is True
+    assert manifest["statement_coverage"] == {KEY: row}
+    assert summary["short"] is True
+
+
+def test_a_card_without_statements_is_not_short(tmp_path, monkeypatch):
+    # The stub's archive offers nothing in the window and nothing failed.
+    _stub_walk(monkeypatch)
+    summary = download.walk(object(), tmp_path, since=date(2026, 1, 1),
+                            until=date(2026, 3, 1))
     assert summary["short"] is False
 
 
@@ -567,8 +621,7 @@ def test_a_dry_run_walks_past_a_failed_activity_fetch(tmp_path, monkeypatch,
         walked.append(token)
         if token == TOKEN:
             raise RuntimeError("activity fetch failed (HTTP 500)")
-        return {"transactions": [], "totalTransactionCount": 0,
-                "categories": {}}
+        return _merged([], 0)
     monkeypatch.setattr(download, "_paginate", _paginate)
     with caplog.at_level(logging.WARNING, logger="amex.download"):
         summary = download.walk(object(), tmp_path, since=None,
@@ -577,6 +630,11 @@ def test_a_dry_run_walks_past_a_failed_activity_fetch(tmp_path, monkeypatch,
     assert manifest["status"] == "dry-run"
     assert walked == [TOKEN, TOKEN_B]
     assert "HTTP 500" in caplog.text
+    # A dry run answers "would a download work", so the failure is its
+    # exit status too.
+    assert manifest["coverage"][KEY]["complete"] is False
+    assert manifest["coverage"][KEY_B]["complete"] is True
+    assert summary["short"] is True
 
 
 # ============================================================
@@ -612,8 +670,9 @@ def test_statements_land_only_for_periods_in_the_window(tmp_path):
                                 summaries=(2025,)))],
         [(200, PDF), (200, PDF)])
     acct = {"account_key": KEY, "account_token": TOKEN}
-    assert download._download_statements(ctx, acct, tmp_path,
-                                         since=date(2026, 1, 1)) == (1, 1)
+    assert download._download_statements(
+        ctx, acct, tmp_path, since=date(2026, 1, 1)) == (
+            {"statements": 1, "expected": 1, "complete": True}, 1)
     out = tmp_path / "statements" / KEY
     assert (out / "2026-03-12.pdf").read_bytes() == PDF
     assert not (out / "2025-06-12.pdf").exists()
@@ -629,13 +688,37 @@ def test_statements_land_only_for_periods_in_the_window(tmp_path):
     ]
 
 
-def test_a_document_the_source_refuses_lands_no_file(tmp_path):
+@pytest.mark.parametrize("answer", [(404, None), (200, b"<html>error")])
+def test_a_document_the_source_refuses_lands_no_file(tmp_path, answer):
+    # An error page served with a 200 is no more a statement than a 404 is.
     ctx = _StubContext([(200, _statements_body(periods=("2026-03-12",)))],
-                       [(404, None)])
+                       [answer])
     acct = {"account_key": KEY, "account_token": TOKEN}
-    assert download._download_statements(ctx, acct, tmp_path,
-                                         since=None) == (0, 0)
+    assert download._download_statements(ctx, acct, tmp_path, since=None) == (
+        {"statements": 0, "expected": 1, "complete": False}, 0)
     assert not (tmp_path / "statements" / KEY / "2026-03-12.pdf").exists()
+
+
+def test_a_failed_statement_listing_is_a_gap(tmp_path):
+    acct = {"account_key": KEY, "account_token": TOKEN}
+    assert download._download_statements(
+        _StubContext([(500, None)]), acct, tmp_path, since=None) == (
+            {"statements": 0, "expected": None, "complete": False}, 0)
+
+
+def test_what_the_source_does_not_offer_is_not_missed(tmp_path):
+    # No period yet, a period without a PDF of its own, and a year-end
+    # summary that fails: none of them is a missing statement.
+    acct = {"account_key": KEY, "account_token": TOKEN}
+    whole = {"statements": 0, "expected": 0, "complete": True}
+    assert download._download_statements(
+        _StubContext([(200, _statements_body())]), acct, tmp_path,
+        since=None) == (whole, 0)
+    body = _statements_body(periods=("2026-03-12",), summaries=(2025,))
+    body["billingStatements"]["recentStatements"][0]["downloadOptions"] = {}
+    assert download._download_statements(
+        _StubContext([(200, body)], [(404, None)]), acct, tmp_path,
+        since=None) == (whole, 0)
 
 
 def test_export_writes_one_file_per_format_and_skips_a_non_2xx(tmp_path):

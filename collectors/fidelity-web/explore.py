@@ -28,9 +28,9 @@ Grant, Contribute, Exchange, or any other submit control: on a DAF,
 exchanges reallocate investments.
 
 Recording stops when the last browser window is closed (Camoufox's
-persistent context fires `close`) or after `--max-duration` (default
-1h) as a safety net. Artifacts land under `/debug/<UTC-ts>/` so the
-bronze + silver tree under `/data` stays clean.
+persistent context fires `close`). `--max-duration` adds a time limit.
+Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver tree under
+`/data` stays clean.
 """
 from __future__ import annotations
 
@@ -40,6 +40,7 @@ import sys
 from pathlib import Path
 
 from collectorkit import explore
+from landmarks import PASSWORD_ENVS, USERNAME_ENVS
 
 # The standard signin — the same entry download.py drives. The DAF hop
 # is taken from the post-auth session, so recording starts on known
@@ -51,8 +52,6 @@ DEFAULT_URL = "https://digital.fidelity.com/prgw/digital/signin/"
 # so an explore run costs at most a 2FA prompt, not a fresh VNC seed.
 DEFAULT_PROFILE_DIR = Path("/secrets/fidelity-web-profile")
 DEFAULT_ENV_FILE = Path("/secrets/fidelity-web.env")
-USERNAME_ENVS = ("FIDELITY_WEB_USERNAME", "FIDELITY_USERNAME")
-PASSWORD_ENVS = ("FIDELITY_WEB_PASSWORD", "FIDELITY_PASSWORD")
 EVENT_PREFIX = "__FIDELITY_EVENT__ "
 
 # DOM/network observation covers the whole Fidelity family: the retail

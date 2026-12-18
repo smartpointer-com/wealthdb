@@ -152,6 +152,10 @@ def _positions_completeness_gate(dump_dir, run_meta, merged):
     Partiality signals:
       * mode='daf' — the retired DAF-only mode; such a legacy dump
         runs no retail phase, so it is partial by construction.
+      * accounts_enumerated present and empty — the walk found no
+        account, so it did not attempt the DAF phase, whether or not
+        the login holds one. A manifest without the key stays
+        loadable.
       * daf_results.status='error', or an error in its per_account
         map — the walk expected a DAF (the account selector
         enumerated one) but the charitable phase, or one giving
@@ -165,6 +169,9 @@ def _positions_completeness_gate(dump_dir, run_meta, merged):
     mode = (run_meta.get("cli_config") or {}).get("mode")
     if mode == "daf":
         return True, "legacy mode=daf dump covers only the DAF"
+    if "accounts_enumerated" in run_meta and not run_meta[
+            "accounts_enumerated"]:
+        return True, "the walk enumerated no account"
     daf_res = run_meta.get("daf_results")
     pool_rows = _daf_pool_count(dump_dir)
     if isinstance(daf_res, dict) and (merged or pool_rows) and (

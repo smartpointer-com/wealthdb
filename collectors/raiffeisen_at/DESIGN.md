@@ -204,9 +204,9 @@ zero-pads the personal part to its canonical width — and the
   its list position + `verfuegerKennung`, picks
   `#rds-option-<position>` in the `mandant` select, and then fills
   `verfuegerNr` with `verfuegerKennung + RAIFFEISEN_AT_USERNAME` —
-  **verifying by read-back that the field's value starts with the
-  expected prefix**, so a drifted option order can never submit under
-  the wrong Mandant. No German text is ever keyed on.
+  **verifying by read-back that the field holds the prefixed number**.
+  The read-back does not show which option of the select is active. No
+  German text is ever keyed on.
 
 ### §C — The data API (flow 3: roster, history, balances)
 
@@ -387,9 +387,8 @@ the statements' span (§I).
 
 ### §H — Still open
 
-1. **Access-token refresh.** The Bearer's JWT `exp` is ~300 s. A full
-   `download --lookback all` finishes well inside that, so renewal has
-   not been needed. It matters once a multi-account walk crosses 300 s.
+1. **Access-token refresh.** The Bearer's JWT `exp` is ~300 s, and
+   `download` does not renew it. A walk that takes longer gets HTTP 401.
    The probe is how the SPA renews (silent OIDC iframe? refresh grant?)
    and what `download.py` should do (re-harvest or reload). The
    30-minute sso session is the outer limit.
@@ -460,7 +459,8 @@ download certifies its transaction window `[max(since, minBuchungstag),
 until]` (from `run.json` and the history file) up to the day before its own
 — the run's day is partial. `download.py` records whether the history walk
 reached its last page (`complete` in the history file): a walk cut short by
-a failed page, a missing cursor or the page cap misses the *oldest* days.
+a failed page, a page without its list of rows, an empty page that says
+more follow, a missing cursor or the page cap misses the *oldest* days.
 It certifies only from the day after the oldest day it returned, since a
 page boundary can cut that day too. A history file without the flag is
 treated the same way.
@@ -590,6 +590,17 @@ between runs by design.
   - the document archive once (`dokumente/filter`), then each
     Kontoauszug of a scoped IBAN (§E), unless `--no-documents`.
 - **`--dry-run` signs in**, writes the roster, and fetches nothing else.
+- **A run that misses something it asked for is short**, and `download`
+  exits 4 instead of 0. The run is still complete in bronze and loads.
+  These make a run short:
+  - an account's history that failed or was cut off (§I);
+  - an account's information or balance series that did not come;
+  - a document listing cut off by a failed page or the page cap;
+  - a statement whose download failed or was not a PDF. Such an answer
+    is not stored.
+
+  An account without statements in the archive, an empty balance
+  series, and `--lookback all` (which asks for no balances) do not.
 
 Bronze per run dir follows the firstcitizens layout:
 
@@ -624,7 +635,9 @@ joins across sources on it.
 - **`accounts`**: the roster row enriched with the `details/<IBAN>.json`
   attributes: Kontoart → `account_type`, currency, institution + BIC,
   and the interest rates in the payload. The card block **and the
-  account-holder name** are dropped. `mask` is the IBAN's last 4.
+  account-holder name** are dropped. `mask` is the IBAN's last 4. A run
+  without the details file keeps the attributes of the account's newest
+  row.
 - **`documents`**: the statement PDFs, deduped by content sha256, and one
   row per supplied listing that binds to an account (§I).
 - **`run_windows`**: the days each loaded run certifies (§I).

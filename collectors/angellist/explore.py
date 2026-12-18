@@ -20,9 +20,9 @@ endpoint map in DESIGN.md, so download.py can be updated from real
 captures.
 
 Recording stops when the last browser window is closed (Camoufox's
-persistent context fires `close`) or after `--max-duration` (default
-1h) as a safety net. Artifacts land under `/debug/<UTC-ts>/` so the
-bronze + silver tree under `/data` stays clean.
+persistent context fires `close`). `--max-duration` adds a time limit.
+Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver tree under
+`/data` stays clean.
 
 Read-only: this is for observation. Per AGENTS.md, do not click any
 mutate/confirm/submit control beyond the login + 2FA forms, and stay

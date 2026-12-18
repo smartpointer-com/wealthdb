@@ -67,9 +67,6 @@ SEL_MFA_CODE = "#tacEntry"                 # q2-input; inner input via f"{SEL_MF
 SEL_MFA_SUBMIT = "q2-btn[test-id='btnSubmit']"
 SEL_MFA_REGISTER = "q2-btn[test-id='btnRegister']"
 
-# The slotted-text prefix that identifies each delivery button by target kind.
-MFA_TARGET_PREFIX = {"sms": "Text:", "voice": "Call:"}
-
 
 def is_authed_url(url: str) -> bool:
     """True when the SPA hash route indicates a signed-in landing page."""
@@ -129,9 +126,9 @@ def posted_date_range(since: date, until: date) -> str:
     """The `postedDate` filter value that narrows `accountHistory` /
     `accountExport` to the inclusive `[since, until]` window: two `M/D/YYYY`
     dates joined by the unit separator, the end carrying an end-of-day time —
-    the exact shape the account-detail "Time Period" picker sends (captured
-    2026-08-15). Callers pass it to the `posted_date` param of the history /
-    export URL builders, which percent-encode it."""
+    the exact shape the account-detail "Time Period" picker sends. Callers
+    pass it to the `posted_date` param of the history / export URL
+    builders, which percent-encode it."""
     return f"{_mdy(since)}{US}{_mdy(until)} 23:59:59.999"
 
 
@@ -225,7 +222,8 @@ class LogonOutcome:
     """The `logonUser` response reduced to a decision (DESIGN.md §3):
     - `authenticated` — HTTP 200, no `accessCodeTargets`: the trusted-device
       path, straight into the app.
-    - `needs_2fa` — HTTP 203 with `accessCodeTargets`: a step-up challenge.
+    - `needs_2fa` — `accessCodeTargets` listed: a step-up challenge. The
+      source sends it with HTTP 203.
     Exactly one is true on a well-formed response; both false means an
     unexpected shape the caller surfaces as an error."""
     authenticated: bool
@@ -256,8 +254,8 @@ def classify_logon(status: int, body: dict) -> LogonOutcome:
     A 203 with at least one `accessCodeTargets` entry is a 2FA challenge; a
     200 with no targets is an authenticated trusted-device login, whether or
     not it carries `userProfileData` (some builds omit the key on re-auth).
-    Anything else (e.g. a 200 that still lists targets, or a non-2xx) is
-    neither — the caller decides how to surface it. Never raises on shape."""
+    Any other status counts as a challenge when it lists targets, and as
+    neither when it does not. Never raises on shape."""
     targets = parse_access_code_targets(body)
     if status == 203 and targets:
         return LogonOutcome(authenticated=False, needs_2fa=True,
@@ -277,13 +275,11 @@ def _logon_data(body: dict) -> dict:
     return data if isinstance(data, dict) else body
 
 
-def _data_list(body: dict) -> list:
+def _data_list(body: dict) -> list | None:
     """The `data` array Q2 wraps list responses in (accounts roster,
-    statement listing), or [] if absent or misshaped."""
-    if not isinstance(body, dict):
-        return []
-    data = body.get("data")
-    return data if isinstance(data, list) else []
+    statement listing), or None if absent or misshaped."""
+    data = body.get("data") if isinstance(body, dict) else None
+    return data if isinstance(data, list) else None
 
 
 # --- roster ---------------------------------------------------------------
@@ -300,10 +296,16 @@ def parse_accounts(body: dict) -> list[dict]:
     only deposit accounts. Each row: `id` (the endpoint key),
     `account_external_id` (the bank-masked number), `product_type_name`
     (Checking / Savings), `nickname`, and the raw `balances` labels/values as
-    the source gives them. Pure — tested on synthetic payloads (no real
+    the source gives them. An empty array is a login without accounts. A
+    response without the array raises ValueError: read as empty it would
+    pass for that login. Pure — tested on synthetic payloads (no real
     numbers or balances)."""
+    listed = _data_list(body)
+    if listed is None:
+        raise ValueError("the account roster came back in another shape: "
+                         "no data array")
     rows = []
-    for acct in _data_list(body):
+    for acct in listed:
         if not isinstance(acct, dict):
             continue
         if not is_deposit_account(acct):
@@ -334,12 +336,22 @@ def _balances(ext: dict) -> list[dict]:
     return out
 
 
-def parse_statement_list(body: dict) -> list[dict]:
+def parse_statement_list(body: dict) -> list[dict] | None:
     """Project an `accountStatement/<id>` listing to `{period, doc_id}` rows
     (DESIGN.md §3): `period` is the statement date (MM/DD/YYYY), `doc_id` the
-    value the PDF endpoint takes. Newest first, as the source returns them."""
+    value the PDF endpoint takes. Newest first, as the source returns them.
+
+    A null or empty `data` is an account without statements, the way this
+    API states an empty list elsewhere (`accessCodeTargets`). None stands
+    for a listing that did not read: no `data` member, or one of another
+    type."""
+    listed = _data_list(body)
+    if listed is None:
+        if isinstance(body, dict) and "data" in body and body["data"] is None:
+            return []
+        return None
     rows = []
-    for s in _data_list(body):
+    for s in listed:
         if not isinstance(s, dict):
             continue
         doc_id = str(s.get("value", ""))

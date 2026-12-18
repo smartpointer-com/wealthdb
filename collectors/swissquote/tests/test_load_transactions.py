@@ -41,6 +41,25 @@ def _write_csv(path: Path, rows: list[str]) -> Path:
     return path
 
 
+def test_an_empty_file_holds_no_transaction(tmp_path, caplog):
+    path = tmp_path / "transactions_000.csv"
+    path.write_bytes(b"")
+    assert load.parse_transactions_csv(path) == []
+    assert "is empty" in caplog.text
+
+
+def test_a_row_of_another_width_is_named_by_line_not_printed(tmp_path):
+    path = _write_csv(tmp_path / "transactions_000.csv", [
+        _row("05-01-2026 10:00:00", "Credit", "1.0", "1.0"),
+        _row("06-01-2026 10:00:00", "Credit", "4321.5", "9.0") + ";extra"])
+    try:
+        load.parse_transactions_csv(path)
+    except SystemExit as stop:
+        message = str(stop)
+    assert "line 3 has 14 fields, expected 13" in message
+    assert "4321.5" not in message
+
+
 def _dates(conn) -> list[str]:
     return [
         r["d"] for r in conn.execute(

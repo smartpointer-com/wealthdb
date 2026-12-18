@@ -6,6 +6,7 @@ import calendar
 import json
 import sqlite3
 import sys
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -204,6 +205,28 @@ def test_discovery_is_recursive_and_ordered(tmp_path):
     ]
 
 
+def test_discovery_passes_over_macos_sidecars(tmp_path):
+    bronze = _write_bronze(tmp_path, ["SVM-000000/2021-12-31"])
+    (bronze / "SVM-000000" / "._2021-12-31.pdf").write_bytes(b"\x00\x05")
+    assert [p.name for p in B.discover_statements(bronze)] == [
+        "2021-12-31.pdf"]
+
+
+def test_a_parser_that_raises_names_its_file(tmp_path, monkeypatch):
+    bronze = _write_bronze(tmp_path, ["SVM-000000/2021-12-31"])
+
+    def broken(path, expected_signatures=()):
+        raise ValueError("No /Root object")
+
+    monkeypatch.setattr(B.pdf_parsers_svbwa, "parse_svbwa_statement_pdf",
+                        broken)
+    with pytest.raises(RuntimeError, match=(
+            r"SVM-000000/2021-12-31\.pdf: ValueError: No /Root object")):
+        B.build(tmp_path / "svb.db", bronze, signatures=(),
+                migrations_dir=MIGRATIONS, cache_dir=None, max_workers=1)
+    assert not (tmp_path / "svb.db").exists()
+
+
 def test_empty_bronze_never_clobbers_existing_silver(tmp_path, monkeypatch):
     """A mis-pointed / empty bronze dir must abort BEFORE touching the
     existing svb.db (regression: --bronze-dir pointed at the data-dir root
@@ -220,6 +243,111 @@ def test_empty_bronze_never_clobbers_existing_silver(tmp_path, monkeypatch):
             B.build(db, bad, signatures=(), migrations_dir=MIGRATIONS,
                     cache_dir=None, max_workers=1)
         assert db.read_bytes() == before, "existing silver was modified"
+
+
+def _silver_bytes(db):
+    """The bytes of every silver beside `db`, keyed by family."""
+    return {family: path.read_bytes()
+            for family, path in B.silver_paths(db).items() if path.exists()}
+
+
+def _refused(canned, families, error="signature-mismatch"):
+    """`canned` with every document of `families` refused as `error`."""
+    return {stem: ({"_error": error, "family": c["family"]}
+                   if c["family"] in families else c)
+            for stem, c in canned.items()}
+
+
+def test_an_archive_with_no_statement_accepted_leaves_the_silver(
+        tmp_path, monkeypatch):
+    """A mistyped signature refuses every statement, and a --bronze-dir
+    that holds other PDFs offers none. Neither is an empty history."""
+    _build_all(tmp_path, monkeypatch)
+    db = tmp_path / "svb.db"
+    before = _silver_bytes(db)
+    others = {"other/a": {"family": P.FAMILY_UNKNOWN, "accounts": []}}
+    for name, canned in (("refused", _refused(_CANNED, set(B._SILVER_BY_FAMILY))),
+                         ("others", others)):
+        bronze = _write_bronze(tmp_path / name, canned)
+        _patch_parsers(monkeypatch, bronze, canned)
+        with pytest.raises(SystemExit, match="reads as a statement"):
+            B.build(db, bronze, signatures=("EXAMPLE",),
+                    migrations_dir=MIGRATIONS, cache_dir=None, max_workers=1)
+        assert _silver_bytes(db) == before, name
+
+
+def test_a_family_whose_statements_were_all_refused_is_not_emptied(
+        tmp_path, monkeypatch):
+    """A family that left the archive is emptied; one whose documents are
+    still there, refused, is not."""
+    _build_all(tmp_path, monkeypatch)
+    db = tmp_path / "svb.db"
+    before = _silver_bytes(db)
+    canned = _refused(_CANNED, {D.FAMILY_DEPOSIT})
+    bronze = _write_bronze(tmp_path / "again", canned)
+    _patch_parsers(monkeypatch, bronze, canned)
+    with pytest.raises(SystemExit, match=(
+            r"every deposit statement was refused \(signature-mismatch=2\)")):
+        B.build(db, bronze, signatures=("EXAMPLE",),
+                migrations_dir=MIGRATIONS, cache_dir=None, max_workers=1)
+    assert _silver_bytes(db) == before
+
+
+def test_a_workbook_that_does_not_open_leaves_the_silver(tmp_path,
+                                                          monkeypatch):
+    _build_all(tmp_path, monkeypatch)
+    db = tmp_path / "svb.db"
+    before = _silver_bytes(db)
+    pytest.importorskip("openpyxl")
+    damaged = tmp_path / "derived-marks.xlsx"
+    damaged.write_bytes(b"not a workbook")
+    with pytest.raises(zipfile.BadZipFile):
+        B.build(db, tmp_path / "bronze", signatures=(),
+                migrations_dir=MIGRATIONS, cache_dir=None, max_workers=1,
+                workbook=damaged)
+    assert _silver_bytes(db) == before
+
+
+def test_a_build_that_fails_part_way_leaves_every_silver(tmp_path,
+                                                         monkeypatch):
+    """The families are built beside the old files and put in place only
+    once every one is committed."""
+    _build_all(tmp_path, monkeypatch)
+    db = tmp_path / "svb.db"
+    before = _silver_bytes(db)
+
+    def fail(*_a, **_k):
+        raise RuntimeError("synthetic failure")
+
+    monkeypatch.setattr(B, "synthesize_masters", fail)
+    with pytest.raises(RuntimeError, match="synthetic failure"):
+        B.build(db, tmp_path / "bronze", signatures=(),
+                migrations_dir=MIGRATIONS, cache_dir=None, max_workers=1)
+    assert _silver_bytes(db) == before
+    assert not list(tmp_path.glob("*.rebuild*"))
+
+
+def test_a_silver_newer_than_the_code_stops_the_load(tmp_path, monkeypatch,
+                                                     caplog):
+    """Any family's silver counts: old code would replace it with a silver
+    of an older schema."""
+    for conn in _build_all(tmp_path, monkeypatch).values():
+        conn.close()
+    db = tmp_path / "svb.db"
+    deposit = B.silver_paths(db)[D.FAMILY_DEPOSIT]
+    conn = sqlite3.connect(deposit)
+    conn.execute("INSERT INTO schema_meta (silver_schema_version, applied_at) "
+                 "VALUES (9999, 0)")
+    conn.commit()
+    conn.close()
+    before = _silver_bytes(db)
+    assert B.main(["--silver-db", str(db),
+                   "--bronze-dir", str(tmp_path / "bronze"),
+                   "--parse-cache-dir", str(tmp_path / "cache")]) == 1
+    assert _silver_bytes(db) == before
+    assert not list(tmp_path.glob("*.rebuild*"))
+    assert (f"{deposit}: silver is at schema version 9999, newer than the "
+            in caplog.text)
 
 
 def test_every_document_is_counted_by_family(tmp_path, monkeypatch, caplog):
@@ -1054,8 +1182,95 @@ def test_reconcile_activity_reports_a_section_that_does_not_add_up():
     parsed["accounts"][0]["activity_totals"][P.SECTION_ADDITIONS] = -4500.0
     msgs = B.reconcile_activity(parsed)
     assert len(msgs) == 1
-    assert "additions_withdrawals" in msgs[0]
+    assert msgs[0].startswith("account …0000 additions_withdrawals")
     assert "SVM-000000" not in msgs[0] and "4500" not in msgs[0]
+
+
+def test_holdings_that_miss_the_stated_total_are_reported(tmp_path,
+                                                         monkeypatch, caplog):
+    import logging
+
+    canned = {"SVM-000000/2021-12-31": {
+        **_CANNED["SVM-000000/2021-12-31"], "stated_total": 4321.0}}
+    bronze = _write_bronze(tmp_path, canned)
+    _patch_parsers(monkeypatch, bronze, canned)
+    with caplog.at_level(logging.WARNING, logger="svb"):
+        B.build(tmp_path / "svb.db", bronze, signatures=(),
+                migrations_dir=MIGRATIONS, cache_dir=None, max_workers=1)
+    lines = [r.getMessage() for r in caplog.records
+             if "holdings do not reconcile" in r.getMessage()]
+    assert lines == ["holdings do not reconcile in 2021-12-31.pdf — the "
+                     "holdings do not sum to the portfolio total the "
+                     "statement states"]
+    assert B.reconcile_holdings(_CANNED["SVM-000000/2021-12-31"]) == []
+    # No holdings: a stated zero or a lost table, which the carry-forward
+    # and the zero rule handle.
+    assert B.reconcile_holdings(_CANNED["SVM-000001/2022-12-31"]) == []
+
+
+_ONE_STATEMENT = {
+    "family": P.FAMILY_BROKERAGE, "period_start": "2022-01-01",
+    "period_end": "2022-01-31", "stated_total": 50.0,
+    "accounts": [{"account_external_id": "SVM-000000",
+                  "holdings": [{"description": "AAAA EQUITY",
+                                "instrument_key": "AAAA", "quantity": 10.0,
+                                "price": 5.0, "market_value": 50.0}],
+                  "activity": [_activity_row(date="2022-01-08")],
+                  "activity_totals": {}}],
+}
+
+
+def test_a_statement_filed_twice_in_other_bytes_books_once(
+        tmp_path, monkeypatch, caplog):
+    import logging
+
+    canned = {"a/statement": _ONE_STATEMENT, "b/statement copy": _ONE_STATEMENT}
+    bronze = _write_bronze(tmp_path, canned)
+    _patch_parsers(monkeypatch, bronze, canned)
+    with caplog.at_level(logging.INFO, logger="svb"):
+        B.build(tmp_path / "svb.db", bronze, signatures=(),
+                migrations_dir=MIGRATIONS, cache_dir=None, max_workers=1)
+    conn = sqlite3.connect(str(tmp_path / "svb.db"))
+    assert conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 1
+    assert ("statement copy.pdf repeats statement.pdf, the same statement in "
+            "other bytes; the copy is left out") in caplog.text
+    assert "copy=1" in caplog.text
+
+
+def test_two_files_that_state_one_period_differently_are_named(
+        tmp_path, monkeypatch, caplog):
+    # Nothing says which one stands, so both load and the build says so.
+    import logging
+
+    other = {**_ONE_STATEMENT, "stated_total": 60.0}
+    canned = {"a/statement": _ONE_STATEMENT, "b/corrected": other}
+    bronze = _write_bronze(tmp_path, canned)
+    _patch_parsers(monkeypatch, bronze, canned)
+    with caplog.at_level(logging.WARNING, logger="svb"):
+        B.build(tmp_path / "svb.db", bronze, signatures=(),
+                migrations_dir=MIGRATIONS, cache_dir=None, max_workers=1)
+    conn = sqlite3.connect(str(tmp_path / "svb.db"))
+    assert conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 2
+    assert ("statement.pdf and corrected.pdf both state account …0000 for "
+            "the period ending 2022-01-31; both are loaded") in caplog.text
+    assert "SVM-000000" not in caplog.text
+
+
+@pytest.mark.parametrize("verb, quantity, amount", [
+    ("INTER BROKER DELIVER", -10.0, -1000.0),
+    ("INTER BROKER RECEIVE", 10.0, 1000.0),
+    ("INTER BROKER DEBIT", None, -500.0),
+    ("INTER BROKER CREDIT", None, 500.0),
+])
+def test_inter_broker_rows_keep_their_sign(tmp_path, monkeypatch, verb,
+                                           quantity, amount):
+    # Gold reads a transfer's direction off the quantity's sign when shares
+    # moved, else off the amount's: neither may flip on the way to silver.
+    conn = _with_activity(tmp_path, monkeypatch, [_activity_row(
+        section=P.SECTION_MISC, verb=verb, description="EXAMPLE CO",
+        quantity=quantity, amount=amount)])
+    assert conn.execute("SELECT kind, quantity, amount FROM transactions"
+                        ).fetchall() == [("TRANSFER", quantity, amount)]
 
 
 def test_deposit_balance_becomes_a_cash_row(tmp_path, monkeypatch):
@@ -1215,7 +1430,8 @@ def test_unreadable_sections_are_named_for_the_build_to_report():
         {"account_external_id": "0000000001", "_error": "it did not close"},
         {"account_external_id": "0000000000", "holdings": []},
     ]}
-    assert B.unreadable_sections(parsed) == ["0000000001: it did not close"]
+    # Terminal output gets pasted: the account reads as its last four.
+    assert B.unreadable_sections(parsed) == ["…0001: it did not close"]
 
 
 def test_derived_marks_fill_the_archive_gaps(tmp_path, monkeypatch):
@@ -1266,6 +1482,13 @@ def test_derived_marks_fill_the_archive_gaps(tmp_path, monkeypatch):
     assert rows[1][2] == B.derived_marks.DERIVED_DESC
     # One read serves both the marks and the stated periods.
     assert reads == [workbook]
+
+
+def test_a_derived_marks_flag_that_names_no_file_stops_the_load(tmp_path):
+    with pytest.raises(SystemExit, match="--derived-marks names no file"):
+        B.main(["--silver-db", str(tmp_path / "svb.db"),
+                "--bronze-dir", str(tmp_path / "bronze"),
+                "--derived-marks", str(tmp_path / "marks.xslx")])
 
 
 def test_a_workbook_is_optional(tmp_path, monkeypatch):
@@ -1390,9 +1613,8 @@ def test_a_month_stated_twice_keeps_the_later_row(tmp_path, monkeypatch,
     ).fetchall() == [
         (date_to_epoch("2022-02-15"), date_to_epoch("2022-02-28"),
          11.0, 21.0, 6.0, 4.0, 2.0, 1.0)]
-    # The account is named by a hash, never by its id.
-    token = B.bronze.short_token("SVM-000000")[:8]
-    assert (f"stated period {token} 2022-02-28 appears twice; the later "
+    # The account is named by its last four, never by its id.
+    assert ("stated period …0000 2022-02-28 appears twice; the later "
             "row stands") in caplog.text
     assert "SVM-000000" not in caplog.text
 
@@ -1525,7 +1747,7 @@ def test_a_parse_cache_dir_inside_a_secrets_dir_is_not_written(
 
 def test_parse_cache_reuse(tmp_path, monkeypatch):
     """A warm run replays every parse from the cache (no parser call) and
-    re-emits byte-identical silver, transactions included."""
+    re-emits the same rows, transactions included."""
     bronze, calls = _distinct_bronze(tmp_path, monkeypatch)
     cache_dir = tmp_path / "cache"
 

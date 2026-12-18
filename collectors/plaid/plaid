@@ -194,12 +194,17 @@ plaid_setup() {
     local -a sandbox=() link=() args=("$@")
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --item) item="${2:-}"; shift ;;
+            --item) item="${2:-}"; [[ $# -lt 2 ]] || shift ;;
             --item=*) item="${1#*=}" ;;
+            --sandbox-institution|--require|--lookback)
+                if [[ $# -lt 2 ]]; then
+                    echo "plaid setup: $1 needs a value" >&2
+                    exit 2
+                fi
+                if [[ "$1" == --lookback ]]; then lookback="$2"; else link+=("$1" "$2"); fi
+                shift ;;
             --sandbox) sandbox=(--sandbox) ;;
-            --sandbox-institution|--require) link+=("$1" "${2:-}"); shift ;;
             --sandbox-institution=*|--require=*|--new-link) link+=("$1") ;;
-            --lookback) lookback="${2:-}"; shift ;;
             --lookback=*) lookback="${1#*=}" ;;
             -h|--help) plaid_setup_usage; exit 0 ;;
             *) echo "plaid setup: unknown argument $1 (see: ${WEALTHDB_COLLECT:-wealthdb collect} plaid --help)" >&2
@@ -232,10 +237,11 @@ plaid_setup() {
 
 case "$VERB" in
     link|login)
-        # With no Item linked yet, `login` has nothing to settle, so it
-        # names the first step: link.
+        # With no Item linked yet and no sign-in left open, `login` has
+        # nothing to settle, so it names the first step: link.
         if [[ "$VERB" == login ]] && ! host_has_flag --check ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"} &&
-            ! compgen -G "$SECRETS_DIR/plaid-token-*.json" > /dev/null; then
+            ! compgen -G "$SECRETS_DIR/plaid-token-*.json" > /dev/null &&
+            ! compgen -G "$SECRETS_DIR/plaid-link-*.json" > /dev/null; then
             setup_print_first
         fi
         host_run "$VERB.py" --secrets-dir "$SECRETS_DIR"

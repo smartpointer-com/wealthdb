@@ -48,8 +48,8 @@ Subcommands:
   download    Browse the investor surfaces and capture bronze: offerings +
               positions + cash flows (getBuyerInvestments per stage +
               getMyInvestmentDetails per offering). Pass --dry-run for a
-              read-only smoke test (writes nothing); document blobs +
-              tax-center metadata are recorded by default, --no-documents skips them.
+              read-only smoke test (writes nothing). Each offering's
+              documents are fetched by default; --no-documents skips them.
   load        Ingest bronze snapshots into the SQLite silver: offerings,
               positions, cash_flows, tax_documents,
               capital_account_statements, k1_documents. Pass --force to

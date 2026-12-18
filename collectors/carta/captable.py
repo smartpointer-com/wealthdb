@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from common import (_b, _cj, _date_ts, _f, _insert_cash_flow, _read_json,
-                    _read_transactions_csv, _s)
+                    _read_transactions_csv, _s, log)
 
 
 # bronze security-type filename -> silver security_type label.
@@ -48,20 +48,24 @@ def _read_valuation_csv(path: Path) -> list[tuple[int, float]]:
     `YYYY-MM-DD,fmv_per_share_usd`, '#' / blank lines ignored. Returns
     [(snapshot_ts, fmv)] sorted ascending — the single source of truth for the
     position's per-share fair-market-value, each value carried forward until the
-    next. Empty list if the file is absent."""
+    next. Empty list if the file is absent. A line whose date or value
+    cannot be read is skipped with a warning that names its line number."""
     if not path.is_file():
         return []
     out: list[tuple[int, float]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line_no, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         parts = line.split(",")
-        if len(parts) < 2:
+        ts = _date_ts(parts[0].strip())
+        fmv = _f(parts[1].strip()) if len(parts) > 1 else None
+        if ts is None or fmv is None:
+            log.warning("%s: line %d has no date and value that read; "
+                        "skipped", path.name, line_no)
             continue
-        ts, fmv = _date_ts(parts[0].strip()), _f(parts[1].strip())
-        if ts is not None and fmv is not None:
-            out.append((ts, fmv))
+        out.append((ts, fmv))
     out.sort()
     return out
 
@@ -291,8 +295,11 @@ def _captable_cash_flows(conn, eid, edir: Path, snap: int,
     # Exit: a side-loaded transactions CSV (explicit legs) overrides the
     # auto-derived $0 exit. Clear the superseded rows from any prior load
     # (INSERT OR REPLACE only overwrites rows the current path re-emits, so a
-    # toggled-off exit / side-load would otherwise linger).
+    # toggled-off exit / side-load, or the rows a shortened file no longer
+    # holds, would otherwise linger).
     side = _read_transactions_csv(bronze_root / f"{eid}-transactions.csv")
+    conn.execute("DELETE FROM cash_flows WHERE cash_flow_external_id LIKE ?",
+                 (f"tx:{eid}:%",))
     if side:
         conn.execute("DELETE FROM cash_flows WHERE cash_flow_external_id = ?",
                      (f"exit:{eid}",))
@@ -303,8 +310,6 @@ def _captable_cash_flows(conn, eid, edir: Path, snap: int,
                                    tx["flow_date"], amt, sh, px,
                                    tx["description"] or "side-loaded transaction")
         return n
-    conn.execute("DELETE FROM cash_flows WHERE cash_flow_external_id LIKE ?",
-                 (f"tx:{eid}:%",))
     if (cancel := _entity_canceled_date(edir)) and held_shares:
         n += _insert_cash_flow(conn, f"exit:{eid}", eid, snap, "exit", cancel,
                                0.0, held_shares, 0.0, "acquisition / exit")

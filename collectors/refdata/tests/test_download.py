@@ -394,15 +394,24 @@ def test_probe_gives_no_verdict_when_a_credential_could_not_be_tried(error):
     assert download.probe([_keyed(error), good], ctx()) == download.cli.EXIT_NO_VERDICT == 3
 
 
-def test_probe_gives_no_verdict_when_no_provider_answers():
+def test_probe_gives_no_verdict_when_no_provider_answers(caplog):
+    caplog.set_level(logging.INFO, logger="refdata.download")
     bad = _Probed("bad", fetcher.FetchError("https://x", 503))
     assert download.probe([bad, _Probed("worse", RuntimeError("down"))], ctx()) == download.cli.EXIT_NO_VERDICT
+    # A provider with nothing to probe has not answered.
+    quiet = _Probed("quiet", None)
+    assert download.probe([quiet, bad], ctx()) == download.cli.EXIT_NO_VERDICT
+    assert "quiet: nothing to probe" in caplog.text
+    assert download.probe([quiet], ctx()) == 0
+    assert download.probe([quiet, bad, _Probed("good", "answered 200")], ctx()) == 0
+    assert "1 of 2 sources did not answer (bad)" in caplog.text
 
 
 def test_check_probes_and_writes_nothing(tmp_path, monkeypatch):
     monkeypatch.setitem(download.REGISTRY, "bad", _Probed("bad", ProviderError("no plan")))
-    configured(monkeypatch, providers=("inbox", "bad"))
-    # The inbox answers, so the public source that fails leaves a verdict.
+    monkeypatch.setitem(download.REGISTRY, "good", _Probed("good", "answered 200"))
+    configured(monkeypatch, providers=("inbox", "bad", "good"))
+    # One source answers, so the public source that fails leaves a verdict.
     assert download.main(["--check", "--bronze-dir", str(tmp_path / "data")]) == 0
     assert not (tmp_path / "data").exists()
 

@@ -4,7 +4,7 @@
 # Never commit credentials, env files, or downloaded portfolio data
 *.pem
 *.key
-relevate_state*.json
+relevate[-_]state*.json
 token.json
 tokens.json
 .env

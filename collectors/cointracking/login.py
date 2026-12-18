@@ -70,6 +70,10 @@ SUBMIT_SELECTOR = (
     "button[type='submit'], input[type='submit'], "
     "button:has-text('Login')"
 )
+# How many codes one login asks for.
+CODE_ATTEMPTS = 3
+# How much of a page's text an error quotes.
+PAGE_TEXT_CHARS = 1000
 # Unauthenticated /dashboard renders a marketing/demo view containing
 # the literal text "You need to be logged in: to see this page".
 # Authenticated /dashboard does NOT contain this text. This is the
@@ -127,49 +131,9 @@ def check_session(page) -> bool | None:
     return True
 
 
-def login(page, username: str, password: str) -> None:
-    """Drive the headless browser through cointracking's login.
-    Mutates the page's persistent context (cookies + storage) in
-    place. Raises RuntimeError on any unrecoverable failure."""
-    page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=30_000)
-
-    # Renewal short-circuit: if the device-trust cookie is still
-    # valid, /login.php redirects straight to /dashboard.
-    if is_dashboard(page):
-        log.info("device-trust cookie already valid; no login needed")
-        return
-
-    log.info("filling credentials")
-    page.locator(USER_SELECTOR).first.fill(username, timeout=10_000)
-    page.locator(PWD_SELECTOR).first.fill(password, timeout=10_000)
-
-    log.info("submitting initial login form")
-    page.locator(SUBMIT_SELECTOR).first.click(timeout=10_000)
-
-    # Wait for either the 2FA prompt to render OR the dashboard
-    # to land directly (if device-trust was valid but the page
-    # auto-routed through /login.php briefly).
-    try:
-        page.wait_for_selector(
-            CODE_2FA_SELECTOR, state="visible", timeout=20_000,
-        )
-    except Exception as exc:
-        if is_dashboard(page):
-            log.info("device-trust cookie valid; bypassed 2FA")
-            return
-        raise RuntimeError(
-            f"timed out waiting for 2FA prompt. Current URL: "
-            f"{page.url}. The login schema may have changed; "
-            f"re-run explore."
-        ) from exc
-
-    code = prompt_for_2fa()
-    if not code:
-        raise RuntimeError("no 2FA code entered; aborting login")
-    if not re.fullmatch(r"\d{6}", code):
-        log.warning("2FA code is %d chars, expected 6 digits; submitting "
-                    "it anyway", len(code))
-
+def submit_code(page, code: str) -> None:
+    """Fill in the 2FA code, ask for the long-lived device cookie, and
+    submit the form."""
     page.locator(CODE_2FA_SELECTOR).fill(code, timeout=10_000)
 
     # Tick the "Don't ask again" checkbox. Plants the multi-year
@@ -208,23 +172,77 @@ def login(page, username: str, password: str) -> None:
     log.info("submitting 2FA form")
     page.locator(SUBMIT_SELECTOR).first.click(timeout=10_000)
 
+
+def page_text(page, *secrets: str) -> str:
+    """The start of the page's visible text on one line, which holds
+    CoinTracking's own error message. Every one of `secrets` is masked."""
     try:
-        page.wait_for_url("**/dashboard*", timeout=30_000)
+        text = page.locator("body").inner_text(timeout=5_000)
     except Exception as exc:
-        # Dump the current page, which shows what went wrong
-        # (cointracking sometimes re-renders with a visible
-        # error: "Invalid 2FA code", "Session expired", etc.).
-        # Scrubbed before truncation: a re-render can bring the sign-in
-        # form back with the credentials still in it, and this string is
-        # raised. Both are masked by value, wherever the markup has them.
-        body = debugcap.scrub_dom(
-            page.content(), debugcap.secret_redactor(username, password)
-        )[:2000].replace("\n", " ").strip()
+        return f"(page text not readable: {debugcap.safe_error(exc)})"
+    text = debugcap.secret_redactor(*secrets)(" ".join(text.split()))
+    return text[:PAGE_TEXT_CHARS]
+
+
+def login(page, username: str, password: str) -> None:
+    """Drive the headless browser through cointracking's login.
+    Mutates the page's persistent context (cookies + storage) in
+    place. Raises RuntimeError on any unrecoverable failure."""
+    page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=30_000)
+
+    # Renewal short-circuit: if the device-trust cookie is still
+    # valid, /login.php redirects straight to /dashboard.
+    if is_dashboard(page):
+        log.info("device-trust cookie already valid; no login needed")
+        return
+
+    log.info("filling credentials")
+    page.locator(USER_SELECTOR).first.fill(username, timeout=10_000)
+    page.locator(PWD_SELECTOR).first.fill(password, timeout=10_000)
+
+    log.info("submitting initial login form")
+    page.locator(SUBMIT_SELECTOR).first.click(timeout=10_000)
+
+    # Wait for either the 2FA prompt to render OR the dashboard
+    # to land directly (if device-trust was valid but the page
+    # auto-routed through /login.php briefly).
+    try:
+        page.wait_for_selector(
+            CODE_2FA_SELECTOR, state="visible", timeout=20_000,
+        )
+    except Exception as exc:
+        if is_dashboard(page):
+            log.info("device-trust cookie valid; bypassed 2FA")
+            return
         raise RuntimeError(
-            f"did not land on /dashboard after 2FA submit. "
-            f"Current URL: {page.url}. Page body (first 2000 chars):"
-            f"\n{body}"
+            f"timed out waiting for 2FA prompt. Current URL: "
+            f"{page.url}. The login schema may have changed; "
+            f"re-run explore."
         ) from exc
+
+    for attempt in range(1, CODE_ATTEMPTS + 1):
+        code = prompt_for_2fa()
+        if not code:
+            raise RuntimeError("no 2FA code entered; aborting login")
+        if not re.fullmatch(r"\d{6}", code):
+            log.warning("2FA code is %d chars, expected 6 digits; submitting "
+                        "it anyway", len(code))
+        submit_code(page, code)
+        try:
+            page.wait_for_url("**/dashboard*", timeout=30_000)
+            break
+        except Exception as exc:
+            # The page says what went wrong ("Invalid 2FA code", "Session
+            # expired", …). Where it shows the code field again, another
+            # code is asked for, as the site's own form does.
+            shown = page_text(page, username, password, code)
+            if (attempt == CODE_ATTEMPTS
+                    or not page.locator(CODE_2FA_SELECTOR).first.is_visible()):
+                raise RuntimeError(
+                    f"did not land on /dashboard after 2FA submit. "
+                    f"Current URL: {page.url}. The page says: {shown}"
+                ) from exc
+            log.error("the code was not accepted. The page says: %s", shown)
 
     log.info("login successful — landed on %s", page.url)
 

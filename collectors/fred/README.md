@@ -116,9 +116,17 @@ Each `download` writes one UTC-timestamped bronze run dir under
 series is (an FX pair's base and quote, a rate's currency, tenor and
 basis), so `load` rebuilds silver from bronze alone. It follows the
 [shared `status` lifecycle](../README.md#debug-artifacts-run-status-and-pruning-bronze),
-so `load` never ingests a crashed walk. A run whose every series fails
-ends `failed`: `load` skips it and `prune` reclaims it. The silver DB is
-`fred.db`, beside the run dirs.
+so `load` never ingests a crashed walk. The silver DB is `fred.db`,
+beside the run dirs.
+
+A series fails when FRED does not answer for it, or states no value over
+the window. The window is three weeks at least, so a series that FRED
+still publishes always has one. The exit status says what the run has:
+
+- `4`: some series failed. The run holds the others, and `load` reads
+  them.
+- `5`: every series failed. The run ends `failed`: `load` skips it and
+  `prune` reclaims it.
 
 `download --debug` adds `screenshots/http-trace.jsonl` to the run dir.
 Each line records one FRED request: status, timing, size and any
@@ -175,7 +183,8 @@ One row per `(observation date, series)` in `rates`:
 | `payload` | `{"currency":…,"tenor":…,"basis":…}`, the series' meaning from `RATE_SERIES` as the run's manifest records it |
 
 Both tables upsert by date, so a later fetch overwrites a revised day.
-`load --force` deletes `fred.db` and rebuilds both tables from bronze.
+`load --force` rebuilds `fred.db` from bronze. The old file stays in
+place until the new one is complete.
 
 ## Gold FX precedence
 

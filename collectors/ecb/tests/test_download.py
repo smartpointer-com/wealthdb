@@ -13,12 +13,14 @@ import sqlite3
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 import download
 import load
+from collectorkit import cli
 from conftest import FakePortal, exr_csv, key
 
 
@@ -100,18 +102,32 @@ def test_a_key_of_another_shape_is_left_out(monkeypatch, tmp_path):
     assert set(_manifest(_runs(tmp_path)[0])["series"]) == {key("CHF")}
 
 
-def test_a_window_with_no_business_day_is_an_empty_run(monkeypatch, tmp_path,
-                                                      caplog):
-    # The portal answers such a window with 404, or with an empty 200.
+def test_an_answer_with_no_rate_fails_the_run(monkeypatch, tmp_path, caplog):
+    # The portal answers a key it holds nothing for with 404, or with an
+    # empty 200. A window is a week at least, so it holds a business day.
     for i, fake in enumerate((FakePortal(code=404), FakePortal(body=b""))):
         monkeypatch.setattr(urllib.request, "urlopen", fake)
         bronze = tmp_path / f"case{i}"
-        with caplog.at_level(logging.INFO, logger="ecb.download"):
-            assert _download(bronze) == 0
+        caplog.clear()
+        assert _download(bronze) == 5
         (run,) = _runs(bronze)
         assert _manifest(run)["series"] == {}
-        assert _manifest(run)["status"] == "complete"
-        assert "ecb: the portal stated no rate over the window" in caplog.text
+        assert _manifest(run)["status"] == "failed"
+        assert "ecb: the portal stated no rate from" in caplog.text
+
+
+def test_a_window_shorter_than_a_week_may_hold_no_rate(monkeypatch, tmp_path,
+                                                       caplog):
+    # No download asks for one, but a weekend holds no business day.
+    weekend = (date(2026, 1, 3), date(2026, 1, 4))
+    monkeypatch.setattr(cli, "resolve_lookback", lambda args, min_days: weekend)
+    monkeypatch.setattr(urllib.request, "urlopen", FakePortal(code=404))
+    with caplog.at_level(logging.INFO, logger="ecb.download"):
+        assert _download(tmp_path) == 0
+    (run,) = _runs(tmp_path)
+    assert _manifest(run)["series"] == {}
+    assert _manifest(run)["status"] == "complete"
+    assert "ecb: the portal stated no rate over the window" in caplog.text
 
 
 def test_a_named_currency_the_portal_left_out_is_told(monkeypatch, tmp_path,

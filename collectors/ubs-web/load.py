@@ -13,6 +13,12 @@ Load semantics
   fails is rolled back and logged, the later dumps still load, and the
   load exits non-zero. The next load runs the failed dump again; it
   adds the rows silver lacks and overwrites no row a newer dump wrote.
+- An export whose layout changed (`export_load.LayoutChanged`) is
+  named at error level and left unread. The rest of its dump loads,
+  the load exits non-zero, and the dump stays out of `dump_runs`, so
+  the next load runs it again.
+- A silver at a schema version above the last migration stops the
+  load before anything is written (`rebuild.migration_path_stop`).
 - A dump is loaded when its run.json status is `complete` or `partial`
   (a `download --only` pass), or when it is a statusless legacy
   manifest; any other dump is skipped (see `skip_reason`).
@@ -221,8 +227,12 @@ def already_loaded(conn: sqlite3.Connection, dump_dir: Path) -> bool:
 # ============================================================
 
 def load_dump(conn: sqlite3.Connection, dump_dir: Path,
-              schema_version: int, parses: DocumentParses) -> None:
+              schema_version: int, parses: DocumentParses) -> list[str]:
     """Load one bronze dump into silver. Single transaction.
+
+    Returns the export files left unread because their layout changed.
+    The rest of the dump loads, and a dump with such a file gets no
+    `dump_runs` row, so the next load runs it again.
 
     `parses` is shared across the whole load run so each document in the
     cumulative archive is parsed once."""
@@ -231,11 +241,11 @@ def load_dump(conn: sqlite3.Connection, dump_dir: Path,
 
     run_meta = _read_run_json(dump_dir)
 
-    _insert_dump_run(conn, snapshot_at, schema_version, dump_dir, run_meta)
-
-    pos_count = _load_positions(conn, snapshot_at, dump_dir)
-    txn_count = _load_transactions(conn, snapshot_at, dump_dir)
-    ptxn_count = _load_portfolio_transactions(conn, snapshot_at, dump_dir)
+    unread: list[str] = []
+    pos_count = _load_positions(conn, snapshot_at, dump_dir, unread=unread)
+    txn_count = _load_transactions(conn, snapshot_at, dump_dir, unread=unread)
+    ptxn_count = _load_portfolio_transactions(conn, snapshot_at, dump_dir,
+                                              unread=unread)
     doc_count = _load_documents(conn, snapshot_at, dump_dir, run_meta)
     hist_pos, hist_cash, hist_mort, hist_txn = _load_historical_from_pdfs(
         conn, snapshot_at, dump_dir, parses)
@@ -252,6 +262,10 @@ def load_dump(conn: sqlite3.Connection, dump_dir: Path,
              dump_dir.name, pos_count, txn_count, ptxn_count, doc_count,
              hist_pos, hist_cash, hist_mort, hist_txn,
              card_acc, card_txn, card_inv, card_stmt, rate_count)
+    if not unread:
+        _insert_dump_run(conn, snapshot_at, schema_version, dump_dir,
+                         run_meta)
+    return unread
 
 
 def _read_run_json(dump_dir: Path) -> dict:
@@ -353,6 +367,12 @@ def main(argv: list[str]) -> int:
     conn.execute("PRAGMA foreign_keys = ON;")
 
     migrations_dir = Path(__file__).parent / "migrations"
+    try:
+        rebuild.migration_path_stop(conn, migrations_dir, args.silver_db)
+    except rebuild.LoadStop as e:
+        conn.close()
+        log.error("%s", e)
+        return cli.EXIT_FAILED
     silver.apply_migrations(conn, migrations_dir)
     schema_version = silver.current_schema_version(conn)
 
@@ -391,13 +411,19 @@ def main(argv: list[str]) -> int:
             continue
         try:
             conn.execute("BEGIN")
-            load_dump(conn, dump_dir, schema_version, parses)
+            unread = load_dump(conn, dump_dir, schema_version, parses)
             conn.execute("COMMIT")
             n_loaded += 1
             walked = walked or (dump_dir / "documents").is_dir()
         except Exception:  # noqa: BLE001 — log + rollback + continue
             conn.execute("ROLLBACK")
             log.exception("load failed for %s; skipped", dump_dir.name)
+            failed += 1
+            continue
+        if unread:
+            log.error("%s: %d export file(s) left unread (%s); the rest of "
+                      "the dump loaded", dump_dir.name, len(unread),
+                      ", ".join(unread))
             failed += 1
     if not walked and not _derive_documents_without_a_new_dump(
             conn, dumps, parses, supplied=n_supplied):

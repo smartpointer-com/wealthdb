@@ -149,9 +149,9 @@ def add_args(p: argparse.ArgumentParser, *, url: str,
         help="Initial URL to open. Default: %(default)s.",
     )
     p.add_argument(
-        "--max-duration", type=int, default=3600,
-        help=("Safety net: stop recording after N seconds even if the "
-              "browser is left open. Default: %(default)s (1 hour)."),
+        "--max-duration", type=int, default=None, metavar="SECONDS",
+        help=("Stop recording after this many seconds even if the browser "
+              "is left open. Default: no limit."),
     )
     p.add_argument(
         "--env-file", type=Path, default=env_file,
@@ -566,6 +566,19 @@ class Session:
             self._done.set()
         signal.signal(signal.SIGTERM, on_sigterm)
 
+    @staticmethod
+    def _mask_urls(payload: dict) -> dict:
+        """The in-page script's event with the credentials in its URLs
+        masked by parameter name: the page's own, and a clicked link's."""
+        masked = dict(payload)
+        if isinstance(masked.get("url"), str):
+            masked["url"] = debugcap.redact_url(masked["url"])
+        attrs = masked.get("attrs")
+        if isinstance(attrs, dict) and isinstance(attrs.get("href"), str):
+            masked["attrs"] = {
+                **attrs, "href": debugcap.redact_url(attrs["href"])}
+        return masked
+
     def _watch_page(self, page, event_prefix: str | None) -> None:
         def on_console(msg) -> None:
             text = msg.text
@@ -575,7 +588,7 @@ class Session:
                 payload = json.loads(text[len(event_prefix):])
             except ValueError:
                 return
-            self.event(payload)
+            self.event(self._mask_urls(payload))
             # The fill goes through Playwright, so the credentials never
             # reach the page's own JS context as plain strings.
             if payload.get("kind") == "login-form-detected":
@@ -645,9 +658,9 @@ class Session:
         """Offer the login-form fill to `page`; log it when it filled."""
         if self._prefill is None or not self._prefill(page):
             return False
-        self.event({"kind": self._prefill_event, "ts": iso_now(),
-                    "url": debugcap.redact_url(page.url)})
-        self.log.info("pre-filled login field(s) on %s", page.url[:80])
+        url = debugcap.redact_url(page.url)
+        self.event({"kind": self._prefill_event, "ts": iso_now(), "url": url})
+        self.log.info("pre-filled login field(s) on %s", url[:80])
         return True
 
     def started(self, page, url: str, **extra) -> None:
@@ -730,11 +743,12 @@ class Session:
 
     # ---- the session's life ---------------------------------------------
 
-    def record(self, walk: str, *, max_duration: int,
+    def record(self, walk: str, *, max_duration: int | None = None,
                poll_prefill: bool = True) -> str:
-        """Record until the browser closes, SIGTERM, Ctrl-C or
-        `max_duration` seconds, then write the stop. `walk` tells the
-        person at the VNC session what to do. Returns the stop reason.
+        """Record until the browser closes, SIGTERM or Ctrl-C, then write
+        the stop. `max_duration` adds a limit in seconds; None sets none.
+        `walk` tells the person at the VNC session what to do. Returns the
+        stop reason.
 
         The loop polls in one-second steps so SIGTERM is prompt, taking DOM
         snapshots, trace chunks and (with `poll_prefill`) the login-form
@@ -749,7 +763,8 @@ class Session:
                       "network.jsonl land on disk continuously.", walk,
                       f"trace chunks every {self.chunk_interval}s + "
                       if self.trace else "")
-        deadline = time.monotonic() + max_duration
+        deadline = (float("inf") if max_duration is None
+                    else time.monotonic() + max_duration)
         last_chunk_at = time.monotonic()
         last_prefill_at = last_dom_at = 0.0
         reason = "timeout"

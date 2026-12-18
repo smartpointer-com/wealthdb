@@ -73,18 +73,23 @@ def parse_snb(text: str) -> dict[str, list[tuple[str, str]]]:
     day the SNB estimates no rate for a maturity has an empty value and is
     skipped; a value that is no number is skipped with a warning. So is a
     row of another item of a fixed dimension; an answer that leaves a
-    fixed dimension's column out holds that one item. An answer for
-    another cube raises ValueError, one without the Date, LAUFZEIT or
-    Value column KeyError."""
+    fixed dimension's column out holds that one item. An answer that
+    names no cube (an error page) or another one raises ValueError, one
+    without the Date, LAUFZEIT or Value column KeyError. An answer that
+    ends after its opening lines holds nothing."""
     lines = text.removeprefix(BOM).splitlines()
-    if lines and lines[0].startswith('"CubeId";'):
-        cube = lines[0].split(";", 1)[1].strip('"')
-        if cube != SNB_ANSWER_CUBE:
-            raise ValueError(f"the SNB answered for cube {cube!r}, "
-                             f"not {SNB_ANSWER_CUBE!r}")
+    if not lines or not lines[0].startswith('"CubeId";'):
+        raise ValueError("the SNB's answer does not open with its cube")
+    cube = lines[0].split(";", 1)[1].strip('"')
+    if cube != SNB_ANSWER_CUBE:
+        raise ValueError(f"the SNB answered for cube {cube!r}, "
+                         f"not {SNB_ANSWER_CUBE!r}")
     start = next((i for i, line in enumerate(lines)
                   if line.startswith('"Date";')), None)
     if start is None:
+        if any(line and not line.startswith('"PublishingDate";')
+               for line in lines[1:]):
+            raise KeyError("Date")
         return {}
     out: dict[str, list[tuple[str, str]]] = {}
     skipped = 0
@@ -111,7 +116,8 @@ def _answers(run_dir: Path, manifest: dict) -> dict[str, dict]:
     """Each portal's parsed answer in a run, by portal. A portal the run
     did not ask (its publication was unchanged) has no file and no
     answer. A file the run names but does not hold is skipped with a
-    warning."""
+    warning, and so is one its parser refuses: no download keeps such an
+    answer, so it is an older run's, and must not stop a rebuild."""
     out = {}
     for portal, meta in manifest.get("portals", {}).items():
         name = meta.get("file")
@@ -124,7 +130,11 @@ def _answers(run_dir: Path, manifest: dict) -> dict[str, dict]:
         elif not path.is_file():
             log.warning("answer file %s missing; skipping", name)
         else:
-            out[portal] = parse(path.read_text(encoding="utf-8"))
+            try:
+                out[portal] = parse(path.read_text(encoding="utf-8"))
+            except (ValueError, KeyError) as e:
+                log.warning("answer file %s does not parse (%s); skipping",
+                            name, e)
     return out
 
 

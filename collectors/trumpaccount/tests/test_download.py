@@ -324,6 +324,9 @@ def test_an_account_without_statements_gets_an_empty_listing(tmp_path):
     (500, None),
     (200, {"config": {}}),
     (200, {"statements": [], "next": "https://bonfire.robinhood.com/x"}),
+    # A row that names no account: a renamed key would leave every
+    # account an empty listing.
+    (200, {"statements": [{"id": "stmt-1", "date": "2026-01-31"}]}),
 ])
 def test_a_statement_listing_not_read_whole_is_written_nowhere(tmp_path,
                                                                 answer):

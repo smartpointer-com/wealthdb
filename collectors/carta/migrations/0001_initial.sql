@@ -205,11 +205,10 @@ CREATE TABLE fund_metrics (
 
 
 -- ============================================================
--- CAP CALLS — active LP capital calls (forward-compatible; empty observed)
+-- CAP CALLS — active LP capital calls
 -- ============================================================
--- The individual_lp_active_cap_calls endpoint returned [] in the first run
--- (no active calls). Schema present so a future call lands without a
--- migration. Historical calls/distributions are captured as documents.
+-- Active capital calls, one row each. An empty list is a normal answer.
+-- Past calls and distributions come from the documents.
 CREATE TABLE cap_calls (
     snapshot_at         INTEGER NOT NULL,
     entity_external_id  INTEGER NOT NULL,

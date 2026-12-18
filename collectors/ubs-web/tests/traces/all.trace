@@ -476,4 +476,4 @@ context.request.get('https://ebanking-ch1.ubs.com/api/v2/credit-card-accounts?va
 context.request.get('https://ebanking-ch1.ubs.com/api/v2/credit-card-accounts?valuationCurrency=CHF&include=INACTIVES&include=INCLUDE_HIDDEN_CARDS', headers={'apikey': 'key-synthetic', 'accept': 'application/json', 'x-requested-with': 'XMLHttpRequest'}, max_redirects=0, timeout=60000).json()
 context.close()
 browser.close()
-exit 0
+exit 4

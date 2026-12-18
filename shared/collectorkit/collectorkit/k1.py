@@ -46,6 +46,7 @@ import datetime as dt
 import re
 
 from collectorkit.words import Extracted, Word, rows
+
 # A printed amount: digits with optional thousands separators and decimals,
 # a leading minus or wrapping parentheses, an optional dollar sign.
 _AMOUNT = re.compile(r"^\(?-?\$?\d[\d,]*(?:\.\d*)?\)?$")

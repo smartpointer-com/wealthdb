@@ -184,11 +184,11 @@ different ids.
 should:
 
 1. Compute `api_coverage_start = MIN(api.transactions.timestamp)`
-   per account.
+   per account, and `api_coverage_day`, the start of its UTC day.
 2. Apply:
    ```
    gold.transactions ⊇
-       web.transactions  WHERE timestamp <  api_coverage_start
+       web.transactions  WHERE timestamp <  api_coverage_day
      ∪ api.transactions  WHERE timestamp >= api_coverage_start
    ```
 3. Do NOT attempt per-row matching across the boundary — the web
@@ -196,11 +196,10 @@ should:
    per-row joins on (account, timestamp, amount, description)
    would have spurious matches and misses.
 
-The cost of this approach: any transactions that appear in BOTH
-feeds (the overlapping few days at the boundary) are counted
-twice. The overlap is typically ≤24 hours per account; gold can
-deduplicate by best-effort key `(account, timestamp, amount,
-±description)` within a narrow window if it cares.
+The split is by UTC day: the api's first day comes from the api
+alone ([INTEROP.md](INTEROP.md) §2). A row dated by settlement on
+one side and by trade on the other can still fall on both sides
+of the cut.
 
 ### 4.3 Tax-form data has no api equivalent
 
@@ -283,6 +282,11 @@ the account-number reconcile pass committed. After a failure the older
 records stay and the walk stays unstamped, so the next load re-derives
 again. A failed run is rolled back, the other runs still load, and the
 load exits 1.
+
+A tx-history JSON export that is missing or does not parse is logged
+as an error that names it. Its run still commits, without the rows of
+that export, and the load exits 1. The run then counts as loaded, so
+`load --reparse` is what reads the export again.
 
 **Parse and extraction caches**: a load keeps each document's parse
 under the collector's cache root, keyed on the document's content and
@@ -387,7 +391,11 @@ its migration 0004 promotes the full account number to the
 The `status` field is the completeness signal `prune` and `load`
 key on: `download.walk()` writes `"in-progress"` at run-dir
 creation, rewrites the manifest as it goes, and atomically
-overwrites it with `"complete"` at the end. A `--dry-run` writes its
+overwrites it with `"complete"` at the end. A complete run can still
+be short. An account entry with an `error`, or with a statements
+`missing` count above 0, makes `download` exit 4. `missing` counts
+the formats that failed, the rows that raised, and the rows of
+Schwab's stated count that the walk never saw. A `--dry-run` writes its
 manifest and its tx-history exports into a temporary directory, so
 it leaves nothing under the bronze root. `load` skips a dump whose
 `status` is anything but `"complete"`; a statusless legacy manifest
@@ -540,9 +548,9 @@ pypdfium2 extractor the statement parser uses.
   date's year stands in only where no period header reads. A line
   that opens with a full MM/DD/YY date is an option's expiry
   wrapped from the row above, not a row of its own.
-- **Some sale rows lose their amount**. Such rows are skipped
-  during load with a warning rather than failing the whole
-  statement.
+- **A row whose amount does not read is left out.** The statement
+  parser drops it without a message. The account-value check does
+  not cover transactions.
 - **Multiple overlapping transaction sources**. The same logical
   event can land in silver from more than one feed:
   `statement_pdf` (parser-derived, multi-year via quarterly

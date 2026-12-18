@@ -148,9 +148,11 @@ class _FakeApi:
     """Stands in for CardApi with invented payloads."""
 
     def __init__(self, *, ledger_pages=1, fail_ledger_for=(),
-                 statement=b"%PDF-1.4 x", truncated=False):
+                 statement=b"%PDF-1.4 x", truncated=False,
+                 statement_type=None):
         self.ledger_pages = ledger_pages
         self.truncated = truncated
+        self.statement_type = statement_type
         self.fail_ledger_for = set(fail_ledger_for)
         self.statement = statement
         self.calls = []
@@ -173,7 +175,7 @@ class _FakeApi:
         self.calls.append(("invoices", account_id))
         return {"invoices": [
             {"id": f"{account_id}-INV-1", "periodFrom": "2020-01-01",
-             "periodTo": "2020-01-31"},
+             "periodTo": "2020-01-31", "statementType": self.statement_type},
         ]}
 
     def invoice(self, invoice_id, account_id):
@@ -243,10 +245,28 @@ def test_statements_can_be_skipped_without_losing_the_figures(tmp_path):
     assert meta["accounts"][0]["invoice_count"] == 1
 
 
-def test_a_non_pdf_statement_is_dropped_not_stored(tmp_path):
-    api = _FakeApi(statement=None)
+@pytest.mark.parametrize("statement_type, errors", [
+    ("INVOICE", 2),     # a closed period has a statement
+    ("STATEMENT", 0),   # the open one may have none yet
+])
+def test_a_non_pdf_statement_is_dropped_not_stored(tmp_path, statement_type,
+                                                   errors):
+    api = _FakeApi(statement=None, statement_type=statement_type)
     meta = cards.capture(api, tmp_path, date(2020, 1, 1), date(2020, 3, 31))
     assert meta["accounts"][0]["statement_count"] == 0
+    assert [e["stage"] for e in meta["errors"]] == ["statement"] * errors
+
+
+def test_a_statement_the_api_refuses_raises():
+    class _Ctx:
+        class request:
+            @staticmethod
+            def get(_url, **_kw):
+                return _Status(500)
+
+    api = cards.CardApi(_Ctx(), "https://bank.test", "KEY")
+    with pytest.raises(RuntimeError, match="500"):
+        api.statement_pdf("INV-1")
 
 
 # --------------------------------------------------------------------

@@ -388,6 +388,34 @@ def test_a_pending_row_that_posts_leaves_no_twin(db, tmp_path):
     assert rows == [("100000000000000001", 0)]
 
 
+def test_a_row_that_posts_under_its_pending_id_is_kept(db, tmp_path):
+    root = tmp_path / "bronze"
+    write_run(root, "20260315T120000Z",
+              activity={KEY_A: _activity([_tx(1, status="pending")])})
+    write_run(root, "20260316T120000Z",
+              activity={KEY_A: _activity([_tx(1, status="posted")])})
+    load_all(db, root)
+    assert [r[0] for r in db.execute(
+        "SELECT is_pending FROM transactions")] == [0]
+
+
+def test_unreadable_activity_rows_are_counted_in_one_warning(db, tmp_path,
+                                                            caplog):
+    no_date, no_id = _tx(2, post="", charge=""), _tx(3)
+    no_date["displayDate"] = ""
+    no_id["identifier"] = no_id["referenceNumber"] = ""
+    root = tmp_path / "bronze"
+    write_run(root, "20260315T120000Z",
+              activity={KEY_A: _activity([_tx(1), no_date, no_id])})
+    with caplog.at_level(logging.WARNING, logger=load.log.name):
+        load_all(db, root)
+    assert db.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 1
+    assert [r.getMessage() for r in caplog.records
+            if "readable" in r.getMessage()] == [
+        f"  {load.bronze.log_id(KEY_A)}: 2 activity row(s) without a "
+        "readable date, amount or id; skipped"]
+
+
 def test_a_still_pending_row_survives_the_replace(db, tmp_path):
     root = tmp_path / "bronze"
     pending = _tx(9, status="pending")
@@ -1080,6 +1108,41 @@ def test_a_force_whose_every_parse_fails_keeps_the_old_silver(
     assert calls == failing == ["2025-12-12.pdf"]
     assert db_path.read_bytes() == old_bytes
     assert _statement_era(db_path) == before
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+def test_statements_that_all_fail_the_gates_leave_the_deep_era_standing(
+        db, tmp_path, monkeypatch, fresh):
+    # A layout or pdftotext change makes every document fail to reconcile.
+    # Nothing raised, but a rebuild would drop the era all the same.
+    import datetime
+    import statement_parser as sp
+    root = tmp_path / "bronze"
+    run = write_run(root, "20260315T120000Z",
+                    activity={KEY_A: _activity([_tx(1, post="2026-02-10")])})
+    _write_pdfs(run, KEY_A, ["2025-11-12.pdf", "2025-12-12.pdf"])
+    _stub_statements(monkeypatch, {
+        "2025-11-12.pdf": _parsed(datetime.date(2025, 11, 12), []),
+        "2025-12-12.pdf": _parsed(
+            datetime.date(2025, 12, 12),
+            [(datetime.date(2025, 12, 3), "30.00", "STMT_PURCHASE")]),
+    })
+    if not fresh:
+        load_all(db, root)
+    before = _statement_rows(db)
+    assert before == ((0, 0) if fresh else (1, 2))
+    monkeypatch.setattr(sp, "rows_reconcile", lambda p: False)
+    with pytest.raises(RuntimeError, match="passed its checks"):
+        load.rebuild_statements(db, root, fresh=fresh)
+    assert _statement_rows(db) == before
+
+
+def _statement_rows(db) -> tuple[int, int]:
+    """Statement-sourced (transactions, periods) in silver."""
+    return tuple(db.execute(
+        "SELECT (SELECT COUNT(*) FROM transactions WHERE source='statement'),"
+        " (SELECT COUNT(*) FROM statement_balances"
+        " WHERE source='statement')").fetchone())
 
 
 def test_one_unreadable_document_still_lets_the_others_land(db, tmp_path,

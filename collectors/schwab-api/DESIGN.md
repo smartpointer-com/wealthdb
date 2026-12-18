@@ -38,11 +38,13 @@ raise an interactive prompt in an unattended run.
 - `--check` reports the token's age, then proves the token with the
   cheapest authenticated call (`/accounts/accountNumbers`). It makes a
   failing `download` predictable.
-- schwab-py's own interactive prompts ("Press ENTER to open the
-  browser") are suppressed. They expire auth codes over SSH, in remote
-  environments, or after any interruption.
-- The token file is written with mode `0600` from its first byte. The
-  code does not rely on the umask.
+- `login` does not use schwab-py's own browser flow. That flow waits
+  for Enter, and a code can expire meanwhile.
+- The token file has mode `0600` from its first byte. Each write, a
+  refresh in `download` included, goes to a new file that replaces the
+  old one in one rename. A run killed in a refresh leaves the whole old
+  file. A file that holds no token stops `download` and `--check` with
+  the advice to run `login`.
 
 #### Failure discipline
 
@@ -71,8 +73,15 @@ follows them too.
 - **Terminal pages end the run.** The gateway's notice route family
   (`…/ui/host/#/information/<code>`) stops all interaction at once
   (exit 7). A lockout message adds that Schwab must unlock the account.
-  An unrecognized interstitial fails with a capture (exit 8) instead of
-  a silent multi-minute wait.
+- **A refused sign-in ends the run.** The sign-in form is still up some
+  seconds after its submit and shows an error text it did not show
+  before. The run stops with that text (exit 8).
+- **An unrecognized page is waited on.** The wait for the 2FA page logs
+  the page it sees every 15 seconds. At `--mfa-page-timeout` it fails
+  with a capture (exit 8).
+- **An unfilled form is never submitted.** Without both credentials,
+  `login` stops before the browser opens. A form the pre-fill could not
+  fill ends the run unsubmitted.
 
 Notice-page details:
 
@@ -88,7 +97,9 @@ Notice-page details:
 
 ### 3.2 `download.py` — bronze fetch
 
-Owns "talk to the bank, write what came back to disk verbatim".
+Owns "talk to the bank, write what came back to disk". Two
+responses are changed before they are written: closed orders are left
+out, and instrument symbols get the dot form (§4.9).
 
 Schwab specifics:
 - One HTTPS round-trip per artifact kind: accounts, user prefs,

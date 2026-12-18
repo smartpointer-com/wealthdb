@@ -116,6 +116,64 @@ def test_load_accounts_positions_cash(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM dump_runs").fetchone()[0] == 1
 
 
+def _two_portfolios(root: Path, second: dict, model=None) -> None:
+    """The seeded dump plus a second portfolio `second`, with `model` as
+    its saved modelportfolio answer (None: no file)."""
+    run_dir = _seed_bronze(root)
+    overview = run_dir / "accounts" / "investment-overview.json"
+    doc = json.loads(overview.read_text())
+    doc["portfolios"].append({
+        "externalId": "ACC2", "id": 200, "currency": {"currencyCode": "CHF"},
+        "cashBalance": 50.0, "securitiesBalance": 400.0, **second})
+    _write_json(overview, doc)
+    if model is not None:
+        _write_json(run_dir / "portfolios" / bronze.short_token("ACC2")
+                    / "modelportfolio.json", model)
+
+
+def _rows_per_account(conn, table: str) -> dict:
+    return dict(conn.execute(
+        f"SELECT account_external_id, COUNT(*) FROM {table} GROUP BY 1"))
+
+
+def test_a_missing_model_portfolio_loads_no_balances_of_that_account(
+        tmp_path, caplog):
+    # The fetch failed. Balances without holdings would read downstream
+    # as a sale of every fund, so neither is loaded; the other account is.
+    _two_portfolios(tmp_path / "bronze", {"portfolioProposalId": 9})
+    conn = _load(tmp_path, tmp_path / "bronze")
+    assert _rows_per_account(conn, "accounts") == {ACC: 1, "ACC2": 1}
+    assert _rows_per_account(conn, "cash_balances") == {ACC: 2}
+    assert _rows_per_account(conn, "positions") == {ACC: 1}
+    assert "its model portfolio is not in this dump" in caplog.text
+    assert "ACC2" not in caplog.text
+
+
+@pytest.mark.parametrize("second, model", [
+    # The source states that the account holds no fund.
+    ({"portfolioProposalId": 9}, {"positions": []}),
+    ({"portfolioProposalId": 9}, {"_no_content": True, "_status": 204}),
+    # A portfolio without a proposal has no model portfolio to fetch.
+    ({"portfolioProposalId": None}, None),
+    ({}, None),
+])
+def test_an_account_stated_without_holdings_keeps_its_balances(
+        tmp_path, second, model):
+    _two_portfolios(tmp_path / "bronze", second, model)
+    conn = _load(tmp_path, tmp_path / "bronze")
+    assert _rows_per_account(conn, "cash_balances") == {ACC: 2, "ACC2": 2}
+    assert _rows_per_account(conn, "positions") == {ACC: 1}
+
+
+def test_a_portfolio_without_an_id_is_logged_masked(tmp_path, caplog):
+    _two_portfolios(tmp_path / "bronze", {"id": None,
+                                          "externalId": "ACC-SYNTHETIC-77"})
+    conn = _load(tmp_path, tmp_path / "bronze")
+    assert _rows_per_account(conn, "accounts") == {ACC: 1}
+    assert "id missing, externalId …C-77" in caplog.text
+    assert "ACC-SYNTHETIC-77" not in caplog.text
+
+
 def test_state_minted_at_keeps_the_time_of_day(tmp_path):
     # The login session's mint time is a full timestamp; the column holds
     # its Unix seconds, not the midnight of its day.

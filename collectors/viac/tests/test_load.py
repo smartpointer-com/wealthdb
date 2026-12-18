@@ -250,8 +250,11 @@ def test_transaction_resolves_its_instrument_by_name(tmp_path):
 
 def test_migration_backfills_the_instrument_on_rows_already_held(tmp_path):
     """The rows silver is already holding get the link too, or the gap
-    would only close for whatever lands after the upgrade."""
-    conn, _ = _fresh_db(tmp_path)
+    would only close for whatever lands after the upgrade. The silver
+    stands at migration 0004, and the real migration files take it on."""
+    conn = silver.open_db(tmp_path / "viac.db")
+    for f in sorted(loader.MIGRATIONS_DIR.glob("000[1-4]_*.sql")):
+        conn.executescript(f.read_text(encoding="utf-8"))
     conn.executescript(
         """
         INSERT INTO instruments(instrument_external_id, isin, name, asset_class,
@@ -266,16 +269,7 @@ def test_migration_backfills_the_instrument_on_rows_already_held(tmp_path):
              '{"description":"Never Held"}');
         """
     )
-    # Re-run the backfill statement the migration carries.
-    conn.execute(
-        """
-        UPDATE transactions
-           SET instrument_external_id = (
-               SELECT i.instrument_external_id FROM instruments i
-                WHERE i.name = json_extract(transactions.payload, '$.description')
-                  AND (SELECT COUNT(*) FROM instruments j WHERE j.name = i.name) = 1)
-        """
-    )
+    silver.apply_migrations(conn, loader.MIGRATIONS_DIR)
     got = {r["transaction_external_id"]: r["instrument_external_id"]
            for r in conn.execute(
                "SELECT transaction_external_id, instrument_external_id FROM transactions")}
@@ -502,6 +496,49 @@ def test_a_report_that_does_not_parse_is_not_read_at_every_load(
     conn = _load(tmp_path, tmp_path / "bronze")
     assert calls == []
     assert _report_values(conn) == [("report:D1", 1200.0)]
+    conn.close()
+
+
+@pytest.mark.parametrize("holdings", [
+    "",
+    # A holding row the grammar does not match: one figure short.
+    "Equity\nSwitzerland CHF 2.50 Synthetic SMI Fund CH0000000011 "
+    "1000.00 1200.00 57.00% 1200.00\n",
+])
+def test_a_report_with_cash_and_no_holding_is_skipped(
+        tmp_path, monkeypatch, caplog, holdings):
+    # Cash alone reads the same as a holdings table the grammar missed,
+    # so the report is skipped whole rather than loaded as cash only.
+    _counting_parser(monkeypatch)
+    d = _report_dump(tmp_path / "bronze", RUN_SLUG, {"D1": "1200.00"})
+    (d / "documents" / "D1.pdf").write_text(
+        REPORT_TEXT.split("Equity\n")[0]
+        + "Liquidity\n3a Account CHF 0.00 0.50% Interest 100.00% 320.00\n"
+        + holdings, encoding="utf-8")
+    conn = _load(tmp_path, tmp_path / "bronze")
+    assert _report_values(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM cash_balances").fetchone()[0] == 0
+    assert "report D1: no positions parsed" in caplog.text
+    conn.close()
+
+
+def test_a_trade_names_a_fund_that_enters_the_catalog_after_it(
+        tmp_path, monkeypatch, caplog):
+    # The fund is known only from a report, which loads after the trade.
+    _counting_parser(monkeypatch)
+    d = _report_dump(tmp_path / "bronze", RUN_SLUG, {"D1": "1200.00"})
+    _write_json(d / "transactions" / "all.json", {"transactions": {PORT: [
+        {"type": "TRADE_BUY", "valueDate": "2099-12-01", "amountInChf": -9.5,
+         "description": "Synthetic SMI Fund"},
+        {"type": "TRADE_BUY", "valueDate": "2099-12-02", "amountInChf": -1.5,
+         "description": "Never Held"}]}})
+    caplog.set_level(logging.INFO)
+    conn = _load(tmp_path, tmp_path / "bronze")
+    assert sorted(tuple(r) for r in conn.execute(
+        "SELECT json_extract(payload, '$.description'), instrument_external_id"
+        " FROM transactions")) == [("Never Held", None),
+                                   ("Synthetic SMI Fund", "CH0000000011")]
+    assert "1 transaction(s) now name their instrument" in caplog.text
     conn.close()
 
 

@@ -109,6 +109,12 @@ wealthdb collect firstcitizens explore                   # discovery harness ove
 fire real 2FA, so run them deliberately and never in quick succession.
 `download --dry-run` signs in too.
 
+`download` exits 0 when the run is whole and 4 when it came back short.
+A run is short when an account's history is missing or cut off, or when
+a statement the list holds was not fetched. A short run is still
+loadable. `run.json` says which statements, per account
+([DESIGN.md](DESIGN.md) §4.2).
+
 ## Output
 
 - Bronze runs land under `$XDG_DATA_HOME/wealthdb/firstcitizens/<UTC-ts>/`.
@@ -122,8 +128,11 @@ fire real 2FA, so run them deliberately and never in quick succession.
     (signed amount, description, check number, running balance);
   - `documents`: the statement PDFs, keyed by content hash;
   - `statement_rates`: the interest rate each statement states.
-- `login` / `download` diagnostics (with `--debug`) and `explore`
-  captures land under `~/.cache/wealthdb/debug/firstcitizens/<UTC-ts>/`.
+- Under `--debug`, the sign-in diagnostics of `login`, `vnc-login` and
+  `download` land in `~/.cache/wealthdb/debug/firstcitizens/screenshots/`.
+  Each `explore` run writes to
+  `~/.cache/wealthdb/debug/firstcitizens/<UTC-ts>/`. Both trees hold real
+  account data, so treat them as sensitive.
 
 An incoming wire's row names no originator.
 The history JSON, the CSV and QFX exports and the statement PDF all
@@ -140,5 +149,5 @@ running balance. It adds the roster balance at each run that listed the
 account. Each such run covers the whole roster, so an account the bank
 stops listing ends at the first run that leaves it out. It puts each
 statement's rate on a closing balance of the statement's cycle, as
-`interest_rate`, valid from the statement's closing day. Deposit accounts are not investments, so their return
-rows are hidden.
+`interest_rate`, valid from the statement's closing day. Deposit
+accounts are not investments, so their return rows are hidden.

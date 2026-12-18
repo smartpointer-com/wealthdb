@@ -13,7 +13,9 @@ The scripts are synthetic: invented tokens and labels, no provider
 text, and a placeholder user agent, so a Playwright bump that moves the
 real one leaves the traces as they are. A script answers just enough
 for each pass to take its main path; the trace pins what the walk does
-with those answers. One case per `--only` pass and the whole walk, the
+with those answers. The portfolio surface is the exception: its filter
+panel never shows, so that pass brings nothing, and a walk that runs it
+ends short (exit 4). One case per `--only` pass and the whole walk, the
 dry run, a homepage that lists no account, and a pass that raises. That
 last case also leaves one dialog open, so the dismiss loop is pinned
 too.
@@ -52,6 +54,12 @@ PORTFOLIO_HREFS = ["#/portfolio?portfolioUid=pf-1&bankingRelationId=rel-1"]
 DOCUMENT_ROWS = [
     {"href": "/api/v1/digital-banking/files/doc1?apikey=k", "label": "Doc"},
 ]
+# The file a saved export holds, by the folder it is saved to: each the
+# least its reader takes for an export of its kind.
+EXPORTS = {
+    "positions": b"Banking relationship;Portfolio\r\n",
+    "transactions": b"IBAN:;XX00 0000;\r\nTrade date;Booking date\r\n",
+}
 
 
 class _ApiRequest:
@@ -69,8 +77,15 @@ def _goto(call):
         call.rec.emit("request", _ApiRequest())
 
 
+def _save(call):
+    path = Path(call.args[0])
+    if path.parent.name in EXPORTS:
+        path.write_bytes(EXPORTS[path.parent.name])
+
+
 def base_script(accounts=ACCOUNT_ROWS):
     s = Script(url="about:blank", download=b"a;b\n")
+    s.on("save_as", None, Compute(_save))
     s.on("launch", None, Compute(lambda c: c.rec.node("browser")))
     s.on("new_context", None, Compute(lambda c: c.rec.context))
     s.on("new_page", None, Compute(lambda c: c.rec.page))

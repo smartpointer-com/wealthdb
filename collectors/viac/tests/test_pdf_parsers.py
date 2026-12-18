@@ -105,9 +105,9 @@ def test_cash_rows_routed_separately():
 
 
 def test_per_portfolio_reconciliation():
-    # securities + cash per portfolio (a synthetic stand-in for the
-    # real "Balance in CHF" reconciliation the parser passes on live
-    # reports).
+    # securities + cash per portfolio add up to the synthetic report's
+    # balance. The parser itself does not check a report's printed
+    # "Balance in CHF".
     res = pdf_parsers.parse_investment_report_text(SYNTHETIC)
     cash = {c.account_external_id: c.amount for c in res.cash}
     sec: dict[str, float] = {}

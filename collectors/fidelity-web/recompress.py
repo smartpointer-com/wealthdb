@@ -4,9 +4,8 @@ Recompress the fidelity-web bronze backlog to the .zst form.
 
 Thin wrapper over :mod:`collectorkit.recompress` (the shared,
 unit-tested backlog-recompression engine) with fidelity-web's
-configuration. ``download`` compresses each HTML/CSV export as it lands
-(``balances/balances.html.zst``, ``positions/positions_*.csv.zst``,
-``activity/activity_*.csv.zst``); this verb converts run dirs holding
+configuration. ``download`` compresses each HTML and CSV export and the
+lot step's files as they land; this verb converts run dirs holding
 plain copies, replacing every plain compressible file
 inside a **complete** dump with a zstd-compressed twin. PDFs are never
 touched — they are already internally compressed and are a load input

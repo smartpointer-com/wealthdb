@@ -48,7 +48,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-from collectorkit import cli, debugcap, launch, loginform
+from collectorkit import bronze, cli, debugcap, launch, loginform
 from collectorkit import explore as kit_explore
 from collectorkit.launch import page_url, pump, wait_for
 
@@ -61,8 +61,8 @@ from mdsui import (locate as _locate, first_in_frames as _first_in_frames,
                    deep_click_text as _deep_click_text)
 # Reuse explore's validated, frame-aware login pre-fill and its paths rather
 # than a second copy — same collector, same selectors, and the one profile.
-from explore import (DEFAULT_ENV_FILE, DEFAULT_PROFILE_DIR, PASS_ENV,
-                     USER_ENV, _maybe_prefill_login)
+from explore import (DEFAULT_ENV_FILE, DEFAULT_PROFILE_DIR, HOST_RE,
+                     PASS_ENV, USER_ENV, USER_SELECTOR, _maybe_prefill_login)
 from explore import DEFAULT_URL as START_URL
 
 log = logging.getLogger("chase.login")
@@ -132,7 +132,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--check", action="store_true",
                    help="Probe the persisted session: exit 0 alive, 1 "
                         "dead, 3 no verdict; no 2FA push. Reports DEAD "
-                        "between runs by design (§F).")
+                        "between runs by design.")
     p.add_argument("--cli-mfa", dest="cli_mfa", action="store_true",
                    default=True,
                    help="Drive 2FA from the terminal, no VNC (default).")
@@ -304,13 +304,50 @@ SIGNIN_FORM_WAIT_S = 45
 
 
 def _prefill(page, username: str, password: str) -> bool:
-    """Poll explore's frame-aware prefill until the form is filled (the SPA /
-    iframe form may mount late). Returns True once filled."""
-    prefilled: set = set()
+    """Poll explore's frame-aware prefill until the form holds both fields
+    (the SPA / iframe form may mount late). False when one does not appear
+    or does not hold its value.
+
+    The fill's True speaks for any one field, so each field gets a call of
+    its own, with the other marked done. The password is written over
+    whatever its field shows, so its True means the env file's value. A
+    username the form already shows (one Chase remembers) is left as it
+    is; an empty field must take the env file's."""
+    user, pwd = (id(page), "user"), (id(page), "pwd")
+    missing = [user, pwd]
     for _ in range(SIGNIN_FORM_WAIT_S):
-        if _maybe_prefill_login(page, username, password, prefilled):
+        for field in list(missing):
+            done = {user, pwd} - {field}
+            shown = field == user and _shown_username(page)
+            if _maybe_prefill_login(page, username, password, done,
+                                    overwrite=field == pwd) or (
+                    shown and field in done):
+                missing.remove(field)
+            elif field in done:
+                return False        # typed, and the field did not hold it
+        if not missing:
             return True
         pump(page, 1000)
+    return False
+
+
+def _shown_username(page) -> bool:
+    """Whether the username field of the sign-in form holds a value before
+    the fill: one Chase remembers. Looks where the fill writes, the first
+    chase.com frame with a visible password field beside a visible
+    username field."""
+    for frame in page.frames:
+        try:
+            if not HOST_RE.search(urlparse(frame.url).hostname or ""):
+                continue
+            pwd = frame.locator(loginform.DEFAULT_PASSWORD_SELECTOR).first
+            user = frame.locator(USER_SELECTOR).first
+            if not (pwd.count() and pwd.is_visible()
+                    and user.count() and user.is_visible()):
+                continue
+            return bool(user.input_value(timeout=1000))
+        except Exception:  # noqa: BLE001 — a frame that went away
+            continue
     return False
 
 
@@ -457,7 +494,9 @@ def _submit_otp(page) -> bool:
 def _cli_two_factor(page, watch: _AuthWatch, args) -> int:
     """Drive the fraud challenge from the terminal. Returns 0 on an
     authenticated session, non-zero (with a captured DOM + a pointer to
-    vnc-login) when a challenge control can't be driven."""
+    vnc-login) when a challenge control can't be driven. Raises
+    ChallengeError when the dialog at the terminal ends without an answer:
+    no method to offer, three entries it cannot read, or a closed stdin."""
     # Wait for either the challenge menu or an already-authenticated session
     # (a recently-trusted device may skip the challenge and land signed in —
     # detected via the live DOM check, not just the response event).
@@ -475,11 +514,7 @@ def _cli_two_factor(page, watch: _AuthWatch, args) -> int:
     _capture(page, args, "challenge")
     menu = auth_dialog.parse_challenge_options(watch.challenge_options)
     log.info("%s", menu.summary())
-    try:
-        factor = auth_dialog.choose_factor(menu)
-    except auth_dialog.ChallengeError as exc:
-        log.error("%s — retry with vnc-login.", exc)
-        return 1
+    factor = auth_dialog.choose_factor(menu)
 
     # Pick the method in the "Confirm your identity" mds-list — the menu was
     # read off the network response, but the browser only sends a code once
@@ -591,15 +626,28 @@ def run_login_and_scrape(args: argparse.Namespace) -> int:
         host="chase.com", log=log)
 
     since, until = cli.resolve_standard(args, verb="download", log=log)
+    # Before the browser starts: a folder that cannot be written would
+    # otherwise fail the run after its 2FA.
+    if args.bronze_dir is not None:
+        bronze.ensure_writable_dir(args.bronze_dir)
 
     with launch.persistent_camoufox(args.profile_dir) as (ctx, page):
         watch = _AuthWatch().attach(ctx)
         page.goto(START_URL, wait_until="domcontentloaded", timeout=45_000)
-        if username and password and _prefill(page, username, password):
+        ready = bool(username and password)
+        filled = ready and _prefill(page, username, password)
+        if filled:
             log.info("sign-in form pre-filled")
         _capture(page, args, "signin")
 
         if args.cli_mfa:
+            if not filled:
+                # A blank or half-filled submit counts as a failed sign-in.
+                log.error("%s; the form is not submitted. Retry with "
+                          "vnc-login. (DOM captured with --debug.)",
+                          "the sign-in form did not pre-fill" if ready
+                          else "no credentials to pre-fill")
+                return 1
             if not _submit_signin(page):
                 _capture(page, args, "signin-submit-failed")
                 log.error("could not submit the sign-in form (%s). Retry, "
@@ -608,7 +656,11 @@ def run_login_and_scrape(args: argparse.Namespace) -> int:
                 return 1
             log.info("submitted — driving 2FA from the terminal "
                      "(use vnc-login if a prompt can't find its control)")
-            rc = _cli_two_factor(page, watch, args)
+            try:
+                rc = _cli_two_factor(page, watch, args)
+            except auth_dialog.ChallengeError as exc:
+                log.error("2FA dialog ended: %s. Retry with vnc-login.", exc)
+                return 1
             if rc != 0:
                 return rc
         else:

@@ -15,12 +15,14 @@ import sqlite3
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 import download
 import load
+from collectorkit import cli
 from collectorkit.testing import UrlopenResponse
 
 API_KEY = "SYNTHETIC_KEY"
@@ -35,11 +37,13 @@ OBSERVATIONS = {"observations": [
 
 class _FakeFred:
     """A urlopen stand-in: answers each request with OBSERVATIONS, or with
-    an HTTP 500 for a series in `failing`, and records the series_id and
-    host it was asked for, in request order."""
+    an HTTP 500 for a series in `failing` and with the document `empty`
+    holds for a series, and records the series_id and host it was asked
+    for, in request order."""
 
-    def __init__(self, failing=()):
+    def __init__(self, failing=(), empty=None):
         self.failing = set(failing)
+        self.empty = empty or {}
         self.requested: list[str] = []
         self.hosts: list[str] = []
         self.starts: list[str] = []
@@ -55,7 +59,8 @@ class _FakeFred:
                 url="https://api.example.invalid/fred/series/observations",
                 code=500, msg="Internal Server Error", hdrs=None,
                 fp=io.BytesIO(b'{"error_message":"synthetic"}'))
-        return UrlopenResponse(json.dumps(OBSERVATIONS).encode())
+        doc = self.empty.get(sid, OBSERVATIONS)
+        return UrlopenResponse(json.dumps(doc).encode())
 
 
 @pytest.fixture
@@ -159,13 +164,22 @@ def test_a_downloaded_run_loads_into_both_tables(fred, tmp_path):
                      ("DTB3", "1.50", bill), ("DTB3", "1.60", bill)]
 
 
-def test_a_failed_series_is_left_out_and_the_run_completes(monkeypatch,
-                                                           tmp_path):
+@pytest.mark.parametrize("answer", [
+    {"failing": {"DGS10"}},
+    {"empty": {"DGS10": {"observations": []}}},
+    {"empty": {"DGS10": {"observations": [{"date": "2020-01-01",
+                                           "value": "."}]}}},
+    {"empty": {"DGS10": {"unexpected": True}}},
+], ids=["http-500", "no-observation", "no-value", "no-observations-field"])
+def test_a_failed_series_is_left_out_and_the_run_comes_back_short(
+        monkeypatch, tmp_path, answer):
     # One bad series must not abort the run. Every other series is
     # fetched, written and recorded, and the manifest is complete.
-    fred = _FakeFred(failing={"DGS10"})
+    fred = _FakeFred(**answer)
     monkeypatch.setattr(urllib.request, "urlopen", fred)
-    assert _download(tmp_path) == 0
+    assert _download(tmp_path / "dry", "--dry-run") == cli.EXIT_SHORT
+    fred.requested.clear()
+    assert _download(tmp_path) == cli.EXIT_SHORT
     everything = [*download.FX_SERIES, *download.RATE_SERIES]
     assert fred.requested == everything
 
@@ -175,6 +189,31 @@ def test_a_failed_series_is_left_out_and_the_run_completes(monkeypatch,
     assert list(manifest["series"]) == sorted(rest)
     assert sorted(p.name for p in _run_dir(tmp_path).iterdir()) == sorted(
         ["run.json", *(f"{sid}.json" for sid in rest)])
+    # What was read still loads.
+    db = tmp_path / "silver" / "fred.db"
+    assert load.main(["--silver-db", str(db), "--bronze-dir",
+                      str(tmp_path)]) == 0
+    conn = sqlite3.connect(db)
+    try:
+        loaded = {sid for (sid,) in conn.execute(
+            "SELECT DISTINCT series_id FROM rates")}
+    finally:
+        conn.close()
+    assert loaded == set(download.RATE_SERIES) - {"DGS10"}
+
+
+def test_a_window_shorter_than_three_weeks_may_hold_no_value(monkeypatch,
+                                                             tmp_path):
+    # No download asks for one, but FRED publishes a day a week late.
+    days = (date(2026, 1, 3), date(2026, 1, 4))
+    monkeypatch.setattr(cli, "resolve_lookback", lambda args, min_days: days)
+    monkeypatch.setattr(urllib.request, "urlopen", _FakeFred(
+        empty={"DGS10": {"observations": []},
+               "DGS30": {"unexpected": True}}))
+    assert _download(tmp_path) == cli.EXIT_SHORT
+    series = _manifest(tmp_path)["series"]
+    assert series["DGS10"]["rows"] == 0
+    assert "DGS30" not in series
 
 
 def test_a_run_whose_every_series_failed_exits_nonzero_and_fails(monkeypatch,
@@ -242,7 +281,6 @@ def test_a_short_window_still_reaches_three_weeks_back(fred, tmp_path):
     # H.10 arrives about a week late: a nightly --lookback 1w would lose
     # the days published after the window moved past them.
     from datetime import timedelta
-    from collectorkit import cli
     assert _download(tmp_path, "--lookback", "1w") == 0
     want = (cli._today_utc() - timedelta(days=21)).isoformat()
     assert set(fred.starts) == {want}

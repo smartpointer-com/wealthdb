@@ -220,6 +220,11 @@ The script reproduces what the Angular SPA does:
    across the pre- and post-auth exchanges.
 7. `GET /auth/rest/protected/self-service/ui/configuration/portal`
    confirms the session is live before it is persisted. 200 = good.
+   A refusal ends the login with exit 1, and nothing is saved. An
+   answer the probe cannot read (a network error, a 5xx) keeps the
+   session with a warning: Airlock accepted the code, and a new login
+   costs another one. A network error while the code is checked ends
+   the login with exit 1.
 8. Persist the cookie jar to `~/.secrets/relevate-state.json`
    (chmod 0600), written atomically:
    ```json
@@ -309,7 +314,9 @@ like a browser's:
 2. Set the session headers listed in §3.4. No `X-CSRFT759` on GETs:
    Airlock enforces double-submit only on POSTs.
 3. Probe `/auth/rest/protected/self-service/ui/configuration/portal`.
-   Non-200 → exit 6 and report that the session is dead. `download`
+   A refusal (401, 403 or a redirect to the login page) → exit 6 and
+   report that the session is dead. No answer the probe can read (a
+   network error, a 5xx) → exit 3, and nothing is downloaded. `download`
    never signs in.
 4. Create the run dir `/data/<UTC-ts>/` and open the `Manifest`
    (the `run.json` writer). It is born `status: "in-progress"` and
@@ -325,7 +332,8 @@ like a browser's:
      `/contact/notification`, `/contact/risk-protection` and
      `/sso/claims`. A 204 from `/contact/risk-protection` is saved
      as a `{_no_content: true, _status: 204}` marker. Each endpoint
-     is independent; a failure is recorded and the run goes on.
+     is independent; a failure is recorded and the run goes on. A 200
+     whose body is not JSON is such a failure, and is not saved.
    - If the overview fails, no portfolio or document work can run.
      The run is stamped `"incomplete"` and exits 1.
 6. **Portfolios phase** (when `--mode` is `all` or `portfolios`):
@@ -370,7 +378,9 @@ like a browser's:
        disk; a re-issue keeps its fresh bytes.
    - `application/pdf` 200 → `documents/<id>.pdf`. Any other
      content type → `documents/<id>.unexpected.<ext>`. That yields
-     no PDF and counts as a per-document error.
+     no PDF and counts as a per-document error. A page or a message
+     in place of the file (HTML, JSON, XML, text) is also an error of
+     the run. A file of another type is not: the run holds it.
    - The skip index is rebuilt each run from the PDFs on disk in the
      COMPLETE prior runs. The current in-progress run is excluded, so
      it never seeds itself. A hardlink is a real in-run file, so each
@@ -403,8 +413,7 @@ Manifest shape (as written):
   "mode": "all", "dry_run": false,
   "state_minted_at": "...",
   "windows": {
-    "since": "YYYY-MM-DD", "until": "YYYY-MM-DD",
-    "documents_since": "YYYY-MM-DD", "documents_until": "YYYY-MM-DD"
+    "since": "YYYY-MM-DD", "until": "YYYY-MM-DD"
   },
   "accounts": [
     {
@@ -424,8 +433,7 @@ Manifest shape (as written):
     "total": NN,
     "fetched": NN, "linked": NN, "verified": NN,
     "changed": NN, "errors": NN, "other": 0,
-    "unexpected_content_type": [],
-    "files": [...]
+    "unexpected_content_type": []
   },
   "errors": [],
   "files": ["accounts/...", "portfolios/abc123/...", ...]
@@ -515,6 +523,14 @@ follows the fleet `run.json` status rule
 ([collectors/README.md](../README.md#debug-artifacts-run-status-and-pruning-bronze)).
 `load` does not read the `deposits-YYYY.json`, `fees.json` or
 `investment-allocation.json` files (§7.3).
+
+A portfolio that states a `portfolioProposalId` has a model portfolio.
+When the dump lacks its `modelportfolio.json` (the fetch failed, or the
+run fetched no portfolios), `load` writes the `accounts` row only: no
+`cash_balances` and no `positions` for that portfolio at that snapshot.
+Balances with no holding beside them would read in gold as a sale of
+every fund. A saved answer with no position does state that, and loads
+as such. So does a portfolio without a proposal.
 
 Two PDF passes then run over the documents silver indexes, in one
 transaction:

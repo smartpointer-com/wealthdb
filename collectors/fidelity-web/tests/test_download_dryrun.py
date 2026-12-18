@@ -49,7 +49,11 @@ class FakePage:
     def evaluate(self, js, *args):
         if "location.href" in js:
             return self.url
-        return list(_DIMS)
+        return {"accounts": list(_DIMS), "unmatched": 0}
+
+
+# The window `cli.resolve_lookback` hands the walk.
+_WINDOW = {"since": "2026-06-01", "until": "2026-08-30"}
 
 
 def test_dry_run_persists_nothing_to_bronze(tmp_path):
@@ -59,7 +63,8 @@ def test_dry_run_persists_nothing_to_bronze(tmp_path):
     download.walk(
         context=None,
         page=FakePage(),
-        config={"dest": str(dest), "mode": "all", "dry_run": "true"},
+        config={"dest": str(dest), "mode": "all", "dry_run": "true",
+                **_WINDOW},
     )
 
     # No run dir, no run.json, no file of any kind under the dest.
@@ -88,7 +93,8 @@ def test_real_run_writes_run_dir(tmp_path, monkeypatch):
     download.walk(
         context=None,
         page=FakePage(),
-        config={"dest": str(dest), "mode": "all", "dry_run": "false"},
+        config={"dest": str(dest), "mode": "all", "dry_run": "false",
+                **_WINDOW},
     )
 
     run_dirs = [p for p in dest.iterdir() if p.is_dir()]
@@ -124,13 +130,29 @@ def test_a_phase_that_raises_does_not_stop_the_walk(tmp_path, monkeypatch):
     dest.mkdir()
     download.walk(context=None, page=FakePage(),
                   config={"dest": str(dest), "mode": "all",
-                          "dry_run": "false"})
+                          "dry_run": "false", **_WINDOW})
 
     meta = json.loads(next(dest.iterdir()).joinpath("run.json").read_text())
     assert meta["status"] == "complete"
     assert meta["positions_results"] == [
-        {"ok": False, "error": "navigation timeout"}]
+        {"ok": False, "error": "RuntimeError: navigation timeout"}]
     assert meta["lots_results"]["status"] == "error"
     assert ran == ["scrape_activity", "scrape_documents", "scrape_balances",
                    "scrape_performance"]
     assert meta["coverage"]["positions"]["complete"] is False
+
+
+def test_a_phase_error_keeps_no_call_log():
+    """A Playwright error carries its call log, with URLs and at times
+    header values. The manifest keeps the error's first line."""
+    def boom(_w):
+        raise RuntimeError(
+            "Timeout 30000ms exceeded.\nCall log:\n  - navigating to "
+            '"https://example.invalid/x?token=placeholder"')
+
+    for ok_status, shape in ((None, list), (("complete",), dict)):
+        phase = download.Pass("x", "x_results", mode="x", plan=None,
+                              run=boom, isolated=True, ok_status=ok_status)
+        result = download._run_phase(phase, None)
+        entry = result[0] if shape is list else result
+        assert entry["error"] == "RuntimeError: Timeout 30000ms exceeded."

@@ -281,7 +281,9 @@ def main(argv: list[str] | None = None) -> int:
         epilog="Always ignored (clock columns): " + ", ".join(CLOCK_COLUMNS)
                + ". An entry COLLECTOR:TABLE.COLUMN applies only when a file"
                " is named COLLECTOR.db; for a renamed copy, pass --ignore."
-               " With --ignore-paths also: " + ", ".join(PATH_COLUMNS) + ".")
+               " With --ignore-paths also: " + ", ".join(PATH_COLUMNS) + ".",
+        # No color in the help (AGENTS.md §6).
+        **({"color": False} if sys.version_info >= (3, 14) else {}))
     p.add_argument("old", type=Path, help="The silver built by the old code.")
     p.add_argument("new", type=Path, help="The silver built by the new code.")
     p.add_argument("--ignore", action="append", default=[],

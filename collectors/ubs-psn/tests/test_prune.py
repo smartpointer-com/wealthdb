@@ -23,6 +23,7 @@ target validation) is tested in collectorkit:
     reclaimed, and listing.json survives it
   * the trap: a zip-bearing in-progress crash is KEPT (has-zip
     short-circuits before the status field is consulted)
+  * a dump holding only a transfer that did not validate (.part) kept
   * zip-less shells (crash shells and the status="empty" shell an
     empty pull leaves) deleted whole once quiescent
   * the debug subdir prune may target is screenshots/
@@ -154,6 +155,18 @@ def test_admin_zip_only_dump_kept(tmp_path):
     assert d.exists()
     assert (d / "HAC.zip").exists()
     assert (d / "PTK.zip").exists()
+
+
+def test_dump_holding_only_an_unvalidated_transfer_is_kept(tmp_path):
+    # A transfer that broke off or did not validate keeps its .part name.
+    # It is all that is left of a consumed queue file, so its run dir is
+    # kept in every state a crash can leave.
+    for slug, status, run_json in (("20260101T010000Z", "in-progress", True),
+                                   ("20260101T020000Z", None, False)):
+        d = make_dump(tmp_path, slug, zips=("ZAH.zip.part",), status=status,
+                      run_json=run_json, age_s=STALE_S)
+        run_main(tmp_path)
+        assert (d / "ZAH.zip.part").exists(), slug
 
 
 def test_complete_dump_legacy_capture_pruned_zips_and_listing_kept(tmp_path):

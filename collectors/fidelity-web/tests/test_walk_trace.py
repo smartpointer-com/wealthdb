@@ -84,7 +84,7 @@ def base_script(dimensions=DIMENSIONS):
     s = Script(url=download.URL_PORTFOLIO_SUMMARY, download=b"a,b\n")
     s.on("evaluate", testing.js_contains("location.href"), Compute(lambda c: c.rec.url))
     s.on("evaluate", testing.js_contains("ap143528-accounts-selector-account-link"),
-         dimensions)
+         {"accounts": dimensions, "unmatched": 0})
     s.on("goto", None, Compute(_goto))
     # Positions: the preset select, the kebab and its Download item.
     for sel in (download.SEL_PRESET_VIEW_SELECT, download.SEL_KEBAB_MENU,
@@ -118,7 +118,7 @@ def base_script(dimensions=DIMENSIONS):
 
 
 def run_case(tmp_path, monkeypatch, *, script, mode="all", dry_run=False):
-    """Drive one walk; return its trace."""
+    """Drive one walk; return its trace and the coverage it reports."""
     clock = testing.FakeClock().install(monkeypatch)
     testing.freeze_collector(monkeypatch, COLLECTOR, TODAY, SLUG)
     # Every lot pause is the short one, at the middle of its range.
@@ -126,12 +126,12 @@ def run_case(tmp_path, monkeypatch, *, script, mode="all", dry_run=False):
     monkeypatch.setattr(random, "uniform", lambda a, b: (a + b) / 2)
     rec = Recorder(script, root=tmp_path, clock=clock)
     dest = tmp_path / "bronze"
-    download.walk(rec.context, rec.page, {
+    coverage = download.walk(rec.context, rec.page, {
         "dest": str(dest), "mode": mode,
         "dry_run": "true" if dry_run else "false",
         "since": "2025-11-01", "until": "2026-01-14",
     })
-    return rec.trace
+    return rec.trace, coverage
 
 
 def raising_script():
@@ -164,5 +164,22 @@ def _case(name):
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_walk_sends_the_stored_trace(name, tmp_path, monkeypatch):
-    trace = run_case(tmp_path, monkeypatch, **_case(name))
+    trace, _ = run_case(tmp_path, monkeypatch, **_case(name))
     testing.assert_trace(TRACES / f"{name}.trace", trace)
+
+
+def test_an_enumeration_that_finds_nothing_comes_back_short(
+        tmp_path, monkeypatch):
+    """With no account, the lot step walks nothing and the DAF phase is
+    not attempted, so every phase can look whole. The enumeration's own
+    entry says the run came back short."""
+    _, coverage = run_case(tmp_path, monkeypatch, **_case("empty-enumeration"))
+    assert coverage["accounts"] == {"complete": False,
+                                    "gaps": ["no account enumerated"]}
+    assert "daf" not in coverage
+    assert download.exit_code_for_coverage(coverage) == download.EXIT_PHASE_INCOMPLETE
+
+
+def test_an_enumeration_that_finds_accounts_is_whole(tmp_path, monkeypatch):
+    _, coverage = run_case(tmp_path, monkeypatch, **_case("mode-all"))
+    assert coverage["accounts"] == {"complete": True, "gaps": []}

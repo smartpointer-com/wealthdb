@@ -18,6 +18,7 @@ import re
 import shutil
 import sqlite3
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -892,6 +893,9 @@ def test_positions_load_sentence_case_headers(migrated, tmp_path):
         f"{ACCT_529},Beneficiary,{SYM_529},STATE PLACEHOLDER FUND,"
         "100,$10.00,+$0.05,$1000.00,+$5,+0.5%,+$100,+11%,80%,"
         "$900,$9.00,Cash,\n"
+        # The marker rows, re-cased as the headers were.
+        f"{ACCT_529},Beneficiary,Pending activity,,,,,$5.00,,,,,,,,\n"
+        f"{ACCT_529},Beneficiary,Account total,,,,,$1005.00,,,,,,,,\n"
     )
     (dump / "positions" / "positions_dividend.csv").write_text(
         "﻿Account number,Account name,Symbol,Description,"
@@ -911,6 +915,43 @@ def test_positions_load_sentence_case_headers(migrated, tmp_path):
         "FROM positions WHERE account_external_id = ? AND instrument_key = ?",
         (ACCT_529, SYM_529)).fetchone()
     assert row == (100.0, 10.0, 1000.0, 900.0, 0.05, 12.50)
+    assert migrated.execute(
+        "SELECT instrument_key FROM positions").fetchall() == [(SYM_529,)]
+
+
+def test_one_security_in_two_margin_buckets_adds_up(migrated, tmp_path):
+    """An account holds one security in a Cash row and a Margin row.
+    The holding loads once with the amounts of both, summed to the cent,
+    and its payload keeps both rows as printed."""
+    dump = tmp_path / "20260101T120000Z"
+    (dump / "positions").mkdir(parents=True)
+    (dump / "run.json").write_text("{}")
+    head = ("Account Number,Account Name,Symbol,Description,Quantity,"
+            "Last Price,Current Value,")
+    row = f"{ACCT_TRUST},Trust,{SYM_TRUST},STUB TICKER ONE,"
+    (dump / "positions" / "positions_summary.csv").write_text(
+        head + "Cost Basis Total,Average Cost Basis,Type\n"
+        + row + "10,$20.00,$200.00,$150.10,$15.01,Cash\n"
+        + row + "5,$20.00,$100.00,$90.20,$18.04,Margin\n")
+    (dump / "positions" / "positions_dividend.csv").write_text(
+        head + "Amount per share,Est. annual income,Type\n"
+        + row + "10,$20.00,$200.00,$0.11,$1.10,Cash\n"
+        + row + "5,$20.00,$100.00,$0.11,$0.20,Margin\n")
+    load.load_dump(migrated, dump, 7)
+    rows = migrated.execute(
+        "SELECT quantity, current_value, cost_basis_total, "
+        "average_cost_basis, type, amount_per_share, est_annual_income, "
+        "payload FROM positions WHERE account_external_id = ?",
+        (ACCT_TRUST,)).fetchall()
+    assert len(rows) == 1
+    *amounts, avg, kind, per_share, income, payload = rows[0]
+    assert amounts == [15.0, 300.0, 240.3]
+    assert avg == pytest.approx(240.3 / 15)
+    assert (kind, per_share, income) == (None, 0.11, 1.3)
+    payload = json.loads(payload)
+    assert [r["Type"] for r in payload["summary"]] == ["Cash", "Margin"]
+    assert [r["Est. annual income"] for r in payload["dividend"]] == [
+        "$1.10", "$0.20"]
 
 
 # ============================================================
@@ -1488,7 +1529,8 @@ def _moved(db, scope, generation):
 def test_a_failed_re_derivation_leaves_the_generation_stale(
         tmp_path, monkeypatch):
     """A re-derivation that rolls back keeps the older parser's rows and
-    their records, so the next load still re-derives."""
+    their records, so the next load still re-derives. The dumps still
+    load, and the load exits non-zero."""
     monkeypatch.setattr(load.os, "cpu_count", lambda: 1)  # parse in-process
     bronze, db = tmp_path / "bronze", tmp_path / "silver.db"
     first = _write_dump(bronze, "20260401T000000Z")
@@ -1507,7 +1549,7 @@ def test_a_failed_re_derivation_leaves_the_generation_stale(
         return insert(conn, path, parsed, sha, snapshot_at)
     monkeypatch.setattr(load, "_insert_historical_rows",
                         breaks_on_the_first_dump)
-    assert _main(tmp_path, bronze, db) == 0
+    assert _main(tmp_path, bronze, db) == 1
 
     assert _moved(db, load.STATEMENT_GENERATION_SCOPE,
                   load._STATEMENT_PARSER_VERSION)
@@ -1802,8 +1844,33 @@ def test_a_failed_dump_load_rolls_back_that_dump(tmp_path, monkeypatch):
     def breaks(conn, dump_dir):
         raise RuntimeError("activity breaks")
     monkeypatch.setattr(load, "_load_transactions", breaks)
-    assert _main(tmp_path, bronze, db) == 0
+    assert _main(tmp_path, bronze, db) == 1
     assert _silver(db) == before
+
+
+def test_a_dump_after_a_failed_one_still_loads(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(load.os, "cpu_count", lambda: 1)  # parse in-process
+    bronze, db = tmp_path / "bronze", tmp_path / "silver.db"
+    _write_dump(bronze, "20260401T000000Z")
+    _write_dump(bronze, "20260402T000000Z")
+    _counting_parser(monkeypatch, _PARSED)
+    load_transactions = load._load_transactions
+
+    def breaks_once(conn, dump_dir):
+        if dump_dir.name == "20260401T000000Z":
+            raise RuntimeError("activity breaks")
+        return load_transactions(conn, dump_dir)
+    monkeypatch.setattr(load, "_load_transactions", breaks_once)
+    with caplog.at_level("ERROR", logger="fidelity-web.load"):
+        assert _main(tmp_path, bronze, db) == 1
+    assert "1 dump(s) or document pass(es) failed" in caplog.text
+    conn = sqlite3.connect(db)
+    try:
+        loaded = [load.bronze.ts_slug(datetime.fromtimestamp(ts, timezone.utc))
+                  for (ts,) in conn.execute("SELECT snapshot_at FROM dump_runs")]
+    finally:
+        conn.close()
+    assert loaded == ["20260402T000000Z"]
 
 
 def test_a_failed_supplied_pass_rolls_back(migrated, tmp_path, monkeypatch):
@@ -1817,11 +1884,47 @@ def test_a_failed_supplied_pass_rolls_back(migrated, tmp_path, monkeypatch):
     def breaks(conn, path, result, sha):
         raise RuntimeError("holdings break")
     monkeypatch.setattr(load, "_insert_supplied_historical_rows", breaks)
-    load._load_supplied_statements_oneshot(migrated, supplied)
+    assert load._load_supplied_statements_oneshot(migrated, supplied) is False
 
     assert _activity_rows(migrated) == before
     assert migrated.execute(
         "SELECT COUNT(*) FROM document_derivations").fetchone()[0] == 0
+
+
+def test_a_failed_supplied_pass_fails_the_load(tmp_path, monkeypatch):
+    monkeypatch.setattr(load.os, "cpu_count", lambda: 1)  # parse in-process
+    bronze, db = tmp_path / "bronze", tmp_path / "silver.db"
+    _write_dump(bronze, "20260401T000000Z")
+    _counting_parser(monkeypatch, _PARSED)
+    supplied = _supplied_dir(tmp_path / "supplied", _PARSED_HOLDINGS)
+    _stub_supplied(monkeypatch, _PARSED_HOLDINGS)
+    argv = ("--supplied-statements-dir", str(supplied))
+    assert _main(tmp_path, bronze, db, *argv) == 0
+
+    def breaks(conn, path, result, sha):
+        raise RuntimeError("holdings break")
+    monkeypatch.setattr(load, "_insert_supplied_historical_rows", breaks)
+    # A second supplied statement, so the pass has a parse to write.
+    (supplied / "Placeholder 2.26 Statement.pdf").write_bytes(
+        b"%PDF-1.4 another supplied statement\n")
+    before = _silver(db)
+    assert _main(tmp_path, bronze, db, *argv) == 1
+    assert _silver(db) == before
+
+
+def test_a_misfiled_supplied_statement_is_named_without_the_signature(
+        migrated, tmp_path, monkeypatch, caplog):
+    """The signature is typically a registration, a name: the warning
+    names the file only."""
+    supplied = _supplied_dir(tmp_path / "supplied", _PARSED_HOLDINGS)
+    _stub_supplied(monkeypatch, {
+        "_error": "signature-mismatch",
+        "expected_signature": "PLACEHOLDER REGISTRATION"})
+    with caplog.at_level("WARNING", logger="fidelity-web.load"):
+        assert load._load_supplied_statements_oneshot(
+            migrated, supplied, signature="PLACEHOLDER REGISTRATION")
+    assert "the signature does not appear in Placeholder 1.26" in caplog.text
+    assert "PLACEHOLDER REGISTRATION" not in caplog.text
 
 
 def _daf_statement_dump(root, ts):

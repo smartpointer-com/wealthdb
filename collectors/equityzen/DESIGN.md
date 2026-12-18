@@ -290,8 +290,8 @@ The equityzen specifics:
 - A `--debug` run that fails the auth gate leaves a run dir holding only
   its capture, with no `run.json`.
 - `load` skips a run dir with no `run.json`, or one whose `status` is not
-  `complete`. Such a dump holds a partial capture. Its list nodes would
-  replace positions that a complete run replayed from the full ledger.
+  `complete`. Such a dump holds a partial capture, and its `dump_runs` row
+  would count as an observation.
 - A `run.json` without a `status` loads, and `prune` keeps it. Such a
   dump only ever got its `run.json` at the end, so the file alone means
   the walk finished.
@@ -344,7 +344,7 @@ operation map (`getEquityBlocks` → `getInvOpps`/`getIssuerInformation`/
 
 SQLite + JSON1, source-shaped, owned by `load.py` (via
 `collectorkit.silver`) and defined in `migrations/` (`0001_initial.sql`,
-`0002_cash_flow_shares_price.sql`).
+`0002_cash_flow_shares_price.sql`, `0003_document_derivations.sql`).
 `snapshot_at` is INTEGER Unix-seconds-UTC; source *dates* (purchase /
 tender / deal start) stay as their source ISO TEXT; stable filter columns
 promoted, rest in `payload`.
@@ -356,7 +356,7 @@ lives in `positions`; the ledgers key by stable source id.
 | Table | Grain | Notes |
 |---|---|---|
 | `offerings` | deal_external_id (immutable, upserted) | Identity + entry terms, fixed at purchase: `kind` (`spv` ← `ASSET_COMPANY` / `private_fund` ← `ASSET_MULTI_COMPANY_FUND`), `asset_class`, `company_*`, `fund_*`, `parent_deal_name`, `ticker_symbol`, `flavor`, `date_start`, `deal_share_price`, **`basis`** (`investmentSize`), **`purchase_price`** (`pricePostSplit`), **`shares_original`** (`sharesPostSplit`), `currency`, `last_seen_at`, `payload`. Company/fund names are PII. |
-| `positions` | (deal_external_id, event_seq) | **EVENT-SOURCED valuation history** — one row per capital *event* (changes only, not a per-date portfolio snapshot): `event_seq 0` = the original investment, then each disposition (tender) in date order, then a terminal `exit` event when `EXITED`; a fund also gets `statement` events (below). Per row: `as_of_date`, `event_type`, `status`, `is_open`, `shares_held`, `cost_basis_remaining`, `price_per_share`, `market_value` (= `shares_held × price_per_share`), `distributions_cumulative`, `total_value`. **Closed-deal prices only** (entry + tender prices), so the mark steps on real transactions; for **funds**, each parsed capital-account statement is injected as a `statement` revaluation event (NAV); un-tendered SPVs carry cost. **Reconstruct holdings as of any date D**: each position's latest event with `as_of_date ≤ D` (`MAX(event_seq)`), keep `is_open=1` (drops exited). Full query inline in `migrations/0001_initial.sql`. |
+| `positions` | (deal_external_id, event_seq) | **EVENT-SOURCED valuation history** — one row per capital *event* (changes only, not a per-date portfolio snapshot): `event_seq 0` = the original investment, then each disposition (tender) in date order, then a terminal `exit` event when `EXITED`; a fund also gets `statement` events (below). An event dated after the exit stays `EXITED` and `is_open=0`. A run replays an offering only from its detail node; a run without one keeps the earlier replay, as the list node has no ledger. Per row: `as_of_date`, `event_type`, `status`, `is_open`, `shares_held`, `cost_basis_remaining`, `price_per_share`, `market_value` (= `shares_held × price_per_share`), `distributions_cumulative`, `total_value`. **Closed-deal prices only** (entry + tender prices), so the mark steps on real transactions; for **funds**, each parsed capital-account statement is injected as a `statement` revaluation event (NAV); un-tendered SPVs carry cost. **Reconstruct holdings as of any date D**: each position's latest event with `as_of_date ≤ D` (`MAX(event_seq)`), keep `is_open=1` (drops exited). Full query inline in `migrations/0001_initial.sql`. |
 | `cash_flows` | cash_flow_external_id | One row per purchase / distribution (CLOSED transactions): `deal_external_id`, `flow_date`, `kind` (`purchase` / `distribution`), `method` (e.g. `ACH`), `amount`, `shares` and `price_per_share` (the event's `sharesPostSplit` / `pricePostSplit`), `execution_fee` (gold books it as its own leg, and a purchase's fee as part of the book value), `currency`, `description`, `payload`. From `primaryTransaction` + `primaryTransaction.distributedTransactions`. |
 | `tax_documents` | document_external_id | Per-offering document metadata + archive: `document_type`, `download_url`, and once `download` fetches the blob (by default; `--no-documents` skips it), `local_path` + `content_hash` + `retrieved_at`. |
 | `capital_account_statements` | document_external_id | Parsed quarterly partner's Statement of Capital Account: `period_end`, `beginning_balance`, `contributions`, `withdrawals`, `transfers`, `profit_loss`, `carried_interest`, **`ending_nav`** (Net Ending Capital Account Balance = the fund's fair-value NAV). Funds only (SPVs issue no capital-account statements). |
@@ -373,8 +373,12 @@ collector's cache (`collectorkit.extract`), and a PDF is extracted once.
 NAV the holdings API lacks** — each statement's `ending_nav` is injected into `positions` as a
 `statement` revaluation event (kind=`private_fund` only; SPVs stay
 tender-driven), so a fund's `positions` history runs investment → quarterly
-NAV revaluations. The API reports only cost for a fund, so a fall below
-cost can show only in its statements. K-1s contribute the tax-basis
+NAV revaluations. The replay reads the statements silver holds, from every
+run, so a run without the PDFs (`--no-documents`, a failed fetch) keeps
+them. A document that reads no figure (a PDF that cannot be extracted)
+keeps a stored statement or K-1 row that holds one, and the load logs
+it. The API reports only cost for a fund, so a fall below cost can show
+only in its statements. K-1s contribute the tax-basis
 capital account. Only Item L of a K-1 is kept. It is read from the text,
 a printed minus sign kept. A figure the text misses, one printed off its
 caption's line, is read from the face page's word boxes (`pdftotext
@@ -386,8 +390,8 @@ that an older reader read. It reads the copy in the run the row came from.
 So a reader change reaches every stored K-1. A stored K-1 that the new
 reader no longer reads as a K-1 loses its K-1 row and its record. If it
 reads as a capital-account statement, it gets the statement row of its
-run, unless a later run wrote one. When that run is the offering's
-latest, its positions are replayed again. The silver then equals what
+run, unless a later run wrote one. The offering's positions are then
+replayed again from the run they came from. The silver then equals what
 `load --force` builds. A stored statement is not read again. One that a
 new reader would read as a K-1 becomes a K-1 only in `load --force`.
 

@@ -263,14 +263,21 @@ def _listed_ids(accounts: list[dict]) -> set[str]:
     return {_iban(a) for a in accounts}
 
 
-def account_row(acct: dict, details: dict | None) -> dict | None:
+def account_row(acct: dict, details: dict | None,
+                held: dict | None = None) -> dict | None:
     """Merge a roster account (`accounts.json`) with its curated detail
     attributes into the silver account projection. Returns None if the row
-    carries no IBAN."""
+    carries no IBAN.
+
+    A run whose details call failed has no `details`. The row then keeps
+    `held`, the curated attributes silver already holds for the account:
+    without them the account type falls back to the roster's and the
+    interest rates go, until the next run that reads them."""
     iban = _iban(acct)
     if not iban:
         return None
-    curated = parse_details(details or {})
+    curated = (parse_details(details) if isinstance(details, dict)
+               else dict(held or {}))
     bal = acct.get("balance") if isinstance(acct.get("balance"), dict) else {}
     currency = curated.get("currency") or bal.get("currency")
     return {
@@ -288,6 +295,18 @@ def account_row(acct: dict, details: dict | None) -> dict | None:
 # ============================================================
 # DB inserts
 # ============================================================
+
+def _held_details(conn, iban: str) -> dict:
+    """The curated details in the account's newest silver row, or {}."""
+    prev = conn.execute(
+        "SELECT payload FROM accounts WHERE account_external_id=? "
+        "ORDER BY snapshot_at DESC LIMIT 1", (iban,)).fetchone()
+    try:
+        held = json.loads(prev[0]).get("details") if prev else None
+    except (ValueError, AttributeError):
+        held = None
+    return held if isinstance(held, dict) else {}
+
 
 def _insert_account(conn, snapshot_at: int, row: dict) -> None:
     """Upsert one roster account, content-deduped: a new snapshot row lands
@@ -375,7 +394,8 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> int:
         if not iban:
             continue
         details = _read_json(run_dir / "details" / f"{iban}.json")
-        row = account_row(acct, details)
+        held = None if isinstance(details, dict) else _held_details(conn, iban)
+        row = account_row(acct, details, held)
         if row is not None:
             _insert_account(conn, snapshot_at, row)
     bronze.record_run_listing(conn, snapshot_at, _listed_ids(accounts))

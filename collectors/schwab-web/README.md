@@ -114,7 +114,8 @@ a push, or a security question, depending on the account's settings.
 unattended.
 
 - A run submits **at most one code**. A rejected code shows Schwab's
-  error verbatim and exits 8; a re-run mints a fresh challenge.
+  error verbatim and exits 8; a re-run mints a fresh challenge. A
+  code Schwab neither takes nor refuses within a minute exits 8 too.
   Repeated submissions are the defect class that can lock an account
   (see [schwab-api's DESIGN.md §3.1](../schwab-api/DESIGN.md#31-loginpy--authentication-lifecycle)).
 - A challenge left idle is fatal for that sign-in attempt. Schwab locks
@@ -199,11 +200,13 @@ wealthdb collect schwab-web prune --dry-run                  # preview the disk 
 
 - `--mode` is `statements`, `transactions` or `all` (the default).
 - `--lookback` sets where the window starts; the default is 90 days
-  back. A named preset (`1w` … `5y`, `all`) maps to the narrowest
-  Schwab preset that covers it. An ISO date fills Schwab's custom
-  date range on both pages, and falls back to the covering preset if
-  the fill fails. Schwab's widest preset is ten years; a wider window
-  is capped, with a warning.
+  back. A named preset (`1w` … `5y`, `all`) maps to one of Schwab's
+  own ranges: 3 months, 6 months, 5 years or 10 years. The
+  Transaction History page has fewer ranges and takes the next wider
+  one. An ISO date fills Schwab's custom date range on both pages,
+  and falls back to the covering preset if the fill fails. Schwab's
+  widest preset is ten years; a wider window is capped, with a
+  warning.
 - The Transaction History pass also opens each row's "More" detail by
   default. That costs about one click per transaction;
   `--no-more-detail` skips it ([DESIGN.md §7](DESIGN.md#7-known-gaps)).
@@ -211,15 +214,18 @@ wealthdb collect schwab-web prune --dry-run                  # preview the disk 
   downloading a statement document. Its tx-history exports go to a
   temporary directory. Nothing is written under the bronze dir.
 - A walk that finds no accounts exits 1. One that misses an account's
-  statements or transactions exits 4, and the rest loads. An interrupt (Ctrl-C)
-  exits 130.
+  statements or transactions, or some of its documents, exits 4, and
+  the rest loads. A sign-in that does not reach the site within
+  `--mfa-timeout` exits 7. An interrupt (Ctrl-C) exits 130.
 - `--debug` saves the tx-history landing page HTML under
   `<run>/screenshots/`. `load` never reads it.
 - `--screenshot-dir /debug/<name>` saves login and landmark captures,
   and a DEBUG-level `run.log`, outside bronze. `--trace` and
-  `--capture-bodies` need it and write there too. These files are
-  unredacted: never commit them. The pinned Playwright tracer crashes
-  the pinned Camoufox build, so `--trace` ends the login.
+  `--capture-bodies` need it and write there too. The HTML masks the
+  credentials and the session, and the bodies mask the credentials.
+  No capture masks the account data, and screenshots and traces mask
+  nothing. Never commit these files. The pinned Playwright tracer
+  crashes the pinned Camoufox build, so `--trace` ends the login.
 
 ### VNC sign-in
 

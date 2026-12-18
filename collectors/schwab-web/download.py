@@ -31,8 +31,8 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import json
 import logging
+import os
 import re
 import signal
 import tempfile
@@ -92,6 +92,22 @@ def maybe_screenshot(page, screenshot_dir: Path | None, label: str) -> None:
     debugcap.landmark_capturer(
         screenshot_dir, user_env=schwab.LOGIN_ID_ENV,
         pass_env=schwab.PASSWORD_ENV, session=True, log=log)(page, label)
+
+
+def _capture_mask(page):
+    """The mask maybe_screenshot applies, for a capture written another
+    way: the login credentials, and the session as `page`'s jar holds
+    it now."""
+    steps = (debugcap.secret_redactor(os.environ.get(schwab.LOGIN_ID_ENV, ""),
+                                      os.environ.get(schwab.PASSWORD_ENV, "")),
+             debugcap.SessionMask().for_page(page))
+
+    def redact(html: str) -> str:
+        for step in steps:
+            html = step(html)
+        return html
+    return redact
+
 
 # ============================================================
 # Account enumeration
@@ -615,7 +631,8 @@ def _capture_dialog_html(page, screenshot_dir: Path | None) -> None:
             "el => el.outerHTML")
         screenshot_dir.mkdir(parents=True, exist_ok=True)
         path = screenshot_dir / f"{bronze.ts_slug()}-wedged-dialog.html"
-        path.write_text(html, encoding="utf-8")
+        path.write_text(debugcap.scrub_dom(html, _capture_mask(page)),
+                        encoding="utf-8")
         log.info("wedged dialog DOM captured to %s", path)
     except Exception as e:
         log.debug("wedged-dialog capture failed: %s", e)
@@ -757,7 +774,8 @@ def download_one(page, row: dict, target_dir: Path) -> list[dict]:
     click with no error toast, and a re-click on the same button
     succeeds. If all retries
     are exhausted, the format is skipped (logged) and the loop
-    continues to the next format / row.
+    continues to the next format / row; download_account counts it
+    as missing.
     """
 
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -833,6 +851,13 @@ def download_account(page, account: dict, dest_dir: Path,
     """Walk every page of results for `account`, downloading each
     document into <dest_dir>/statements/<suffix>/. Returns a
     per-account summary for the run manifest.
+
+    The summary's `missing` counts what the walk did not bring: each
+    format whose download failed, each row that raised, and each row
+    of the count Schwab states (`expected`) that the walk never saw (a
+    page flip that failed, a row that did not read). A count that does
+    not read (-1) adds nothing. The download makes the run short when
+    it is not 0.
     """
     log.info("=== account …%s ===", account["suffix"])
     select_account(page, account["entry_id"])
@@ -892,6 +917,7 @@ def download_account(page, account: dict, dest_dir: Path,
     documents: list[dict] = []
     rows_downloaded = 0
     rows_processed = 0
+    formats_failed = 0
     while True:
         # Snapshot the rows on this page; clicking next mutates the DOM.
         rows = list(iter_visible_rows(page))
@@ -906,6 +932,8 @@ def download_account(page, account: dict, dest_dir: Path,
                 )
                 continue
             rows_downloaded += 1
+            # download_one writes one entry per format it fetched.
+            formats_failed += len(row["download_buttons"]) - len(entries)
             documents.extend(entries)
             if rows_downloaded % 25 == 0:
                 log.info(
@@ -927,13 +955,24 @@ def download_account(page, account: dict, dest_dir: Path,
         account["suffix"], rows_downloaded, len(documents),
         rows_processed, expected,
     )
+    rows_failed = rows_processed - rows_downloaded
+    rows_unseen = max(0, expected - rows_processed) if expected >= 0 else 0
+    missing = formats_failed + rows_failed + rows_unseen
+    if missing:
+        log.warning(
+            "statements …%s: %d missing — %d format(s) failed, %d row(s) "
+            "failed, %d of %d row(s) never seen",
+            account["suffix"], missing, formats_failed, rows_failed,
+            rows_unseen, expected,
+        )
     return {
         "label": account["label"],
         "suffix": account["suffix"],
         "expected": expected,
         "downloaded": rows_downloaded,
         "files": len(documents),
-        "skipped": rows_processed - rows_downloaded,
+        "skipped": rows_failed,
+        "missing": missing,
         "documents": documents,
     }
 
@@ -1056,8 +1095,14 @@ def _export_tx_history(page, account_suffix: str, out_dir: Path) -> list[dict]:
         page.wait_for_timeout(300)
     return entries
 
-class _WalkStalled(RuntimeError):
-    """A watchdog deadline expired inside a page walk."""
+class _WalkStalled(BaseException):
+    """A watchdog deadline expired inside a page walk.
+
+    A BaseException, so the `except Exception` around each page call
+    in the lap cannot swallow it: the alarm fires once, and a swallowed
+    one would leave the rest of the lap with no time limit. Only the
+    walk's own handlers catch it (_scrape_more_details,
+    _recover_tx_page)."""
 
 
 @contextlib.contextmanager
@@ -1098,7 +1143,7 @@ def _recover_tx_page(page, reapply) -> bool:
             page.wait_for_timeout(2000)
             reapply()
         return True
-    except Exception as e:
+    except (Exception, _WalkStalled) as e:
         log.warning("tx-history recovery failed: %s", e)
         return False
 
@@ -1344,14 +1389,17 @@ def _click_main_export_button(page) -> bool:
 # the export lacks.
 
 def _apply_tx_filter(page, account_suffix: str, tx_range: str,
-                     exact_window: tuple | None) -> None:
-    """Set the tx-history date-range filter and click Search.
+                     exact_window: tuple | None) -> bool:
+    """Set the tx-history date-range filter and click Search. Returns
+    whether both took: False when neither the window nor the preset
+    could be set, or Search could not be clicked.
 
     Tx-history's date-range <select> sits on the main page (the
     "Filter by Transaction Types" launcher is a different concern);
     select_date_range JS-sets the value and the Search button
-    applies it, same shape as the Statements page. Best-effort
-    throughout — partial capture is still useful on a UI tweak.
+    applies it, same shape as the Statements page. A failed step is
+    logged and the rest still runs: the page's export is still worth
+    keeping, though its window may not be the one asked for.
 
     An exact window (an ISO-date --lookback) beats the nearest-preset
     mapping: SpecifyDateRange + the two datepickers give tx-history
@@ -1368,12 +1416,14 @@ def _apply_tx_filter(page, account_suffix: str, tx_range: str,
             log.warning("tx-history …%s: custom range failed (%s); "
                         "falling back to preset %r", account_suffix,
                         e, tx_range)
+    applied = True
     if not custom_set:
         try:
             select_date_range(page, tx_range)
         except Exception as e:
             log.warning("tx-history …%s: could not set date range to %r: %s",
                         account_suffix, tx_range, e)
+            applied = False
     try:
         page.locator(f"#{schwab.TX_SEARCH_BUTTON_ID}").first.click(
             force=True, timeout=10_000,
@@ -1381,8 +1431,10 @@ def _apply_tx_filter(page, account_suffix: str, tx_range: str,
     except Exception as e:
         log.warning("tx-history …%s: could not click Search: %s",
                     account_suffix, e)
+        applied = False
     page.wait_for_load_state("domcontentloaded", timeout=NAV_TIMEOUT_MS)
     page.wait_for_timeout(2000)
+    return applied
 
 
 def capture_transactions(page, account: dict, dest_dir: Path,
@@ -1430,7 +1482,8 @@ def capture_transactions(page, account: dict, dest_dir: Path,
         "Last10Years":  "All",
     }
     tx_range = _STATEMENT_TO_TX_RANGE.get(date_range, date_range)
-    _apply_tx_filter(page, account["suffix"], tx_range, exact_window)
+    filtered = _apply_tx_filter(page, account["suffix"], tx_range,
+                                exact_window)
 
     url = launch.live_url(page)
     title = page.title()
@@ -1458,12 +1511,12 @@ def capture_transactions(page, account: dict, dest_dir: Path,
     # dir) so `prune` can reclaim it wholesale from a complete dump.
     html_pages = 0
     if debug:
+        name = f"tx-{account['suffix']}-landing"
         try:
-            shots_dir = debugcap.capture_dir(dest_dir)
-            html_path = shots_dir / f"tx-{account['suffix']}-landing.html"
-            html_path.write_text(debugcap.scrub_dom(page.content()),
-                                 encoding="utf-8")
-            html_pages = 1
+            debugcap.capture_page(page, dest_dir, name, log=log, png=False,
+                                  redact=_capture_mask(page))
+            html_pages = int((debugcap.capture_dir(dest_dir)
+                              / f"{name}.html").is_file())
         except Exception as e:
             log.warning("tx-history …%s: landing HTML capture failed: %s",
                         account["suffix"], e)
@@ -1482,10 +1535,8 @@ def capture_transactions(page, account: dict, dest_dir: Path,
                                        screenshot_dir=screenshot_dir)
         if details:
             try:
-                (out_dir / "more-details.json").write_text(
-                    json.dumps(details, indent=2, ensure_ascii=False),
-                    encoding="utf-8",
-                )
+                bronze.atomic_write_json(out_dir / "more-details.json",
+                                         details)
                 more_details_count = len(details)
             except Exception as e:
                 log.warning("tx-history …%s: more-details write failed: %s",
@@ -1498,7 +1549,7 @@ def capture_transactions(page, account: dict, dest_dir: Path,
         out_dir,
     )
 
-    return {
+    entry = {
         "label": account["label"],
         "suffix": account["suffix"],
         "url": url,
@@ -1509,6 +1560,13 @@ def capture_transactions(page, account: dict, dest_dir: Path,
         "landing_html": html_pages,
         "out_dir": str(out_dir.relative_to(dest_dir)),
     }
+    if not filtered:
+        # The exports are kept, but they hold whatever window the page
+        # showed, not `date_range`: the run is short.
+        log.error("tx-history …%s: the date range could not be set; the "
+                  "export may cover another window", account["suffix"])
+        entry["error"] = "the date range could not be set"
+    return entry
 
 def run_transactions(page, accounts: list[dict], dest_dir: Path,
                      screenshot_dir: Path | None,
@@ -1545,14 +1603,15 @@ def run_transactions(page, accounts: list[dict], dest_dir: Path,
             entry = {
                 "label": acct["label"],
                 "suffix": acct["suffix"],
-                "error": str(e),
+                "error": debugcap.safe_error(e),
             }
         else:
             # The export files are the authoritative tx data; an
             # account without any is a failed capture, not an "ok"
             # entry — a wedged overlay can eat the Export clicks of
             # several accounts while every entry still reads as success.
-            if not entry.get("exports"):
+            formats = {x.get("format") for x in entry.get("exports") or ()}
+            if not formats:
                 log.error(
                     "tx-history …%s: no export captured — the Export "
                     "modal likely never opened (blocked click or UI "
@@ -1560,6 +1619,18 @@ def run_transactions(page, accounts: list[dict], dest_dir: Path,
                     acct["suffix"],
                 )
                 entry["error"] = "no export captured"
+            elif "json" not in formats:
+                # load reads the rows from the JSON export alone.
+                log.error("tx-history …%s: no JSON export captured; "
+                          "marking the account failed", acct["suffix"])
+                entry["error"] = "no JSON export captured"
+            else:
+                lacking = sorted({ext for *_, ext in schwab.TX_EXPORT_FORMATS}
+                                 - formats)
+                if lacking:
+                    log.warning("tx-history …%s: no %s export; the JSON "
+                                "one holds the rows", acct["suffix"],
+                                ", ".join(lacking))
         results.append(entry)
     return results
 
@@ -1702,7 +1773,7 @@ def walk(page, dest_root: Path, *, mode: str = "all",
                     per_acct = {
                         "label": acct["label"],
                         "suffix": acct["suffix"],
-                        "error": str(e),
+                        "error": debugcap.safe_error(e),
                     }
                 run_summary["statements"].append(per_acct)
                 run.update(**run_summary)

@@ -54,19 +54,17 @@ from pathlib import Path
 
 import _tokenclient
 import oauth_landmarks as lm
-# The token file's age report, and the consent drive's guard with
-# the error it raises; each name is bound here too.
-from tokeninfo import (  # noqa: F401
+from tokeninfo import (
     REFRESH_TOKEN_TTL_SECONDS,
     read_token_creation_time,
     print_token_age,
 )
-from guard import (  # noqa: F401
+from guard import (
     LoginFlowError,
     AdvanceGuard,
 )
 
-from collectorkit import cli, debugcap, envfile, launch, loginform, session
+from collectorkit import cli, debugcap, envfile, launch, loginform
 
 log = logging.getLogger("schwab-login")
 
@@ -149,9 +147,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     p.add_argument(
         "--explore", action="store_true",
-        help="Debug aid: dump HTML+PNG of each distinct page during the "
-             "wait (to --screenshot-dir) for mapping the OAuth flow / "
-             "pinning the account-checkbox selectors.",
+        help="Debug aid: capture each distinct page during the wait, for "
+             "mapping the OAuth flow / pinning the account-checkbox "
+             "selectors. Requires --screenshot-dir.",
     )
     p.add_argument(
         "--capture-bodies", action="store_true",
@@ -196,9 +194,9 @@ def source_env_files(explicit: Path | None = None) -> None:
 # ============================================================
 
 # Exit codes of --check, the fleet's (collectorkit.cli): a token that is
-# missing or refused is dead, and `login` mints a new one; a probe that
-# could not tell gives no verdict.
-CHECK_NO_TOKEN = cli.EXIT_FAILED          # no token file to check
+# missing, damaged or refused is dead, and `login` mints a new one; a
+# probe that could not tell gives no verdict.
+CHECK_NO_TOKEN = cli.EXIT_FAILED          # no token file, or one that holds no token
 CHECK_REJECTED = cli.EXIT_FAILED          # Schwab refused the token (expired, revoked, bad client)
 CHECK_PROBE_FAILED = cli.EXIT_NO_VERDICT  # the probe call did not answer (network, an outage)
 
@@ -216,6 +214,9 @@ def probe_token(args: argparse.Namespace) -> int:
         client = _tokenclient.client_from_token_file(
             args.token_path, client_id, client_secret)
         response = client.get_account_numbers()
+    except _tokenclient.TokenFileError as exc:
+        print(_tokenclient.explain_token_file_failure(exc))
+        return CHECK_NO_TOKEN
     except _tokenclient.oauth_error_types() as exc:
         print(_tokenclient.explain_token_failure(exc))
         print("Session:           REJECTED")
@@ -298,29 +299,35 @@ def _fill_first(scope, candidates, value: str) -> bool:
 
 
 def prefill_login(page, login_id: str | None, password: str | None,
-                  timeout_s: float = 25.0, poll_s: float = 0.5) -> None:
+                  timeout_s: float = 25.0, poll_s: float = 0.5) -> bool:
     """Best-effort pre-fill of the Schwab login form on the authorize
     page. The exact DOM is uncharted (the consent login may differ from
     schwab.com's) and the form may only appear after a redirect, so this
     polls for a login-id input across the top-level page and every frame,
-    fills it plus the password, and is non-fatal — a miss leaves the creds
-    to be typed by hand over VNC."""
+    and fills it plus the password. Never raises: over VNC a miss leaves
+    the credentials to be typed by hand.
+
+    Returns whether both fields were filled. Only then may --cli-mfa
+    submit the form (:func:`_attempt_cli_mfa`)."""
     if not login_id or not password:
         log.info("login credentials not set (SCHWAB_LOGIN_ID / "
                  "SCHWAB_PASSWORD); skipping pre-fill")
-        return
+        return False
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         for scope in _scopes(page):
             if _fill_first(scope, lm.LOGIN_ID_INPUT_CANDIDATES, login_id):
-                # Password may share the page or be a later step; fill it
-                # if present, but a found login id alone counts as success.
-                _fill_first(scope, lm.PASSWORD_INPUT_CANDIDATES, password)
-                log.info("login form pre-filled")
-                return
+                # The password may share the page or be a later step.
+                if _fill_first(scope, lm.PASSWORD_INPUT_CANDIDATES, password):
+                    log.info("login form pre-filled")
+                    return True
+                log.warning("login id pre-filled, but the page shows no "
+                            "password field to fill")
+                return False
         time.sleep(poll_s)
-    log.warning("could not locate the login form to pre-fill within %ss; "
-                "type the credentials over VNC", timeout_s)
+    log.warning("could not locate the login form to pre-fill within %ss",
+                timeout_s)
+    return False
 
 
 def _prompt_for_mfa_code() -> str:
@@ -366,6 +373,10 @@ _ERROR_TEXT_JS = """() => {
 }"""
 
 
+# What joins the messages of _visible_error_text.
+_ERROR_TEXT_SEP = "\n  - "
+
+
 def _visible_error_text(page) -> str:
     """Visible error text across the page and its frames, one message
     per line — Schwab's own words, logged verbatim on a rejection."""
@@ -376,7 +387,18 @@ def _visible_error_text(page) -> str:
         except Exception:
             continue
         texts.extend(found.get("alerts") or found.get("other") or [])
-    return "\n  - ".join(list(dict.fromkeys(texts))[:5])
+    return _ERROR_TEXT_SEP.join(list(dict.fromkeys(texts))[:5])
+
+
+def _new_error_text(page, before: str) -> str:
+    """The messages of _visible_error_text that `before`, an earlier
+    reading of the same page, did not hold. The extractor's fallback
+    matches any live region, so text that stood on the form before a
+    submit is no answer to it."""
+    seen = set(before.split(_ERROR_TEXT_SEP))
+    return _ERROR_TEXT_SEP.join(
+        t for t in _visible_error_text(page).split(_ERROR_TEXT_SEP)
+        if t and t not in seen)
 
 
 def _notice_scope(page):
@@ -507,16 +529,29 @@ def _page_signature(page) -> str:
     return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:16]
 
 
+# Seconds the sign-in form may stay up after its submit before an error
+# text on it is read as Schwab's answer.
+SIGN_IN_GRACE_S = 8.0
+
+
 def _wait_for_mfa_input(page, timeout_s: float, callback_url: str,
-                        poll_s: float = 0.5):
+                        poll_s: float = 0.5, *, errors_before: str = "",
+                        grace_s: float = SIGN_IN_GRACE_S):
     """Poll until the login lands somewhere recognizable. Returns
     ("mfa", Locator) when a 2FA input is visible, or ("callback", None) /
     ("consent", None) when the flow skipped the challenge (trusted
     device). Raises TerminalPageError on the gateway notice route and
     LoginFlowError when nothing recognizable appears within timeout_s —
-    a timeout is never read as "no 2FA needed": that assumption is what
-    let a locked-out re-run spin (DESIGN.md §3.1)."""
-    deadline = time.monotonic() + timeout_s
+    a timeout is never read as "no 2FA needed" (DESIGN.md §3.1).
+
+    A refused sign-in also raises LoginFlowError, with Schwab's words:
+    the sign-in form is still up `grace_s` after its submit and shows an
+    error text that `errors_before`, the reading taken before the submit,
+    did not hold. A form that stays up with no such text is waited on to
+    the timeout."""
+    start = time.monotonic()
+    deadline = start + timeout_s
+    last_log = start
     while time.monotonic() < deadline:
         kind = classify_page(page, callback_url)
         if kind == "callback":
@@ -529,6 +564,17 @@ def _wait_for_mfa_input(page, timeout_s: float, callback_url: str,
                 return "mfa", loc
         if kind in CONSENT_PAGES:
             return "consent", None
+        now = time.monotonic()
+        if kind == "login" and now - start >= grace_s:
+            refusal = _new_error_text(page, errors_before)
+            if refusal:
+                raise LoginFlowError(
+                    "Schwab refused the sign-in; one submission per run — "
+                    "check SCHWAB_LOGIN_ID / SCHWAB_PASSWORD, then re-run "
+                    "login", page_text=refusal)
+        if now - last_log > 15:
+            log.info("waiting for the 2FA page … (current page: %s)", kind)
+            last_log = now
         time.sleep(poll_s)
     raise LoginFlowError(
         f"neither a 2FA input nor a consent page appeared within "
@@ -638,7 +684,7 @@ _STRUCT_SIG_JS = (
 
 
 def _explore_dump(page, screenshot_dir, state) -> None:
-    """During --explore: capture HTML + full-page PNG once per distinct
+    """During --explore: one landmark capture (_capture) per distinct
     page LAYOUT (structural-signature deduped, capped). `state` is a
     mutable [seen_set, count] pair."""
     if screenshot_dir is None or state[1] >= 40:
@@ -653,19 +699,8 @@ def _explore_dump(page, screenshot_dir, state) -> None:
     state[0].add(h)
     state[1] += 1
     label = f"explore-{state[1]:02d}-{h}"
-    try:
-        screenshot_dir.mkdir(parents=True, exist_ok=True)
-        (screenshot_dir / f"{label}.html").write_text(
-            debugcap.scrub_dom(page.content(), debugcap.env_redactor(
-                "SCHWAB_LOGIN_ID", "SCHWAB_PASSWORD")), encoding="utf-8")
-        try:
-            page.screenshot(path=str(screenshot_dir / f"{label}.png"),
-                            full_page=True, timeout=4_000)
-        except Exception:
-            pass
-        log.info("explore: captured distinct page %s", label)
-    except Exception as e:
-        log.debug("explore capture failed: %s", e)
+    _capture(page, screenshot_dir, label)
+    log.info("explore: captured distinct page %s", label)
 
 
 def _drive_consent(page, guard: AdvanceGuard, callback_url: str) -> None:
@@ -689,14 +724,6 @@ def _drive_consent(page, guard: AdvanceGuard, callback_url: str) -> None:
 # ============================================================
 # OAuth browser flow
 # ============================================================
-
-def _token_writer(token_path: Path):
-    """schwab-py's token_write_func: write the bundle atomically, owner-only
-    from the first byte, so the refresh token is never world-readable."""
-    def _write(token, *args, **kwargs):
-        session.save_state(token_path, token, indent=None)
-    return _write
-
 
 def _wait_for_callback(page, captured: list, callback_url: str,
                        timeout_s: float, screenshot_dir=None,
@@ -750,6 +777,13 @@ def cmd_login_browser(args: argparse.Namespace) -> int:
     client_secret = _tokenclient.client_secret()
     login_id = os.environ.get("SCHWAB_LOGIN_ID")
     password = os.environ.get("SCHWAB_PASSWORD")
+    if args.cli_mfa and not (login_id and password):
+        # An empty form is never submitted, and without VNC nobody could
+        # type into it: stop before the browser opens.
+        raise SystemExit(
+            "login fills in SCHWAB_LOGIN_ID and SCHWAB_PASSWORD, and one "
+            "is not set. Put both in the env file, or sign in by hand: "
+            f"{_vnc_login_command()}")
 
     args.token_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -784,12 +818,12 @@ def cmd_login_browser(args: argparse.Namespace) -> int:
         except Exception as e:
             log.warning("initial navigation reported: %s", e)
         _capture(page, args.screenshot_dir, "01-authorize")
-        prefill_login(page, login_id, password)
+        form_filled = prefill_login(page, login_id, password)
         _capture(page, args.screenshot_dir, "02-prefilled")
 
         try:
             if args.cli_mfa:
-                _attempt_cli_mfa(page, args)
+                _attempt_cli_mfa(page, args, form_filled=form_filled)
             else:
                 sys.stderr.write(
                     "\n" + "=" * 60 + "\n"
@@ -826,7 +860,7 @@ def cmd_login_browser(args: argparse.Namespace) -> int:
         try:
             schwab_auth.client_from_received_url(
                 client_id, client_secret, ctx, received_url,
-                _token_writer(args.token_path),
+                _tokenclient.token_writer(args.token_path),
             )
         except Exception as exc:
             debugcap.stop_trace_if_active(context, args.trace,
@@ -875,19 +909,48 @@ def _verify_mfa_outcome(page, callback_url: str, *, budget_s: float = 60.0,
     return "stuck" if kind == "mfa" else "pending"
 
 
-def _attempt_cli_mfa(page, args: argparse.Namespace) -> None:
+def _vnc_login_command() -> str:
+    """The command that signs in by hand, as the fleet's CLI spells it."""
+    return (f"{os.environ.get('WEALTHDB_COLLECT', 'wealthdb collect')} "
+            f"schwab-api vnc-login")
+
+
+def _attempt_cli_mfa(page, args: argparse.Namespace, *,
+                     form_filled: bool) -> None:
     """Submit the login form once, resolve the 2FA challenge with at
     most ONE code submission, and return with the flow ready for the
     consent wait. Any ambiguity is terminal (LoginFlowError /
     TerminalPageError) rather than a fallthrough: driving the consent
     pages while the challenge is unresolved is what DESIGN.md §3.1,
-    "Failure discipline", forbids."""
+    "Failure discipline", forbids.
+
+    The form is submitted only when `form_filled` says the pre-fill put
+    both credentials in. Without that nothing is submitted: the run goes
+    on to the consent wait when Schwab served a consent page or the
+    callback with no sign-in, and ends otherwise. A 2FA code is only
+    ever asked for after this run's own sign-in."""
+    if not form_filled:
+        kind = classify_page(page, args.callback_url)
+        if kind not in CONSENT_PAGES and kind != "callback":
+            raise LoginFlowError(
+                "the sign-in form could not be filled in, so it is not "
+                f"submitted — re-run login, or sign in by hand: "
+                f"{_vnc_login_command()}",
+                page_text=_visible_page_text(page))
+        log.info("no sign-in form to fill in (%s page); nothing submitted",
+                 kind)
+        return
+    errors_before = _visible_error_text(page)
     if not _submit_once(page, lm.LOGIN_SUBMIT_CANDIDATES,
                         what="the sign-in form"):
-        log.warning("login submit button not found; complete login over VNC")
-        return
+        raise LoginFlowError(
+            "no submit button found on the sign-in form; nothing was "
+            f"submitted — re-run login, or sign in by hand: "
+            f"{_vnc_login_command()}",
+            page_text=_visible_page_text(page))
     state, code_loc = _wait_for_mfa_input(page, args.mfa_page_timeout,
-                                          args.callback_url)
+                                          args.callback_url,
+                                          errors_before=errors_before)
     if state != "mfa":
         log.info("no 2FA challenge served (%s reached); continuing", state)
         return
@@ -952,6 +1015,7 @@ def cmd_login_manual(args: argparse.Namespace) -> int:
         schwab_auth.client_from_manual_flow(
             api_key=client_id, app_secret=client_secret,
             callback_url=args.callback_url, token_path=str(args.token_path),
+            token_write_func=_tokenclient.token_writer(args.token_path),
         )
     except Exception as exc:
         log.error("manual OAuth flow failed: %s: %s",
@@ -960,7 +1024,6 @@ def cmd_login_manual(args: argparse.Namespace) -> int:
     if not args.token_path.is_file():
         log.error("flow completed but no token file at %s", args.token_path)
         return 4
-    session.secure_file(args.token_path)
     log.info("Token minted successfully.")
     return 0
 
@@ -968,13 +1031,15 @@ def cmd_login_manual(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     console_level = logging.DEBUG if args.verbose else logging.INFO
-    cli.guard_errors()
-    logging.basicConfig(level=console_level, format=cli.LOG_FORMAT)
+    cli.configure_logging(args.verbose)
     debugcap.tee_debug_log(args.screenshot_dir, console_level, log=log)
     if args.trace and args.screenshot_dir is None:
         raise SystemExit("--trace requires --screenshot-dir (see AGENTS.md §4).")
     if args.capture_bodies and args.screenshot_dir is None:
         raise SystemExit("--capture-bodies requires --screenshot-dir "
+                         "(see AGENTS.md §4).")
+    if args.explore and args.screenshot_dir is None:
+        raise SystemExit("--explore requires --screenshot-dir "
                          "(see AGENTS.md §4).")
     source_env_files(args.env_file)
     if args.check:

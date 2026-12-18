@@ -5,7 +5,7 @@ sec-edgar: what the SEC knows of a US-listed company, from EDGAR.
   A security quoted abroad (an ISIN from outside the US, or no ISIN and
   a price in another currency than US dollars) is claimed only where its
   name and the SEC's agree: a ticker abroad may be another company's in
-  New York.
+  New York. One the wanted list gives no name is claimed by its ticker.
 - Fetch: the company's submissions file, and its latest reported common
   shares outstanding (the XBRL concept dei:EntityCommonStockSharesOutstanding).
   For a security held directly, also every period of each figure of

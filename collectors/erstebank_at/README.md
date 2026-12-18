@@ -118,8 +118,8 @@ withdraw it. Do not approve that push either, and re-run once it has
 lapsed ([DESIGN.md](DESIGN.md) §B).
 
 `download` exits 0 when the run is whole, 4 when it came back short
-(a history read only in part, a statement listing or PDF that failed),
-and 1 when it could not finish. A short run is still loadable. The next
+(a history read only in part, a statement listing or PDF that failed, a
+roster row without its ids), and 1 when it could not finish. A short run is still loadable. The next
 run asks again.
 
 `explore` prints a VNC address and records the session under

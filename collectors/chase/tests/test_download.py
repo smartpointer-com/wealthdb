@@ -725,7 +725,7 @@ def test_save_statements_fails_a_pass_that_could_select_no_year(monkeypatch,
     monkeypatch.setattr(download, "_available_statement_years",
                         lambda _page: None)
     monkeypatch.setattr(download, "_select_statement_year",
-                        lambda _page, _year: False)
+                        lambda _page, _year: download.YEAR_NOT_TAKEN)
     saved, failed = download._save_statements(
         _StubPage(), tmp_path, date(2025, 1, 1), date(2026, 8, 11), 1000)
     assert (saved, failed) == (0, 1)
@@ -735,6 +735,60 @@ def test_save_statements_fails_a_pass_that_could_select_no_year(monkeypatch,
     assert download._save_statements(
         _StubPage(), tmp_path, date(2025, 1, 1), date(2026, 8, 11), 1000) \
         == (0, 0)
+
+
+def _statement_years(monkeypatch, outcomes: dict):
+    """A statements page whose filter offers the years of `outcomes`, each
+    answering a selection with its outcome. A year shown saves one file."""
+    monkeypatch.setattr(download, "_expand_statements", lambda _page: None)
+    monkeypatch.setattr(download, "_available_statement_years",
+                        lambda _page: sorted(outcomes))
+    monkeypatch.setattr(download, "_select_statement_year",
+                        lambda _page, year: outcomes[year])
+    monkeypatch.setattr(download, "_save_visible_statements",
+                        lambda *_a: (1, 0))
+
+
+def test_save_statements_counts_an_offered_year_that_did_not_come_up(
+        monkeypatch, tmp_path, caplog):
+    # The filter offers the year, so its statements exist. A table that stays
+    # on another year leaves them out of the run.
+    _statement_years(monkeypatch, {2024: download.YEAR_SHOWN,
+                                   2025: download.YEAR_NOT_TAKEN,
+                                   2026: download.YEAR_SHOWN})
+    with caplog.at_level("WARNING"):
+        assert download._save_statements(
+            _StubPage(), tmp_path, date(2024, 1, 1), date(2026, 8, 11),
+            1000) == (2, 1)
+    assert "the filter offers 2025" in caplog.text
+
+
+def test_save_statements_passes_a_year_with_no_statement_yet(monkeypatch,
+                                                             tmp_path):
+    _statement_years(monkeypatch, {2025: download.YEAR_SHOWN,
+                                   2026: download.YEAR_EMPTY})
+    assert download._save_statements(
+        _StubPage(), tmp_path, date(2025, 1, 1), date(2026, 1, 3), 1000) \
+        == (1, 0)
+    # Also when it is the only year asked for.
+    assert download._save_statements(
+        _StubPage(), tmp_path, date(2026, 1, 1), date(2026, 1, 3), 1000) \
+        == (0, 0)
+
+
+def test_save_visible_statements_counts_a_row_without_a_date(monkeypatch,
+                                                             tmp_path, caplog):
+    page = _StubPage(nodes={
+        download.STMT_DATE_CELL.format(n=0): _StubElement(text="Aug 28, 2026"),
+        download.STMT_DATE_CELL.format(n=1): _StubElement(text="a date to be"),
+    })
+    _stub_mdsui(monkeypatch)
+    monkeypatch.setattr(download, "_save_statement_row", lambda *_a: True)
+    with caplog.at_level("WARNING"):
+        assert download._save_visible_statements(
+            page, tmp_path, date(2026, 1, 1), date(2026, 12, 31), set(),
+            1000) == (1, 1)
+    assert "statement row 1: its date did not read" in caplog.text
 
 
 def test_deposit_statements_file_under_a_deterministic_bucket(monkeypatch,
@@ -1086,6 +1140,28 @@ def test_walk_marks_a_fully_covered_run_complete_per_product(monkeypatch,
     assert stats["short"] is False
 
 
+def test_walk_that_finds_no_account_fails_the_run(monkeypatch, tmp_path):
+    # A roster that never arrived read nothing. The run is no load input,
+    # and the command ends short.
+    monkeypatch.setattr(download, "_discover_accounts", lambda *_a, **_k: [])
+    stats = download.walk(_StubPage(), tmp_path, until=date(2026, 8, 11))
+    run = json.loads((Path(stats["run_dir"]) / "run.json").read_text())
+    assert run["status"] == "failed"
+    assert run["coverage"] == {}
+    assert stats["short"] is True
+    assert not download.bronze.run_is_loadable(Path(stats["run_dir"]))
+
+
+def test_walk_dry_run_that_finds_no_account_stays_a_dry_run(monkeypatch,
+                                                            tmp_path):
+    monkeypatch.setattr(download, "_discover_accounts", lambda *_a, **_k: [])
+    stats = download.walk(_StubPage(), tmp_path, until=date(2026, 8, 11),
+                          dry_run=True)
+    run = json.loads((Path(stats["run_dir"]) / "run.json").read_text())
+    assert run["status"] == "dry-run"
+    assert stats["short"] is False
+
+
 def test_walk_dry_run_stamps_the_manifest(monkeypatch, tmp_path):
     # A dry run keeps its run dir and ends with status 'dry-run'.
     roster = [{"account_external_id": "900003", "product": "card",
@@ -1198,3 +1274,166 @@ def test_discover_accounts_tolerates_a_non_object_roster_body():
     # rather than abort the walk.
     assert download._discover_accounts(_NavPage(), [None, [1, 2], 3],
                                        1000) == []
+
+
+class _SvcResponse:
+    """One answer the page hands to its `response` listeners."""
+
+    def __init__(self, url, body, content_type="application/json"):
+        self.url = url
+        self.headers = {"content-type": content_type}
+        self._body = body
+
+    def json(self):
+        return self._body
+
+
+class _SvcPage(_NavPage):
+    """A stub page that answers a navigation with /svc/ responses.
+
+    `answers` maps a navigation, as `navs` spells it, to the (url, body)
+    pairs it fires once. They go to the listener `on("response", ...)`
+    registered."""
+
+    def __init__(self, answers, **kwargs):
+        super().__init__(**kwargs)
+        self.answers = dict(answers)
+        self.listener = None
+
+    def on(self, event, handler):
+        assert event == "response"
+        self.listener = handler
+
+    def _fire(self):
+        for answer in self.answers.pop(self.navs[-1], ()):
+            self.listener(answer if isinstance(answer, _SvcResponse)
+                          else _SvcResponse(*answer))
+
+    def goto(self, route, *_a, **_k):
+        super().goto(route)
+        self._fire()
+
+    def reload(self, *_a, **_k):
+        super().reload()
+        self._fire()
+
+
+SVC = "https://secure.chase.com/svc/rr/accounts/secure"
+DDA_DETAIL = (f"{SVC}/v1/account/detail/dda/list",
+              {"accountId": 900001, "nickname": "Example Checking",
+               "mask": "1234",
+               "detail": {"detailType": "CHK", "presentBalance": 1500.25}})
+CARD_DETAIL = (f"{SVC}/v1/account/detail/card/list",
+               {"accountId": 900003, "nickname": "Example Card",
+                "mask": "9012",
+                "detail": {"detailType": "BAC", "currentBalance": 431.00}})
+CARD_ENVELOPE = (f"{SVC}/v1/dashboard/module/list", {"cache": [
+    {"url": "/svc/rr/accounts/l4/creditjourney/v1/status/list",
+     "response": {"score": 800}},
+    {"url": "/svc/rr/accounts/secure/overview/card/v2/list",
+     "response": {"cardAccountOverviews": [{"cardAccounts": [
+         {"accountId": 900003, "nickname": "Example Card", "mask": "9012",
+          "accountType": "BAC",
+          "cardAccountDetail": {"currentBalance": 431.00}}]}]}},
+]})
+OPTIONS = (f"{SVC}/account/activity/download/options/list",
+           {"downloadAccountActivityOptions": [
+               {"accountId": 900001, "detailType": "CHK", "summaryType": "DDA",
+                "nickName": "Example Checking", "mask": "1234"},
+               {"accountId": 900003, "detailType": "BAC",
+                "summaryType": "CARD", "nickName": "Example Card",
+                "mask": "9012"}]})
+DDA_EXPORT = download.export_route({"account_external_id": "900001"})
+CARD_SUMMARY = download.ROUTE_CARD_SUMMARY.format(ext="900003")
+
+
+def _discover(answers, captured=()):
+    """Run discovery on a page that gives `answers`, after an overview that
+    gave the bodies of `captured`."""
+    bodies = list(captured)
+    page = _SvcPage(answers)
+    page.on("response", lambda resp: bodies.append(resp.json()))
+    roster = download._discover_accounts(page, bodies, 1000)
+    return page, {a["account_external_id"]: a for a in roster}
+
+
+def test_discover_reloads_an_overview_that_gave_no_roster(caplog):
+    with caplog.at_level("WARNING"):
+        page, roster = _discover({
+            "reload": [DDA_DETAIL, CARD_ENVELOPE],
+            f"goto {DDA_EXPORT}": [OPTIONS]})
+    assert page.navs == ["reload", f"goto {DDA_EXPORT}"]
+    assert roster["900001"]["balance"] == 1500.25
+    assert roster["900003"]["balance"] == 431.00
+    assert roster["900003"]["product"] == "card"
+    assert not caplog.records
+
+
+def test_discover_reloads_for_a_card_whose_detail_is_missing():
+    # The options list names the card, and nothing states its balance yet.
+    page, roster = _discover({"reload": [CARD_ENVELOPE]},
+                             captured=[DDA_DETAIL[1], OPTIONS[1]])
+    assert page.navs == ["reload"]
+    assert roster["900003"]["balance"] == 431.00
+
+
+def test_discover_visits_the_export_page_for_the_full_roster():
+    # The overview named one account. The options list names every one.
+    page, roster = _discover({f"goto {DDA_EXPORT}": [OPTIONS],
+                              f"goto {CARD_SUMMARY}": [CARD_DETAIL]},
+                             captured=[DDA_DETAIL[1]])
+    assert page.navs == [f"goto {DDA_EXPORT}", f"goto {CARD_SUMMARY}"]
+    assert set(roster) == {"900001", "900003"}
+    assert roster["900003"]["balance"] == 431.00
+
+
+def test_discover_names_how_many_accounts_have_no_balance(caplog):
+    # The card's own page gives no detail either: its balance stays unknown.
+    with caplog.at_level("WARNING"):
+        page, roster = _discover({f"goto {DDA_EXPORT}": [OPTIONS]},
+                                 captured=[DDA_DETAIL[1]])
+    assert page.navs[-1] == f"goto {CARD_SUMMARY}"
+    assert roster["900003"].get("balance") is None
+    assert "1 of 2 account(s) came without a balance" in caplog.text
+
+
+def test_discover_goes_on_when_a_navigation_fails(monkeypatch, caplog):
+    page = _SvcPage({})
+
+    def refuse(*_a, **_k):
+        raise RuntimeError("navigation timed out")
+    monkeypatch.setattr(page, "reload", refuse)
+    with caplog.at_level("WARNING"):
+        assert download._discover_accounts(page, [], 1000) == []
+    assert "no accounts discovered" in caplog.text
+
+
+def _walk_captured(tmp_path, *, debug):
+    other = (f"{SVC}/v1/offers/tile/list?id=900001", {"tiles": []})
+    page = _SvcPage({f"goto {download.ROUTE_OVERVIEW}": [
+        DDA_DETAIL, CARD_ENVELOPE, OPTIONS, other,
+        _SvcResponse(f"{SVC}/v1/account/detail/dda/list", "<html>", "text/html"),
+        ("https://secure.chase.com/web/auth/bundle.json", {"accountId": 7}),
+    ]})
+    stats = download.walk(page, tmp_path, until=date(2026, 8, 11),
+                          dry_run=True, debug=debug)
+    return Path(stats["run_dir"])
+
+
+def test_walk_keeps_the_roster_answers_it_hears(tmp_path):
+    run_dir = _walk_captured(tmp_path, debug=False)
+    raw = sorted(p.name for p in (run_dir / "raw").iterdir())
+    assert raw == ["account-01.json", "account-02.json", "account-03.json"]
+    # The envelope is stored as the roster body inside it.
+    assert json.loads((run_dir / "raw" / "account-02.json").read_text()) \
+        == CARD_ENVELOPE[1]["cache"][1]["response"]
+    roster = json.loads((run_dir / "accounts.json").read_text())
+    assert {a["account_external_id"]: a["balance"] for a in roster} \
+        == {"900001": 1500.25, "900003": 431.00}
+
+
+def test_walk_keeps_the_other_answers_only_under_debug(tmp_path):
+    run_dir = _walk_captured(tmp_path, debug=True)
+    assert [p.name for p in (run_dir / "raw" / "svc").iterdir()] \
+        == ["004-tile-list.json"]
+    assert len(list((run_dir / "raw").glob("account-*.json"))) == 3

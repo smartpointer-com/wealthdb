@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 COLLECTOR = HERE.parent
 sys.path.insert(0, str(COLLECTOR))
 
+import _txartifacts  # noqa: E402
 import load as loader  # noqa: E402
 from collectorkit import incremental, silver  # noqa: E402
 
@@ -147,6 +148,26 @@ def test_a_dir_with_no_run_json_is_neither_loaded_nor_recorded(tmp_path):
             (loader.bronze.parse_run_ts(RUN_SLUG),)]
     finally:
         c.close()
+
+
+def test_a_dir_named_for_no_real_instant_is_skipped(tmp_path, caplog):
+    """A dir named like a run for a day that does not exist is skipped
+    with a warning, and the real runs still load."""
+    import logging
+    bronze = tmp_path / "bronze"
+    _seed_bronze(bronze)
+    _seed_bronze(bronze, "20240230T000000Z")
+    db = tmp_path / "silver.db"
+    with caplog.at_level(logging.WARNING, logger="schwab-api.load"):
+        assert _load(db, bronze) == 0
+    assert any("20240230T000000Z: skipped (not a valid run timestamp)"
+               in r.getMessage() for r in caplog.records)
+    conn = sqlite3.connect(str(db))
+    try:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM dump_runs").fetchone()[0] == 1
+    finally:
+        conn.close()
 
 
 def test_a_legacy_dump_without_run_json_still_loads(tmp_path):
@@ -715,7 +736,7 @@ def test_transactions_coexisting_plain_and_zst_ingests_once(tmp_path):
     assert (dump / "transactions_000.json.zst").is_file()
 
     # Plain wins; the resolver yields exactly one on-disk path.
-    assert loader.transaction_files(dump) == [txn]
+    assert _txartifacts.transaction_files(dump) == [txn]
 
     db = tmp_path / "silver.db"
     assert loader.main(["--silver-db", str(db),
@@ -738,7 +759,7 @@ def test_transaction_files_resolves_zst_only(tmp_path):
     compress.compress_file(txn)                          # removes plain
     assert not txn.exists()
 
-    assert loader.transaction_files(dump) == [
+    assert _txartifacts.transaction_files(dump) == [
         dump / "transactions_000.json.zst"]
     # read_json takes the LOGICAL name and resolves the .zst variant.
     data = loader.read_json(txn)

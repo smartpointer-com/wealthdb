@@ -221,13 +221,12 @@ class CardApi:
             f"?creditCardAccountId={account_id}")
 
     def statement_pdf(self, invoice_id: str) -> bytes | None:
-        """One period's statement PDF, or None when it does not render."""
+        """One period's statement PDF, or None when the answer is no PDF.
+        A status that is not ok raises, as every other call does."""
         resp = self._get(f"/api/v1/credit-card-invoices/{invoice_id}/extract",
                          accept="application/pdf")
         if not resp.ok:
-            log.warning("statement HTTP %d for invoice %s",
-                        resp.status, bronze.log_id(invoice_id))
-            return None
+            raise RuntimeError(f"HTTP {resp.status} for a statement")
         body = resp.body()
         if not body or not body.startswith(b"%PDF-"):
             log.warning("statement for invoice %s was not a PDF (%d bytes)",
@@ -361,7 +360,9 @@ def _capture_invoices(api: CardApi, cards_dir: Path, account_id: str,
     """The period list, each period's totals, and each statement PDF.
 
     Every per-invoice call is isolated: one period that fails costs that
-    period, never the account's whole invoice facet. The two index files
+    period, never the account's whole invoice facet, and is added to
+    `errors`. So is a closed period whose statement is no PDF; the open
+    period may have none yet. The two index files
     are written from a `finally`, so whatever was fetched is recorded
     even when the walk is cut short — a statement PDF already on disk
     with no entry pointing at it is a file nothing can ever attribute.
@@ -375,6 +376,7 @@ def _capture_invoices(api: CardApi, cards_dir: Path, account_id: str,
     detail_failures = 0
     stmt_dir = cards_dir / "statements"
     invoice_ids = card_parsers.invoice_ids(listing)
+    closed = card_parsers.closed_invoice_ids(listing)
     try:
         for invoice_id in invoice_ids:
             try:
@@ -398,6 +400,10 @@ def _capture_invoices(api: CardApi, cards_dir: Path, account_id: str,
                                "error": debugcap.safe_error(e)})
                 continue
             if body is None:
+                if invoice_id in closed:
+                    errors.append({"account_short_id": short,
+                                   "stage": "statement",
+                                   "error": "the statement was no PDF"})
                 continue
             stmt_dir.mkdir(parents=True, exist_ok=True)
             # Content-addressed, as the eDocuments PDFs are: an unchanged

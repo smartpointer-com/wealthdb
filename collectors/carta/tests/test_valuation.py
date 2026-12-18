@@ -38,6 +38,19 @@ def test_read_valuation_csv_parses_sorts_and_skips_comments(tmp_path):
     ]
 
 
+def test_a_valuation_line_that_cannot_be_read_is_told(tmp_path, caplog):
+    p = tmp_path / "7-valuations.csv"
+    p.write_text("date,fmv\n"
+                 "2019-06-30,0.50\n"
+                 "2020-06-30\n"
+                 "2021-06-30,n/a\n")
+    with caplog.at_level("WARNING", logger="carta.load"):
+        assert captable._read_valuation_csv(p) == [(_ts("2019-06-30"), 0.50)]
+    assert [r.getMessage() for r in caplog.records] == [
+        f"7-valuations.csv: line {n} has no date and value that read; skipped"
+        for n in (1, 3, 4)]
+
+
 def test_read_valuation_csv_absent(tmp_path):
     assert captable._read_valuation_csv(tmp_path / "missing.csv") == []
 

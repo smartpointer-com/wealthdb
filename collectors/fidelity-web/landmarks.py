@@ -35,7 +35,8 @@ DOCCENTER_PREFIX = "https://digitalservices.fidelity.com/navigate/ent-documentce
 
 # Account-selector account-link testid pattern is
 # ``ap143528-accounts-selector-account-link-<account-id>``, with
-# the id being 9-digit for brokerage / trust / 529 and 7-digit
+# the id being nine characters for brokerage / trust / 529 (nine
+# digits, or one capital letter and eight digits) and 7-digit
 # for a Fidelity Charitable DAF (auto-excluded by length in
 # walk()). The pattern is used inline by
 # ``enumerate_account_dimensions``; the named selectors below
@@ -99,6 +100,11 @@ ACTIVITY_RANGE_REFUSED = "custom-range not applied"
 # The status of a refused window that ends before the first window the
 # page accepted (see `mark_outside_retention`).
 ACTIVITY_OUTSIDE_RETENTION = "outside-retention"
+
+# Fidelity serves at least this many days of activity. A refused window
+# that ends within them cannot lie past retention: the page did not take
+# its range, and the window stays a gap.
+ACTIVITY_RETAINED_DAYS = 2 * 365
 
 # How many times a window's export is pulled before its rows are
 # accepted, and how long to let the table settle between tries. The
@@ -310,9 +316,6 @@ DAF_ORIGIN = f"https://{DAF_HOST}"
 # directly) is what plants the charitablegift.fidelity.com session
 # cookies that the API calls, sent from the donor page, then carry.
 DAF_SSO_URL = f"{DAF_ORIGIN}/cgfweb/CGFLogon.cgfdo?Ref_at=ng"
-# The donor SPA the SSO hop lands on. Nothing navigates here directly;
-# kept as the pinned record of where the walk stands after the hop.
-DAF_SPA_URL = f"{DAF_ORIGIN}/cgfweb/fc-donor/?Ref_at=ng"
 DAF_API = f"{DAF_ORIGIN}/fc-services/api/v1"
 # The API bootstrap: POST identity/self mints the per-session auth JWT
 # (returned in the fid-cgf-auth-jwt response header) and returns the

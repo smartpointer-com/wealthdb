@@ -133,6 +133,28 @@ def test_load_offering_and_position(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM dump_runs").fetchone()[0] == 1
 
 
+def test_an_event_after_the_exit_keeps_the_holding_closed():
+    # A distribution and a statement dated after the exit: the rows after
+    # it stay EXITED and closed, shares left or not.
+    node = {"deal": {"id": "D1"}, "dealStage": "EXITED",
+            "dateExit": "2098-06-30",
+            "primaryTransaction": {
+                "id": "T1", "transactionDate": "2098-01-15",
+                "sharesPostSplit": 100, "pricePostSplit": 12.0,
+                "distributedTransactions": [{
+                    "id": "T9", "transactionDate": "2098-09-01",
+                    "sharesPostSplit": 40, "pricePostSplit": 15.0,
+                    "value": 600.0}]}}
+    statements = [{"document_external_id": "doc-s1",
+                   "period_end": "2098-12-31", "ending_nav": 900.0}]
+    rows = loader._position_events(0, "2099-01-01", node, statements)
+    assert [(r[2], r[3], r[4], r[5]) for r in rows] == [
+        ("2098-01-15", "investment", "CLOSED", 1),
+        ("2098-06-30", "exit", "EXITED", 0),
+        ("2098-09-01", "disposition", "EXITED", 0),
+        ("2098-12-31", "statement", "EXITED", 0)]
+
+
 def _load_all(tmp_path: Path) -> sqlite3.Connection:
     """`load` over tmp_path/bronze through the CLI entry point, which picks
     the pending runs; the silver DB, opened."""

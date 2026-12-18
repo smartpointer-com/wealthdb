@@ -140,7 +140,9 @@ def compare(old: list[Module],
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
-        formatter_class=argparse.RawDescriptionHelpFormatter)
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        # No color in the help (AGENTS.md §6).
+        **({"color": False} if sys.version_info >= (3, 14) else {}))
     p.add_argument("old",
                    help="the split module as it was: PATH or REV:PATH")
     p.add_argument("new", nargs="+",

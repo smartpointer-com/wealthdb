@@ -187,9 +187,8 @@ CREATE TABLE executions (
 );
 CREATE INDEX ix_executions_order ON executions(order_external_id);
 
--- Every dividend. This app's dividend row is not mapped: the promoted
--- columns are the fields of Robinhood's dividend answer, and `payload`
--- keeps whatever this app serves (DESIGN.md §D).
+-- Every dividend. The promoted columns are the fields of the dividend
+-- answer, and `payload` keeps the row as served (DESIGN.md §D).
 CREATE TABLE dividends (
     dividend_external_id   TEXT    NOT NULL PRIMARY KEY,
     account_external_id    TEXT    NOT NULL,
@@ -251,13 +250,14 @@ CREATE TABLE instruments (
     payload                TEXT    NOT NULL
 );
 
--- The trade confirmations each run listed, one per document (DESIGN.md
--- §E), whether or not the run downloaded its PDF.
+-- The documents each run listed, one row each (DESIGN.md §E), whether or
+-- not the run downloaded its PDF: trade confirmations, and statements from
+-- 0002 on.
 CREATE TABLE document_listing (
     edoc_id             TEXT    NOT NULL PRIMARY KEY,
     account_external_id TEXT    NOT NULL,
     edoc_type           TEXT,
-    edoc_category       TEXT,                             -- 'trade_confirm'
+    edoc_category       TEXT,                             -- 'trade_confirm', 'statement'
     file_type           TEXT,
     doc_date            TEXT,
     updated_at          INTEGER,

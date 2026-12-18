@@ -114,6 +114,11 @@ app**. The same value shows in the app. Nothing is typed, so no TTY is
 needed. Every real session, `--dry-run` included, fires a real pushTAN,
 so run them deliberately and never in quick succession.
 
+`download` exits 0 when the run is whole and 4 when it came back short.
+A run is short when an account's history, information or balances are
+missing or cut off, or when a statement or part of the document listing
+did not come. A short run is still loadable.
+
 `explore` opens Mein ELBA in Camoufox for a VNC viewer on the forwarded
 port and records the session under
 `~/.cache/wealthdb/debug/raiffeisen_at/<UTC-ts>/`. [DESIGN.md](DESIGN.md)

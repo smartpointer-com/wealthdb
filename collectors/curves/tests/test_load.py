@@ -152,7 +152,22 @@ def test_parse_snb_of_a_sparse_history():
 
 
 def test_parse_snb_of_no_table_is_empty():
-    assert loader.parse_snb('\ufeff"CubeId";"SNB1A@SNB.NSS.KZS.EID"\r\n') == {}
+    opening = '\ufeff"CubeId";"SNB1A@SNB.NSS.KZS.EID"\r\n'
+    assert loader.parse_snb(opening) == {}
+    assert loader.parse_snb(
+        opening + '"PublishingDate";"2026-01-06 08:30"\r\n\r\n') == {}
+
+
+def test_parse_snb_refuses_an_answer_that_names_no_cube():
+    for text in ("", "<html>\n<body>Maintenance</body></html>"):
+        with pytest.raises(ValueError, match="does not open with its cube"):
+            loader.parse_snb(text)
+
+
+def test_parse_snb_refuses_a_table_without_its_date_column():
+    text = snb_csv([("J10M0", "2026-01-05", "0.5")])
+    with pytest.raises(KeyError, match="Date"):
+        loader.parse_snb(text.replace('"Date";', '"Day";'))
 
 
 # --- a load -------------------------------------------------------------------
@@ -261,6 +276,17 @@ def test_a_missing_answer_file_is_skipped(tmp_path, caplog):
         assert _load(db, bronze) == 0
     assert {r[1] for r in _rates(db)} == {EUR_10Y}
     assert "answer file snb.csv missing" in caplog.text
+
+
+def test_an_answer_that_does_not_parse_is_skipped(tmp_path, caplog):
+    bronze = tmp_path / "bronze"
+    run = _seed_both(bronze)
+    (run / "snb.csv").write_text("<html>Maintenance</html>")
+    db = tmp_path / "curves.db"
+    with caplog.at_level(logging.WARNING, logger="curves.load"):
+        assert _load(db, bronze) == 0
+    assert {r[1] for r in _rates(db)} == {EUR_10Y}
+    assert "answer file snb.csv does not parse" in caplog.text
 
 
 def test_schema_meta_version(tmp_path):

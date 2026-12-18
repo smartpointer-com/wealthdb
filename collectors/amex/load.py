@@ -422,8 +422,10 @@ def _insert_transaction(conn, account_external_id: str, tx: dict) -> None:
          silver.canonical_json(tx["payload"])))
 
 
-def _replace_pending(conn, account_external_id: str, rows: list[dict]) -> int:
-    """Replace this account's pending rows wholesale.
+def _replace_activity(conn, account_external_id: str, posted: list[dict],
+                      pending: list[dict]) -> None:
+    """Add a run's posted rows, and replace this account's pending rows
+    wholesale.
 
     A pending row's id is provisional — the charge gets a different, permanent
     id when it posts (DESIGN.md §D) — so accumulating pending rows would leave
@@ -431,12 +433,15 @@ def _replace_pending(conn, account_external_id: str, rows: list[dict]) -> int:
     set from the newest run each load is the fleet's derived-table rule
     (rebuild from bronze, never patch incrementally), and it is what makes
     that convergence automatic. Runs are loaded oldest-first, so the newest
-    run's view wins."""
+    run's view wins.
+
+    The old pending rows go first: an insert never replaces a row, so a
+    charge that posted under the id it was pending with would otherwise be
+    ignored and then deleted."""
     conn.execute("DELETE FROM transactions WHERE account_external_id=? "
                  "AND is_pending=1", (account_external_id,))
-    for tx in rows:
+    for tx in (*posted, *pending):
         _insert_transaction(conn, account_external_id, tx)
-    return len(rows)
 
 
 def _insert_statement_balance(conn, snapshot_at: int,
@@ -779,10 +784,12 @@ def rebuild_statements(conn, bronze_dir: Path,
       exactly as it was rather than emptied.
     * **A tooling fault is not a rebuild.** If every parse RAISED and silver
       already holds statement periods, this raises instead of rebuilding —
-      that shape is a broken `pdftotext`, not bronze losing its documents. A
-      `fresh` silver (`load --force`) holds no periods yet, so there every
-      parse raising is refused on its own. A single unreadable document
-      stays a per-document skip.
+      that shape is a broken `pdftotext`, not bronze losing its documents. So
+      is every one of several documents refused by the gates: a layout the
+      parser does not know, or a `pdftotext` that renders it another way. A
+      `fresh` silver (`load --force`) holds no periods yet, so there both
+      are refused on their own. A single unreadable document stays a
+      per-document skip.
     """
     if cache is None:
         cache = parsecache.ParseCache(parsecache.default_dir("amex"))
@@ -803,6 +810,14 @@ def rebuild_statements(conn, bronze_dir: Path,
             f"to rebuild: that shape is a parse-tooling fault, not bronze "
             f"losing its documents, and rebuilding would drop the deep era. "
             f"Check `pdftotext`, then re-run the load.")
+    periods = sum(len(by_name) for by_name in copies.values())
+    if periods > 1 and not parsed_by_account and (
+            fresh or _statement_period_count(conn)):
+        raise RuntimeError(
+            f"no statement passed its checks ({periods} period(s) read). "
+            f"Refusing to rebuild: that shape is a layout the parser does "
+            f"not know or a changed `pdftotext`, and rebuilding would drop "
+            f"the deep era. The warnings above name each statement.")
 
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -884,9 +899,11 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> int:
                             fetched, expected)
             posted = [r for r in rows if not r["is_pending"]]
             pending = [r for r in rows if r["is_pending"]]
-            for tx in posted:
-                _insert_transaction(conn, acct_id, tx)
-            _replace_pending(conn, acct_id, pending)
+            _replace_activity(conn, acct_id, posted, pending)
+            if fetched > len(rows):
+                log.warning("  %s: %d activity row(s) without a readable "
+                            "date, amount or id; skipped",
+                            bronze.log_id(acct_id), fetched - len(rows))
             pending_by_account[acct_id] = _pending_total(payload)
             balances = statement_balance_row(payload)
             if balances is not None:

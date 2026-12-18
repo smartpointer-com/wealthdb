@@ -165,10 +165,14 @@ Rules that keep an Item from being lost:
   called, so no access exists without a record. This is the only use of
   that route.
 - **Only two errors discard a pending sign-in.** `INVALID_LINK_TOKEN`
-  says the link token is gone. A refused exchange says a public token
-  can no longer be claimed, as after half an hour. The run then reports
-  an Item that nothing can claim. Any other error, a passing fault or
-  another refusal, stops the run and keeps the file.
+  says the link token is gone. `INVALID_PUBLIC_TOKEN`, from the
+  exchange, says a public token can no longer be claimed, as after half
+  an hour. The run then reports an Item that nothing can claim. Any
+  other error, a passing fault or another refusal, stops the run and
+  keeps the file.
+- **A Ctrl-C waits from the exchange until the token is stored.** Plaid
+  answers an access token once. The token file is on the disk before the
+  pending file goes.
 - **One run at a time works on a name's sign-in.** It holds
   `plaid-link-<name>.lock` with `flock` while it works. Two runs would
   both exchange one public token, and the one that lost would report

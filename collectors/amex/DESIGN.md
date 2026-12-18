@@ -382,9 +382,10 @@ password on a trusted device returns `statusCode: 0`, `errorCode: ""`,
 `statusCode: 1`, `errorCode: "LGON013"` and a `reauth.mfaId`. **No
 challenge-flow request fires** (no
 `ReadAuthenticationChallenges`, no `CreateOneTimePasscodeDelivery`, no
-`UpdateAuthenticationTokenWithChallenge`). Read `reauth.trust`, **not**
-`reauth.deviceRemembered`, which is not the trust signal and describes
-something else.
+`UpdateAuthenticationTokenWithChallenge`). `reauth.trust` is the field
+that reports the trust. `reauth.deviceRemembered` is **not** the trust
+signal and describes something else. The collector reads neither: the
+`statusCode` and the `mfaId` decide the outcome (§B).
 
 **On the trust axis this matches firstcitizens.** Durable device trust
 sits over a session that dies with the browser, as in
@@ -455,8 +456,9 @@ preflight for the outcome. It finds no `statusCode` in the empty body and
 reports a refusal the provider never made.
 
 So the logon watcher matches the POST only. A POST that carries no verdict
-is reported as an outcome that could not be READ, not as a refusal. One of
-those points at the credentials and the other does not.
+is not a refusal of the credentials. It is the bot defense answering in
+front of the sign-in (§K). The run stops and names `vnc-login`. Under
+`vnc-login` it waits for the sign-in the person completes in the browser.
 
 **Fleet rule: a response watcher matches on the METHOD as well as the
 URL.** Any endpoint the SPA calls cross-origin has a same-URL preflight
@@ -496,6 +498,11 @@ logon response means "something more is required". §B's passcode is only
 one such thing. A captcha is another, answered by a human or not at all.
 The terminal drive checks for one and stops at once, naming `vnc-login`,
 rather than timing out against UI that will never appear.
+
+**A bot check can also answer the logon POST itself.** The response then
+carries no `statusCode` at all (§I). It is handled like the captcha: a
+terminal run stops and names `vnc-login`, and `vnc-login` waits for the
+person.
 
 **The failure path is self-diagnosing.** When the passcode screen does not
 appear within 30 seconds, the drive prints the page path, the title and
@@ -544,9 +551,10 @@ sign-in. A probe that spends the scarce thing to ask whether the scarce
 thing can be spent defeats itself.
 
 So it reads the profile's own `device-id` cookie straight out of the
-Firefox jar on disk, and reports that and its expiry. It opens no browser
-at all: launching one resolves the egress IP over the network, which would
-break the claim the probe rests on. It answers "is this device
+Firefox jar on disk, and reports that and its expiry. A cookie past its
+expiry counts as not registered. It opens no browser at all: launching
+one resolves the egress IP over the network, which would break the claim
+the probe rests on. It answers "is this device
 registered", which decides whether `download` needs a human. It does
 **not** answer "will the next sign-in succeed". The provider can revoke
 trust server-side, and only a sign-in would see that. The help states the
@@ -559,9 +567,11 @@ question.
 the "Add This Device" control. If that click finds nothing, the next run
 pays another passcode, which is the expensive failure here (§K). So the
 selector is a set covering the wordings the control ships under, matched
-case-insensitively. A miss reports the identifiers of every visible
-control. That tells a drifted control apart from a provider that did not
-offer registration, and the two want different responses.
+case-insensitively. A set that broad could also match a control of the
+signed-in app, so the click is made only before the app shows. A miss
+reports the identifiers of every visible control. That tells a drifted
+control apart from a provider that did not offer registration, and the
+two want different responses.
 
 **The statement era is rebuilt on every load that ingests a run.** The
 seam is
@@ -607,15 +617,18 @@ wrapper on `shared/wrappers/wrapper-lib.sh`, and a host-side `prune`.
 Camoufox does the logon. The data then comes over REST through
 `page.request`, with no DOM scraping (§A).
 
-- **The sign-in** submits the form. A trusted device lands signed in with
-  no challenge. A passcode is answered from the terminal when there is one,
-  on a tested browserless dialog core (`auth_dialog.py`). It fills all six
-  boxes and verifies them by read-back before Continue (§B), then
-  registers the device. With no terminal a challenge is a loud failure,
-  never a blocked prompt. A captcha is never answerable here (§K). The
-  sign-in clears the user id and fills it, rather than accepting the
-  masked pre-fill (§G). `--fresh` moves the profile aside to force the
-  untrusted path.
+- **The sign-in** submits the form. A form that did not take both the
+  user id and the password is never submitted, since a blank or
+  half-filled submit counts as a failed sign-in. `vnc-login` then leaves
+  the sign-in to the person at the VNC display. A trusted device lands
+  signed in with no challenge. A passcode is answered from the terminal
+  when there is one, on a tested browserless dialog core
+  (`auth_dialog.py`). It fills all six boxes and verifies them by
+  read-back before Continue (§B), then registers the device. With no
+  terminal a challenge is a loud failure, never a blocked prompt. A
+  captcha is never answerable here (§K). The sign-in clears the user id
+  and fills it, rather than accepting the masked pre-fill (§G).
+  `--fresh` moves the profile aside to force the untrusted path.
 - **`vnc-login`** runs the same walk behind a sign-in completed by hand.
 - **`login`** is a host-side no-op. **`login --check`** reports device
   registration from the profile's own cookie, with no sign-in (§L).
@@ -625,9 +638,10 @@ whether the sign-in succeeded, needs a passcode, or was refused (§B). An
 authenticated read-only probe backs it: `ReadCustomerOverview.web.v2`
 returning 200 rather than 401. The pre-login 401s in §G are what make that
 reliable. Authentication is never proven by URL or SPA route. The probe is
-gated off the sign-in routes, so it never fires mid-challenge. A refusal
-is raised as `LogonFailed`, carrying the provider's own `errorCode` /
-`errorMessage` verbatim.
+gated off the sign-in routes, so it never fires mid-challenge, and it
+fires at most once in three seconds. A refusal is raised as
+`LogonFailed`, carrying the provider's own `errorCode` / `errorMessage`
+verbatim.
 
 **Bounded, on two windows.**
 
@@ -650,12 +664,30 @@ is raised as `LogonFailed`, carrying the provider's own `errorCode` /
 - `coverage` for **every** account on the roster: rows fetched, rows the
   source said it had, and whether the two agree. `complete` is
   three-valued. It is null when the source reported no usable total, so an
-  unmeasured fetch never reads as a claim of full coverage.
+  unmeasured fetch never reads as a claim of full coverage. A walk cut off
+  by a failed page or the page cap is short even without a total;
+- `statement_coverage` for every account whose statements were asked for:
+  the statement PDFs fetched, and the number the archive offers in the
+  documents window. That number is null when the listing itself failed.
 
 A run whose activity fetch came back short is still `complete` at the run
 level, because what it holds is real and loadable. The coverage block is
 what tells it apart from a full fetch. Without it the seam that run moves
 would read as the account's true reach.
+
+**A short run exits 4** (`collectorkit.cli.EXIT_SHORT`). A run is short
+when an account's activity is missing or cut off, when a statement
+listing failed, or when a statement PDF the archive offers was not
+fetched. A body that is not a PDF counts as not fetched and is not
+stored. These do not make a run short:
+
+- a card with no statement period in the window;
+- a period that offers no PDF of its own;
+- a year-end summary that could not be fetched;
+- an export that could not be fetched. The exports are provenance (§4.2).
+
+A roster response without its `products` map fails the run: read as
+empty it would pass for a login without cards.
 
 Three choices the captures did not settle:
 
@@ -697,7 +729,8 @@ loader hard.
   provisional and changes when the charge posts. So the pending set is
   rebuilt per account from the newest run each load. That is the fleet's
   rebuild-derived-tables rule, and it lets the transition converge with no
-  stale twin.
+  stale twin. The old pending rows are deleted before the run's rows go
+  in, so a charge that posts under the id it was pending with is kept.
 - **The category is resolved at load time** from the map the same payload
   ships. A category Amex adds later lands as its label rather than as an
   unmapped code, and the collector carries no vocabulary table.
@@ -757,8 +790,10 @@ from turning into lost history:
   refuses to start at all when `pdftotext` is absent.
 - **A tooling fault is not a rebuild.** If every parse raises while silver
   already holds statement periods, the parser is broken; bronze has not
-  lost its documents. The rebuild raises instead of proceeding. One
-  unreadable document stays a per-document skip.
+  lost its documents. The rebuild raises instead of proceeding. It does
+  the same when the gates refuse every one of several periods, which is
+  what a new layout or a changed `pdftotext` looks like. One unreadable
+  or refused document stays a per-document skip.
 
 A parser change also triggers the rebuild. `document_derivations`
 (migration 0003) records each statement document under the parser

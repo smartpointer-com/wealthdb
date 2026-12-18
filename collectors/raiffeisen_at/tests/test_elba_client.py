@@ -183,7 +183,10 @@ def test_umsaetze_list_and_paging_flags():
     assert elba.umsaetze_list(body) == [{"id": 1}]
     assert elba.umsaetze_has_more(body)
     assert elba.umsaetze_min_buchungstag(body) == "2023-08-01"
-    assert elba.umsaetze_list({}) == []
+    # A body without its list is not an empty page.
+    assert elba.umsaetze_list({}) is None
+    assert elba.umsaetze_list({"list": None}) is None
+    assert elba.umsaetze_list({"list": []}) == []
     assert not elba.umsaetze_has_more({"info": {"hasMore": False}})
 
 

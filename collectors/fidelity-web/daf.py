@@ -14,9 +14,10 @@ def _login_has_daf(dimensions):
     """True when the account selector enumerated a Fidelity Charitable
     Donor-Advised Fund. Primary signal is the ``Fidelity Charitable®
     Giving`` section label (matched loosely on 'charitable'); the
-    fallback is the DAF's tell-tale non-9-digit account id (the retail
-    accounts are all 9-digit — §3.1). Used to decide whether ``--mode
-    all`` takes the DAF SSO hop, so a retail-only login skips it."""
+    fallback is the DAF's tell-tale account id that is not nine
+    characters long (the retail ids all are — §3.1). Used to decide
+    whether ``--mode all`` takes the DAF SSO hop, so a retail-only login
+    skips it."""
     for d in dimensions:
         label = (d.get("portfolio") or "")
         if "charitable" in label.lower():

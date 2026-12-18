@@ -266,6 +266,9 @@ POSITION_TOOLTIP_POPUP = "div.Tooltip[role=tooltip]"
 
 # Each document is one table row.
 DOC_ROW = "tr.NotificationRow"
+# The day input of a date picker. The documents Period filter has two
+# pickers, as the transactions filter does.
+DATE_PICKER_DAY_INPUT = "input.InputDate__input--day"
 
 # Spinner shown over the documents table while it (re)loads after a
 # filter change. Visible briefly, then removed when the table renders.

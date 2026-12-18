@@ -28,9 +28,9 @@ securities, settings, plugins and the Postfach, and keep to the checking
 account and credit card surfaces only.
 
 Recording stops when the last browser window is closed (Camoufox's
-persistent context fires `close`) or after `--max-duration` (default 1h) as
-a safety net. Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver
-tree under `/data` stays clean.
+persistent context fires `close`). `--max-duration` adds a time limit.
+Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver tree under
+`/data` stays clean.
 """
 from __future__ import annotations
 

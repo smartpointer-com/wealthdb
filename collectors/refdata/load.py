@@ -5,9 +5,10 @@ refdata silver loader: bronze runs in, silver rows out.
 Each complete run not loaded yet is parsed request by request: the
 provider that fetched a folder parses it (providers/), and its rows land
 in silver in one transaction per run. A fund and day a run serves again
-replaces what silver held for that fund and day, on every basis. A
-fund's rate sensitivities are replaced only by a request that states
-them, and its characteristics per provider and figure, so an issuer's
+replaces what silver held for that fund and day, on every basis. An
+answer that states only its index for a day replaces only the index
+there. A fund's rate sensitivities are replaced only by a request that
+states them, and its characteristics per provider and figure, so an issuer's
 file and a filing for the same day stand side by side. A security
 answer replaces the same provider's answer for the same day, and a
 company's figure for a period the same provider's figure for that
@@ -41,12 +42,13 @@ from __future__ import annotations
 import argparse
 import contextlib
 import logging
+import sqlite3
 import sys
 import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from collectorkit import bronze, cli, silver
+from collectorkit import bronze, cli, rebuild, silver
 from providers import REGISTRY
 from providers.base import COLUMNS, FLAGS, Parsed, ProviderError, log_notes
 
@@ -143,20 +145,26 @@ def _drop_unstated_events(conn, events: list, run_at: int) -> None:
 def write(conn, parsed: Parsed, run_at: int) -> int:
     """Write one request's rows. A fund-day the rows' compositions or
     attributes name is cleared first, on every basis and table, so a
-    re-served day replaces the old one. A fund-day's rate sensitivities
-    and monthly returns are cleared only by rows that state them, and a
-    provider's figure for a fund-day only by that provider's rows of the same figure, every
+    re-served day replaces the old one. A day they name for a fund's
+    index alone, whose file states a day of its own, has only its index
+    rows cleared. A fund-day's rate sensitivities and monthly returns
+    are cleared only by rows that state them, and a provider's figure for
+    a fund-day only by that provider's rows of the same figure, every
     part of a breakdown with it: an issuer's file for a day leaves a
     filing's figures standing, and a page that dates one figure later
     leaves the others' days as they were. A dividend event replaces the
     same provider's same event (EVENTS_UPSERT); a complete answer's
     events also drop the rows it no longer states
     (_drop_unstated_events)."""
-    days = {(c["fund_ref"], epoch(c["as_of"])) for c in parsed.compositions}
+    index = {(c["fund_ref"], epoch(c["as_of"])) for c in parsed.compositions if c["basis"] == "index"}
+    days = {(c["fund_ref"], epoch(c["as_of"])) for c in parsed.compositions if c["basis"] != "index"}
     days |= {(a["fund_ref"], epoch(a["as_of"])) for a in parsed.attributes}
     for ref, at in sorted(days):
         for table in FUND_DAY_TABLES:
             conn.execute(f"DELETE FROM {table} WHERE fund_ref = ? AND as_of = ?", (ref, at))
+    for ref, at in sorted(index - days):
+        for table in ("compositions", "lines"):
+            conn.execute(f"DELETE FROM {table} WHERE fund_ref = ? AND as_of = ? AND basis = 'index'", (ref, at))
     for table, rows in (("fund_risk", parsed.fund_risk), ("fund_returns", parsed.fund_returns)):
         for ref, at in sorted({(r["fund_ref"], epoch(r["as_of"])) for r in rows}):
             conn.execute(f"DELETE FROM {table} WHERE fund_ref = ? AND as_of = ?", (ref, at))
@@ -227,19 +235,12 @@ def load_run(conn, run_dir: Path, manifest: dict, run_at: int) -> tuple[int, int
     return rows, skipped
 
 
-def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description=__doc__.strip().split("\n\n")[0])
-    p.add_argument("--silver-db", type=Path, required=True, help="The silver SQLite DB (created if missing).")
-    p.add_argument("--bronze-dir", type=Path, required=True, help="The directory of bronze run dirs.")
-    cli.add_standard_args(p, verb="load")
-    args = p.parse_args(sys.argv[1:] if argv is None else argv)
-    cli.configure_logging(args.verbose)
-    if args.force:
-        silver.reset(args.silver_db)
-    conn = silver.open_db(args.silver_db)
-    version = silver.apply_migrations(conn, MIGRATIONS)
-    n_runs = n_rows = n_skipped = 0
-    for run_dir in bronze.pending_run_dirs(conn, args.bronze_dir, log=log):
+def load_runs(conn, version: int, bronze_dir: Path, silver_db: Path) -> None:
+    """Load every complete run of bronze_dir silver does not hold, oldest
+    first, each in its own transaction, into `conn` at schema `version`.
+    silver_db is the DB the log names: a rebuild fills another file."""
+    n_runs = n_rows = 0
+    for run_dir in bronze.pending_run_dirs(conn, bronze_dir, log=log):
         run_ts = bronze.parse_run_ts(run_dir.name)
         manifest = bronze.read_manifest(run_dir / "run.json")
         if manifest is None:
@@ -251,9 +252,35 @@ def main(argv=None) -> int:
                          "VALUES (?, ?, ?, ?)", (run_ts, version, str(run_dir.resolve()), next_loaded_at(conn)))
         n_runs += 1
         n_rows += rows
-        n_skipped += skipped
         log.info("loaded run %s: %d rows%s", run_dir.name, rows, f", {skipped} skipped" if skipped else "")
-    log.info("done: %d run(s), %d rows -> %s", n_runs, n_rows, args.silver_db)
+    log.info("done: %d run(s), %d rows -> %s", n_runs, n_rows, silver_db)
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__.strip().split("\n\n")[0])
+    p.add_argument("--silver-db", type=Path, required=True, help="The silver SQLite DB (created if missing).")
+    p.add_argument("--bronze-dir", type=Path, required=True, help="The directory of bronze run dirs.")
+    cli.add_standard_args(p, verb="load")
+    args = p.parse_args(sys.argv[1:] if argv is None else argv)
+    cli.configure_logging(args.verbose)
+
+    def replay(conn: sqlite3.Connection, version: int) -> None:
+        load_runs(conn, version, args.bronze_dir, args.silver_db)
+
+    try:
+        if args.force:
+            rebuild.runs_without_bronze(args.silver_db, args.bronze_dir)
+            rebuild.rebuild(args.silver_db, MIGRATIONS, replay)
+        else:
+            conn = silver.open_db(args.silver_db)
+            try:
+                rebuild.migration_path_stop(conn, MIGRATIONS, args.silver_db)
+                replay(conn, silver.apply_migrations(conn, MIGRATIONS))
+            finally:
+                conn.close()
+    except rebuild.LoadStop as e:
+        log.error("%s", e)
+        return 1
     log_notes(REGISTRY.values(), log)
     return 0
 

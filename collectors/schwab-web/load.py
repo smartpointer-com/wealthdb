@@ -307,10 +307,21 @@ def _resolve_migrations_dir(arg: Path | None) -> Path:
 
 def discover_bronze_runs(bronze_dir: Path) -> list[Path]:
     """Return the subdirs under `bronze_dir` whose names match
-    the run-ts format. Sorted by name (== chronological)."""
+    the run-ts format. Sorted by name (== chronological). A name of
+    that shape that names no real instant (a 30 February) is skipped
+    with a warning."""
     if not bronze_dir.is_dir():
         raise SystemExit(f"--bronze-dir does not exist: {bronze_dir}")
-    return list(bronze.iter_run_dirs(bronze_dir))
+    runs = []
+    for run_dir in bronze.iter_run_dirs(bronze_dir):
+        try:
+            parse_snapshot_at(run_dir.name)
+        except ValueError:
+            log.warning("skipping %s — not a valid run timestamp",
+                        run_dir.name)
+            continue
+        runs.append(run_dir)
+    return runs
 
 
 def already_loaded(conn: sqlite3.Connection, snapshot_at: int) -> bool:
@@ -634,6 +645,9 @@ def load_run(conn: sqlite3.Connection, run_dir: Path,
         "documents_new": 0,
         "documents_dup": 0,
         "documents_missing_on_disk": 0,
+        # Tx-history JSON exports missing on disk or not parsing: their
+        # rows are absent, and the run is recorded all the same.
+        "tx_history_errors": 0,
         "transactions_inserted": 0,
         "transactions_reparsed": 0,
         "pdf_parse_errors": 0,
@@ -1112,9 +1126,11 @@ def _load_tx_history(conn: sqlite3.Connection, run: _Run,
                 continue
             json_path = acct_dir / filename
             if not json_path.is_file():
-                log.warning("tx-history JSON missing on disk: %s",
-                            json_path)
+                log.error("tx-history JSON missing on disk: %s; its rows "
+                          "are not loaded (load --reparse reads it once "
+                          "it is back)", json_path)
                 stats["documents_missing_on_disk"] += 1
+                stats["tx_history_errors"] += 1
                 continue
             # Logical-doc gate for tx-history: keyed on
             # (account, snapshot_at, filename) since each export
@@ -1129,8 +1145,10 @@ def _load_tx_history(conn: sqlite3.Connection, run: _Run,
                 with json_path.open("r", encoding="utf-8") as fh:
                     payload = json.load(fh)
             except Exception as e:
-                log.warning("tx-history JSON parse failed for %s: %s",
-                            json_path, e)
+                log.error("tx-history JSON parse failed for %s: %s; its "
+                          "rows are not loaded (load --reparse reads it "
+                          "again)", json_path, e)
+                stats["tx_history_errors"] += 1
                 continue
             _reparse_delete(conn, tx_ldk, reparse, stats)
             txs = payload.get("BrokerageTransactions") or []
@@ -1250,7 +1268,12 @@ def _insert_tx_history_transactions(conn: sqlite3.Connection,
             "description": tx.get("Description"),
             "symbol": tx.get("Symbol"),
         }
-        twin_key = tuple(normalized.values())
+        # Twins are counted in the form the id hashes, where a $0.00
+        # Amount and a blank one, or a null Symbol and "", are equal:
+        # counted apart, two such rows would get one id.
+        twin_key = (date_str, str(normalized["amount"] or ""),
+                    normalized["description"] or "",
+                    normalized["symbol"] or "")
         ordinal = ordinals.get(twin_key, 0)
         ordinals[twin_key] = ordinal + 1
         activity_id = _synthesize_activity_id(
@@ -1948,9 +1971,8 @@ def _check_account_value(parsed: dict, ldk: str) -> None:
                        for p in parsed.get("positions") or [])
     if abs(total - printed) >= 0.01:
         log.warning(
-            "statement %s: positions and cash add up to %.2f, not the "
-            "%.2f the statement prints as its account value", ldk, total,
-            printed)
+            "statement %s: positions and cash miss the account value it "
+            "prints by %.2f", ldk, total - printed)
 
 
 # The content columns of a statement's snapshot rows, as the row builders
@@ -2228,6 +2250,12 @@ def run_load(args: argparse.Namespace) -> int:
     extraction.CACHE_DIR = extract.default_dir("schwab-web")
     try:
         conn.execute("PRAGMA foreign_keys = ON")
+        # A silver that newer code migrated is left as it is.
+        try:
+            rebuild.migration_path_stop(conn, migrations_dir, args.silver_db)
+        except rebuild.LoadStop as e:
+            log.error("%s", e)
+            return cli.EXIT_FAILED
         silver.apply_migrations(conn, migrations_dir)
         rebuild.rebuild_advice(conn, REBUILD_ADVICE, REBUILD_COMMAND,
                                bronze_dir=args.bronze_dir)
@@ -2286,6 +2314,10 @@ def run_load(args: argparse.Namespace) -> int:
         # re-walks or re-derives rather than skipping a run whose rows a
         # purge removed, and the load exits 1. The other runs still load.
         failed = False
+        # A run committed without the rows of a tx-history export it
+        # could not read: the load exits 1, and `load --reparse` is the
+        # way back, as the run now counts as loaded.
+        unread_exports = 0
         with _parse_pool(cache, args.workers) as pool:
             for run_dir in runs:
                 snapshot_at = parse_snapshot_at(run_dir.name)
@@ -2298,6 +2330,13 @@ def run_load(args: argparse.Namespace) -> int:
                     log.info("re-deriving %s (snapshot_at=%d)",
                              run_dir.name, snapshot_at)
                 else:
+                    # A run never loaded that has not finished is left
+                    # for a later load, without a line that calls it
+                    # loaded (bronze.run_skip_reason, prune's rule).
+                    reason = bronze.run_skip_reason(run_dir)
+                    if reason is not None:
+                        log.info("skipping %s — %s", run_dir.name, reason)
+                        continue
                     log.info("loading %s (snapshot_at=%d)", run_dir.name,
                              snapshot_at)
                 # load_run marks its docs seen during the walk, before the
@@ -2315,9 +2354,11 @@ def run_load(args: argparse.Namespace) -> int:
                     )
                     conn.commit()
                     pinned_accounts |= stats["account_numbers_pinned"]
+                    unread_exports += stats["tx_history_errors"]
                     log.info(
                         "%s %s: accts +%d/-%d, docs +%d/-%d, "
-                        "tx +%d (reparsed %d), positions +%d, cash +%d, "
+                        "tx +%d (reparsed %d, unread exports %d), "
+                        "positions +%d, cash +%d, "
                         "logical-dup %d, copies %d, conflicts %d, "
                         "registrations %d, "
                         "acct-numbers %d, pdf errors %d; "
@@ -2330,6 +2371,7 @@ def run_load(args: argparse.Namespace) -> int:
                         stats["documents_new"], stats["documents_dup"],
                         stats["transactions_inserted"],
                         stats["transactions_reparsed"],
+                        stats["tx_history_errors"],
                         stats["positions_inserted"],
                         stats["cash_balances_inserted"],
                         stats["statements_logical_deduped"],
@@ -2388,12 +2430,17 @@ def run_load(args: argparse.Namespace) -> int:
                       {extract.extraction_key(e)
                        for e in extraction.EXTRACTORS})
 
+        if unread_exports:
+            log.error("%d tx-history export(s) could not be read; the "
+                      "lines above name them. Once they read, "
+                      "`load --reparse` loads their rows", unread_exports)
+
         _log_registration_histogram(conn)
         _log_account_number_coverage(conn)
     finally:
         extraction.CACHE_DIR = None
         conn.close()
-    return 1 if failed else 0
+    return 1 if failed or unread_exports else 0
 
 
 def _log_registration_histogram(conn: sqlite3.Connection) -> None:

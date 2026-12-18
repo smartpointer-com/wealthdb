@@ -415,10 +415,11 @@ class Provider:
     def parse(self, indir: Path) -> Parsed:
         raise NotImplementedError
 
-    def probe(self, ctx) -> str:
+    def probe(self, ctx) -> str | None:
         """The cheapest answer the provider can ask for; returns a short
-        description of what answered."""
-        return "nothing to probe"
+        description of what answered, None for a provider with nothing
+        cheap to ask, which asks nothing."""
+        return None
 
     def note(self) -> str | None:
         """A line on what this run read through the provider, logged once

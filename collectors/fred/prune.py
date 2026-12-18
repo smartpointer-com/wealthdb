@@ -32,11 +32,11 @@ deleted.
 
 An in-flight guard skips non-complete dumps written within
 ``--min-age-hours`` (default 1), keyed on the newest mtime in the dir so a
-long backfill (a sequence of series fetches) is protected while it runs. ``--dry-run`` prints the plan without removing
-anything. The only paths ever deleted are ``<run>/screenshots/`` subtrees
-and whole non-complete run dirs; load inputs of complete dumps, the silver
-``fred.db`` and any other non-run entries at the bronze root are never
-touched.
+long backfill (a sequence of series fetches) is protected while it runs.
+``--dry-run`` prints the plan without removing anything. The only paths
+ever deleted are ``<run>/screenshots/`` subtrees and whole non-complete run
+dirs; load inputs of complete dumps, the silver ``fred.db`` and any other
+non-run entries at the bronze root are never touched.
 
 Usage:
     prune.py [--bronze-dir /data] [--dry-run] [--min-age-hours N]

@@ -60,7 +60,7 @@ import logging
 import sys
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, timedelta
 from itertools import groupby
 from pathlib import Path
 
@@ -713,13 +713,36 @@ def _answered(r, entry, fact) -> bool:
     return fact in entry["facts"] if fact in r.facts else True
 
 
-def log_lost(lost, backfill) -> None:
+def asked_again(reqs, results, today) -> dict:
+    """security key -> (provider, the day from which a run asks it about
+    the security again), for each whose failed requests all went to a
+    provider that waits min_age_days: a rerun before that day asks
+    nothing. A request held back unsent does not wait (_waits)."""
+    days, rerun = {}, set()
+    for r, e in zip(reqs, results, strict=True):
+        if not _failed(e):
+            continue
+        wait = REGISTRY[r.provider].min_age_days if r.kind == "security" else 0
+        if wait and e.get("sent", True):
+            days[r.ref] = (r.provider, today + timedelta(days=wait + 1))
+        else:
+            rerun.add(r.ref)
+    return {ref: day for ref, day in days.items() if ref not in rerun}
+
+
+def log_lost(lost, backfill, again) -> None:
     """One closing line per ref a failure cost a want, with the rerun
-    that recovers it. The exit code stays 0: one timeout must not fail a
+    that recovers it, or the day a later run does (`again`, from
+    asked_again). The exit code stays 0: one timeout must not fail a
     nightly."""
     flag = "--backfill " if backfill else ""
     for ref, facts in lost.items():
-        log.warning("lost: %s: this run failed on %s; rerun with %s--ref %s", ref, ", ".join(facts), flag, ref)
+        if ref in again:
+            provider, day = again[ref]
+            remedy = f"{provider} is asked again from {day}"
+        else:
+            remedy = f"rerun with {flag}--ref {ref}"
+        log.warning("lost: %s: this run failed on %s; %s", ref, ", ".join(facts), remedy)
 
 
 def request_dir(run: Path, r: Request) -> Path:
@@ -736,7 +759,8 @@ def execute(reqs, run: Path, ctx: Context, limit=None):
     request it leaves no attempt for is deferred. A request's entry names
     the facts it asks for, once one serves it those its provider answers
     and its meta.json does not name missing; a security request's the
-    families of figures its claim asks for too."""
+    families of figures its claim asks for too, and `sent`, false, where
+    the client held it back."""
     results, attempts = [], 0
     for r in reqs:
         entry = {"kind": r.kind, "provider": r.provider, "ref": r.ref,
@@ -811,6 +835,8 @@ def _fetch(r: Request, run: Path, ctx: Context, entry: dict):
         return "unavailable", str(e)
     except LOOKUP_ERRORS as e:
         log.warning("%s %s (%s): %s", r.provider, r.ref, entry["asked"], e)
+        if r.kind == "security" and not getattr(e, "sent", True):
+            entry["sent"] = False
         return "error", str(e)
     except Exception as e:  # noqa: BLE001 - one bad request must not abort the run
         log.exception("%s %s (%s) failed", r.provider, r.ref, entry["asked"])
@@ -823,13 +849,16 @@ def probe(providers, ctx) -> int:
     - 1 (dead) when a provider's credential does not work (Refused);
     - 3 (no verdict) when a provider with a credential fails any other
       way, such as no answer, so its credential is not known to work, or
-      when no provider answers;
+      when none of the providers asked answers. One with nothing to
+      probe is not asked;
     - 0 otherwise. A public source that fails is named, and a download
       asks the others."""
-    failed, refused = [], []
+    answered, failed, refused = 0, [], []
     for p in providers:
         try:
-            log.info("%s: %s", p.name, p.probe(ctx))
+            said = p.probe(ctx)
+            log.info("%s: %s", p.name, "nothing to probe" if said is None else said)
+            answered += said is not None
         except Refused as e:
             log.error("%s: probe failed: %s", p.name, e)
             refused.append(p)
@@ -841,11 +870,11 @@ def probe(providers, ctx) -> int:
             failed.append(p)
     if refused:
         return cli.EXIT_FAILED
-    if any(p.credential for p in failed) or (failed and len(failed) == len(providers)):
+    if any(p.credential for p in failed) or (failed and not answered):
         return cli.EXIT_NO_VERDICT
     if failed:
         log.warning("%d of %d sources did not answer (%s); a download asks the others",
-                    len(failed), len(providers), ", ".join(p.name for p in failed))
+                    len(failed), len(failed) + answered, ", ".join(p.name for p in failed))
     return cli.EXIT_OK
 
 
@@ -906,7 +935,8 @@ def main(argv=None) -> int:
     log.info("run %s: %s", slug, ", ".join(f"{n} {s}" for s, n in sorted(by.items())) or "nothing to fetch")
     log_coverage(cover, {id(r) for r, e in zip(reqs, manifest["requests"], strict=True) if e["status"] == "deferred"})
     log_notes(providers, log)
-    log_lost(lost(cover, reqs, manifest["requests"], unplanned), args.backfill)
+    log_lost(lost(cover, reqs, manifest["requests"], unplanned), args.backfill,
+             asked_again(reqs, manifest["requests"], today_utc()))
     return 0
 
 

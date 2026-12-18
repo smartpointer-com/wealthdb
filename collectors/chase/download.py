@@ -589,7 +589,8 @@ def build_manifest(status: str, *, accounts: list[dict], counts: dict,
                    coverage: dict | None = None) -> dict:
     """The run.json body. `status` is 'in-progress' at creation, overwritten
     with 'complete' (or 'dry-run') at the end — it says the walk finished, and
-    is what `load` and `prune` read. `coverage` scores each product on its own
+    is what `load` and `prune` read. A walk that found no account ends
+    'failed'. `coverage` scores each product on its own
     (`score_coverage`), so a product that fell short is flagged there instead
     of costing the whole run its status."""
     return {
@@ -714,7 +715,10 @@ def walk(page, bronze_dir: Path, *, since: date | None = None,
 
     # The walk finished, so the run is loadable; a product that fell short is
     # flagged in `coverage`, never by failing the run (see `score_coverage`).
-    status = bronze.DRY_RUN if dry_run else bronze.COMPLETE_STATUS
+    # A walk that found no account read nothing: it is no load input, and
+    # `prune` reclaims it.
+    status = bronze.DRY_RUN if dry_run else (
+        bronze.COMPLETE_STATUS if accounts else bronze.FAILED)
     coverage = score_coverage(coverage, documents=documents)
     if not dry_run:
         for product, scored in sorted(coverage.items()):
@@ -724,9 +728,12 @@ def walk(page, bronze_dir: Path, *, since: date | None = None,
                             product, scored)
     run.finish(build_manifest(
         status, accounts=accounts, counts=counts, since=since, until=until,
-        dry_run=dry_run, documents=documents, coverage=coverage))
+        dry_run=dry_run, documents=documents, coverage=coverage),
+        status=status)
     log.info("scrape %s: %s", status, counts)
-    short = not dry_run and not all(c["complete"] for c in coverage.values())
+    # No account is no coverage at all, and `all` of nothing is true.
+    short = not dry_run and not (
+        accounts and all(c["complete"] for c in coverage.values()))
     return {"run_dir": str(run_dir), "accounts": len(accounts),
             "short": short, **counts}
 
@@ -786,8 +793,13 @@ def _discover_accounts(page, captured_bodies: list, timeout_ms: int) -> list[dic
     if not roster:
         log.warning("no accounts discovered — confirm the overview fires "
                     "account/detail/dda/list, dashboard/module/list or "
-                    "download/options/list (DESIGN.md §B); the run writes an "
-                    "empty bronze.")
+                    "download/options/list (DESIGN.md §B); the run reads "
+                    "nothing and ends failed.")
+    unstated = sum(a.get("balance") is None for a in roster)
+    if unstated:
+        log.warning("%d of %d account(s) came without a balance: the answer "
+                    "that states it was not captured, so this run records "
+                    "none for them", unstated, len(roster))
     return roster
 
 
@@ -975,30 +987,44 @@ def _save_statements(page, out_dir: Path, since, until,
     (files saved, failures) — a failure count, not just a success count, so
     the caller can tell a complete pass from one that reached the table and
     saved nothing. A failure is an in-window row that offered no working save
-    control, plus the whole pass when not one requested year could be
-    selected: the filter reading empty is a shape drift, not an account
-    without statements (a readable filter's years are intersected with what it
-    offers, so an unavailable year is never requested)."""
+    control or no date, a year the filter offers whose table did not come
+    up (`YEAR_NOT_TAKEN`), plus the whole pass when not one requested year
+    could be selected: the filter reading empty is a shape drift, not an
+    account without statements (a readable filter's years are intersected
+    with what it offers, so an unavailable year is never requested). A year
+    the filter offers with no statement yet (`YEAR_EMPTY`) is selected, and
+    is no failure."""
     _expand_statements(page)
     avail = _available_statement_years(page)
     years = statement_years(since, until, avail)
     log.info("  statements: filter offers %s; paging %s", avail, years)
-    got = fail = shown = 0
+    got = fail = selected = 0
     seen: set[str] = set()
     for year in years:
-        if not _select_statement_year(page, year):
-            log.info("  statements: %d not shown, skipping", year)
+        outcome = _select_statement_year(page, year)
+        if outcome == YEAR_EMPTY:
+            log.info("  statements: %d lists none", year)
+            selected += 1
             continue
-        shown += 1
+        if outcome != YEAR_SHOWN:
+            if avail is None:
+                log.info("  statements: %d not shown, skipping", year)
+            else:
+                log.warning("  statements: the filter offers %d, but its "
+                            "table did not come up; its statements are "
+                            "missing from this run", year)
+                fail += 1
+            continue
+        selected += 1
         n, f = _save_visible_statements(page, out_dir, since, until, seen,
                                         timeout_ms)
         log.info("  statements: saved %d for %d (%d failed)", n, year, f)
         got += n
         fail += f
-    if years and not shown:
+    if years and not selected:
         log.warning("  statements: no requested year could be selected "
                     "(filter offered %s) — the pass covers nothing", avail)
-        fail += 1
+        fail = max(fail, 1)
     return got, fail
 
 
@@ -1049,6 +1075,13 @@ _SELECT_YEAR_JS = r"""
 """
 
 
+# What became of a click on a year of the statements filter
+# (`_select_statement_year`).
+YEAR_SHOWN = "shown"            # the table shows that year's statements
+YEAR_EMPTY = "empty"            # the table shows no row at all
+YEAR_NOT_TAKEN = "not-taken"    # no option, or the table shows another year
+
+
 def _table_year(page) -> int | None:  # pragma: no cover
     """The year of the first statement row currently shown, or None if empty."""
     loc = mdsui.first_in_frames(page, STMT_DATE_CELL.format(n=0))
@@ -1061,15 +1094,16 @@ def _table_year(page) -> int | None:  # pragma: no cover
     return d.year if d else None
 
 
-def _select_statement_year(page, year: int) -> bool:  # pragma: no cover
+def _select_statement_year(page, year: int) -> str:  # pragma: no cover
     """Switch the statements table to `year` and CONFIRM it changed. The options
     are light-DOM `<a role=option>` in the styled-select; a native click on the
-    one matching the year swaps the table. Returns True only once the table's
-    first row is actually in `year` — so an unavailable year, or a click that
-    didn't take, returns False rather than leaving the caller to re-scrape the
-    year already shown."""
+    one matching the year swaps the table. Returns YEAR_SHOWN only once the
+    table's first row is actually in `year`. A table without a row after the
+    click is YEAR_EMPTY: the year has no statement yet. An unavailable year,
+    or a click that didn't take, is YEAR_NOT_TAKEN, so the caller never
+    re-scrapes the year already shown."""
     if _table_year(page) == year:
-        return True
+        return YEAR_SHOWN
     for _ in range(2):
         clicked = False
         for frame in mdsui.chase_frames(page):
@@ -1078,21 +1112,24 @@ def _select_statement_year(page, year: int) -> bool:  # pragma: no cover
                     clicked = True
                     break
         if not clicked:
-            return False                    # no option for this year
+            return YEAR_NOT_TAKEN           # no option for this year
         _settle(page)
         _wait_visible(page, STMT_DATE_CELL.format(n=0), 8)
         if _table_year(page) == year:
-            return True
-    return False
+            return YEAR_SHOWN
+    if mdsui.first_in_frames(page, STMT_DATE_CELL.format(n=0)) is None:
+        return YEAR_EMPTY
+    return YEAR_NOT_TAKEN
 
 
 def _save_visible_statements(page, out_dir: Path, since, until, seen: set,
                              timeout_ms: int) -> tuple[int, int]:
     """Save every in-window statement PDF from the currently displayed table.
     Rows are contiguous (row0, row1, …); the first missing row ends the walk.
-    Returns (saved, failed): a row that offered no working save control is
-    counted, not merely warned about, so a drifted row shape shows up as an
-    uncovered account instead of a silently empty statement directory."""
+    Returns (saved, failed): a row that offered no working save control, or
+    whose date did not read, is counted, not merely warned about, so a
+    drifted row shape shows up as an uncovered account instead of a silently
+    empty statement directory."""
     got = failed = 0
     for n in range(200):
         date_loc = mdsui.first_in_frames(page, STMT_DATE_CELL.format(n=n))
@@ -1103,6 +1140,9 @@ def _save_visible_statements(page, out_dir: Path, since, until, seen: set,
         except Exception:
             stmt_date = None
         if stmt_date is None:
+            failed += 1
+            log.warning("  statement row %d: its date did not read; not "
+                        "saved", n)
             continue
         if (since and stmt_date < since) or (until and stmt_date > until):
             continue

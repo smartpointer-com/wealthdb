@@ -3,7 +3,9 @@ The standing test of an incremental load: equityzen's fixture runs loaded
 one at a time give the silver that one `load --force` of all of them
 gives (collectorkit.incremental). Three small runs: an SPV whose shares
 are partly tendered, then exited, and a fund with its capital-account
-statements and a K-1 as real one-page PDFs. Synthetic data only.
+statements and a K-1 as real one-page PDFs. A run without an offering's
+detail, or without the copies of its statements, keeps what earlier runs
+read, and so does a copy that reads no figure. Synthetic data only.
 """
 from __future__ import annotations
 
@@ -62,13 +64,25 @@ def _fund(docs: list[tuple[dict, list]]) -> dict:
             "documents": [doc for doc, _ in docs]}
 
 
+def _deals(nodes: list[dict]) -> dict:
+    """A getBuyerInvestments or getMyInvestmentDetails body of `nodes`."""
+    return {"data": {"buyer": {"buyerDeals": {"edges": [
+        {"node": n} for n in nodes]}}}}
+
+
 def _run(root: Path, name: str, nodes: list[dict],
-         docs: list[tuple[dict, list]]) -> Path:
+         docs: list[tuple[dict, list]], *, detail: bool = True) -> Path:
+    """A complete run listing `nodes`, each with its detail unless
+    `detail` is false, and holding `docs` of the fund."""
     run = root / name
     run.mkdir(parents=True)
     (run / "run.json").write_text(json.dumps({"status": "complete"}))
-    (run / "investments.json").write_text(json.dumps({"PORTFOLIO": {"data": {
-        "buyer": {"buyerDeals": {"edges": [{"node": n} for n in nodes]}}}}}))
+    (run / "investments.json").write_text(json.dumps({"PORTFOLIO": _deals(nodes)}))
+    for n in nodes if detail else []:
+        path = (run / "offerings" / bronze.short_token(n["deal"]["id"])
+                / "detail.json")
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(_deals([n])))
     for doc, pages in docs:
         blob = (run / "documents" / bronze.short_token("D2")
                 / (bronze.short_token(doc["id"]) + ".pdf"))
@@ -277,3 +291,86 @@ def test_a_k1_that_reads_as_a_statement_now_gives_the_force_silver(
                                     "'statement'")
     assert (incremental.silver_rows(incremental_db)
             == incremental.silver_rows(force_db))
+
+
+def _load(root: Path, db: Path) -> None:
+    assert load.main(["--bronze-dir", str(root), "--silver-db", str(db)]) == 0
+
+
+def _check(runs: list[Path], tmp_path: Path) -> None:
+    """The runs, loaded one at a time, give the silver of a force load."""
+    incremental.check(
+        load.main,
+        lambda db, bronze_dir: ["--bronze-dir", str(bronze_dir),
+                                "--silver-db", str(db)],
+        runs, tmp_path / "work")
+
+
+def test_a_run_without_an_offerings_detail_keeps_its_positions(tmp_path):
+    # The list node has no ledger: a run that holds only it keeps the
+    # replay of the run before, its tender included.
+    tender = {"id": "T9", "transactionDate": "2098-09-01", "sharesPostSplit": 40,
+              "pricePostSplit": 15.0, "value": 600.0}
+    root, db = tmp_path / "runs", tmp_path / "equityzen.db"
+    runs = [_run(root, "20990101T000000Z", [_spv("ACTIVE", [tender])], []),
+            _run(root, "20990301T000000Z", [_spv("ACTIVE", [])], [],
+                 detail=False)]
+    _load(root, db)
+    assert _rows(db, "SELECT event_type, shares_held FROM positions "
+                     "ORDER BY event_seq") == [("investment", 100.0),
+                                               ("disposition", 60.0)]
+    assert _rows(db, "SELECT DISTINCT snapshot_at FROM positions") == _rows(
+        db, "SELECT MIN(snapshot_at) FROM dump_runs")
+    _check(runs, tmp_path)
+
+
+def test_a_run_without_the_statements_keeps_their_values(tmp_path):
+    # The second run lists the statement but holds no copy of it, as with
+    # --no-documents or a failed fetch: its NAV stays in the replay.
+    q1 = ({"id": "doc-s1", "documentType": "CAPITAL_ACCOUNT_STATEMENT"},
+          _statement("June 30, 2098", "1,475.00"))
+    root, db = tmp_path / "runs", tmp_path / "equityzen.db"
+    runs = [_run(root, "20990101T000000Z", [_fund([q1])], [q1]),
+            _run(root, "20990301T000000Z", [_fund([q1])], [])]
+    _load(root, db)
+    assert _rows(db, "SELECT event_type, event_external_id, market_value "
+                     "FROM positions ORDER BY event_seq") == [
+        ("investment", "T2", 1000.0), ("statement", "doc-s1", 1475.0)]
+    assert _rows(db, "SELECT DISTINCT snapshot_at FROM positions") == _rows(
+        db, "SELECT MAX(snapshot_at) FROM dump_runs")
+    _check(runs, tmp_path)
+
+
+def test_a_copy_that_reads_no_figure_keeps_the_stored_rows(tmp_path, caplog):
+    # The later run's copies are blank pages, as from a PDF that cannot be
+    # extracted: the statement and the K-1 keep the figures read before.
+    q1 = ({"id": "doc-s1", "documentType": "CAPITAL_ACCOUNT_STATEMENT"},
+          _statement("June 30, 2098", "1,475.00"))
+    k1 = ({"id": "doc-k1", "documentType": "K1"}, _K1)
+    blank = [[]]
+    root, db = tmp_path / "runs", tmp_path / "equityzen.db"
+    _run(root, "20990101T000000Z", [_fund([q1, k1])], [q1, k1])
+    _load(root, db)
+    stored = (_rows(db, "SELECT * FROM capital_account_statements"),
+              _rows(db, "SELECT * FROM k1_documents"))
+    assert stored[0][0][9] == 1475.0 and stored[1][0][7] == 1475.0
+    _run(root, "20990301T000000Z", [_fund([q1, k1])],
+         [(q1[0], blank), (k1[0], blank)])
+    with caplog.at_level("WARNING"):
+        _load(root, db)
+    assert (_rows(db, "SELECT * FROM capital_account_statements"),
+            _rows(db, "SELECT * FROM k1_documents")) == stored
+    assert sum("no figure read from this copy; the stored row stays" in m
+               for m in caplog.messages) == 2
+    assert ("statement", "doc-s1") in _rows(
+        db, "SELECT event_type, event_external_id FROM positions")
+
+
+def test_a_document_that_never_read_a_figure_is_still_recorded(tmp_path):
+    q1 = ({"id": "doc-s1", "documentType": "CAPITAL_ACCOUNT_STATEMENT"}, [[]])
+    root, db = tmp_path / "runs", tmp_path / "equityzen.db"
+    _run(root, "20990101T000000Z", [_fund([q1])], [q1])
+    _load(root, db)
+    assert _rows(db, "SELECT document_external_id, period_end, ending_nav "
+                     "FROM capital_account_statements") == [
+        ("doc-s1", None, None)]

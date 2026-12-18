@@ -59,8 +59,8 @@ log = logging.getLogger("schwab-web.login")
 class TerminalPageError(RuntimeError):
     """The browser landed on a page the flow must never interact with —
     the gateway's terminal notice route (account lockout among them).
-    Stops the run immediately: no retries, no long waits (see
-    schwab-api's DESIGN.md §3.1 incident note for the defect class)."""
+    Stops the run immediately: no retries, no long waits (schwab-api
+    DESIGN.md §3.1, Failure discipline)."""
 
     exit_code = 9
 
@@ -438,12 +438,17 @@ def run_manual(profile_dir: Path,
             if will_prefill:
                 _prefill_login_iframe(page, login_id_value, password_value)
 
+            # One --mfa-timeout covers the wait for the 2FA page and the
+            # wait for the signed-in site after it: the second gets what
+            # the first left.
+            deadline = time.monotonic() + mfa_timeout_s
             if cli_mfa:
                 if not will_prefill:
                     log.warning(
                         "--cli-mfa requested but credentials are not set "
-                        "in the environment; skipping auto-submit (Log In "
-                        "+ 2FA must be driven by hand over VNC)"
+                        "in the environment; nothing is submitted. To sign "
+                        "in by hand, re-run with %s schwab-web vnc-login",
+                        os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"),
                     )
                 else:
                     verdict = _run_cli_mfa(page, screenshot_dir,
@@ -458,17 +463,19 @@ def run_manual(profile_dir: Path,
                         return 8
                     if verdict == "manual":
                         log.warning(
-                            "CLI-MFA path failed; falling back to manual "
-                            "drive — open a VNC session (%s schwab-web "
-                            "vnc-login) and complete the login by hand",
+                            "CLI-MFA could not finish the sign-in; waiting "
+                            "the rest of --mfa-timeout for the signed-in "
+                            "site (a challenge approved on a device lands "
+                            "there). To sign in by hand, re-run with %s "
+                            "schwab-web vnc-login",
                             os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"),
                         )
 
             if cli_mfa:
                 log.info(
                     "waiting for the post-auth landing page (/app/...). "
-                    "If anything stalls, open a VNC session "
-                    "(%s schwab-web vnc-login) to recover.",
+                    "If it stalls, re-run with %s schwab-web vnc-login "
+                    "to sign in by hand.",
                     os.environ.get("WEALTHDB_COLLECT", "wealthdb collect"),
                 )
             else:
@@ -477,7 +484,8 @@ def run_manual(profile_dir: Path,
                     "2FA code, land on Account Summary. Then the script "
                     "takes over and scrapes."
                 )
-            auth_page = _wait_for_post_auth(context, mfa_timeout_s)
+            auth_page = _wait_for_post_auth(
+                context, max(0.0, deadline - time.monotonic()))
             if auth_page is None:
                 maybe_screenshot(page, screenshot_dir, "post-auth-timeout")
                 log.error(
@@ -526,7 +534,8 @@ def run_manual(profile_dir: Path,
                 len(summary.get("statements", [])),
                 len(summary.get("transactions", [])),
             )
-            if any(entry.get("error") for kind in ("statements", "transactions")
+            if any(entry.get("error") or entry.get("missing")
+                   for kind in ("statements", "transactions")
                    for entry in summary.get(kind, [])):
                 log.warning("an account's files are missing; the lines above "
                             "say which")
@@ -646,11 +655,12 @@ def _wait_for_post_auth(context, timeout_s: float, poll_s: float = 1.0):
     Returns the matching Page object, or None on timeout or if all
     pages were closed before login completed. Raises TerminalPageError
     when any page lands on the gateway's terminal notice route — waiting
-    longer can never succeed there.
+    longer can never succeed there. The pages are read at least once,
+    even with no time left.
     """
     deadline = time.monotonic() + timeout_s
     last_state = None
-    while time.monotonic() < deadline:
+    while True:
         pages = [p for p in context.pages if not p.is_closed()]
         if not pages:
             log.warning("no open pages remain — Firefox was closed")
@@ -666,8 +676,22 @@ def _wait_for_post_auth(context, timeout_s: float, poll_s: float = 1.0):
             scope = _notice_scope(p)
             if scope is not None:
                 raise _notice_error(scope)
+        if time.monotonic() >= deadline:
+            return None
         time.sleep(poll_s)
-    return None
+
+
+def _post_auth_in_any_tab(page) -> bool:
+    """Whether `page`, or another open page of its browser context, is
+    on a post-auth URL. Schwab can open the signed-in site in a new tab
+    (_wait_for_post_auth)."""
+    try:
+        others = [p for p in page.context.pages
+                  if p is not page and not p.is_closed()]
+    except Exception:
+        others = []
+    return any(schwab.is_post_auth_url(_live_url(p))
+               for p in (page, *others))
 
 
 def _password_field_present(gateway) -> bool:
@@ -895,7 +919,7 @@ def _wait_for_mfa_input(page, timeout_s: float, poll_s: float = 0.5):
     deadline = time.monotonic() + timeout_s
     last_log = 0.0
     while time.monotonic() < deadline:
-        if schwab.is_post_auth_url(_live_url(page)):
+        if _post_auth_in_any_tab(page):
             log.info(
                 "post-auth URL detected without MFA challenge — "
                 "device already trusted or no 2FA required"
@@ -959,35 +983,51 @@ def _submit_mfa_code(page, code_locator, code: str) -> str | None:
     return gesture
 
 
-def _verify_mfa_outcome(page, code_input, *, budget_s: float = 60,
-                        grace_s: float = 5, poll_s: float = 1.0) -> str:
+def _verify_mfa_outcome(page, code_input, *, errors_before: str = "",
+                        budget_s: float = 60, grace_s: float = 5,
+                        poll_s: float = 1.0) -> str:
     """Classify what Schwab did with a submitted 2FA code: 'auth'
-    (post-auth URL reached), 'rejected' (code input still visible
-    after the grace period), 'login' (the login iframe is back — the
-    challenge session ended), or 'pending' (nothing conclusive
-    within the budget; the caller's long post-auth wait takes over).
-    Raises TerminalPageError on the gateway's terminal notice route.
-    The grace period covers the navigation lag after Continue."""
+    (post-auth URL reached), 'rejected' (the code input still up after
+    the grace period, with an error text that `errors_before`, the
+    reading taken before the submit, did not hold), 'login' (the login
+    iframe is back — the challenge session ended), 'unanswered' (the
+    code input still up with no such error when the budget is spent),
+    or 'pending' (nothing conclusive within the budget; the caller's
+    long post-auth wait takes over). Raises TerminalPageError on the
+    gateway's terminal notice route. The grace period covers the
+    navigation lag after Continue; Schwab's error is the only sign of
+    a rejection, so a slow answer is waited on to the budget."""
     start = time.monotonic()
     while time.monotonic() - start < budget_s:
-        if schwab.is_post_auth_url(_live_url(page)):
+        if _post_auth_in_any_tab(page):
             return "auth"
         scope = _notice_scope(page)
         if scope is not None:
             raise _notice_error(scope)
         if time.monotonic() - start >= grace_s:
-            try:
-                if code_input.is_visible():
+            if _code_input_up(code_input):
+                if _new_error_text(page, errors_before):
                     return "rejected"
-            except Exception:
-                pass
-            try:
-                if page.locator(f"#{schwab.LOGIN_IFRAME_ID}").is_visible():
-                    return "login"
-            except Exception:
-                pass
+            else:
+                try:
+                    if page.locator(
+                            f"#{schwab.LOGIN_IFRAME_ID}").is_visible():
+                        return "login"
+                except Exception:
+                    pass
         time.sleep(poll_s)
-    return "pending"
+    return "unanswered" if _code_input_up(code_input) else "pending"
+
+
+def _code_input_up(code_input) -> bool:
+    try:
+        return bool(code_input.is_visible())
+    except Exception:
+        return False
+
+
+# What joins the messages of _visible_error_text.
+_ERROR_TEXT_SEP = "\n  - "
 
 
 def _visible_error_text(page) -> str:
@@ -1018,7 +1058,7 @@ def _visible_error_text(page) -> str:
             }"""
         )
         texts = found.get("alerts") or found.get("other") or []
-        return "\n  - ".join(list(dict.fromkeys(texts))[:5])
+        return _ERROR_TEXT_SEP.join(list(dict.fromkeys(texts))[:5])
     except Exception:
         return ""
 
@@ -1037,7 +1077,18 @@ def _visible_error_text_anywhere(page) -> str:
         t = _visible_error_text(scope)
         if t:
             texts.append(t)
-    return "\n  - ".join(dict.fromkeys(texts))
+    return _ERROR_TEXT_SEP.join(dict.fromkeys(texts))
+
+
+def _new_error_text(page, before: str) -> str:
+    """The messages of _visible_error_text_anywhere that `before`, an
+    earlier reading of the same page, did not hold. The extractor's
+    fallback matches any live region, so text that stood on the page
+    before a submit is no answer to it."""
+    seen = set(before.split(_ERROR_TEXT_SEP))
+    return _ERROR_TEXT_SEP.join(
+        t for t in _visible_error_text_anywhere(page).split(_ERROR_TEXT_SEP)
+        if t and t not in seen)
 
 
 def _run_cli_mfa(page, screenshot_dir: Path | None, *,
@@ -1049,12 +1100,12 @@ def _run_cli_mfa(page, screenshot_dir: Path | None, *,
     page: any failure after the submissions is terminal — Schwab's own
     on-page error is logged verbatim and re-running the command is the
     fresh start. Repeated challenge submissions are the defect class
-    that locked an account via schwab-api (see that collector's
-    DESIGN.md §3.1).
+    that can lock a login out (schwab-api DESIGN.md §3.1).
 
     Verdicts: "ok" (landed, pending, or trusted-device skip),
-    "manual" (selectors missed; VNC can still finish, so the caller
-    keeps its long wait), "abort" (exit instead of waiting). Terminal
+    "manual" (selectors missed; a challenge approved on a device can
+    still land the sign-in, so the caller waits out the rest of
+    --mfa-timeout), "abort" (exit instead of waiting). Terminal
     notice pages raise TerminalPageError out of the wait helpers.
     """
     maybe_screenshot(page, screenshot_dir, "pre-login-submit")
@@ -1077,13 +1128,12 @@ def _run_cli_mfa(page, screenshot_dir: Path | None, *,
         # Either the device was trusted (caller will see post-auth
         # URL and proceed) or the input never appeared. Distinguish
         # by re-checking the URL.
-        if schwab.is_post_auth_url(_live_url(page)):
+        if _post_auth_in_any_tab(page):
             return "ok"
         log.error(
             "no MFA input field appeared within %ds; "
             "Schwab may have served a different challenge (security "
-            "question, push-to-device prompt, etc.) — fall back to "
-            "--no-cli-mfa and drive via VNC", mfa_wait_s,
+            "question, push-to-device prompt, etc.)", mfa_wait_s,
         )
         _dump_iframe_state(page)
         return "manual"
@@ -1095,11 +1145,12 @@ def _run_cli_mfa(page, screenshot_dir: Path | None, *,
     if not code:
         log.error("no 2FA code entered; aborting login")
         return "abort"
+    errors_before = _visible_error_text_anywhere(page)
     submitted = _submit_mfa_code(page, loc, code)
     if submitted is None:
         return "manual"
     maybe_screenshot(page, screenshot_dir, "post-mfa-submit")
-    outcome = _verify_mfa_outcome(page, loc)
+    outcome = _verify_mfa_outcome(page, loc, errors_before=errors_before)
     if outcome in ("auth", "pending"):
         return "ok"
     err = _visible_error_text_anywhere(page)
@@ -1108,6 +1159,10 @@ def _run_cli_mfa(page, screenshot_dir: Path | None, *,
     if outcome == "login":
         log.warning("the login form is back — the challenge session "
                     "ended; re-run download to start fresh")
+    elif outcome == "unanswered":
+        log.error("no answer to the 2FA code came: the code input is "
+                  "still up and Schwab shows no error; one submission "
+                  "per run — re-run download to start fresh")
     else:
         log.error("2FA code rejected; one submission per run — re-run "
                   "download to start fresh with a new code")
@@ -1169,7 +1224,9 @@ def main(argv: list[str]) -> int:
         raise SystemExit(
             "--cli-mfa reads the 2FA code from stdin, which is not a TTY "
             "here — nothing could answer the prompt. Run from a terminal, "
-            "or pass --no-cli-mfa and drive the login over VNC.")
+            "or sign in by hand with "
+            f"{os.environ.get('WEALTHDB_COLLECT', 'wealthdb collect')} "
+            "schwab-web vnc-login.")
     return run_manual(
         args.profile_dir, args.screenshot_dir,
         bronze_dir=args.bronze_dir,

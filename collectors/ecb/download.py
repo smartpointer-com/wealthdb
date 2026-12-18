@@ -200,8 +200,17 @@ def main(argv: list[str] | None = None) -> int:
         if missing:
             log.warning("ecb: the portal stated no rate of %s over the "
                         "window", ", ".join(missing))
-        elif not manifest["series"]:
-            log.info("ecb: the portal stated no rate over the window")
+        # A download's window is a week at least (collector.py), and the
+        # ECB states its rates every business day. An answer with no rate
+        # over such a window is a key the portal no longer knows, and a
+        # failure. A shorter window may hold no business day.
+        if not manifest["series"]:
+            if (until - since).days >= SPEC.min_lookback_days:
+                log.error("ecb: the portal stated no rate from %s to %s",
+                          since, until)
+                rc = 5
+            else:
+                log.info("ecb: the portal stated no rate over the window")
         run.write_bytes(ANSWER_FILE, body)
 
     if run.dir is None:

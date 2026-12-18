@@ -2535,7 +2535,9 @@ class TestStatementPositions:
                   "positions": [_pos("XMPL", 10.0, 850.0)]}
         with caplog.at_level("WARNING", logger=load.log.name):
             load._check_account_value(parsed, "doc-1")
-        assert "add up to 950.00, not the 1000.00" in caplog.text
+        # The difference alone: the balances stay out of the log.
+        assert "by -50.00" in caplog.text
+        assert "950.00" not in caplog.text and "1000.00" not in caplog.text
 
     def test_a_statement_that_adds_up_is_silent(self, caplog):
         parsed = {"account_value": 1000.0,
@@ -3623,3 +3625,125 @@ def test_the_columns_of_the_three_dialects():
     assert cols[10][:3] == ("1250.0", "12.5", None)
     assert cols[11][0] == "3141.59"
     assert cols[12][:3] == cols[13][:3] == cols[14][:3] == (None, None, None)
+
+
+# ============================================================
+# Runs a load does not read, and exports it cannot read
+# ============================================================
+
+def _tx(date="05/12/2024", amount="-$100.01"):
+    return {"Date": date, "Action": "Buy", "Symbol": "ABC",
+            "Description": "ACME CORP", "Amount": amount}
+
+
+def _dump_runs(db) -> int:
+    conn = sqlite3.connect(str(db))
+    try:
+        return conn.execute("SELECT COUNT(*) FROM dump_runs").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_an_unreadable_tx_history_export_ends_the_load_with_1(tmp_path,
+                                                              caplog):
+    """The run commits without the export's rows, and the load exits 1
+    with an error that names the file and `load --reparse`."""
+    import logging as _logging
+    args = _generation_args(tmp_path)
+    run = _make_tx_history_bronze(args.bronze_dir, "20260520T120000Z",
+                                  "000", [_tx()])
+    export = next((run / "transactions" / "000").glob("*.json"))
+    export.write_text('{"BrokerageTransactions": [', encoding="utf-8")
+    with caplog.at_level(_logging.INFO, logger="schwab-web.load"):
+        assert load.run_load(args) == 1
+    errors = [r.getMessage() for r in caplog.records
+              if r.levelno >= _logging.ERROR]
+    assert any(export.name in m and "load --reparse" in m for m in errors)
+    assert any("unread exports 1" in r.getMessage()
+               for r in caplog.records)
+    assert _dump_runs(args.silver_db) == 1
+    # The run counts as loaded; once the export reads, --reparse
+    # loads its rows.
+    assert load.run_load(args) == 0
+    export.write_text(json.dumps({"BrokerageTransactions": [_tx()]}),
+                      encoding="utf-8")
+    args.reparse = True
+    assert load.run_load(args) == 0
+    conn = sqlite3.connect(str(args.silver_db))
+    try:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM transactions").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_a_tx_history_export_missing_on_disk_ends_the_load_with_1(
+        tmp_path):
+    args = _generation_args(tmp_path)
+    run = _make_tx_history_bronze(args.bronze_dir, "20260520T120000Z",
+                                  "000", [_tx()])
+    next((run / "transactions" / "000").glob("*.json")).unlink()
+    assert load.run_load(args) == 1
+
+
+def test_same_day_twins_with_a_zero_and_a_blank_amount_both_load(
+        migrated, tmp_path):
+    # "$0.00" and a blank Amount hash alike, so they count as twins and
+    # get ordinals 0 and 1 rather than one id.
+    txs = [_tx(amount="$0.00"), _tx(amount="")]
+    txs[1]["Symbol"] = None
+    txs[0]["Symbol"] = None
+    run = _make_tx_history_bronze(tmp_path, "20260520T120000Z", "000", txs)
+    stats = load.load_run(migrated, run)
+    assert stats["transactions_inserted"] == 2
+
+
+def test_a_run_that_did_not_finish_is_not_logged_as_loaded(tmp_path,
+                                                           caplog):
+    import logging as _logging
+    args = _generation_args(tmp_path)
+    run = _make_tx_history_bronze(args.bronze_dir, "20260520T120000Z",
+                                  "000", [_tx()])
+    _set_manifest_status(run, "in-progress")
+    (args.bronze_dir / "20260521T120000Z").mkdir()    # no run.json yet
+    with caplog.at_level(_logging.INFO, logger="schwab-web.load"):
+        assert load.run_load(args) == 0
+    lines = [r.getMessage() for r in caplog.records]
+    assert any(m.startswith("skipping 20260520T120000Z — run.json")
+               for m in lines)
+    assert any(m.startswith("skipping 20260521T120000Z — no run.json")
+               for m in lines)
+    assert not any(m.startswith("loaded ") for m in lines)
+    assert _dump_runs(args.silver_db) == 0
+
+
+def test_a_run_dir_named_for_no_real_instant_is_skipped(tmp_path, caplog):
+    import logging as _logging
+    args = _generation_args(tmp_path)
+    _make_tx_history_bronze(args.bronze_dir, "20260230T000000Z", "000",
+                            [_tx()])
+    _make_tx_history_bronze(args.bronze_dir, "20260301T000000Z", "000",
+                            [_tx()])
+    with caplog.at_level(_logging.WARNING, logger="schwab-web.load"):
+        assert load.run_load(args) == 0
+    assert "20260230T000000Z — not a valid run timestamp" in caplog.text
+    assert _dump_runs(args.silver_db) == 1
+
+
+def test_a_silver_newer_than_the_code_stops_the_load(tmp_path, caplog):
+    """A silver at a schema version above the last migration is left as
+    it is: nothing is loaded into it and the load exits 1."""
+    args = _generation_args(tmp_path)
+    assert load.run_load(args) == 0
+    conn = sqlite3.connect(str(args.silver_db))
+    newer = load.silver.current_schema_version(conn) + 1
+    conn.execute("INSERT INTO schema_meta (silver_schema_version, "
+                 "applied_at) VALUES (?, 0)", (newer,))
+    conn.commit()
+    conn.close()
+    before = args.silver_db.read_bytes()
+    _make_tx_history_bronze(args.bronze_dir, "20260520T120000Z", "000",
+                            [_tx()])
+    assert load.run_load(args) == 1
+    assert "newer than" in caplog.text
+    assert args.silver_db.read_bytes() == before

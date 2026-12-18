@@ -496,9 +496,10 @@ the whole shape of the pass:
 
 **Every portfolio is reached through the switcher in the SPA's
 header**, which both lists them and moves between them
-(`landmarks.PORTFOLIO_SWITCHER_BUTTON`). It has to be: the route takes
-a `portfolioUid` and the homepage offers exactly one, so the route
-alone reaches one portfolio. Two traps sit here.
+(`landmarks.PORTFOLIO_SWITCHER_BUTTON`). It has to be: the route
+carries one `portfolioUid`. The homepage does not link every
+portfolio, so the pass reaches them all through the switcher. Two
+traps sit here.
 
 The first is that the switcher is not the chooser the list renders
 into its own HTML — that one is the custody-account filter *within* a
@@ -537,9 +538,9 @@ and are keyed by a content hash instead. Only columns that state the
 BOOKING may enter that hash. The valuation is not one of them: each
 scope values the same booking in its own reporting currency, so the
 value and the currency beside it differ between a portfolio's own
-export and a consolidated view's — and hashing them gave one booking
-two ids, which defeated the dedupe below and let a trade reach the
-ledger twice.
+export and a consolidated view's. Hashing them would give one booking
+two ids, which would defeat the dedupe below and let a trade reach
+the ledger twice.
 
 **The consolidated scopes.** UBS offers them in the same chooser as
 the real portfolios, reporting their rows under a lettered id of their
@@ -551,13 +552,13 @@ the consolidated copy only when nothing else reported the booking.
 account as `<rel> <body>.<code>` and a portfolio as `<rel> <body>
 <code>`, and the sibling feed keys them differently: an account's
 middle group is zero-padded to ten digits, a portfolio's is not.
-Padding the portfolio produced an id that joins to nothing
+Padding the portfolio would give an id that joins to nothing
 (`load.portfolio_id_canonical`).
 
 **Units travel with the figures.** A quantity is counted in pieces
 (`4'000 p`), a price is quoted per unit (`250.75 a`) or in percent
-(`100%`), and the annotation is read and dropped — refusing it left a
-real trade with no quantity at all. An FX leg states a PAIR in one
+(`100%`), and the annotation is read and dropped. Without this a
+trade would have no quantity. An FX leg states a PAIR in one
 cell (`50'000 / -45'000.5`: bought the one, sold the other), and that
 is not a figure: taking the first half would book one leg's amount
 under the other leg's currency, so the pair reads as no value and both
@@ -566,14 +567,14 @@ numbers stay in the payload (`load.parse_grouped_decimal`).
 ### 3.8 Historical snapshots reconstructed from PDFs
 
 The web silver also reconstructs **historical** position + cash
-snapshots from the PDF document archive. Three dedicated tables (the
+snapshots from the PDF document archive. Four dedicated tables (the
 two document types that write `transactions` instead — the
 Account-Statement movement ledger and the Credit/Debit Advices — are
 in §3.6):
 
 | Table | Source PDF type | Granularity |
 | --- | --- | --- |
-| `historical_position_snapshots` | "Statement of assets" PDFs (semi-annual, sometimes quarterly) | One row per `(as_of_date, portfolio, account, ISIN)`. Cash positions have `instrument_isin = NULL` and a populated `account_external_id` (IBAN); securities have `instrument_isin` set and `account_external_id = ''` (UBS does not surface the safekeeping account in the printed text in a way we can extract). |
+| `historical_position_snapshots` | "Statement of assets" PDFs (semi-annual, sometimes quarterly) | One row per `(as_of_date, portfolio, account, ISIN)`. Cash positions have `instrument_isin = NULL` and a populated `account_external_id` (IBAN); securities have `instrument_isin` set and `account_external_id = ''` (UBS does not surface the safekeeping account in the printed text in a form the parser can read). |
 | `historical_cash_balances` | "Account Statement" PDFs (monthly) | One row per `(period_end, account_external_id)` with opening / closing balance + turnover totals. UBS only issues an Account Statement for a given month when the account had activity in that month, so coverage is uneven; year-end months tend to cover the full account inventory. |
 | `historical_mortgages` | "Maturity notice" PDFs (one per fixed-rate / SARON interest-roll period, typically quarterly) | One row per `(as_of_date, account_external_id)` with the outstanding principal as printed (a positive amount; the gold adapter gives the liability its sign), the product line and the rate type the loader reads off it, and the collateral description (migrations 0005, 0018). |
 | `statement_overview_totals` | "Statement of assets" PDFs: the relationship overview | One row per `(document, portfolio, asset class)`: a "Precious metals & commodities" total as printed, in the currency the copy is valued in (migration 0018). |
@@ -999,13 +1000,18 @@ exposure record and a composition for the fund
 
 - **Migration runner.** `collectorkit.silver.apply_migrations`
   applies pending migrations in numeric order and records each
-  version in `schema_meta`.
+  version in `schema_meta`. A silver at a version above the last
+  migration stops the load before anything is written
+  (`rebuild.migration_path_stop`).
 - **Bronze scan.** Walk `<bronze-root>` for subdirectories
   matching `YYYYMMDDTHHMMSSZ` and skip those already in
-  `dump_runs`.
+  `dump_runs`. A name that is no real instant is skipped with a
+  warning.
 - **Per dump** (the module that runs each step is named in
   brackets; the row rules the steps share are in `load_rows.py`):
-  1. [`load.py`] Parse `run.json` to get the window bounds; write `dump_runs`.
+  1. [`load.py`] Parse `run.json` to get the window bounds. The
+     `dump_runs` row is written after the last step, and only when
+     every export file was read.
   2. [`export_load.py`] Parse `positions/*.csv` (per-portfolio CSVs first, then the
      consolidated default-view CSV) → upsert
      `banking_relationships`, `portfolios`, `accounts`,
@@ -1049,7 +1055,12 @@ exposure record and a composition for the fund
   rolled back and logged. The later dumps still load, and the load
   exits non-zero. The next load runs the failed dump again: it adds
   the rows silver lacks and leaves every row a newer dump wrote as it
-  is. A document that fails to parse is logged and left out of that
+  is. An export whose head is not the one its reader knows is left
+  unread and named at error level (`export_load.LayoutChanged`): read
+  by position, a new column would shift every value. The rest of the
+  dump loads, the load exits non-zero, and the dump gets no
+  `dump_runs` row, so the next load reads it again. A known head with
+  no rows is an empty export, not a changed one. A document that fails to parse is logged and left out of that
   walk. It is not cached, so the next walk parses it again.
 - **Run status + pruning.** The `run.json` status lifecycle and the
   `prune` safety envelope are fleet-wide
@@ -1278,7 +1289,7 @@ The decisions of record:
 
 - **The key is a content id, like chase's.** Not `transactionNr` (§5.3),
   and not the API's `_id` either: that is re-minted at every login, so
-  keying on it made a re-download append a second copy of the ledger
+  as a key it would add a second copy of the ledger at each download
   rather than UPSERT it (migration 0008). The key is `card:` plus a hash
   of the row's own facts — card, transaction and value dates, both
   amounts and currencies — with an occurrence index, so two identical
@@ -1311,10 +1322,9 @@ The decisions of record:
 - **No free text is inside a card row's identity.** The id hashes the
   card, the transaction and value dates, and the amounts and currencies
   — never the merchant, which UBS re-labels between fetches. Combined
-  with the upsert-only rule above, text in the key meant a re-label
-  minted a second id and nothing removed the first, so one purchase
-  stood in the ledger twice (migration 0010; the same defect
-  fidelity-web's migration 0005 paid for on its own feed). The key
+  with the upsert-only rule above, text in the key would mint a second
+  id at a re-label, and nothing would remove the first, so one purchase
+  would stand in the ledger twice (migration 0010). The key
   therefore collides where two same-day, same-amount purchases differ
   only by merchant, and the occurrence index separates them — sorted on
   the facts outside the key so the assignment does not follow the order

@@ -1,13 +1,16 @@
 """load: bronze runs into silver, idempotent, a later run winning."""
 
 import logging
+import shutil
 from datetime import date
+
+import pytest
 
 import download
 import load
-from collectorkit import bronze
-from providers.base import Context
-from tests.helpers import make_run, rows
+from collectorkit import bronze, silver
+from providers.base import Context, Parsed
+from tests.helpers import make_run, rows, silver_db
 
 
 def request(symbol, day=date(2026, 5, 28)):
@@ -113,6 +116,77 @@ def test_force_rebuilds_with_a_new_load_clock(tmp_path, fake):
     run_load(data, db)
     assert run_load(data, db, "--force") == 0
     assert rows(db, "SELECT COUNT(*) FROM compositions") == [(1,)]
+
+
+def test_a_force_that_fails_leaves_the_silver_as_it_was(tmp_path, fake, monkeypatch):
+    data, db = tmp_path / "data", tmp_path / "refdata.db"
+    make_run(data, "20260715T010000Z", [request("FUNDA")])
+    run_load(data, db)
+    before = db.read_bytes()
+
+    def broken(*args):
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(load, "load_run", broken)
+    with pytest.raises(RuntimeError, match="disk full"):
+        run_load(data, db, "--force")
+    assert db.read_bytes() == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["data", "refdata.db"]
+
+
+def test_a_force_names_the_loaded_runs_whose_bronze_is_gone(tmp_path, fake, caplog):
+    data, db = tmp_path / "data", tmp_path / "refdata.db"
+    make_run(data, "20260715T010000Z", [request("FUNDA")])
+    make_run(data, "20260716T010000Z", [request("FUNDA", date(2026, 6, 28))])
+    run_load(data, db)
+    shutil.rmtree(data / "20260715T010000Z")
+    with caplog.at_level(logging.WARNING):
+        assert run_load(data, db, "--force") == 0
+    assert "1 loaded run(s) have no bronze" in caplog.text and "20260715T010000Z" in caplog.text
+    assert rows(db, "SELECT COUNT(*) FROM compositions") == [(1,)]
+
+
+def test_a_silver_newer_than_the_code_stops_the_load(tmp_path, fake, caplog):
+    data, db = tmp_path / "data", tmp_path / "refdata.db"
+    make_run(data, "20260715T010000Z", [request("FUNDA")])
+    run_load(data, db)
+    conn = silver.open_db(db)
+    newer = silver.current_schema_version(conn) + 1
+    conn.execute("INSERT INTO schema_meta (silver_schema_version, applied_at) VALUES (?, 0)", (newer,))
+    conn.commit()
+    conn.close()
+    make_run(data, "20260716T010000Z", [request("FUNDA", date(2026, 6, 28))])
+    assert run_load(data, db) == 1
+    assert f"schema version {newer}, newer than" in caplog.text
+    assert rows(db, "SELECT COUNT(*) FROM dump_runs") == [(1,)]
+
+
+def _composition(ref, day, basis, isin):
+    line = {"fund_ref": ref, "as_of": day, "basis": basis, "line_no": 1, "isin": isin, "weight": "100"}
+    return ({"fund_ref": ref, "as_of": day, "basis": basis, "provider": "fake", "source_kind": "issuer",
+             "line_count": 1, "weight_sum": "100"}, line)
+
+
+def test_an_index_dated_on_an_earlier_day_leaves_that_days_holdings(tmp_path):
+    # The index file states a day of its own, which an earlier run's
+    # holdings may be dated on.
+    conn = silver_db(tmp_path)
+    ref, earlier, later = "isin:XX0000000301", date(2026, 8, 21), date(2026, 10, 12)
+
+    def parsed(*parts):
+        return Parsed(compositions=[c for c, _ in parts], lines=[ln for _, ln in parts])
+    load.write(conn, parsed(_composition(ref, earlier, "holdings", "XX0000000302"),
+                            _composition(ref, earlier, "index", "XX0000000303")), 1)
+    load.write(conn, parsed(_composition(ref, later, "holdings", "XX0000000304"),
+                            _composition(ref, earlier, "index", "XX0000000305")), 2)
+    got = [tuple(r) for r in conn.execute("SELECT as_of, basis, isin FROM lines ORDER BY as_of, basis")]
+    assert got == [(load.epoch(earlier), "holdings", "XX0000000302"), (load.epoch(earlier), "index", "XX0000000305"),
+                   (load.epoch(later), "holdings", "XX0000000304")]
+    assert tuple(conn.execute("SELECT COUNT(*) FROM compositions").fetchone()) == (3,)
+    # Holdings served again for a day replace every basis of it.
+    load.write(conn, parsed(_composition(ref, earlier, "holdings", "XX0000000306")), 3)
+    assert [tuple(r) for r in conn.execute("SELECT basis, isin FROM lines WHERE as_of = ?",
+                                           (load.epoch(earlier),))] == [("holdings", "XX0000000306")]
+    conn.close()
 
 
 def test_inbox_csv_end_to_end(tmp_path):

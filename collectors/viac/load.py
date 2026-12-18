@@ -673,6 +673,9 @@ def derive_report(conn: sqlite3.Connection, doc_id: str,
     if as_of is None:
         logger.warning("report %s: no parseable as-of date — skipping", doc_id)
         return None
+    # Its cash alone does not load either: the parser reads no securities
+    # total, so a portfolio of cash only looks the same as a holdings
+    # table the row grammar did not match.
     if not parsed.positions:
         logger.warning("report %s: no positions parsed — skipping", doc_id)
         return None
@@ -819,6 +822,38 @@ def load_underived_reports(conn: sqlite3.Connection,
     logger.info("  stored reports: %d of %d derived", n_reports, len(pending))
 
 
+# Names the fund of each trade that names none: the one instrument whose
+# name its description is, as _instrument_for_description does at insert.
+# A fund can enter `instruments` after its trade loaded, from a later dump
+# or from a report, and a trade older than a dump's window is not written
+# again; so this runs after every load.
+_RESOLVE_TRADE_INSTRUMENTS = """
+UPDATE transactions
+   SET instrument_external_id = (
+       SELECT i.instrument_external_id FROM instruments i
+        WHERE i.name = json_extract(transactions.payload, '$.description'))
+ WHERE instrument_external_id IS NULL
+   AND (SELECT COUNT(*) FROM instruments i
+         WHERE i.name = json_extract(transactions.payload, '$.description')) = 1
+"""
+
+
+def resolve_trade_instruments(conn: sqlite3.Connection) -> None:
+    """Name the fund of each trade that names none yet, where its
+    description now names exactly one instrument."""
+    with silver.transaction(conn):
+        n = conn.execute(_RESOLVE_TRADE_INSTRUMENTS).rowcount
+    if n:
+        logger.info("  %d transaction(s) now name their instrument", n)
+
+
+def after_runs(conn: sqlite3.Connection, load: loader.Load) -> None:
+    """After the dumps: the reports not derived yet, then the trades whose
+    fund only they or a later dump named."""
+    load_underived_reports(conn, load)
+    resolve_trade_instruments(conn)
+
+
 def load_documents_phase(
     conn: sqlite3.Connection,
     snapshot_at: int,
@@ -937,7 +972,7 @@ def _parser() -> argparse.ArgumentParser:
 # the load.
 SPEC = loader.LoaderSpec(
     name="viac", schema=MIGRATIONS_DIR, load_run=load_run, parser=_parser,
-    run_columns=run_columns, after_runs=load_underived_reports,
+    run_columns=run_columns, after_runs=after_runs,
     manifest=loader.MANIFEST_REQUIRED)
 
 

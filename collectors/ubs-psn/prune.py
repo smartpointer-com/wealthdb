@@ -1,43 +1,16 @@
 #!/usr/bin/env python3
 """
 Prune debug artifacts and non-complete dumps from the ubs-psn bronze
-tree.
+tree, with :mod:`collectorkit.prune` under ubs-psn's configuration.
 
-Thin wrapper over :mod:`collectorkit.prune` (the shared, unit-tested
-prune engine) with ubs-psn's configuration. A run dir holds
-``<ORDERTYPE>.zip`` files, a ``run.json`` status marker, and a
-``listing.json`` recording what the server was offering pre-pull — so
-this verb is deliberately narrow: it reclaims a legacy
-``screenshots/sftp-listing.txt`` capture (the pre-``listing.json`` form
-of that record) and a **zip-less shell** (a run dir minted before the
-first file arrived and then abandoned, or a pull that found nothing
-queued).
+It removes two things: a legacy ``screenshots/`` capture inside a dump
+(``debug_subdirs``; never a ``load`` input), and a whole run dir that
+holds no fetched file once it is quiescent, such as a crashed run or a
+pull that found nothing queued.
 
-The scope is narrow because a queue zip is consumed by its own fetch:
-UBS deletes ``download/<OT>/<OT>.zip`` from its server the moment it is
-downloaded, its dated archive copy ages out after roughly two months
-(``download --recover`` replays it inside that window), and ``load``
-ingests whatever ``*.zip`` are present regardless of whether the dump
-finished. A run dir holding *any* zip therefore holds genuinely
-consumed data that no marker can distinguish from a clean dump, so it
-is classified COMPLETE and never a deletion candidate — even when a
-crash left ``run.json`` at ``"in-progress"`` or wrote no manifest at
-all. The has-zip check short-circuits **before** the ``status`` field
-is consulted; only a truly zip-less shell defers to the status
-lifecycle. ``listing.json`` is provenance, not a debug artifact: from a
-dump that holds zips it is never deleted; it goes only when a zip-less
-shell is removed whole.
-
-``debug_subdirs`` nominates ``screenshots/`` — the legacy listing
-capture, never a ``load`` input, so reclaiming it from a complete dump
-leaves silver byte-identical. The zips themselves are the load inputs
-and are never touched. Beyond that the sole deletion path is a whole
-zip-less run dir once it is quiescent: a crash shell, or the
-``status="empty"`` dump any pull leaves when nothing was queued (kept
-so its listing.json is inspectable until reclaimed here). ``--dry-run``
-creates no run dir at all. The verb exists so a fleet-wide ``prune`` is
-guaranteed never to delete a ubs-psn ``load`` input, and so its help
-and behavior match every other collector's.
+A run dir that holds a zip is never removed: UBS deletes a queue file
+once it is fetched. The same holds for a ``.part`` file, a transfer that
+broke off or did not validate. See DESIGN.md §7.
 
 An unreadable or corrupt ``run.json`` is UNKNOWN and never deleted. An
 in-flight guard skips non-complete shells written within
@@ -53,30 +26,20 @@ from collectorkit import prune
 
 from collector import SPEC
 
+# The suffix `download.fetch_zip` gives a transfer until it validates.
+PART_SUFFIX = ".part"
+
 
 def _is_complete(run_dir, meta):
-    # A ubs-psn queue zip is consumed by its own fetch (UBS deletes it
-    # server-side; the dated archive copy behind it ages out after ~2
-    # months), and `load` ingests whatever *.zip are present regardless of
-    # dump completeness. A run dir holding ANY zip therefore holds consumed
-    # data and must NEVER be a whole-dir deletion candidate — even if a
-    # crash left status="in-progress" or no manifest.
-    #
-    # This short-circuits to COMPLETE *before* status_classification is
-    # consulted, because status_classification returns NON_COMPLETE for a
-    # non-"complete" status (e.g. "in-progress") WITHOUT consulting
-    # legacy_complete — so a zip-bearing crashed dump would be misclassified
-    # NON_COMPLETE and rmtree'd if this delegated to it directly. Glob
-    # "*.zip" (not "Z*.zip") so a dir holding only the non-Z admin zips
-    # (HAC/PTK) — raw bronze data, though load never reads them — is kept too.
-    if any(run_dir.glob("*.zip")):
+    # The check for a fetched file comes before `status_classification`:
+    # that function calls a dump with a status such as "in-progress"
+    # NON_COMPLETE, which would make a crashed run that holds fetched
+    # files a deletion candidate. The globs are "*.zip" and "*.part", not
+    # "Z*.zip", so a dir that holds only the admin zips (HAC, PTK), which
+    # `load` never reads, or only a transfer that did not validate is
+    # kept too.
+    if any(run_dir.glob("*.zip")) or any(run_dir.glob("*" + PART_SUFFIX)):
         return prune.COMPLETE, "contains PSN zip(s) (consumed data; keep)"
-    # Only a zip-less shell reaches here — a crash before the first file
-    # landed, an abandoned in-progress dir, or the status="empty" shell a
-    # pull leaves when nothing was queued. No load input is at stake, so
-    # defer to the status lifecycle: a "complete" marker keeps it,
-    # anything else (empty / in-progress / statusless / no manifest) is
-    # NON_COMPLETE.
     return prune.status_classification(meta, run_dir=run_dir)
 
 

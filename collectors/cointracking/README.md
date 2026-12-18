@@ -112,7 +112,8 @@ wealthdb collect cointracking fetch-prices           # fetch every price again
 ```
 
 `download --dry-run` uses the stored session and never signs in. On an
-expired session it fails.
+expired session it fails. `load --force` needs at least one finished dump,
+and does not go together with `--replay-only`.
 
 ## Timezone
 
@@ -148,9 +149,14 @@ neither is read as UTC. A changed zone applies at the next `load`.
   intraday price when it was written.
 
 `fetch-prices` with no flag fetches all of these days again and
-replaces every fetched price. Use it to recover from bad provider data. A
-coin whose fetch fails keeps the prices it has, and `fetch-prices` then
-exits 1. An optional `BINANCE_API_KEY` raises Binance's rate limit.
+replaces the fetched prices. Use it to recover from bad provider data. A
+coin whose fetch fails or answers with no price keeps the prices it has,
+and `fetch-prices` then exits 1. An optional `BINANCE_API_KEY` raises
+Binance's rate limit.
+
+A coin for which Binance lists no USDT pair is remembered, and `load` does
+not look it up again. `fetch-prices` with no flag does. Run it once the
+coin is listed.
 
 Binance keeps pair metadata after it purges a delisted coin's history. A
 coin can therefore map to a symbol with no prices. It is priced only where

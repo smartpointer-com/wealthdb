@@ -171,7 +171,7 @@ Subcommands:
               routes and capture the venture GraphQL (positions / summary /
               commitments / funding-account cash ledger) the SPA signs
               itself, and download tax documents (K-1 CSV/PDF, financial
-              statements), replacing the copies of incomplete tax years.
+              statements), replacing a copy whose file has changed.
               Pass --dry-run to walk without writing bronze.
   load        Ingest bronze + tax docs into the SQLite silver: offerings +
               event-sourced position_snapshots, vehicles, k1_capital_accounts,

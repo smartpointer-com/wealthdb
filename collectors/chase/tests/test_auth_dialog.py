@@ -64,16 +64,13 @@ def test_parse_extracts_factors_phones_devices():
     m = menu(["INAPP", "OTP_SMS", "OTP_VOICE", "CALL_US"],
              phones=[("1001", "xxx-xxx-1111"), ("1002", "xxx-xxx-2222")],
              devices=[("2001", "Example Phone")])
-    assert m.token == "TOK"
     assert m.factors == ("INAPP", "OTP_SMS", "OTP_VOICE", "CALL_US")
-    assert [p.contact_id for p in m.phones] == ["1001", "1002"]
     assert [p.label for p in m.phones] == ["xxx-xxx-1111", "xxx-xxx-2222"]
-    assert [(d.contact_id, d.label) for d in m.devices] == [("2001", "Example Phone")]
+    assert [d.label for d in m.devices] == ["Example Phone"]
 
 
 def test_parse_tolerates_missing_fields():
     m = ad.parse_challenge_options({})
-    assert m.token == ""
     assert m.factors == ()
     assert m.phones == ()
     assert m.offerable() == []
@@ -122,7 +119,7 @@ def test_choose_phone_lists_and_selects():
                                   ("1002", "xxx-xxx-2222")])
     d = Driver("2")
     p = ad.choose_phone(m, input_fn=d.input_fn, output_fn=d.output_fn)
-    assert p.contact_id == "1002"
+    assert p.label == "xxx-xxx-2222"
     # both masked numbers were shown to the human
     assert "xxx-xxx-1111" in d.text() and "xxx-xxx-2222" in d.text()
 
@@ -131,7 +128,7 @@ def test_choose_phone_auto_selects_single():
     m = menu(["OTP_SMS"], phones=[("1001", "xxx-xxx-1111")])
     d = Driver()
     p = ad.choose_phone(m, input_fn=d.input_fn, output_fn=d.output_fn)
-    assert p.contact_id == "1001"
+    assert p.label == "xxx-xxx-1111"
 
 
 def test_choose_phone_raises_without_phones():
@@ -220,9 +217,9 @@ def test_no_args_prints_help(capsys):
 
 def test_menu_summary_names_codes_and_counts_only():
     menu = ad.ChallengeMenu(
-        token="t", factors=("INAPP", "OTP_SMS"),
-        phones=(ad.Target("p1", "xxx-xxx-0000"),),
-        devices=(ad.Target("d1", "Example Phone"),))
+        factors=("INAPP", "OTP_SMS"),
+        phones=(ad.Target("xxx-xxx-0000"),),
+        devices=(ad.Target("Example Phone"),))
     line = menu.summary()
     assert line == ("Chase offered: INAPP, OTP_SMS; 1 phone(s), 1 app "
                     "device(s) on file")
@@ -230,5 +227,5 @@ def test_menu_summary_names_codes_and_counts_only():
 
 
 def test_menu_summary_of_an_empty_menu():
-    assert ad.ChallengeMenu(token="", factors=()).summary() == (
+    assert ad.ChallengeMenu(factors=()).summary() == (
         "Chase offered: nothing; 0 phone(s), 0 app device(s) on file")

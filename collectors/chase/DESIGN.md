@@ -389,7 +389,13 @@ in the fields they state:
 - The two exports need not agree row-for-row: the CSV can carry rows the
   OFX omits (pending items, most likely). The loader keeps such a row:
   `merge_transactions` appends the unmatched CSV leftovers rather than
-  dropping them.
+  dropping them. A leftover without a balance is a pending item. It can
+  post on another day or for another amount, which is a new id, so the
+  loader drops an account's stored pending items before the rows of a
+  newer CSV go in (`_drop_pending`). Only the days that CSV covers are
+  touched, and an item still pending comes back with its rows. A run that
+  is older than one already loaded drops nothing, and neither does a run
+  without a CSV.
 - **Richer still, but more fragile:** the `/svc/` JSON listing (§D)
   carries a `transaction-identifier` and `ENRICHED_MERCHANT` segments the
   flat exports lack. The collector does not capture it; the exports are
@@ -404,8 +410,10 @@ not replay the POST. The mechanics:
   does not re-fire them, so a `page.reload()` nudge forces the fetch. When
   the all-accounts `download/options/list` has not been seen, a visit to
   the first account's export page fires it. Capture keys on the endpoint
-  URL, not a guessed body shape. The reducer keeps the DDA and `CARD` rows,
-  each stamped with its `product`, and drops everything else.
+  URL, and also keeps any other `/svc/` answer that names an `accountId`,
+  so `raw/` can hold a body that is no roster. The reducer keeps the DDA
+  and `CARD` rows, each stamped with its `product`, and drops everything
+  else.
 - The form controls are MDS `<mds-select>`s (open shadow) plus a light-DOM
   **`<button id="downloadButton">`**, the real trigger. Selects and
   options are driven by **real Playwright
@@ -449,7 +457,8 @@ rows.
   `load.load_statement_transactions` pools every deposit statement in the
   tree — one parse per content hash, one copy per period, whichever bucket
   directory it was filed under — and attributes them per account by **balance
-  chaining**: the newest pre-seam statement anchors on the segment whose
+  chaining**: the newest statement whose period opened on or before the
+  seam anchors on the segment whose
   ending balance appears among the export's running balances in-period,
   and each older statement then chains on ending(month k) ==
   beginning(month k+1). An ambiguous or broken link stops the walk — older
@@ -491,7 +500,9 @@ rows.
   and a re-derivation that comes back with FEWER rows than silver held is
   not recorded at all, so the next load tries again rather than committing the
   shortfall. That settles after one retry, which has nothing better to
-  compare against, and warns each time.
+  compare against, and warns each time. The purge and the two statement
+  passes are one transaction, so a pass that dies also leaves the rows of
+  the older generation in place.
 - Every statement parse is **cached by content**: a parse result is stored
   under the document's hash and the parser generation, one namespace per
   document kind, in the collector's parse cache
@@ -509,7 +520,9 @@ rows.
   = "statement_pdf"`). A paper check, printed without a payee, keeps
   `CHECK <n>`. The export row's id carries no text, so nothing re-keys, and
   `payload.check_statement_read` keeps each statement from being read
-  again; a check no statement covers yet is tried on the next load.
+  again; a check no statement covers yet is tried on the next load. A moved
+  parser generation gives each such row its export narrative back and
+  reads its statement again.
 
 ### §F — Session persistence: not persistent
 
@@ -533,8 +546,11 @@ login and scrape run in one browser lifetime, and `login` folds into
 
 - **login.py** launches headed Camoufox under Xvfb and pre-fills the
   sign-in form with explore's frame-aware fill. It submits with Enter in
-  the password field, with a button as fallback. It then completes 2FA one
-  of two ways and hands the authenticated `page` to `download.walk()`:
+  the password field, with a button as fallback, and only once both fields
+  hold: the password the env file's, the username the env file's or one
+  the form already shows. A blank or half-filled form counts as a failed
+  sign-in, so `download` stops instead. It then completes 2FA one of two
+  ways and hands the authenticated `page` to `download.walk()`:
   - **CLI-MFA (default, `download`, no VNC):** it parses the captured
     `challenge-options` response into [`auth_dialog.py`](auth_dialog.py)
     and drives the challenge **from the terminal**. It picks the factor
@@ -577,19 +593,23 @@ login and scrape run in one browser lifetime, and `login` folds into
   scores each product on its own (`score_coverage`): accounts discovered,
   accounts exported, statement passes completed, and a `complete` flag.
   `status` says only that the walk finished. Nothing gates on the coverage
-  block; see "A partial dump is ingested" below.
+  block; see "A partial dump is ingested" below. `download` exits 4 when a
+  product is not complete. A walk that found no account ends with status
+  `failed` and exit 4: `load` passes over the run and `prune` reclaims it.
 
 ### load — silver
 
 `load.py` parses each bronze run into the silver schema
-(`migrations/0001` … `0006`): accounts (content-deduped per snapshot), the
+(`migrations/`): accounts (content-deduped per snapshot), the
 transaction ledger, and the statement inventory. The ledger is the
 **CSV↔QFX join** (§E). The QFX row is the row of record, and the CSV
 running balance joins on **(post date, amount)**. The check number is a
 tie-break inside a bucket, not part of the key: the two exports disagree
 about it, so keying on it would fail the join and emit the CSV row a
-second time as an unmatched leftover. A CSV-only pending row is still
-kept. Idempotent (snapshot gate on `dump_runs`; the deposit,
+second time as an unmatched leftover. A CSV-only pending row is kept
+until a newer CSV states the account's pending items anew (§E). A row
+that landed without its CSV takes its balance from the first later run
+that carries one. Idempotent (snapshot gate on `dump_runs`; the deposit,
 statement and document ledgers `INSERT OR IGNORE` on their stable key,
 while the card ledger is written by the field-authoritative
 `_upsert_card_transaction`, which adds rows and repairs columns the export
@@ -709,12 +729,14 @@ what lets "no marker" mean "the provider stated this number for this row".
 
 **A partial dump is ingested, not withheld.** run.json scores each
 product's coverage, but nothing gates on that flag. It records which
-product fell short, and silver loads the run regardless. Silver ingest is
-purely additive: monotemporal `accounts`, an `INSERT OR IGNORE` deposit
-ledger and documents, and a card upsert that only fills columns the
-incoming export is authoritative for and actually carries. `--force`
-replays all of bronze. So a short run lands fewer rows, and the next run
-completes them. Withholding a snapshot would break two things:
+product fell short, and silver loads the run regardless. A product that
+fell short removes nothing: monotemporal `accounts`, an `INSERT OR IGNORE`
+deposit ledger and documents, and a card upsert that only fills columns
+the incoming export is authoritative for and actually carries. The one
+removal, a deposit account's pending items, takes a CSV of that account
+that parsed (§E). `--force` replays all of bronze. So a short run lands
+fewer rows, and the next run completes them. Withholding a snapshot would
+break two things:
 
 - coverage also requires the statement pass, so one flaky PDF would freeze
   the balances gold reads from the roster;

@@ -290,6 +290,13 @@ The swissquote specifics:
   warning. The other run dirs still load. `prune` keeps that dir.
 - A failed `download` deletes its own partial run dir. With `--debug` it
   keeps the dir, so the captures survive the failure they explain.
+- A document that cannot be fetched as a PDF does not fail the
+  `download`. The run is complete without it, names it under
+  `failed_documents` in `run.json`, and exits 4 (came back short). The
+  next `download` fetches it.
+- A `download` that finds no customer id fails: `load` cannot read a dump
+  without one. It looks in the positions file name, the document links
+  and an account list with one account.
 - `download --debug` saves DOM and screenshot captures in
   `<run>/screenshots/` at three landmarks: the portfolio overview, the
   transactions page, and the widened documents list.
@@ -304,6 +311,10 @@ The swissquote specifics:
 - **UI churn.** A Swissquote redesign breaks selectors. The walk then
   fails with an error that names the broken landmark; it never writes an
   empty CSV. A `--trace` bundle helps with a report.
+- **The transactions period.** `download` sets the period, reads it back
+  and clicks "Apply". When one of these does not work, it logs a warning
+  and exports what the page lists, which can be another period. `load`
+  reads the covered days from the rows.
 - **Pendo overlays.** In-app guide overlays can block the export
   buttons. `download` removes their DOM nodes first (see
   [AGENTS.md](AGENTS.md) §1).

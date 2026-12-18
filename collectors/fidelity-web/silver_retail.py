@@ -16,9 +16,11 @@ import logging
 import re
 import sqlite3
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from collectorkit import bronze, compress
 from collectorkit.parse import is_cusip
+from landmarks import account_key
 
 log = logging.getLogger("fidelity-web.load")
 
@@ -152,8 +154,8 @@ def _load_master(conn, snapshot_at, run_meta):
     if not dims:
         log.debug("no account_dimensions in run.json; skipping master load")
         return 0, 0
-    # account_dimensions is keyed by sha256-prefix; the raw 9-digit
-    # id lives in accounts_in_scope + accounts_enumerated.
+    # account_dimensions is keyed by sha256-prefix; the raw account
+    # number lives in accounts_in_scope + accounts_enumerated.
     enumerated = set(run_meta.get("accounts_enumerated") or [])
     in_scope = set(run_meta.get("accounts_in_scope") or [])
     # Build hash → raw-id map.
@@ -198,11 +200,6 @@ def _load_master(conn, snapshot_at, run_meta):
     return portfolios_inserted, accounts_inserted
 
 
-def account_key(account_external_id):
-    """Mirrors landmarks.account_key() — first 16 hex of sha256."""
-    return bronze.short_token(account_external_id)
-
-
 # ------------------------------------------------------------
 # Positions
 # ------------------------------------------------------------
@@ -215,9 +212,11 @@ POSITIONS_FILES = {
 
 def _parse_positions(dump_dir):
     """Parse both positions views into a (account, instrument) →
-    {view: row} map without touching silver — so `load_dump` can judge
-    the dump's positions completeness BEFORE anything is inserted (the
-    all-or-nothing guard)."""
+    {view: [row, ...]} map without touching silver — so `load_dump` can
+    judge the dump's positions completeness BEFORE anything is inserted
+    (the all-or-nothing guard). A view keeps every row of a key: an
+    account can hold one security in a row per margin bucket (`Type`
+    Cash and Margin)."""
     pos_dir = dump_dir / "positions"
     merged = {}
     if not pos_dir.is_dir():
@@ -235,14 +234,58 @@ def _parse_positions(dump_dir):
             if not account_ext or not instr:
                 continue
             key = (account_ext, instr)
-            entry = merged.setdefault(key, {})
-            entry[view] = row
+            merged.setdefault(key, {}).setdefault(view, []).append(row)
     return merged
+
+
+# The columns that add up over the rows of one holding, one row per
+# margin bucket. Every other column states the security, the same in
+# each row.
+_SUMMED_POSITION_COLUMNS = ("quantity", "current value", "cost basis total",
+                            "est. annual income")
+
+
+def _sum_cells(cells):
+    """The sum of the numeric ``cells``, None when none is a number. The
+    sum is taken in decimal, so two cents add up to the cents printed."""
+    values = [v for v in map(parse_decimal, cells) if v is not None]
+    if not values:
+        return None
+    return float(sum(Decimal(repr(v)) for v in values))
+
+
+def _view_fields(rows):
+    """One view's rows of one holding, read as a single row: a
+    casefolded map of the promoted fields to their values, numbers
+    parsed. A single row is read as printed. Several rows (one per
+    margin bucket) add up their ``_SUMMED_POSITION_COLUMNS``. The
+    average cost is then the summed cost over the summed quantity, and
+    the type is kept only when every row states the same one. Every
+    other field is the first row's."""
+    cis = [_row_ci(r) for r in rows]
+    if not cis:
+        return {}
+    fields = {k: (parse_decimal(v) if k in _SUMMED_POSITION_COLUMNS
+                  or k == "average cost basis" else v)
+              for k, v in cis[0].items()}
+    if len(cis) == 1:
+        return fields
+    for name in _SUMMED_POSITION_COLUMNS:
+        fields[name] = _sum_cells(ci.get(name) for ci in cis)
+    qty, cost = fields.get("quantity"), fields.get("cost basis total")
+    fields["average cost basis"] = (cost / qty if qty and cost is not None
+                                    else None)
+    types = {ci.get("type") for ci in cis}
+    fields["type"] = types.pop() if len(types) == 1 else None
+    return fields
 
 
 def _load_positions(conn, snapshot_at, merged):
     # The summary view's columns land first; dividend-view columns
-    # merge over (``merged`` comes from _parse_positions).
+    # merge over (``merged`` comes from _parse_positions). A holding
+    # with several rows in a view (one per margin bucket) loads as one
+    # row whose amounts add up (_view_fields); the payload keeps every
+    # row as printed, as a list in place of the one row.
     inserted = 0
     for (account_ext, raw_instr), views in merged.items():
         # Strip trailing '*' chars Fidelity appends to money-market
@@ -253,13 +296,13 @@ def _load_positions(conn, snapshot_at, merged):
         # without the suffix.
         is_core = 1 if raw_instr.endswith("*") else 0
         instr = raw_instr.rstrip("*")
-        summary = views.get("summary", {})
-        dividend = views.get("dividend", {})
+        summary = views.get("summary", [])
+        dividend = views.get("dividend", [])
         # Case-insensitive views for lookups (payload keeps the
         # source-cased rows). The distribution column appears as both
         # 'Dist. yield' and 'Dist. rate' (_ci_get takes either).
-        ci_sum = _row_ci(summary)
-        ci_div = _row_ci(dividend)
+        ci_sum = _view_fields(summary)
+        ci_div = _view_fields(dividend)
         ci_pri = ci_sum or ci_div
         # Prefer summary's quantity/value/cost; fall back to dividend.
         description = ci_pri.get("description") or None
@@ -276,19 +319,20 @@ def _load_positions(conn, snapshot_at, merged):
             (
                 snapshot_at, account_ext, instr,
                 description,
-                parse_decimal(ci_pri.get("quantity")),
+                ci_pri.get("quantity"),
                 parse_decimal(ci_pri.get("last price")),
-                parse_decimal(ci_pri.get("current value")),
-                parse_decimal(ci_sum.get("cost basis total")),
-                parse_decimal(ci_sum.get("average cost basis")),
+                ci_pri.get("current value"),
+                ci_sum.get("cost basis total"),
+                ci_sum.get("average cost basis"),
                 ci_pri.get("type") or None,
                 ts_from_mdy(ci_div.get("ex-date")),
                 parse_decimal(ci_div.get("amount per share")),
                 ts_from_mdy(ci_div.get("pay date")),
                 parse_decimal(_ci_get(ci_div, "dist. yield", "dist. rate")),
                 parse_decimal(ci_div.get("sec yield")),
-                parse_decimal(ci_div.get("est. annual income")),
-                normalize_payload({"summary": summary, "dividend": dividend}),
+                ci_div.get("est. annual income"),
+                normalize_payload({"summary": _as_printed(summary),
+                                   "dividend": _as_printed(dividend)}),
                 "USD",
                 asset_class,
                 is_core,
@@ -350,6 +394,15 @@ def _classify_asset_class(instrument_key, description, is_core_position):
     return "equity"
 
 
+def _as_printed(rows):
+    """A view's rows of one holding for the payload: the one row, or the
+    list of them when the holding has several. A view with no row is an
+    empty object."""
+    if not rows:
+        return {}
+    return rows[0] if len(rows) == 1 else rows
+
+
 def _iter_positions_rows(csv_path):
     """Yield meaningful holding rows from a Fidelity positions
     export CSV. Stops at the first 'Brokerage services...'
@@ -357,8 +410,8 @@ def _iter_positions_rows(csv_path):
     rows that pollute the data otherwise).
 
     Some rows have a literal 'Pending Activity' or 'Account Total'
-    in the Symbol column — skip those too."""
-    SKIP_INSTRUMENTS = {"Pending Activity", "Account Total"}
+    in the Symbol column, in any case — skip those too."""
+    SKIP_INSTRUMENTS = {"pending activity", "account total"}
     # csv_path may be plain .csv or a .csv.zst variant — open_text
     # decompresses by suffix in memory. Keep utf-8-sig (BOM strip) +
     # newline="" so a compressed load reads byte-identical rows.
@@ -381,7 +434,7 @@ def _iter_positions_rows(csv_path):
         acct = (ci.get("account number") or "").strip()
         if not acct:
             continue
-        if not sym or sym in SKIP_INSTRUMENTS:
+        if not sym or sym.casefold() in SKIP_INSTRUMENTS:
             continue
         yield row
 

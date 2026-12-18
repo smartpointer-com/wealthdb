@@ -10,6 +10,8 @@ import logging
 import re
 import sqlite3
 
+from collectorkit import bronze
+
 log = logging.getLogger("ubs-web.load")
 
 
@@ -267,6 +269,7 @@ def _assign_export_txn_ids(rows: list[dict],
         if len(members) > 1:
             log.info("transaction no. %s names %d movements on %s; "
                      "%d kept under suffixed ids",
-                     txn_no, len(members), key[0],
+                     bronze.log_id(txn_no), len(members),
+                     bronze.log_id(key[0]),
                      len(members) - (1 if primary is not None else 0))
     return ids

@@ -240,12 +240,25 @@ untouched. It is worth it after a bulk edit. The load is all-or-nothing
 either way, but a failure is easier to read before the real file is
 touched.
 
+### Saving from a spreadsheet
+
+The files are CSV: UTF-8 text with a comma between the cells.
+
+- In Excel, choose "CSV UTF-8 (Comma delimited)". In some locales a plain
+  "CSV" puts semicolons between the cells, and `load` refuses that file.
+- A number has a dot before its decimals and no thousands separator:
+  `1250.50`, not `1'250,50`.
+- A date is `YYYY-MM-DD`.
+- The row in an error message is the row the spreadsheet shows.
+
 ## Validation
 
 `load` rejects the whole load, with a `file:row:column` message and a
 non-zero exit, on any of these:
 
-- a missing, unknown (misspelled) or extra column;
+- a file that is not UTF-8 text, or one with semicolons between the
+  cells;
+- a missing, unknown (misspelled), repeated or extra column;
 - a duplicate id;
 - an unknown `kind` or `vehicle`;
 - an `account_kind`, `tax_wrapper` or `management_style` outside the
@@ -271,8 +284,9 @@ It warns (but loads) in two cases:
 - an account holds no position (usually a typo in an `account_id`, or a
   sleeve left behind after its last holding closed).
 
-When `positions.csv` is missing or empty, load stops with a warning and
-silver keeps its previous contents.
+When `positions.csv` is missing or empty, silver keeps its previous
+contents. `load` warns and exits 0. `load --force` stops with an error and
+exits 1.
 
 ## Reclaiming disk (`prune`)
 

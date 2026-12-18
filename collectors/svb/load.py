@@ -45,7 +45,7 @@ Parsing the statement PDFs dominates the run and is CPU-bound, so it is fanned
 out across a process pool and memoized in collectorkit's parse cache; DESIGN.md
 gives its key and what invalidates it. Since the bronze is a static
 archive, a warm run replays every parse from the cache and re-emits
-byte-identical silver. See :func:`parse_statements`.
+the same rows. See :func:`parse_statements`.
 """
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
-from collectorkit import bronze, cli, extract, series, silver, srcfp
+from collectorkit import bronze, cli, extract, rebuild, series, silver, srcfp
 from collectorkit.parsecache import ParseCache, ParsePool
 
 import derived_marks
@@ -113,13 +113,6 @@ def read_signatures(bronze_dir: Path,
                     for line in sidecar.read_text(encoding="utf-8").splitlines())
         if s and not s.startswith("#")
     )
-
-
-def apply_migrations(conn: sqlite3.Connection, migrations_dir: Path) -> None:
-    """Run every migration in ``migrations_dir``, in name order: the
-    fidelity-web migrations svb copies (DESIGN.md §Pieces)."""
-    for path in sorted(migrations_dir.glob("*.sql")):
-        conn.executescript(path.read_text(encoding="utf-8"))
 
 
 def holdings_known(parsed: dict, acct: dict) -> bool:
@@ -363,8 +356,14 @@ def unreadable_sections(parsed: dict) -> list[str]:
     plausible wrong number, so the account carries its last real value forward
     and the build says which statement to look at.
     """
-    return [f"{acct.get('account_external_id') or '?'}: {acct['_error']}"
+    return [f"{_log_id(acct.get('account_external_id'))}: {acct['_error']}"
             for acct in parsed.get("accounts", []) if acct.get("_error")]
+
+
+def _log_id(account) -> str:
+    """An account id as the log names it (`bronze.log_id`): terminal
+    output gets pasted."""
+    return bronze.log_id(account) if account else "?"
 
 
 def activity_kind(row: dict) -> str:
@@ -503,7 +502,7 @@ def pair_cancellations(results: list[tuple[str, dict]]) -> dict[tuple, tuple]:
                     break
             else:
                 log.warning("%s %s %s %s cancels no booking the archive holds",
-                            aid, row["date"], row["verb"], name)
+                            _log_id(aid), row["date"], row["verb"], name)
     return pairs
 
 
@@ -593,7 +592,7 @@ def pair_reversals(results: list[tuple[str, dict]]) -> dict[tuple, tuple]:
                 if rev.verbs is not None:
                     unpaired += 1
                     log.debug("%s %s %s %s reverses no booking the archive holds",
-                              aid, day, verb, name)
+                              _log_id(aid), day, verb, name)
     log.info("reversals booked as printed, undoing no single booking: %d",
              unpaired)
     return pairs
@@ -741,7 +740,8 @@ def insert_transactions(conn: sqlite3.Connection, parsed: dict, sha: str,
         if unlinked is not None:
             reason, payload["InstrumentHint"] = unlinked
             log.debug("instrument not linked: %s %s %s %s — %s",
-                      aid, row["date"], verb, payload["InstrumentHint"], reason)
+                      _log_id(aid), row["date"], verb,
+                      payload["InstrumentHint"], reason)
         conn.execute(
             "INSERT OR REPLACE INTO transactions ("
             "activity_id, timestamp, account_external_id, kind, "
@@ -778,11 +778,31 @@ def reconcile_activity(parsed: dict) -> list[str]:
         for section, stated in (acct.get("activity_totals") or {}).items():
             got = round(sums.get(section, 0.0), 2)
             if abs(got - stated) >= 0.01:
-                short = bronze.short_token(
-                    str(acct.get("account_external_id")))[:8]
-                out.append(f"account {short} {section}: the parsed rows "
-                           "do not sum to the stated total")
+                out.append(f"account {_log_id(acct.get('account_external_id'))}"
+                           f" {section}: the parsed rows do not sum to the "
+                           f"stated total")
     return out
+
+
+def reconcile_holdings(parsed: dict) -> list[str]:
+    """Return a message when a brokerage statement's holdings do not sum to
+    the portfolio total it states.
+
+    The holdings table states no total of its own, so a row the parser
+    cannot read leaves no trace in it: the portfolio total is what tells.
+    A brokerage statement carries one account. Reported, not fatal, as
+    :func:`reconcile_activity` is, and with no amount in it."""
+    stated = parsed.get("stated_total")
+    if (parsed.get("family") != pdf_parsers_svbwa.FAMILY_BROKERAGE
+            or stated is None):
+        return []
+    values = [h["market_value"] for acct in parsed.get("accounts", [])
+              for h in acct.get("holdings", [])
+              if h.get("market_value") is not None]
+    if not values or abs(round(sum(values), 2) - stated) < 0.01:
+        return []
+    return ["the holdings do not sum to the portfolio total the statement "
+            "states"]
 
 
 def insert_derived_marks(conn: sqlite3.Connection,
@@ -845,8 +865,7 @@ def insert_stated_periods(conn: sqlite3.Connection,
         key = (p.period_end, p.account_external_id)
         if key in seen:
             log.warning("stated period %s %s appears twice; the later row "
-                        "stands", bronze.short_token(p.account_external_id)[:8],
-                        p.period_end)
+                        "stands", _log_id(p.account_external_id), p.period_end)
         seen.add(key)
         conn.execute(
             "INSERT OR REPLACE INTO stated_periods (period_start, period_end, "
@@ -916,8 +935,8 @@ def mark_dump_run(conn: sqlite3.Connection) -> None:
 # ============================================================
 #
 # The cached value is exactly the dict the parser returns and insert_statement
-# consumes it identically, so cached and freshly-parsed silver are byte-for-byte
-# identical. Statement sha256 is computed in the parent (statements are tens of
+# consumes it identically, so cached and freshly-parsed silver hold the same
+# rows. Statement sha256 is computed in the parent (statements are tens of
 # KB, so hashing is negligible) so a cache HIT can skip the parse entirely — a
 # warm run therefore never spawns a pool.
 
@@ -933,15 +952,21 @@ def _parse_statement(job: tuple[str, tuple[str, ...]]) -> dict:
     document that has one.
 
     Module-level (not a closure) and of one argument, so it pickles for the
-    process pool under the ``spawn`` start method used on macOS.
+    process pool under the ``spawn`` start method used on macOS. A parser
+    that raises is re-raised as a RuntimeError that names the file.
     """
     path, signatures = job
-    parsed = pdf_parsers_svbwa.parse_svbwa_statement_pdf(
-        path, expected_signatures=signatures)
-    if parsed.get("family") == pdf_parsers_svbwa.FAMILY_IMAGE_ONLY:
-        return pdf_parsers_svbdep.parse_svbdep_statement_pdf(
+    try:
+        parsed = pdf_parsers_svbwa.parse_svbwa_statement_pdf(
             path, expected_signatures=signatures)
-    return parsed
+        if parsed.get("family") == pdf_parsers_svbwa.FAMILY_IMAGE_ONLY:
+            return pdf_parsers_svbdep.parse_svbdep_statement_pdf(
+                path, expected_signatures=signatures)
+        return parsed
+    except Exception as e:
+        # The build stops before any silver is touched; in an archive of
+        # hundreds of files, the message is what names the one to look at.
+        raise RuntimeError(f"{path}: {type(e).__name__}: {e}") from e
 
 
 # Both extraction stacks: pdfplumber reads the brokerage statements' text
@@ -1087,11 +1112,15 @@ def discover_statements(bronze_dir: Path) -> list[Path]:
     load-bearing rather than cosmetic: inserts replay it serially and
     `INSERT OR REPLACE` is last-writer-wins, so two statements that touch the
     same key must resolve the same way on every run.
+
+    A name that starts with ``._`` is the resource-fork sidecar macOS
+    leaves beside a file copied off it, and is no PDF.
     """
     if not bronze_dir.is_dir():
         return []
     pdfs = [p for p in bronze_dir.rglob("*")
-            if p.is_file() and p.suffix.lower() == ".pdf"]
+            if p.is_file() and p.suffix.lower() == ".pdf"
+            and not p.name.startswith("._")]
     return sorted(pdfs, key=lambda p: p.relative_to(bronze_dir).as_posix())
 
 
@@ -1120,6 +1149,124 @@ def silver_paths(silver_db: Path) -> dict[str, Path]:
             for family, suffix in _SILVER_BY_FAMILY.items()}
 
 
+def _refuse_refused(results: list[dict], pdfs: list[Path],
+                    bronze_dir: Path, outputs: dict[str, Path]) -> None:
+    """Stop before any silver is touched when the archive's documents were
+    refused rather than gone.
+
+    No document accepted as a statement of any family is a mis-pointed
+    archive or a mistyped signature, never an empty history. A family
+    whose silver exists and whose every document came back refused would
+    be emptied the same way. A family with no document in the archive at
+    all is emptied, as `build` says: its statements were withdrawn."""
+    accepted = {res.get("family") for res in results
+                if not res.get("_error")} & set(_SILVER_BY_FAMILY)
+    refused = Counter(res["_error"] for res in results if res.get("_error"))
+    reasons = ", ".join(f"{k}={v}" for k, v in sorted(refused.items()))
+    if not accepted:
+        raise SystemExit(
+            f"svb load: none of the {len(pdfs)} PDF(s) in {bronze_dir} reads "
+            f"as a statement ({reasons or 'no family recognized'}) — "
+            f"refusing to rebuild the silver from them. Check signature.txt "
+            f"or --statement-signature, and --bronze-dir.")
+    for family, path in sorted(outputs.items()):
+        if family in accepted or not path.exists():
+            continue
+        lost = Counter(res["_error"] for res in results
+                       if res.get("_error") and res.get("family") == family)
+        if lost:
+            raise SystemExit(
+                f"svb load: every {family} statement was refused "
+                f"({', '.join(f'{k}={v}' for k, v in sorted(lost.items()))})"
+                f" — refusing to empty {path}. Check signature.txt or "
+                f"--statement-signature.")
+
+
+def _content(parsed: dict) -> dict:
+    """What a parse says, without the path of the file it read."""
+    return {k: v for k, v in parsed.items() if k != "path"}
+
+
+def statement_copies(pdfs: list[Path], shas: list[str],
+                     results: list[dict]) -> set[int]:
+    """The indexes of the files to leave out as copies of an earlier one,
+    with a warning for every account and period two files state.
+
+    The archive is hand-filed, so one statement can sit in it twice. A
+    transaction's id carries its file's sha (:func:`activity_id`), so a
+    second file of other bytes books every row again; positions converge
+    on their key either way. A file whose parse equals an earlier one's
+    is that statement again, and is left out. Two files that state an
+    account's period differently are both loaded, since nothing says which
+    one stands. A byte-identical copy shares its sha and its ids, and is
+    neither."""
+    stating: dict[tuple, list[int]] = defaultdict(list)
+    copies: set[int] = set()
+    for i, (pdf, res) in enumerate(zip(pdfs, results, strict=True)):
+        family = res.get("family")
+        if (res.get("_error") or family not in _SILVER_BY_FAMILY
+                or not res.get("period_end")):
+            continue
+        keys = [(family, acct.get("account_external_id"),
+                 res.get("period_start"), res["period_end"])
+                for acct in res.get("accounts", [])]
+        others = {key: [j for j in stating[key] if shas[j] != shas[i]]
+                  for key in keys}
+        same = sorted(j for js in others.values() for j in js
+                      if _content(results[j]) == _content(res))
+        if same:
+            log.warning("%s repeats %s, the same statement in other bytes; "
+                        "the copy is left out", pdf.name, pdfs[same[0]].name)
+            copies.add(i)
+            continue
+        for (_, account, _, period_end), js in others.items():
+            for j in js:
+                log.warning("%s and %s both state account %s for the period "
+                            "ending %s; both are loaded", pdfs[j].name,
+                            pdf.name, _log_id(account), period_end)
+        for key in keys:
+            stating[key].append(i)
+    return copies
+
+
+def _stop_newer_silver(silver_db: Path, migrations_dir: Path) -> None:
+    """Stop (`rebuild.LoadStop`) when a family silver that exists is at a
+    schema version newer than `migrations_dir` reaches. Code that old would
+    replace it with a silver of its own, older schema. Reads only."""
+    for path in silver_paths(silver_db).values():
+        if not path.exists():
+            continue
+        conn = sqlite3.connect(str(path))
+        try:
+            rebuild.migration_path_stop(conn, migrations_dir, path)
+        finally:
+            conn.close()
+
+
+def _open_silver(path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(path))
+    silver.own_only(path)
+    return conn
+
+
+def _rebuilt(outputs: list[tuple[str, Path]], migrations_dir: Path,
+             fill, conns: dict[str, sqlite3.Connection] | None = None) -> None:
+    """Build each silver of `outputs` afresh, beside the old one, and put it
+    in place once `fill(conns)` has returned (`collectorkit.rebuild`). Until
+    then the old files stand, and anything that raises leaves them as they
+    were. `fill` commits what it writes."""
+    conns = conns or {}
+    if not outputs:
+        fill(conns)
+        return
+    (family, path), rest = outputs[0], outputs[1:]
+    rebuild.rebuild(
+        path, migrations_dir,
+        lambda conn, _version: _rebuilt(rest, migrations_dir, fill,
+                                        {**conns, family: conn}),
+        open_db=_open_silver)
+
+
 def build(silver_db: Path, bronze_dir: Path, *, signatures: tuple[str, ...],
           migrations_dir: Path, cache_dir: Path | None = None,
           max_workers: int | None = None, workbook: Path | None = None) -> None:
@@ -1132,6 +1279,7 @@ def build(silver_db: Path, bronze_dir: Path, *, signatures: tuple[str, ...],
             f"svb load: no statement PDFs in {bronze_dir} — refusing to "
             f"rebuild {silver_db} from an empty bronze. Point --data-dir / "
             f"--bronze-dir at the archive (PDFs live in <data-dir>/bronze/).")
+    _stop_newer_silver(silver_db, migrations_dir)
     # Hash then parse every statement (cache replay + process pool) before the
     # existing silver is touched, so a parse crash also leaves the good DBs in
     # place. Inserts still run serially below in sorted-PDF order, preserving the
@@ -1150,19 +1298,23 @@ def build(silver_db: Path, bronze_dir: Path, *, signatures: tuple[str, ...],
     present = {res.get("family") for res in results if not res.get("_error")}
     outputs = {family: path for family, path in silver_paths(silver_db).items()
                if family in present or path.exists()}
-    for path in outputs.values():
-        silver.reset(path)  # full rebuild — reproducible from bronze
-    conns = {}
-    try:
-        for family, path in outputs.items():
-            conns[family] = sqlite3.connect(str(path))
-            silver.own_only(path)
-            apply_migrations(conns[family], migrations_dir)
+    _refuse_refused(results, pdfs, bronze_dir, outputs)
+    copies = statement_copies(pdfs, shas, results)
+    # Brokerage only: the workbook keys its sheets on brokerage serials.
+    # An archive with no brokerage statements has no DB to fill and no
+    # sheet that could match one. Read before anything is built, so a
+    # workbook that does not open stops the load with the old silver whole.
+    periods = (derived_marks.read_stated_periods(workbook)
+               if pdf_parsers_svbwa.FAMILY_BROKERAGE in outputs else [])
+
+    def fill(conns: dict[str, sqlite3.Connection]) -> None:
         # Paired and linked across the whole archive before anything is
         # written: a cancellation, like a window, reaches back to the
         # account's earlier statements.
-        loaded = [(sha, res) for sha, res in zip(shas, results, strict=True)
-                  if not res.get("_error") and res.get("family") in conns]
+        loaded = [(sha, res) for i, (sha, res)
+                  in enumerate(zip(shas, results, strict=True))
+                  if not res.get("_error") and res.get("family") in conns
+                  and i not in copies]
         canceled = pair_cancellations(loaded)
         reversed_ = pair_reversals(loaded)
         left_out = (set(canceled) | set(canceled.values())
@@ -1183,10 +1335,14 @@ def build(silver_db: Path, bronze_dir: Path, *, signatures: tuple[str, ...],
                      ", ".join(f"{k}={v}" for k, v in sorted(reasons.items())))
         holdings = txns = unknown_verbs = 0
         census: Counter[str] = Counter()
-        for pdf, sha, res in zip(pdfs, shas, results, strict=True):
+        for i, (pdf, sha, res) in enumerate(
+                zip(pdfs, shas, results, strict=True)):
             if res.get("_error"):
                 log.warning("skip %s: %s", pdf.name, res["_error"])
                 census[res["_error"]] += 1
+                continue
+            if i in copies:
+                census["copy"] += 1
                 continue
             family = res.get("family") or pdf_parsers_svbwa.FAMILY_UNKNOWN
             census[family] += 1
@@ -1211,13 +1367,10 @@ def build(silver_db: Path, bronze_dir: Path, *, signatures: tuple[str, ...],
             for msg in reconcile_activity(res):
                 log.warning("activity does not reconcile in %s — %s",
                             pdf.name, msg)
-        # Brokerage only: the workbook keys its sheets on brokerage serials.
-        # An archive with no brokerage statements has no DB to fill and no
-        # sheet that could match one.
-        # The workbook is read once for both passes.
+            for msg in reconcile_holdings(res):
+                log.warning("holdings do not reconcile in %s — %s",
+                            pdf.name, msg)
         brokerage = conns.get(pdf_parsers_svbwa.FAMILY_BROKERAGE)
-        periods = (derived_marks.read_stated_periods(workbook)
-                   if brokerage else [])
         derived = (insert_derived_marks(brokerage,
                                         derived_marks.marks_of(periods))
                    if brokerage else 0)
@@ -1237,9 +1390,11 @@ def build(silver_db: Path, bronze_dir: Path, *, signatures: tuple[str, ...],
             ", ".join(f"{k}={v}" for k, v in sorted(census.items())),
             derived, stated, unknown_verbs, synth, len(conns),
         )
-    finally:
-        for conn in conns.values():
-            conn.close()
+
+    # Each family is built beside its old silver and replaces it only once
+    # every family is committed, so a crash anywhere in the build leaves the
+    # good DBs in place.
+    _rebuilt(list(outputs.items()), migrations_dir, fill)
 
 
 def main(argv=None) -> int:
@@ -1259,8 +1414,9 @@ def main(argv=None) -> int:
                    help="performance workbook of month-end account values, used "
                         "to fill the brokerage months no statement covers "
                         "and to record each month's stated flows (default "
-                        "<bronze>/derived-marks.xlsx). Absent means the "
-                        "archive stands on its statements alone.")
+                        "<bronze>/derived-marks.xlsx; without it the archive "
+                        "stands on its statements alone). A file this flag "
+                        "names must exist.")
     p.add_argument("--migrations-dir", type=Path,
                    default=Path(__file__).parent / "migrations")
     p.add_argument("--parse-cache-dir", type=Path,
@@ -1273,7 +1429,7 @@ def main(argv=None) -> int:
                         "entries. It holds parsed statement data, so a "
                         "directory inside a secrets directory is refused and "
                         "the build runs without a cache.")
-    # svb has no incremental path — build() always deletes and rebuilds —
+    # svb has no incremental path — build() always rebuilds every DB —
     # so --force parses but cannot change the outcome.
     cli.add_standard_args(p, verb="load", always_rebuilds=True)
     args = p.parse_args(argv)
@@ -1282,11 +1438,20 @@ def main(argv=None) -> int:
     if not sigs:
         log.warning("no signature configured (--statement-signature or "
                     "signature.txt); ingesting every PDF unverified")
+    # The default workbook may be absent; one the flag names may not, or a
+    # typo would rebuild without the marks and periods the last load had.
+    if args.derived_marks is not None and not args.derived_marks.is_file():
+        raise SystemExit(
+            f"--derived-marks names no file: {args.derived_marks}")
     workbook = args.derived_marks or (args.bronze_dir / _DERIVED_MARKS_FILE)
-    build(args.silver_db, args.bronze_dir, signatures=sigs,
-          migrations_dir=args.migrations_dir,
-          cache_dir=extract.usable_cache_dir(args.parse_cache_dir),
-          workbook=workbook)
+    try:
+        build(args.silver_db, args.bronze_dir, signatures=sigs,
+              migrations_dir=args.migrations_dir,
+              cache_dir=extract.usable_cache_dir(args.parse_cache_dir),
+              workbook=workbook)
+    except rebuild.LoadStop as e:
+        log.error("%s", e)
+        return cli.EXIT_FAILED
     return 0
 
 

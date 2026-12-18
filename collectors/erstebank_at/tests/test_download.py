@@ -3,12 +3,13 @@ and its manifest, the roster and history paging, the lookback stop, the
 statement render wait, --dry-run, the roster answers that fail a run (no
 list, a page not asked for, the page cap, fewer rows than declared, a card
 roster of more than one page), a bearer refused mid-run, and the
-histories, listings and PDFs that make a run short. Synthetic values
-only."""
+histories, listings, PDFs and roster rows that make a run short. Synthetic
+values only."""
 from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -17,7 +18,7 @@ import pytest
 
 import download
 import george_client as george
-from synth import ACCOUNT, CARD, DEBIT_CARD, SHADOW, noon_ms
+from synth import ACCOUNT, ACCOUNT_ROW, CARD, DEBIT_CARD, SHADOW, noon_ms
 
 PRODUCT = f"{SHADOW}-{CARD}"
 PDF = b"%PDF-1.4 synthetic"
@@ -50,7 +51,7 @@ class FakeApi:
         if path.endswith("/my/accounts"):
             return 200, {"pageNumber": 0, "pageCount": 1, "pageSize": 1,
                          "pageTotalSize": 1,
-                         "accounts": [{"id": ACCOUNT, "type": "CURRENT"}]}
+                         "accounts": [ACCOUNT_ROW]}
         if path.endswith("/my/cards"):
             return 200, {"cards": CARD_ROWS}
         if path.endswith("/transactions"):
@@ -263,17 +264,83 @@ def test_a_failed_first_history_page_writes_no_history(tmp_path, caplog,
     assert "fetch failed" in caplog.text
 
 
-def test_an_empty_history_page_ends_the_history_complete(tmp_path):
-    history = {**_history(), ACCOUNT: [_rows("a", [date(2026, 4, 2)]), [],
-                                       _rows("c", [date(2024, 1, 1)])]}
-    summary = download.walk(FakeApi(history=history), tmp_path,
-                            since=date(1990, 1, 1), until=date(2026, 4, 30),
-                            documents=False)
+def _walked_history(tmp_path, history_pages, api_class=FakeApi):
+    """Walk the account's `history_pages` back to 1990. Returns (its
+    history file, the summary)."""
+    api = api_class(history={**_history(), ACCOUNT: history_pages})
+    summary = download.walk(api, tmp_path, since=date(1990, 1, 1),
+                            until=date(2026, 4, 30), documents=False)
     hist = json.loads(
         (_run_dir(tmp_path) / "history" / f"{ACCOUNT}.json").read_text())
+    return hist, summary
+
+
+def test_an_empty_history_page_ends_the_history_complete(tmp_path):
+    # The rows held are all the history states.
+    hist, summary = _walked_history(
+        tmp_path, [_rows("a", [date(2026, 4, 2)]), [], []])
     assert hist["complete"] is True
     assert [r["id"] for r in hist["transactions"]] == ["a0"]
     assert summary["short"] is False
+
+
+def test_an_empty_page_short_of_the_stated_total_is_incomplete(
+        tmp_path, caplog):
+    hist, summary = _walked_history(
+        tmp_path, [_rows("a", [date(2026, 4, 2)]), [],
+                   _rows("c", [date(2024, 1, 1)])])
+    assert hist["complete"] is False
+    assert [r["id"] for r in hist["transactions"]] == ["a0"]
+    assert summary["incomplete_histories"] == 1 and summary["short"] is True
+    assert "ended at 1 of the 2 rows it states" in caplog.text
+    assert ACCOUNT not in caplog.text
+
+
+class _NoPageCount(FakeApi):
+    """A history answer that states no `totalPages`, so nothing says a
+    later page exists; `totalElements` is kept or dropped per test."""
+    keep_total = True
+
+    def get_json(self, url):
+        status, body = super().get_json(url)
+        if "/transactions" in url:
+            body = {k: v for k, v in body.items() if k != "totalPages"
+                    and (self.keep_total or k != "totalElements")}
+        return status, body
+
+
+def test_a_history_without_its_page_count_is_held_to_its_total(tmp_path):
+    hist, summary = _walked_history(
+        tmp_path, [_rows("a", [date(2026, 4, 2)]),
+                   _rows("b", [date(2025, 1, 2)])], _NoPageCount)
+    assert hist["complete"] is False and summary["short"] is True
+
+
+def test_a_history_that_states_no_total_is_taken_as_it_ends(tmp_path):
+    class Unstated(_NoPageCount):
+        keep_total = False
+
+    hist, summary = _walked_history(
+        tmp_path, [_rows("a", [date(2026, 4, 2)]),
+                   _rows("b", [date(2025, 1, 2)])], Unstated)
+    assert hist["complete"] is True and summary["short"] is False
+
+
+def test_a_history_that_ignores_the_page_is_incomplete(tmp_path, caplog):
+    # The server answers page 0 to every page: the rows would repeat until
+    # the stated page count, and reach the stated total.
+    class Repeating(FakeApi):
+        def get_json(self, url):
+            if "/transactions" in url and ACCOUNT in url:
+                url = re.sub(r"\bpage=\d+", "page=0", url)
+            return super().get_json(url)
+
+    hist, summary = _walked_history(
+        tmp_path, [_rows("a", [date(2026, 4, 2)]),
+                   _rows("b", [date(2025, 1, 2)]), []], Repeating)
+    assert hist["complete"] is False and summary["short"] is True
+    assert [r["id"] for r in hist["transactions"]] == ["a0"]
+    assert "page 1: repeats an earlier page" in caplog.text
 
 
 def test_a_roster_that_ignores_the_page_parameter_fails_the_run(tmp_path):
@@ -282,7 +349,7 @@ def test_a_roster_that_ignores_the_page_parameter_fails_the_run(tmp_path):
             if urlsplit(url).path.endswith("/my/accounts"):
                 self.gets.append(url)
                 return 200, {"pageNumber": 0, "pageCount": 3,
-                             "accounts": [{"id": ACCOUNT}]}
+                             "accounts": [ACCOUNT_ROW]}
             return super().get_json(url)
 
     with pytest.raises(RuntimeError, match="ignored page=1"):
@@ -298,7 +365,7 @@ def test_a_roster_short_of_its_declared_count_fails_the_run(tmp_path):
             if urlsplit(url).path.endswith("/my/accounts"):
                 return 200, {"pageNumber": 0, "pageCount": 1,
                              "pageTotalSize": 2,
-                             "accounts": [{"id": ACCOUNT}]}
+                             "accounts": [ACCOUNT_ROW]}
             return super().get_json(url)
 
     with pytest.raises(RuntimeError, match="declares 2"):
@@ -313,7 +380,7 @@ def test_a_roster_row_of_another_type_is_neither_read_nor_a_shortfall(
             if urlsplit(url).path.endswith("/my/accounts"):
                 return 200, {"pageNumber": 0, "pageCount": 1,
                              "pageTotalSize": 2,
-                             "accounts": [{"id": ACCOUNT, "type": "CURRENT"},
+                             "accounts": [ACCOUNT_ROW,
                                           {"id": "other", "type": "SAVING"}]}
             return super().get_json(url)
 
@@ -352,7 +419,7 @@ def test_a_roster_without_a_declared_total_is_logged(tmp_path, caplog):
         def get_json(self, url):
             if urlsplit(url).path.endswith("/my/accounts"):
                 return 200, {"pageNumber": 0, "pageCount": 1,
-                             "accounts": [{"id": ACCOUNT}]}
+                             "accounts": [ACCOUNT_ROW]}
             return super().get_json(url)
 
     download.walk(Undeclared(history=_history()), tmp_path,
@@ -465,6 +532,58 @@ def test_a_failed_card_listing_is_written_nowhere(tmp_path):
     assert not (_run_dir(tmp_path) / "invoices" / PRODUCT
                 / "listing.json").exists()
     assert summary["listings_failed"] == 1 and summary["short"] is True
+
+
+@pytest.mark.parametrize("body", [
+    {"pageNumber": 0, "pageCount": 1},
+    {"pageNumber": 0, "pageCount": 1, "statements": None},
+], ids=["no-list", "null-list"])
+def test_a_statement_listing_without_its_list_is_written_nowhere(
+        tmp_path, caplog, body):
+    # Written as [], it would read as an account without statements.
+    class Listless(FakeApi):
+        def get_json(self, url):
+            if urlsplit(url).path.endswith("/statements"):
+                return 200, body
+            return super().get_json(url)
+
+    summary = download.walk(Listless(history=_history()), tmp_path,
+                            since=date(2026, 1, 1), until=date(2026, 4, 30))
+    run = _run_dir(tmp_path)
+    assert not (run / "statements" / ACCOUNT / "listing.json").exists()
+    assert summary["listings_failed"] == 1 and summary["short"] is True
+    assert "no statement list" in caplog.text
+
+
+@pytest.mark.parametrize("accounts, cards", [
+    ([ACCOUNT_ROW, {"id": "ACCT0000000000A2", "type": "CURRENT"}],
+     CARD_ROWS),
+    ([ACCOUNT_ROW, {"type": "CURRENT",
+                    "accountno": {"iban": "ATkkBBBBBRRRRRRR5678"}}],
+     CARD_ROWS),
+    ([ACCOUNT_ROW], [*CARD_ROWS, {"id": "CARD0000000000C2",
+                                  "type": "CREDIT"}]),
+], ids=["no-iban", "no-id", "card-without-shadow"])
+def test_a_roster_row_without_its_ids_makes_the_run_short(
+        tmp_path, caplog, accounts, cards):
+    # Gold reads the roster as the whole one: a row the load cannot key
+    # would read as an account that ended.
+    class Unkeyed(FakeApi):
+        def get_json(self, url):
+            path = urlsplit(url).path
+            if path.endswith("/my/accounts"):
+                return 200, {"pageNumber": 0, "pageCount": 1,
+                             "accounts": accounts}
+            if path.endswith("/my/cards"):
+                return 200, {"cards": cards}
+            return super().get_json(url)
+
+    summary = download.walk(Unkeyed(history=_history()), tmp_path,
+                            since=date(2026, 1, 1), until=date(2026, 4, 30),
+                            dry_run=True)
+    assert summary["unkeyed_rows"] == 1 and summary["short"] is True
+    assert "1 roster row(s) without the id or IBAN" in caplog.text
+    assert "A2" not in caplog.text and "C2" not in caplog.text
 
 
 def _statement_pages(pages_declared: int, *, honor_page: bool):

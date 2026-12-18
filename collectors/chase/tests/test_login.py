@@ -2,9 +2,10 @@
 predicate, the response watcher (preflight guard included), the frame-aware
 element lookup, the factor-control map and argument parsing — plus the steps
 it drives on a stub page: the pick of a method and of a phone, the Next that
-sends the challenge, and `--check`. The browser flow (pre-fill, submit, CLI
-2FA, handoff to download.walk) needs a live session and is validated on a
-real run. No credentials or live navigation.
+sends the challenge, and `--check`. The download around them runs on a stub
+browser: what the pre-fill waits for, when the form is not submitted, and
+the exit status. The browser flow itself needs a live session and is
+validated on a real run. No credentials or live navigation.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from collectorkit import cli
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import auth_dialog  # noqa: E402
+import explore  # noqa: E402
 import login  # noqa: E402
 
 
@@ -485,7 +487,6 @@ def test_a_phone_that_matches_no_row_clicks_nothing(one_look, last4):
 def test_reuses_explore_prefill():
     # login.py must not fork a second copy of the prefill; the origin gate is
     # centralized in mdsui.chase_frames (itself built on explore.HOST_RE).
-    import explore
     import mdsui
     assert login._maybe_prefill_login is explore._maybe_prefill_login
     assert mdsui.HOST_RE is explore.HOST_RE
@@ -607,3 +608,216 @@ def test_the_check_gives_no_verdict_when_neither_shows(check, page):
 def test_the_check_gives_no_verdict_when_the_browser_does_not_start(check):
     assert check(launch_error=RuntimeError("synthetic launch failure")) \
         == cli.EXIT_NO_VERDICT
+
+
+# ============================================================
+# The download: the pre-fill, what is submitted, the exit status
+# ============================================================
+
+def _signin_form(monkeypatch, *, user="fills", pwd="fills", shown=False,
+                 mounts_after=0):
+    """Stand in for explore's fill on a sign-in form that mounts after
+    `mounts_after` polls. A field `fills` (typed, and reads back its value)
+    or `misses` (typed, and reads back another); `shown` is a username the
+    form shows before the fill. Returns the fills asked for, as (field,
+    overwrite)."""
+    polls, asked = [0], []
+    outcome = {"user": user, "pwd": pwd}
+
+    def fill(page, _user, _pwd, done, *, overwrite=False):
+        if polls[0] < mounts_after:
+            return False
+        (_, field), = {(id(page), "user"), (id(page), "pwd")} - done
+        asked.append((field, overwrite))
+        done.add((id(page), field))        # done, whatever the outcome
+        if field == "user" and shown and not overwrite:
+            return False                   # left as it is
+        return outcome[field] == "fills"
+
+    def pump(_page, _ms):
+        polls[0] += 1
+
+    monkeypatch.setattr(login, "_maybe_prefill_login", fill)
+    monkeypatch.setattr(login, "_shown_username",
+                        lambda _page: shown and polls[0] >= mounts_after)
+    monkeypatch.setattr(login, "pump", pump)
+    monkeypatch.setattr(login, "SIGNIN_FORM_WAIT_S", 4)
+    return asked
+
+
+@pytest.mark.parametrize("mounts_after", [0, 2])
+def test_the_prefill_fills_both_fields(monkeypatch, mounts_after):
+    asked = _signin_form(monkeypatch, mounts_after=mounts_after)
+    assert login._prefill(object(), "u", "p") is True
+    # The username first, then the password, which is written over
+    # whatever its field shows.
+    assert asked == [("user", False), ("pwd", True)]
+
+
+def test_the_prefill_keeps_a_username_the_form_shows(monkeypatch):
+    asked = _signin_form(monkeypatch, shown=True)
+    assert login._prefill(object(), "u", "p") is True
+    assert asked == [("user", False), ("pwd", True)]
+
+
+@pytest.mark.parametrize("field, asked", [
+    ("user", [("user", False)]),
+    ("pwd", [("user", False), ("pwd", True)]),
+])
+def test_a_field_that_does_not_hold_its_value_fails_the_prefill(
+        monkeypatch, field, asked):
+    # The kit marks a field done whatever its read-back gave, so one good
+    # field must not pass for a filled form.
+    got = _signin_form(monkeypatch, **{field: "misses"})
+    assert login._prefill(object(), "u", "p") is False
+    assert got == asked
+
+
+def test_a_form_that_never_mounts_is_not_filled(monkeypatch):
+    assert _signin_form(monkeypatch, mounts_after=99) == []
+    assert login._prefill(object(), "u", "p") is False
+
+
+class _Field:
+    """One input of a frame: `value` None when the frame has no such
+    input."""
+
+    def __init__(self, value=None, visible=True):
+        self.value, self.visible = value, visible
+
+    @property
+    def first(self):
+        return self
+
+    def count(self):
+        return 0 if self.value is None else 1
+
+    def is_visible(self):
+        return self.visible
+
+    def input_value(self, timeout=None):
+        return self.value
+
+
+def _form_frame(url, username):
+    fields = {PWD_SEL: _Field(""), explore.USER_SELECTOR: _Field(username)}
+    return _StubFrame(url, fields)
+
+
+class _Input(_Field):
+    """An empty input the fill types into. One that `drops` keeps nothing
+    typed into it."""
+
+    def __init__(self, drops=False):
+        super().__init__("")
+        self.drops = drops
+
+    def fill(self, value, timeout=None):
+        if not self.drops:
+            self.value = value
+
+
+@pytest.mark.parametrize("drops, filled", [(False, True), (True, False)])
+def test_the_prefill_reads_the_password_back_through_the_kit(monkeypatch,
+                                                             drops, filled):
+    # The kit's own fill: the username takes, and the password may not.
+    monkeypatch.setattr(login, "pump", lambda *_a: None)
+    monkeypatch.setattr(login, "SIGNIN_FORM_WAIT_S", 2)
+    user, pwd = _Input(), _Input(drops=drops)
+    page = _StubFramedPage([_StubFrame(
+        "https://secure.chase.com/web/auth/",
+        {PWD_SEL: pwd, explore.USER_SELECTOR: user})])
+    assert login._prefill(page, "example-user", "example-pass") is filled
+    assert user.value == "example-user"
+
+
+@pytest.mark.parametrize("frames, shown", [
+    ([_form_frame("https://secure.chase.com/web/auth/", "abc****")], True),
+    ([_form_frame("https://secure.chase.com/web/auth/", "")], False),
+    ([_form_frame("https://example.com/", "abc****")], False),
+    ([_StubFrame("https://secure.chase.com/web/auth/")], False),
+], ids=["remembered", "empty", "foreign frame", "no form"])
+def test_a_shown_username_is_read_where_the_fill_writes(frames, shown):
+    assert login._shown_username(_StubFramedPage(frames)) is shown
+
+
+@pytest.fixture
+def download_run(monkeypatch, tmp_path):
+    """Run login.run_login_and_scrape on a stub browser, and return its exit
+    status and the steps that reached the browser."""
+    import download
+
+    def run(*, creds=("example-user", "example-pass"), filled=True,
+            two_factor=lambda: 0, short=False, bronze_dir=tmp_path):
+        steps = []
+
+        @contextlib.contextmanager
+        def browser(_profile_dir):
+            steps.append("launch")
+            yield _CheckContext(), _CheckPage(_CheckFrame())
+
+        def submit(_page):
+            steps.append("submit")
+            return True
+
+        def walk(_page, _bronze_dir, **_kwargs):
+            steps.append("walk")
+            return {"short": short}
+
+        monkeypatch.setattr(login.kit_explore, "load_credentials",
+                            lambda *_a, **_k: (*creds, all(creds)))
+        monkeypatch.setattr(login.launch, "persistent_camoufox", browser)
+        monkeypatch.setattr(login, "_prefill", lambda *_a: filled)
+        monkeypatch.setattr(login, "_submit_signin", submit)
+        monkeypatch.setattr(login, "_cli_two_factor",
+                            lambda *_a: two_factor())
+        monkeypatch.setattr(download, "walk", walk)
+        rc = login.run_login_and_scrape(
+            login.parse_args(["--bronze-dir", str(bronze_dir)]))
+        return rc, steps
+
+    return run
+
+
+@pytest.mark.parametrize("short, rc", [(False, cli.EXIT_OK),
+                                       (True, cli.EXIT_SHORT)])
+def test_the_download_exits_with_what_the_walk_covered(download_run, short,
+                                                       rc):
+    assert download_run(short=short) == (rc, ["launch", "submit", "walk"])
+
+
+@pytest.mark.parametrize("creds, filled, said", [
+    (("example-user", "example-pass"), False,
+     "the sign-in form did not pre-fill"),
+    (("", ""), False, "no credentials to pre-fill"),
+], ids=["a fill that did not take", "no credentials"])
+def test_a_form_that_did_not_pre_fill_is_not_submitted(download_run, caplog,
+                                                       creds, filled, said):
+    # A blank or half-filled submit counts as a failed sign-in at Chase.
+    with caplog.at_level("ERROR"):
+        assert download_run(creds=creds, filled=filled) \
+            == (cli.EXIT_FAILED, ["launch"])
+    assert f"{said}; the form is not submitted" in caplog.text
+    assert "vnc-login" in caplog.text
+
+
+def test_a_code_prompt_given_up_ends_the_run_with_a_message(download_run,
+                                                            caplog):
+    # A closed stdin at the code prompt: a message, not a traceback.
+    def closed(_prompt):
+        raise EOFError
+
+    with caplog.at_level("ERROR"):
+        rc, steps = download_run(
+            two_factor=lambda: auth_dialog.read_otp(input_fn=closed,
+                                                    output_fn=lambda _s: None))
+    assert (rc, steps) == (cli.EXIT_FAILED, ["launch", "submit"])
+    assert "2FA dialog ended: no input on stdin" in caplog.text
+    assert "Retry with vnc-login" in caplog.text
+
+
+def test_a_bronze_dir_that_cannot_be_written_stops_before_the_sign_in(
+        download_run, tmp_path):
+    # The run would otherwise fail at its first write, after the 2FA.
+    with pytest.raises(SystemExit, match="does not exist"):
+        download_run(bronze_dir=tmp_path / "absent")

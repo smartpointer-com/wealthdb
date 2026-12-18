@@ -263,15 +263,18 @@ from `payload`, so they need no re-parse.
 **Download.** The file endpoints (`/k1_packets/<id>/{download,csv}`,
 `/financial_reports/<id>/download`) accept a plain cookie GET. They need
 a fresher session than GraphQL: a stale cookie lands on the login wall,
-which `download` reports without failing the run. After the GraphQL
-capture, `download.py` fetches each file with `urllib` and the session
-cookie. It fetches every listed file on every run, since only the
-response names the file. A copy of a `complete` tax year already on disk
-is kept as it is. The copy of an incomplete year (`estimate_provided`, or
-`k1Count < totalK1Count`) is replaced on every run until the year is
-`complete`, which runs through about August of the following year. Each
-file is written atomically, so a crash leaves no truncated copy. A file
-downloaded by hand during `login` saves into the same
+which `download` reports. The run still writes its captures and exits 4.
+After the GraphQL capture, `download.py` fetches each file with `urllib`
+and the session cookie. The cookie goes only over https to
+`angellist.com` and the hosts under it, a redirect's too, so a file host
+elsewhere never gets the session. It fetches every listed file on every
+run, since only the response names the file. A copy already on disk is
+replaced where the file fetched differs. So an estimate
+(`estimate_provided`, or `k1Count < totalK1Count`) gives way to the
+year's final copy, which arrives by about August of the following year.
+A file that cannot be fetched is named in the log, and the run exits 4.
+Each file is written atomically, so a crash leaves no truncated copy. A
+file downloaded by hand during `login` saves into the same
 `angellist-documents/` directory.
 
 **Fed into the timeline.** Each K-1 becomes a `statement` event in

@@ -67,6 +67,23 @@ def test_a_source_that_refuses_is_not_asked_again():
     assert [r.full_url for r in seen] == ["https://www.sec.gov/a"]
 
 
+def test_an_error_says_whether_its_request_was_sent():
+    c, _, _ = make_client({"https://example.org/a": (429, b"", {}),
+                           "https://example.org/moved": (302, b"", {"Location": "http://example.org/plain"})})
+    with pytest.raises(fetcher.FetchError) as refused:
+        c.get("https://example.org/a")
+    with pytest.raises(fetcher.FetchError, match="not sent") as held_back:
+        c.get("https://example.org/b")
+    with pytest.raises(fetcher.FetchError, match="not sent") as plain:
+        c.get("http://example.org/c")
+    assert (refused.value.sent, held_back.value.sent, plain.value.sent) == (True, False, False)
+    # A redirect the client does not follow: the first request went out.
+    c, _, _ = make_client({"https://example.org/moved": (302, b"", {"Location": "http://example.org/plain"})})
+    with pytest.raises(fetcher.FetchError) as moved:
+        c.get("https://example.org/moved")
+    assert moved.value.sent
+
+
 def test_a_plain_403_elsewhere_is_one_page_only():
     c, _, seen = make_client(default=(403, b"", {}))
     for url in ("https://example.org/a", "https://example.org/b"):

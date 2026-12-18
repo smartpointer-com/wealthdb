@@ -435,16 +435,20 @@ def authenticate(context, page, watch: Watch, *, args, cli_mfa: bool,
     The user name is read on both paths: by hand, nothing is filled with
     it, but the page text logged and the captures are masked against it."""
     username = load_username(args.env_file)
-    if cli_mfa:
-        if not _drive_to_push(context, page, watch, args, username):
-            return None
-    else:
-        with contextlib.suppress(Exception):
-            page.goto(george.START_URL, wait_until="domcontentloaded",
-                      timeout=60_000)
-        log.info("Sign in over VNC (user name, then the push) — waiting up "
-                 "to %ds.", mfa_timeout)
     try:
+        # Inside the try: an interrupt during the wait for the push screen
+        # comes after the submit, so a push may be pending. Before the
+        # submit the cancel link is not shown, and the withdrawal does
+        # nothing.
+        if cli_mfa:
+            if not _drive_to_push(context, page, watch, args, username):
+                return None
+        else:
+            with contextlib.suppress(Exception):
+                page.goto(george.START_URL, wait_until="domcontentloaded",
+                          timeout=60_000)
+            log.info("Sign in over VNC (user name, then the push) — waiting "
+                     "up to %ds.", mfa_timeout)
         token = _wait_for_token(context, page, watch, mfa_timeout,
                                 watch_errors=cli_mfa)
     except BaseException:

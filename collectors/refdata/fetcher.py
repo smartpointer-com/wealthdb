@@ -76,10 +76,11 @@ WANTS_CONTACT = {"sec"}
 
 class FetchError(Exception):
     """A request failed: no answer, an HTTP error status, or an answer
-    that is not what it should be."""
+    that is not what it should be. `sent` is false for one the client's
+    own rules held back (Client.admit), which no source has seen."""
 
-    def __init__(self, url, status=None, reason=""):
-        self.url, self.status, self.reason = url, status, reason
+    def __init__(self, url, status=None, reason="", *, sent=True):
+        self.url, self.status, self.reason, self.sent = url, status, reason, sent
         super().__init__(f"{url}: {status or 'no answer'} {reason}".strip())
 
 
@@ -126,8 +127,9 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         try:
             source = self.client.admit(new.full_url)
-        except FetchError:
+        except FetchError as e:
             fp.close()
+            e.sent = True  # the request that was redirected
             raise
         new.add_header("User-Agent", self.client.user_agent(source))
         if host_of(new.full_url) != host_of(req.full_url):
@@ -185,10 +187,11 @@ class Client:
         """The source a request goes to, once the client's rules let it
         go: an https URL, to a source that has not refused, at its pace."""
         if urllib.parse.urlsplit(url).scheme != "https":
-            raise FetchError(url, None, "not sent: the client asks https:// URLs only")
+            raise FetchError(url, None, "not sent: the client asks https:// URLs only", sent=False)
         source = source_of(url)
         if source in self.refused:
-            raise FetchError(url, None, f"not sent: {source} refused an earlier request ({self.refused[source]})")
+            raise FetchError(url, None, f"not sent: {source} refused an earlier request ({self.refused[source]})",
+                             sent=False)
         self._pace(source)
         return source
 

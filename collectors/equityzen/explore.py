@@ -16,9 +16,9 @@ With `EQUITYZEN_USERNAME` / `EQUITYZEN_PASSWORD` set (sourced from
 code are still driven by hand. `--no-prefill` skips the fill.
 
 Recording stops when the last browser window is closed (Camoufox's
-persistent context fires `close`) or after `--max-duration` (default 1h)
-as a safety net. Artifacts land under `/debug/<UTC-ts>/` so the bronze +
-silver tree under `/data` stays clean.
+persistent context fires `close`). `--max-duration` adds a time limit.
+Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver tree under
+`/data` stays clean.
 
 Read-only: explore is for observation. EquityZen is a live secondary
 marketplace — never click an "Invest" / "Place order" / "Express Deal" /

@@ -88,9 +88,14 @@ def _load_open_lots(conn, snapshot_at, dump_name, lot_step):
     lots, which loaded them then. Each fetched position is checked
     against the figures the positions query reported for it: a lot
     table whose quantities or costs do not add up to the position is
-    loaded as printed, and the load warns."""
+    loaded as printed, and the load warns.
+
+    One security can be two positions of an account, one per margin
+    bucket. Their lots load under the one holding, numbered on from the
+    lots of the first."""
     index, records, hash_to_id = lot_step
     inserted = 0
+    next_index = {}           # (account, instrument) → its next lot_index
     for item in index.get("open") or []:
         if item.get("fetched_in") != dump_name:
             continue
@@ -111,11 +116,15 @@ def _load_open_lots(conn, snapshot_at, dump_name, lot_step):
             log.warning("%s: open lots of %s not loaded: %s",
                         dump_name, instr, e)
             continue
-        conn.execute(
-            "DELETE FROM open_lots WHERE snapshot_at = ? "
-            "AND account_external_id = ? AND instrument_key = ?",
-            (snapshot_at, aid, instr))
-        for lot_index, (lot, page_num, sha) in enumerate(lots):
+        if (aid, instr) not in next_index:
+            conn.execute(
+                "DELETE FROM open_lots WHERE snapshot_at = ? "
+                "AND account_external_id = ? AND instrument_key = ?",
+                (snapshot_at, aid, instr))
+            next_index[(aid, instr)] = 0
+        first = next_index[(aid, instr)]
+        next_index[(aid, instr)] = first + len(lots)
+        for lot_index, (lot, page_num, sha) in enumerate(lots, first):
             conn.execute(
                 "INSERT INTO open_lots ("
                 "snapshot_at, account_external_id, instrument_key, "

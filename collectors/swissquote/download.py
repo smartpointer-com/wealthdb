@@ -36,7 +36,7 @@ from pathlib import Path
 import landmarks as sq  # local module
 import login  # local module: the shared browser knobs + state paths
 
-from collectorkit import bronze, clickdiag, cli, debugcap
+from collectorkit import bronze, clickdiag, cli, debugcap, docdedup
 
 log = logging.getLogger("swissquote.download")
 
@@ -228,6 +228,69 @@ def _set_date_picker(page, picker_index: int, d: date) -> None:
     )
 
 
+# Reads one date picker back as [day, month, year], or null when the
+# page has no such picker.
+_READ_DATE_PICKER_JS = """
+(idx) => {
+    const part = (name) => document.querySelectorAll(
+        "input.InputDate__input--" + name)[idx];
+    const parts = [part("day"), part("month"), part("year")];
+    return parts.every(Boolean) ? parts.map((input) => input.value) : null;
+}
+"""
+
+
+def _read_date_picker(page, picker_index: int) -> date | None:
+    """The date one picker shows, or None when it shows none that reads
+    as a date."""
+    try:
+        day, month, year = page.evaluate(_READ_DATE_PICKER_JS, picker_index)
+        return date(int(year), int(month), int(day))
+    except Exception as e:  # noqa: BLE001 - "cannot tell" is an answer
+        log.debug("Date picker %d does not read back: %s", picker_index, e)
+        return None
+
+
+def _shows_period(page, start: date, end: date) -> bool:
+    return (_read_date_picker(page, 0), _read_date_picker(page, 1)) == (
+        start, end)
+
+
+def apply_transactions_period(page, start: date, end: date) -> bool:
+    """Set the transactions period and apply it. False, with a warning,
+    when the page may still list another period: the pickers do not read
+    back as set, or "Apply" is missing, disabled or takes no click on a
+    page that listed another period. The walk goes on: the export then
+    covers what the page lists, which `load` reads from the rows
+    themselves."""
+    listed = _shows_period(page, start, end)
+    _set_date_picker(page, 0, start)
+    _set_date_picker(page, 1, end)
+    problem = None
+    if not _shows_period(page, start, end):
+        problem = "the date pickers do not read back as set"
+    # The Filters panel has an "Apply" button that becomes enabled once
+    # the range changes; clicking it before opening the export dropdown
+    # makes the export cover the intended window. On a page that lists
+    # the period already it can stay disabled.
+    try:
+        apply_btn = page.get_by_role("button", name="Apply")
+        if apply_btn.is_enabled(timeout=2000):
+            apply_btn.click()
+            page.wait_for_load_state("networkidle", timeout=LANDMARK_TIMEOUT_MS)
+        elif not listed:
+            problem = problem or 'the "Apply" button is disabled'
+    except Exception as e:  # noqa: BLE001 - reported below; the walk goes on
+        if not listed:
+            problem = problem or ('the "Apply" button is missing or took no '
+                                  f"click ({debugcap.safe_error(e)})")
+    if problem:
+        log.warning("Transactions period %s..%s may not be applied: %s. The "
+                    "export can cover another period than the one asked for.",
+                    start, end, problem)
+    return problem is None
+
+
 def export_transactions_window(
     page, run_dir: Path, window_start: date, window_end: date,
 ) -> dict:
@@ -238,20 +301,7 @@ def export_transactions_window(
     log.info("Transactions window %s -> %s", window_start, window_end)
 
     dismiss_guide_overlays(page)
-    _set_date_picker(page, 0, window_start)
-    _set_date_picker(page, 1, window_end)
-
-    # After the dates are set, the page has to apply them. The
-    # Filters panel has an "Apply" button that becomes enabled once
-    # the range changes; clicking it before opening the export
-    # dropdown ensures the export covers the intended window.
-    try:
-        apply_btn = page.get_by_role("button", name="Apply")
-        if apply_btn.is_enabled(timeout=2000):
-            apply_btn.click()
-            page.wait_for_load_state("networkidle", timeout=LANDMARK_TIMEOUT_MS)
-    except Exception as e:  # noqa: BLE001 - best-effort
-        log.debug("No 'Apply' button to click, or already applied: %s", e)
+    apply_transactions_period(page, window_start, window_end)
 
     page.locator(sq.TXN_EXPORT_DROPDOWN_TRIGGER).click()
     with page.expect_download(timeout=DOWNLOAD_TIMEOUT_MS) as dl_info:
@@ -494,7 +544,9 @@ def collect_existing_doc_ids(bronze_dir: Path) -> set[str]:
     Files are named `<doc_id>.pdf`. The set is used to skip docs
     already in bronze, avoiding redundant HTTP fetches. The silver
     loader also dedups by content_sha256, so this is a bandwidth
-    optimization, not a correctness mechanism.
+    optimization, not a correctness mechanism. A file that is no PDF (a
+    sign-in page stored under the name) does not count, so its document
+    is fetched again.
 
     Only complete dumps count: `load` never reads the documents of an
     incomplete one (a crashed walk kept under --debug, or a walk still
@@ -506,7 +558,8 @@ def collect_existing_doc_ids(bronze_dir: Path) -> set[str]:
         return seen
     for run_dir in bronze.iter_run_dirs(bronze_dir):
         if bronze.manifest_is_complete(run_dir):
-            seen.update(pdf.stem for pdf in run_dir.glob("documents/*.pdf"))
+            seen.update(pdf.stem for pdf in run_dir.glob("documents/*.pdf")
+                        if docdedup.is_pdf(pdf))
     return seen
 
 
@@ -518,11 +571,22 @@ def navigate_to_documents(page) -> None:
     (#accountOverview/main). The working approach: load the SPA root
     first, then mutate `window.location.hash` after the SPA is alive.
     The SPA's hashchange handler then routes to the docs view.
+
+    The view is there once it lists a document. Its default period is the
+    last 30 days, which can hold none: then the Period filter's two date
+    pickers stand for the view, and the caller widens the period.
     """
+    from playwright.sync_api import TimeoutError as PWTimeout
+
     page.goto(sq.EBANKING_BASE_URL, wait_until="domcontentloaded")
     page.wait_for_load_state("networkidle", timeout=LANDMARK_TIMEOUT_MS)
     page.evaluate("window.location.hash = '#documents'")
-    page.wait_for_selector(sq.DOC_ROW, timeout=LANDMARK_TIMEOUT_MS)
+    try:
+        page.wait_for_selector(sq.DOC_ROW, timeout=LANDMARK_TIMEOUT_MS)
+    except PWTimeout:
+        if page.locator(sq.DATE_PICKER_DAY_INPUT).count() < 2:
+            raise
+        log.info("Documents page lists no document in its default period")
 
 
 def set_documents_period(page, since: date, until: date) -> None:
@@ -603,21 +667,41 @@ def discover_documents(page) -> list[dict]:
     return docs
 
 
+class DocumentFetchError(Exception):
+    """One document that could not be fetched as a PDF."""
+
+
 def fetch_document(context, doc: dict, target: Path) -> None:
-    """Fetch a single PDF via Playwright's request API (cookie reused)."""
-    resp = context.request.get(doc["fetch_url"])
-    if not resp.ok:
-        raise SystemExit(
-            f"Document fetch failed for {doc['doc_id']}: "
-            f"HTTP {resp.status} {resp.status_text}"
-        )
+    """Fetch a single PDF via Playwright's request API (cookie reused).
+
+    Raises DocumentFetchError, and writes nothing, for an answer that is
+    not a PDF: an error status, or a page served with 200 (F5 answers so
+    once the session has ended)."""
+    try:
+        resp = context.request.get(doc["fetch_url"])
+        if not resp.ok:
+            raise DocumentFetchError(f"HTTP {resp.status} {resp.status_text}")
+        body = resp.body()
+    except DocumentFetchError:
+        raise
+    except Exception as e:  # noqa: BLE001 - a dropped connection, a timeout
+        raise DocumentFetchError(debugcap.safe_error(e)) from e
+    if not body.startswith(b"%PDF-"):
+        raise DocumentFetchError("the answer is not a PDF")
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(resp.body())
+    target.write_bytes(body)
 
 
 # ============================================================
 # Orchestration
 # ============================================================
+
+def _only_account(accounts: list[dict]) -> str | None:
+    """The id of the account list's one account, or None when it lists
+    none or several."""
+    ids = {a["account_external_id"] for a in accounts}
+    return ids.pop() if len(ids) == 1 else None
+
 
 def cleanup_incomplete_run_dir(run_dir: Path) -> bool:
     """Remove a partial dump dir that is not a completed dump.
@@ -778,6 +862,7 @@ def run(args: argparse.Namespace) -> int:
 
             docs = discover_documents(page)
             doc_entries = []
+            failed_docs = []
             customer_id_from_docs = None
             for doc in docs:
                 customer_id_from_docs = doc["customer_id"]
@@ -785,7 +870,18 @@ def run(args: argparse.Namespace) -> int:
                     log.debug("Skip already-downloaded %s", doc["doc_id"])
                     continue
                 target = run_dir / "documents" / f"{doc['doc_id']}.pdf"
-                fetch_document(context, doc, target)
+                try:
+                    fetch_document(context, doc, target)
+                except DocumentFetchError as e:
+                    # One document that fails does not cost the dump: the
+                    # next run fetches it, as no complete dump holds it.
+                    log.error("Document %s not fetched: %s",
+                              bronze.log_id(doc["doc_id"]), e)
+                    failed_docs.append({"doc_id": doc["doc_id"],
+                                        "doc_type": doc["doc_type"],
+                                        "date": doc.get("date"),
+                                        "error": str(e)})
+                    continue
                 doc_entries.append({
                     "file": str(target.relative_to(run_dir)),
                     "doc_id": doc["doc_id"],
@@ -796,12 +892,15 @@ def run(args: argparse.Namespace) -> int:
                 })
             login.screenshot(page, args.screenshot_dir, "32_after_docs")
 
-            customer_id = customer_id or customer_id_from_docs
+            customer_id = (customer_id or customer_id_from_docs
+                           or _only_account(accounts))
             if not customer_id:
-                log.warning(
-                    "Could not determine customer_id from XLS filename or "
-                    "document URLs; run.json will omit it."
-                )
+                # `load` refuses a dump without it, and a refused dump
+                # stops every later one: this run may not finish complete.
+                raise SystemExit(
+                    "Could not determine the customer id from the XLS "
+                    "filename, the document URLs or the account list; the "
+                    "dump cannot be loaded without it.")
 
             # --- run.json --------------------------------------------
             run_meta = {
@@ -822,6 +921,8 @@ def run(args: argparse.Namespace) -> int:
                 "list_of_assets": {"file": "list_of_assets.xls"},
                 "account_overview": {"file": "account_overview.pdf"},
             }
+            if failed_docs:
+                run_meta["failed_documents"] = failed_docs
             # Atomic (tmp + rename) so the in-progress marker is
             # replaced in a single step by status="complete", and a
             # `prune` racing the finalization never reads a half-written
@@ -831,6 +932,10 @@ def run(args: argparse.Namespace) -> int:
                 "Done. %d transaction window(s); %d new document(s).",
                 len(txn_entries), len(doc_entries),
             )
+            if failed_docs:
+                log.error("%d document(s) could not be fetched; the next "
+                          "download asks for them again", len(failed_docs))
+                return cli.EXIT_SHORT
             return 0
         except BaseException:
             # Cleanup trap. A crashed or interrupted download (export

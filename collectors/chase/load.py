@@ -5,11 +5,13 @@ Parses each bronze run dir (see download.py for the layout) into the silver
 schema (migrations/): the account roster, the transaction ledger, and the
 statement inventory. The kit's load frame (`collectorkit.loader`) drives the
 runs, and the tree-wide passes below run after them. Idempotent — an
-already-loaded dump is skipped; the
-deposit, statement and document ledgers INSERT OR IGNORE on their stable id,
-and the card ledger goes through `_upsert_card_transaction`, which inserts a
-new id and otherwise only fills columns the export that first landed the row
-could not carry. Either way re-running converges and nothing is removed.
+already-loaded dump is skipped; the deposit, statement and document ledgers
+INSERT OR IGNORE on their stable id, and the card ledger goes through
+`_upsert_card_transaction`, which inserts a new id and otherwise only fills
+columns the export that first landed the row could not carry. Either way
+re-running converges. The one row a run removes is a deposit account's
+pending item, which a newer export states again as it stands by then
+(`_drop_pending`).
 
 The transaction ledger is built by **joining the two exports** captured per
 account (DESIGN.md §E). Both products export a CSV and a QFX, and neither
@@ -436,11 +438,19 @@ def is_card_export(qfx_text: str, csv_text: str) -> bool:
 # What order DOES decide is which row's CONTENT sits under a colliding id,
 # because `_insert_transaction` is INSERT OR IGNORE and the first load wins.
 # On the deposit ledger the key is the coarser of the two (no descriptor), so
-# a row a run saw CSV-only — a pending item, with the CSV's own `Type`,
-# `Description` and no running balance — keeps those fields when a later run
-# carries the same event in the QFX. That is the same row, described by the
-# other file, rather than a second copy; the ledger is right either way, and
-# only the pending row's own balance is lost.
+# a posted row a run saw CSV-only, with the CSV's own `Type` and
+# `Description`, keeps those fields when a later run carries the same event
+# in the QFX. That is the same row, described by the other file, rather than
+# a second copy. Two things are not left to the first load:
+#
+#   * a BALANCE. Only the CSV states it, so a row that landed QFX-only takes
+#     it from the first later run whose CSV carries the row
+#     (`_insert_deposit_transaction`).
+#   * a PENDING item, a CSV row without a balance. It can post on another
+#     day or for another amount, which is new content under a new id, and
+#     both rows would then count. So a newer CSV's rows go in after the
+#     account's stored pending items are dropped (`_drop_pending`).
+#
 # The card ledger cannot settle for that — each of its two exports is the
 # ONLY source of several of its columns — so it is written by
 # `_upsert_card_transaction` instead, which repairs the stored row from
@@ -486,6 +496,28 @@ def _pick_csv_match(csv_rows: list[dict], bucket: list[int],
             if (csv_rows[idx]["check_number"] or "").strip() == check:
                 return bucket.pop(pos)
     return bucket.pop(0)
+
+
+def _match_card_rows(qfx_rows: list[dict],
+                     csv_rows: list[dict]) -> list[int | None]:
+    """The index of the CSV row each card QFX row joins to, or None. Both
+    files state the descriptor, so a bucket's rows with one descriptor are
+    paired first, in file order. The rows left over, whose descriptors
+    differ, are then paired in file order too."""
+    buckets = _csv_buckets(csv_rows)
+    of_row = [buckets.get(_join_key(q["posted_at"], q["amount"]), [])
+              for q in qfx_rows]
+    out: list[int | None] = [None] * len(qfx_rows)
+    for n, (q, bucket) in enumerate(zip(qfx_rows, of_row, strict=True)):
+        key = card_descriptor_key(q["description"])
+        for pos, idx in enumerate(bucket):
+            if card_descriptor_key(csv_rows[idx]["description"]) == key:
+                out[n] = bucket.pop(pos)
+                break
+    for n, bucket in enumerate(of_row):
+        if out[n] is None and bucket:
+            out[n] = bucket.pop(0)
+    return out
 
 
 def _content_hash(prefix: str, account_external_id: str, posted_at: int,
@@ -657,9 +689,9 @@ def merge_card_transactions(account_external_id: str, qfx_rows: list[dict],
     lacks — the CSV the transaction date, the provider category and the 5-way
     `Type`, the QFX the FITID and the un-mangled descriptor — so this joins
     them rather than treating one as a supplement to the other. The join is
-    the deposit path's: QFX rows are walked in file order and each consumes
-    the first CSV row matching (post date, amount), which pairs same-day
-    same-amount rows one-to-one in file order. A row either export missed
+    on (post date, amount) as on the deposit path, and pairs same-day
+    same-amount rows one-to-one by their descriptor, which both card files
+    state (`_match_card_rows`). A row either export missed
     survives on its own — QFX-only without a category or transaction date,
     CSV-only without the un-mangled descriptor.
 
@@ -681,20 +713,12 @@ def merge_card_transactions(account_external_id: str, qfx_rows: list[dict],
 
     No `balance`: neither card export carries a running balance, and the
     QFX `<LEDGERBAL>` is a point-in-time account total, not a per-row one."""
-    # The deposit join, unchanged — including `_pick_csv_match`, whose check
-    # number tie-break simply never fires on a card (no card export carries
-    # one), so the first unconsumed candidate always wins.
-    csv_by_key = _csv_buckets(csv_rows)
     mint = _id_minter(PRODUCT_CARD, account_external_id)
     out = []
-    consumed: set[int] = set()
-    for q in qfx_rows:
-        bucket = csv_by_key.get(_join_key(q["posted_at"], q["amount"]), [])
-        idx = _pick_csv_match(csv_rows, bucket, None)
-        c: dict = {}
-        if idx is not None:
-            consumed.add(idx)
-            c = csv_rows[idx]
+    matches = _match_card_rows(qfx_rows, csv_rows)
+    consumed = set(matches)
+    for q, idx in zip(qfx_rows, matches, strict=True):
+        c: dict = csv_rows[idx] if idx is not None else {}
         # The QFX <NAME> is the descriptor of record — the CSV replaces a
         # descriptor's commas with spaces.
         merchant = q["description"] or c.get("description")
@@ -812,6 +836,48 @@ def _insert_transaction(conn, account_external_id: str, tx: dict) -> None:
          tx.get("currency")))
 
 
+def _insert_deposit_transaction(conn, account_external_id: str,
+                                tx: dict) -> None:
+    """Insert a deposit export row, or give the stored one its balance.
+
+    The running balance is the CSV's alone, and each format can fail on its
+    own: a row that landed QFX-only has none. The id is the same whichever
+    file arrived, so the insert alone would ignore the balance for good. A
+    balance already stored never moves."""
+    _insert_transaction(conn, account_external_id, tx)
+    if tx["balance"] is not None:
+        conn.execute("UPDATE transactions SET balance = ? "
+                     "WHERE fitid = ? AND balance IS NULL",
+                     (tx["balance"], tx["fitid"]))
+
+
+def _drop_pending(conn, account_external_id: str, snapshot_at: int,
+                  csv_rows: list[dict]) -> int:
+    """Drop a deposit account's stored pending items that the run's CSV
+    states anew, and return how many went. Run before the CSV's own rows go
+    in, in the run's transaction: an item still pending comes back with them.
+
+    A pending item is a row only the CSV carried, without a balance
+    (`merge_transactions`). Nothing else leaves such a row: the passes after
+    the runs give a deposit export row no balance and take none away.
+
+    Only what the CSV covers goes, from its oldest row on. A run older than
+    one already loaded says nothing about what came after it, so it drops
+    nothing, and neither does a run without a CSV."""
+    if not csv_rows:
+        return 0
+    newest = conn.execute("SELECT MAX(snapshot_at) FROM dump_runs").fetchone()[0]
+    if newest is not None and newest > snapshot_at:
+        return 0
+    return conn.execute(
+        "DELETE FROM transactions WHERE account_external_id = ? "
+        "AND source = ? AND balance IS NULL AND posted_at >= ? "
+        "AND fitid LIKE ?",
+        (account_external_id, SOURCE_CSV,
+         min(r["posted_at"] for r in csv_rows),
+         f"{PRODUCT_DEPOSIT}:%")).rowcount
+
+
 # Which card column each export is authoritative for. The CSV alone carries
 # the transaction date, the provider category and the 5-way `Type`; the QFX
 # alone carries the un-mangled descriptor (the CSV replaces a descriptor's
@@ -826,8 +892,9 @@ def _upsert_card_transaction(conn, account_external_id: str,
     """Insert a card ledger row, or repair the stored one with what this
     export knows and the export that first landed it did not.
 
-    INSERT OR IGNORE is right for the deposit and statement ledgers, where
-    the first writer is the only one with anything to say about a row. It is
+    INSERT OR IGNORE is right for the statement ledger, where the first
+    writer is the only one with anything to say about a row, and for the
+    deposit ledger but for its balance (`_insert_deposit_transaction`). It is
     wrong for a card, because the two card exports are authoritative over
     DIFFERENT columns and each is fetched separately and can fail on its own.
     The ids converge whichever file arrived (`card_content_key`), which is
@@ -1160,11 +1227,10 @@ def _purge_stale_statement_rows(conn: sqlite3.Connection, stale: bool) -> int:
     statement's from a card's, and the re-derivation is per-tree either way.
     The export ledgers are untouched: their ids carry no parsed text.
 
-    Deliberately not wrapped in a transaction of its own. `post_passes_pending`
-    is this loader's recovery mechanism: a crash between the purge and the
-    re-import leaves the flag raised and the older generation recorded, so
-    the next load purges and re-derives in full. That is the window a crash
-    part-way through an import already had.
+    The purge shares one transaction with the passes that re-derive the rows
+    (`_post_passes`), so a crash between the two leaves the old rows in
+    place, the flag raised and the older generation recorded, and the next
+    load purges and re-derives in full.
 
     This drops BEFORE the re-parse rather than after, so a load on which the
     statements stopped parsing at all — poppler gone, the PDFs unreadable —
@@ -1238,10 +1304,12 @@ def load_statement_transactions(conn: sqlite3.Connection, bronze_dir: Path,
         lambda name_date: name_date < latest_seam + _STATEMENT_SPAN)
     imported = skipped = 0
     for ext_id, seam in sorted(deposit_seams.items()):
-        # Per account: the statements whose period OPENED before its seam —
-        # the others carry nothing the export does not already own.
+        # Per account: the statements whose period opened on or before its
+        # seam. The newest of them holds the seam, so its export rows anchor
+        # the chain, also when the seam is the period's first day and the
+        # statement has no row of its own to import.
         stmts = sorted((p for p in pool.values()
-                        if epoch_day(p.period_start) < seam),
+                        if epoch_day(p.period_start) <= seam),
                        key=lambda p: p.period_end, reverse=True)
         for parsed, seg in _chain_segments(conn, ext_id, stmts):
             if not statement_parser.segment_reconciles(seg):
@@ -1250,8 +1318,6 @@ def load_statement_transactions(conn: sqlite3.Connection, bronze_dir: Path,
                 skipped += 1
                 continue
             imported += _import_statement(conn, ext_id, seg, seam)
-    if imported:
-        conn.commit()
     if imported or skipped:
         log.info("statements: imported %d tx before the export seam "
                  "(%d segment(s) skipped)", imported, skipped)
@@ -1277,7 +1343,8 @@ def load_statement_transactions(conn: sqlite3.Connection, bronze_dir: Path,
 # ignores an id already present). `payload.description_basis` marks a
 # narrative read off the statement, and `payload.check_statement_read` a row
 # whose covering statement has been read, so each is read once; a row no
-# statement covers yet is tried again on the next load.
+# statement covers yet is tried again on the next load. A moved statement
+# parser reads them all again (`_forget_check_payees`).
 
 _BARE_CHECK_RE = re.compile(r"^\s*CHECK\s*#?\s*(\d+)\s*$", re.I)
 _STATEMENT_CHECK_RE = re.compile(r"^\s*Check\s*#\s*\d+\s*", re.I)
@@ -1288,6 +1355,29 @@ def _names_a_payee(description: str | None) -> bool:
     it is: text with a letter in it once the `Check # <n>` opener is gone."""
     rest = _STATEMENT_CHECK_RE.sub("", description or "", count=1)
     return any(ch.isalpha() for ch in rest)
+
+
+def _forget_check_payees(conn: sqlite3.Connection) -> None:
+    """Give every check read off a statement its export narrative back, and
+    mark it unread, so `annotate_export_checks` reads it again. A moved
+    statement parser may read a payee the old one missed or misread.
+    `payload.description` keeps the export's narrative."""
+    for fitid, raw in conn.execute(
+            f"SELECT fitid, payload FROM transactions WHERE "
+            f"{_EXPORT_SOURCES_SQL} AND payload LIKE '%check_statement_read%'",
+            EXPORT_SOURCES).fetchall():
+        body = _payload_dict(raw)
+        if not body.get("check_statement_read"):
+            continue
+        if body.get("description_basis") is not None:
+            if not body.get("description"):
+                continue        # no export narrative to go back to
+            conn.execute("UPDATE transactions SET description = ? "
+                         "WHERE fitid = ?", (body["description"], fitid))
+        del body["check_statement_read"]
+        body.pop("description_basis", None)
+        conn.execute("UPDATE transactions SET payload = ? WHERE fitid = ?",
+                     (silver.canonical_json(body), fitid))
 
 
 def annotate_export_checks(conn: sqlite3.Connection, bronze_dir: Path,
@@ -1346,7 +1436,6 @@ def annotate_export_checks(conn: sqlite3.Connection, bronze_dir: Path,
             "UPDATE transactions SET description = COALESCE(?, description), "
             "payload = ? WHERE fitid = ?",
             (description, silver.canonical_json(body), fitid))
-    conn.commit()
     if named:
         log.info("statements: %d export check(s) took the payee their "
                  "statement prints", named)
@@ -1664,7 +1753,7 @@ def load_card_statements(conn: sqlite3.Connection, bronze_dir: Path,
             log.info("card statements: %s has no export rows yet, so nothing "
                      "bounds its statement era; its period balances are "
                      "recorded and its transactions wait for an export",
-                     ext_id)
+                     bronze.log_id(ext_id))
         for _, (snapshot_at, stmt) in sorted(per_period.items()):
             if not statement_parser.card_summary_reconciles(stmt):
                 log.warning("card statement for the period ending %s: the "
@@ -1715,8 +1804,6 @@ def load_card_statements(conn: sqlite3.Connection, bronze_dir: Path,
                 imported += _import_card_statement(conn, ext_id, stmt)
             _insert_statement_balance(conn, ext_id, snapshot_at, stmt, covered)
             balances += 1
-    if balances or imported:
-        conn.commit()
     if balances or imported or skipped_summary or skipped_rows:
         log.info("card statements: %d period balance(s), %d tx before the "
                  "export seam (%d summary mis-parse(s), %d row mis-parse(s), "
@@ -1927,8 +2014,6 @@ def derive_card_balances(conn: sqlite3.Connection, bronze_dir: Path,
         rows += r
         landed += ok
         discarded += bad
-    if cards:
-        conn.commit()
     if rows or discarded:
         log.info("card balances: %d row(s) derived over %d span(s) "
                  "(%d span(s) discarded)", rows, landed, discarded)
@@ -2029,18 +2114,20 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> int:
     # run.json scores its product's coverage short. There is deliberately no
     # coverage gate here, for two reasons:
     #
-    #   * Silver ingest is purely ADDITIVE. `accounts` is monotemporal (a new
-    #     snapshot row per run, PK (snapshot_at, account_external_id)),
-    #     deposit transactions and documents are INSERT OR IGNORE on a stable
-    #     key, and the statement pass only ever inserts. The card ledger's
-    #     upsert is additive too: it inserts a new id, and on an id already
-    #     stored it writes only columns the incoming export both is
-    #     authoritative for AND actually carries, so a partial export fills
-    #     gaps and never blanks them. Nothing here removes or zeroes anything,
-    #     and `--force` deletes the whole DB and replays all of bronze rather
-    #     than pruning part of it. A partial run therefore just lands fewer
-    #     rows, and the next run completes them — withholding a snapshot buys
-    #     no protection, it only loses an observation.
+    #   * A product that fell short removes nothing. `accounts` is
+    #     monotemporal (a new snapshot row per run, PK (snapshot_at,
+    #     account_external_id)), deposit transactions and documents are
+    #     INSERT OR IGNORE on a stable key, and the statement pass only ever
+    #     inserts. The card ledger's upsert is additive too: it inserts a new
+    #     id, and on an id already stored it writes only columns the incoming
+    #     export both is authoritative for AND actually carries, so a partial
+    #     export fills gaps and never blanks them. The one removal is a
+    #     deposit account's pending items, and it takes a CSV of that account
+    #     that parsed, which states them anew (`_drop_pending`). `--force`
+    #     replays all of bronze rather than pruning part of it. A partial run
+    #     therefore just lands fewer rows, and the next run completes them —
+    #     withholding a snapshot buys no protection, it only loses an
+    #     observation.
     #   * Withholding breaks things. Coverage is composite: it also requires
     #     the statement pass, so ONE flaky statement PDF would withhold the
     #     whole accounts snapshot — and balances come from the roster, not
@@ -2073,9 +2160,10 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> int:
                     _upsert_card_transaction(conn, ext_id, tx)
             else:
                 csv_rows = parse_csv(csv_text)
+                _drop_pending(conn, ext_id, snapshot_at, csv_rows)
                 for tx in merge_transactions(ext_id, parse_qfx(qfx_text),
                                              csv_rows):
-                    _insert_transaction(conn, ext_id, tx)
+                    _insert_deposit_transaction(conn, ext_id, tx)
             if _csv_yielded_nothing(csv_text, csv_rows):
                 # Not "the header has drifted": a value-level drift — a post
                 # date printed DD/MM/YYYY — parses to nothing just the same,
@@ -2083,7 +2171,7 @@ def load_run(conn: sqlite3.Connection, run: loader.Run) -> int:
                 log.warning("%s: the export CSV carries data lines but parsed "
                             "to no rows — its header or its date format has "
                             "drifted, so this run's ledger for it is QFX-only",
-                            ext_id)
+                            bronze.log_id(ext_id))
                 drifted.append(ext_id)
 
     stmt_dir = run_dir / "statements"
@@ -2161,25 +2249,14 @@ def _write_post_passes_pending(conn, pending: bool) -> None:
     somehow without its seed row re-seeds itself instead of silently
     swallowing every write and leaving the passes ungated forever.
 
-    Uncommitted, so `load_run` can raise the flag in the same transaction
-    that lands the run."""
+    It opens no transaction: `load_run` raises the flag in the one that lands
+    the run, and `_post_passes` clears it in one of its own, after all three
+    passes have returned. A pass that dies leaves the flag raised."""
     conn.execute(
         "INSERT INTO loader_state (id, post_passes_pending) VALUES (1, ?) "
         "ON CONFLICT(id) DO UPDATE SET "
         "post_passes_pending = excluded.post_passes_pending",
         (int(pending),))
-
-
-def _set_post_passes_pending(conn, pending: bool) -> None:
-    """Record whether the post passes still owe a run, and COMMIT it.
-
-    The commit is the point for the CLEARING side: the flag is cleared in a
-    transaction of its own, after all three passes have returned, so a crash
-    inside one of them leaves the flag raised rather than rolling it back
-    together with that pass's own writes. Raising it is `load_run`'s job and
-    commits with the run (`_write_post_passes_pending`)."""
-    _write_post_passes_pending(conn, pending)
-    conn.commit()
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -2208,10 +2285,12 @@ def _post_passes(conn: sqlite3.Connection, load: loader.Load) -> None:
     They are owed by a single flag rather than a marker per run, and
     `load_run` raises it in the same transaction that lands the run — so
     there is no instant at which a run is ingested and the passes are not
-    yet owed, whichever run an interrupt lands on. The flag is cleared only
-    once all three have returned, so a load that dies inside one of them —
-    a poppler failure, an interrupt — re-runs them on the next ordinary
-    load, even one with nothing new to ingest; gating them on the runs
+    yet owed, whichever run an interrupt lands on. The statement passes run
+    in one transaction with the purge before them, and the balance pass in
+    one of its own. The flag is cleared only once all three have returned,
+    so a load that dies inside one of them — a poppler failure, an
+    interrupt — rolls that transaction back and re-runs them on the next
+    ordinary load, even one with nothing new to ingest; gating them on the runs
     loaded alone would leave silver permanently without its pre-export
     backfill and its reconstructed card balances. A clean load leaves the
     flag down, so a no-op reload still skips the PDF parsing they cost.
@@ -2235,14 +2314,18 @@ def _post_passes(conn: sqlite3.Connection, load: loader.Load) -> None:
             log.info("the previous load's post passes did not finish; "
                      "re-running them")
         before = _statement_row_count(conn)
-        _purge_stale_statement_rows(conn, reparse)
         # Bronze does not change during a load, so the card sets every
         # pass reads are walked for once.
         card_export_ids = card_export_ids_in_tree(bronze_dir)
         card_ids = card_account_ids_in_tree(bronze_dir, card_export_ids)
-        load_statement_transactions(conn, bronze_dir, card_ids)
-        load_card_statements(conn, bronze_dir, card_ids)
-        derive_card_balances(conn, bronze_dir, card_export_ids)
+        with silver.transaction(conn):
+            _purge_stale_statement_rows(conn, reparse)
+            if reparse:
+                _forget_check_payees(conn)
+            load_statement_transactions(conn, bronze_dir, card_ids)
+            load_card_statements(conn, bronze_dir, card_ids)
+        with silver.transaction(conn):
+            derive_card_balances(conn, bronze_dir, card_export_ids)
         after = _statement_row_count(conn)
         if reparse and after < before:
             # The re-derivation came back short: a PDF that no longer
@@ -2264,11 +2347,13 @@ def _post_passes(conn: sqlite3.Connection, load: loader.Load) -> None:
                     derivations.record_derivation(
                         conn, sha, STATEMENT_GENERATION_SCOPE,
                         STATEMENT_GENERATION, 0)
-        _set_post_passes_pending(conn, False)
+        with silver.transaction(conn):
+            _write_post_passes_pending(conn, False)
     # On every load, not only when the passes above are owed: a check
     # can reach the export before the statement that names its payee
     # does, and the pass reads nothing once every check is settled.
-    annotate_export_checks(conn, bronze_dir, card_ids)
+    with silver.transaction(conn):
+        annotate_export_checks(conn, bronze_dir, card_ids)
     # The entries of an older parser generation are never read again.
     _parse_cache().sweep({DEPOSIT_CACHE_NAMESPACE, CARD_CACHE_NAMESPACE})
 

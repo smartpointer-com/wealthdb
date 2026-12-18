@@ -34,7 +34,7 @@ def test_parse_args_defaults():
     assert args.profile_dir == Path("/secrets/amex-profile")
     assert args.env_file == Path("/secrets/amex.env")
     assert args.debug_dir is None          # → /debug/<UTC-ts>/ at runtime
-    assert args.max_duration == 3600       # human-in-the-loop: 1 hour
+    assert args.max_duration is None       # ends with its browser
     assert args.chunk_interval == 30
     assert args.dom_interval == 3          # DOM snapshots on by default
     assert args.trace is False             # opt-in (tracer crash, see help)

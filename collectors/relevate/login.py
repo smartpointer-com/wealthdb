@@ -262,7 +262,6 @@ def step_password_check(
     return {
         "next_step": attrs.get("nextAuthStep"),
         "phone_number": attrs.get("phoneNumber"),
-        "resend_possible": attrs.get("resendPossible"),
     }
 
 
@@ -423,7 +422,7 @@ def do_login(args: argparse.Namespace) -> int:
             return 1
         except KeyboardInterrupt:
             print("", file=sys.stderr)
-            logger.error("aborted by user")
+            logger.error("interrupted at the code prompt")
             return 130
 
         if otp.lower() in ("resend", "r"):
@@ -433,7 +432,7 @@ def do_login(args: argparse.Namespace) -> int:
                     "login: fresh mTAN requested; check your phone.",
                     file=sys.stderr,
                 )
-            except LoginError as exc:
+            except (LoginError, RequestException) as exc:
                 logger.error("resend failed: %s", exc)
             attempt -= 1
             continue
@@ -453,8 +452,15 @@ def do_login(args: argparse.Namespace) -> int:
                 "from your phone, or 'resend' for a new one.",
                 file=sys.stderr,
             )
+        except RequestException as exc:
+            # Whether Airlock got the code is not known, so it is not
+            # sent again: a new login is the way on.
+            logger.error("network failure while the code was checked: %s",
+                         exc)
+            return 1
 
-    if not step_probe(session):
+    alive = step_probe(session)
+    if alive is False:
         logger.error(
             "post-mTAN landmark probe failed; session not "
             "actually authenticated. Bug?",
@@ -462,6 +468,12 @@ def do_login(args: argparse.Namespace) -> int:
         return 1
 
     save_state(args.state_path, session.cookies)
+    if alive is None:
+        # Airlock accepted the code, and the probe got no answer it can
+        # read: the session is kept, as a new one costs another code.
+        logger.warning("the code was accepted, but the session could not be "
+                       "confirmed; it is saved, and `login --check` probes "
+                       "it again")
     print("login: session established + persisted.", file=sys.stderr)
     return 0
 

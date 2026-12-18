@@ -21,6 +21,18 @@ def test_nothing_linked_names_the_first_link(secrets, tmp_path, capsys):
     assert "    wealthdb collect plaid link --item <name> --sandbox\n" in out
 
 
+def test_an_open_sign_in_is_named_while_no_bank_is_linked(
+        secrets, tmp_path, capsys, plaid):
+    # A first link that stopped can hold an Item nothing has claimed yet.
+    leave_pending(secrets, plaid.clock, "amex")
+    assert run(secrets, tmp_path / "plaid", "--sandbox") == 0
+    out = capsys.readouterr().out
+    assert "No bank is linked through Plaid yet (sandbox)" in out
+    assert ("A sign-in for amex is left open, started 2026-01-02. "
+            "`wealthdb collect plaid login --sandbox` settles it."
+            ) in out.splitlines()
+
+
 @pytest.mark.parametrize("argv, stored, sentence", [
     ([], "sandbox",
      "Linked in the Sandbox: chase. To work with it, add --sandbox."),

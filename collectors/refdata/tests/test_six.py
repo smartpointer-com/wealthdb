@@ -351,6 +351,47 @@ def test_a_failed_request_counts_as_asked_in_the_next_plan(tmp_path):
     assert _due(TODAY + timedelta(days=1), earlier, 1)[0] == []
 
 
+def _refusing():
+    """A SIX that refuses the first share's request for its rate, as the
+    client then answers every later one itself: not sent."""
+    def dividends(url, params):
+        if len(client.asked) == 1:
+            return 429
+        raise fetcher.FetchError(url, None, "not sent: www.six-group.com refused an earlier request", sent=False)
+    client = FakeClient({"/share/dividend.json": dividends})
+    return client
+
+
+def test_a_request_six_refused_waits_the_month_and_one_held_back_is_due_the_next_day(tmp_path):
+    data, other = tmp_path / "data", "isin:CH0000000003"
+    reqs, _, _ = _plan(TODAY, keys=(KEY, other))
+    run = _execute(data, "20260715T010000Z", reqs[:2], _refusing())
+    first, second = run_entries(run)
+    assert (first["status"], second["status"]) == ("error", "error")
+    assert "sent" not in first and second["sent"] is False
+    # Neither the manifest nor the ask record counts the one not sent.
+    earlier = Fetched.read(data)
+    assert earlier.asked == {("six", KEY): TODAY}
+    assert json.loads((data / six.ASKED).read_text()) == {KEY: TODAY.isoformat()}
+    searched = Fetched.of(asked=earlier.asked, bulk={("six", six.NOTICES_REF): TODAY + timedelta(days=1)})
+    reqs, _, cover = _plan(TODAY + timedelta(days=1), earlier=searched, keys=(KEY, other), data_dir=data)
+    assert [(r.kind, r.ref) for r in reqs] == [("security", other)]
+    assert cover[CAL][KEY].reason == "six waits 30 days after a request"
+    # The closing line of each: a rerun asks SIX nothing for the first.
+    again = download.asked_again(_plan(TODAY, keys=(KEY, other))[0][:2], [first, second], TODAY)
+    assert again == {KEY: ("six", TODAY + timedelta(days=31))}
+    assert _due(TODAY + timedelta(days=30), earlier, 1)[0] == []
+    assert _due(TODAY + timedelta(days=31), earlier, 1)[0] == ["security"]
+
+
+def test_the_lost_line_of_a_share_that_waits_names_the_day(caplog):
+    caplog.set_level("WARNING", logger="refdata.download")
+    download.log_lost({KEY: [CAL], "isin:CH0000000003": [CAL]}, False, {KEY: ("six", date(2026, 8, 15))})
+    assert [r.getMessage() for r in caplog.records] == [
+        f"lost: {KEY}: this run failed on {CAL}; six is asked again from 2026-08-15",
+        f"lost: isin:CH0000000003: this run failed on {CAL}; rerun with --ref isin:CH0000000003"]
+
+
 def _paged(pages, count):
     """A search that answers `pages` (lists of notices) by its page number,
     from 0, each stating `count` notices in all."""
@@ -382,6 +423,16 @@ def test_pages_that_stop_short_of_the_count_fail_the_search(tmp_path):
     with pytest.raises(ProviderError, match="the search lists 6 notices, and its pages hold 2"):
         _search(tmp_path / "empty", client)
     assert len(client.asked) == 2
+
+
+def test_a_full_page_that_states_no_count_fails_the_search(tmp_path):
+    item = fixture("six_notices.json")["itemList"][0]
+    full = [{**item, "noticeId": 800000 + i} for i in range(six.PAGE_SIZE)]
+    with pytest.raises(ProviderError, match="states no totalCount, and its page is full"):
+        _search(tmp_path, FakeClient(routes(**{"/find.json": {"itemList": full}})))
+    # A page that is not full is the whole answer.
+    _, out = _search(tmp_path / "short", FakeClient(routes(**{"/find.json": {"itemList": full[:5]}})))
+    assert read_meta(out)["listed"] == 5
 
 
 def test_a_search_the_cap_cuts_short_in_its_first_span_fails(tmp_path, monkeypatch):

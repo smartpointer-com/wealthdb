@@ -111,6 +111,32 @@ def test_login_with_no_item_names_link_first(tmp_path):
     assert "wealthdb collect plaid link --item <name>" in result.stderr
 
 
+def test_login_with_a_first_sign_in_left_open_settles_it(tmp_path):
+    # `link` is not the next step while a sign-in of its own is open. The
+    # record here cannot be read, so login.py ends before it asks Plaid.
+    secrets = tmp_path / "secrets"
+    secrets.mkdir(mode=0o700)
+    (secrets / "plaid-link-bank.json").write_text("{}")
+    result = _wrapper(tmp_path, "login")
+    assert result.returncode == 1
+    assert "plaid-link-bank.json does not hold" in result.stdout
+    assert "plaid link --item <name>" not in result.stderr
+
+
+@pytest.mark.parametrize("argv, said", [
+    (["--item"], "name the bank with --item NAME"),
+    (["--item", "bank", "--lookback"], "--lookback needs a value"),
+    (["--item", "bank", "--require"], "--require needs a value"),
+    (["--item", "bank", "--sandbox-institution"],
+     "--sandbox-institution needs a value")])
+def test_setup_names_a_flag_that_lacks_its_value(tmp_path, argv, said):
+    result = _wrapper(tmp_path, "setup", *argv, PLAID_CLIENT_ID="synthetic-id",
+                      PLAID_SECRET="synthetic-secret")
+    assert result.returncode == 2
+    assert said in result.stderr
+    assert not (tmp_path / "secrets").exists()
+
+
 def test_a_setup_of_its_own_names_its_config_in_the_first_step(tmp_path):
     # The words the launcher hands a setup of its own reach the texts of
     # the setup declaration.

@@ -76,8 +76,8 @@ every collector shares.
 | --- | --- |
 | `explore` | Discovery harness. Opens the portal in Camoufox over VNC and records a redacted HAR, a network log and a click log. It pre-fills the login form but never submits it. |
 | `login` | Signs in with email and password, then reads the 6-digit TOTP code from stdin. The Camoufox profile keeps the session, so a later run with a live session returns without a 2FA prompt. |
-| `download` | Clicks the portfolio's stage tabs (Ongoing, Closed, Exited), captures `getBuyerInvestments` per stage, then opens each offering and captures `getMyInvestmentDetails`. Fetches each offering's documents by default. |
-| `load` | Parses bronze into the silver SQLite: offerings, event-sourced positions, cash flows, document metadata, parsed capital-account statements and K-1s. |
+| `download` | Clicks the portfolio's stage tabs (Ongoing, Closed, Exited), captures `getBuyerInvestments` per stage, then opens each offering and captures `getMyInvestmentDetails`. Fetches each offering's documents by default. It exits 4 when a tab gave no list, an offering gave no detail or a document fetch failed. The run is still complete, and `load` reads what it holds. |
+| `load` | Parses bronze into the silver SQLite: offerings, event-sourced positions, cash flows, document metadata, parsed capital-account statements and K-1s. An offering a run holds no detail for keeps the positions an earlier run replayed. A document that reads no figure keeps a stored row that has one. |
 | `prune` | Reclaims bronze disk with the shared prune engine. |
 
 `download` always reads the full history. It accepts `--lookback` and

@@ -148,11 +148,24 @@ def test_the_jar_is_written_owner_only_in_place_of_the_old_one(tmp_path):
     # The jar replaces an older, wider-moded one whole: 0600, the new
     # cookies only, and no tmp file left beside it.
     db, out = tmp_path / "cookies.sqlite", tmp_path / "out.json"
-    build_cookiedb(db)
+    _db_with(db, "_angellist_v2", (int(time.time()) + 30 * 86400) * 1000)
     out.write_text('[{"name": "stale"}]')
     out.chmod(0o644)
     assert ec.main(["--db", str(db), "--out", str(out)]) == 0
     assert out.stat().st_mode & 0o777 == 0o600
-    assert "stale" not in {c["name"] for c in json.loads(out.read_text())}
+    assert {c["name"] for c in json.loads(out.read_text())} == {"_angellist_v2"}
     assert sorted(p.name for p in tmp_path.iterdir()) == ["cookies.sqlite",
                                                           "out.json"]
+
+
+def test_a_login_that_did_not_finish_keeps_the_old_jar(tmp_path, caplog):
+    # Firefox closed before the sign-in: the site's anonymous cookies, no
+    # session cookie, or an expired one.
+    for name, expiry in (("last-login-brand", time.time() + 86400),
+                         ("_angellist_v2", time.time() - 86400)):
+        db, out = tmp_path / f"{name}.sqlite", tmp_path / f"{name}.json"
+        _db_with(db, name, int(expiry) * 1000)
+        out.write_text('[{"name": "kept"}]')
+        assert ec.main(["--db", str(db), "--out", str(out)]) == cli.EXIT_FAILED
+        assert out.read_text() == '[{"name": "kept"}]'
+    assert "the sign-in did not finish" in caplog.text

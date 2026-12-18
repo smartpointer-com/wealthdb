@@ -26,9 +26,9 @@ retail checking + savings surfaces — never any wealth-management, trust,
 or brokerage console the login may also expose.
 
 Recording stops when the last browser window is closed (Camoufox's
-persistent context fires `close`) or after `--max-duration` (default 1h) as
-a safety net. Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver
-tree under `/data` stays clean.
+persistent context fires `close`). `--max-duration` adds a time limit.
+Artifacts land under `/debug/<UTC-ts>/` so the bronze + silver tree under
+`/data` stays clean.
 """
 from __future__ import annotations
 
@@ -87,14 +87,16 @@ CLICK_RECORDER_JS = explore.click_recorder_js(
 
 
 def _maybe_prefill_login(page, username: str, password: str,
-                         filled: set) -> bool:
+                         filled: set, *, overwrite: bool = False) -> bool:
     """Fill a First Citizens login form at most once per page
     (collectorkit.explore.prefill_login on the firstcitizens.com frames).
-    Never submits: that is login.py's step, or the human's in an explore
-    session."""
+    A field that already has content is left alone, unless `overwrite`:
+    login.py sets it, so the form it submits holds the env file's values in
+    both fields. Never submits: that is login.py's step, or the human's in
+    an explore session."""
     return explore.prefill_login(page, username, password, filled,
                                  host_re=HOST_RE, user_selector=USER_SELECTOR,
-                                 log=log)
+                                 overwrite=overwrite, log=log)
 
 
 # What the person at the VNC session is asked to walk (DESIGN.md §3).

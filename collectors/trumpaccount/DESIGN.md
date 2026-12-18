@@ -236,7 +236,8 @@ Open:
   `config` holds the screen's titles and the account's display name,
   which holds the child's name. The download keeps the statements only,
   split by `accountId`: a login with several accounts gets one listing
-  for each.
+  for each. A row without an `accountId` belongs to none of them, so an
+  answer that holds one is not written, and the run is short.
 - **The statement PDF.** A statement covers one calendar month. Its first
   page prints the period, the account number masked to its last four
   digits, and three summary blocks: the account (net account balance,

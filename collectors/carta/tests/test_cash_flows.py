@@ -187,6 +187,37 @@ def test_captable_side_loaded_exit_replaces_auto_exit(migrated, tmp_path):
                     ("withdrawal", 1000.0, None)]
 
 
+def test_a_shortened_side_load_drops_the_rows_it_no_longer_holds(migrated,
+                                                                tmp_path):
+    edir = _captable_edir(tmp_path, canceled="03/03/2099")
+    path = tmp_path / "7-transactions.csv"
+    path.write_text("2099-03-03,sell,7000.00,1500,sale\n"
+                    "2099-03-03,withdrawal,6000.00,,bank\n"
+                    "2099-03-03,withdrawal,1000.00,,second bank\n")
+    captable._captable_cash_flows(migrated, 7, edir, 1_700_000_000, tmp_path)
+    path.write_text("2099-03-03,sell,7000.00,1500,sale\n"
+                    "2099-03-03,withdrawal,7000.00,,bank\n")
+    captable._captable_cash_flows(migrated, 7, edir, 1_700_000_100, tmp_path)
+    legs = migrated.execute(
+        "SELECT cash_flow_external_id, kind, amount FROM cash_flows "
+        "WHERE cash_flow_external_id LIKE 'tx:%' ORDER BY 1").fetchall()
+    assert legs == [("tx:7:0", "sell", 7000.0), ("tx:7:1", "withdrawal", 7000.0)]
+
+
+def test_a_supplied_line_that_cannot_be_read_is_told(tmp_path, caplog):
+    p = tmp_path / "7-transactions.csv"
+    p.write_text("# date,kind,amount\n"
+                 "2099-03-03,sell,7000.00,1500,sale\n"
+                 "2099-03-03\n"
+                 ",withdrawal,10.00\n")
+    with caplog.at_level("WARNING", logger="carta.load"):
+        rows = common._read_transactions_csv(p)
+    assert [r["kind"] for r in rows] == ["sell"]
+    assert [r.getMessage() for r in caplog.records] == [
+        "7-transactions.csv: line 3 has no date, kind and amount; skipped",
+        "7-transactions.csv: line 4 has no date, kind and amount; skipped"]
+
+
 # ============================================================
 # capital-call / distribution notices
 # ============================================================
@@ -366,6 +397,19 @@ def test_fund_ledger_is_rebuilt_not_accumulated(migrated, tmp_path, monkeypatch)
     assert "call:42:s1" not in ids                 # the superseded shape is gone
     assert "exercise:42:c1" in ids                 # another kind is untouched
     assert ids.count("call:42:pre:n1") == 1
+
+
+def test_a_run_without_a_document_index_leaves_the_fund_ledger(migrated,
+                                                               tmp_path):
+    # `download --no-documents`, or a run whose index could not be read.
+    migrated.execute(
+        "INSERT INTO cash_flows(cash_flow_external_id, entity_external_id, "
+        "snapshot_at, kind, currency, payload) VALUES "
+        "('call:42:notice:n1', 42, 1, 'capital_call', 'USD', '{}')")
+    docs = tmp_path / "documents"
+    docs.mkdir()
+    assert fund_documents._fund_cash_flows(migrated, 42, docs, 2, tmp_path) == 0
+    assert [r[0] for r in _ledger(migrated)] == ["call:42:notice:n1"]
 
 
 def test_fund_warns_when_the_two_sources_leave_capital_unaccounted(

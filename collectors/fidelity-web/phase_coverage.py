@@ -83,8 +83,19 @@ def phase_coverage(phases, run_json, requested_window=None):
     the phase made succeeded, False when any did not. A phase the run
     never requested has no entry at all, so "not asked for" is never
     confused with "asked for and came back empty".
+
+    The account enumeration has an entry of its own, `accounts`, in a
+    run that records what it enumerated. Every phase rests on it: with
+    no account the lot step walks nothing and the DAF phase is not
+    attempted, so an empty enumeration is a gap whatever the phases
+    report.
     """
     coverage = {}
+    if "accounts_enumerated" in run_json:
+        found = bool(run_json["accounts_enumerated"])
+        coverage["accounts"] = {
+            "complete": found,
+            "gaps": [] if found else ["no account enumerated"]}
     for phase in phases:
         name = phase.name
         if phase.key not in run_json:
@@ -92,6 +103,9 @@ def phase_coverage(phases, run_json, requested_window=None):
         result = run_json[phase.key]
         entries = _attempt_entries(result)
         gaps = [_gap_label(e) for e in entries if _entry_failed(e)]
+        # An attempt that stands as a whole can still name parts it
+        # did not get (the DAF's per-account `missing`).
+        gaps += [str(part) for e in entries for part in e.get("missing") or ()]
         complete = not gaps
 
         # A status-dict phase also has to like its own status.

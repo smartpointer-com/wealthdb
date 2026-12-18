@@ -1,9 +1,10 @@
 """Unit tests for download.py pure helpers.
 
-Covers the tax-document completeness decision (which years' copies are
-replaced each run until they settle), the document fetch loop over a
-stubbed `urllib.request.urlopen`, and relative→absolute URL resolution. The
-browser paths are exercised live, not here. Synthetic urls, names and bytes
+Covers the document fetch loop over a stubbed opener (which copies are
+replaced, which fetches count as failed, where the session cookie goes),
+the redirect handler that keeps the cookie on AngelList, the log's masked
+URLs, and relative→absolute URL resolution. The browser paths are
+exercised live and in test_check.py. Synthetic urls, names and bytes
 only.
 """
 from __future__ import annotations
@@ -17,21 +18,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import download  # noqa: E402
 from collectorkit.testing import UrlopenResponse  # noqa: E402
-
-
-def test_is_incomplete():
-    # not yet marked complete -> re-download
-    assert download._is_incomplete({"documentType": "estimate_provided"}) is True
-    # complete label but fewer K-1s than expected -> still incomplete
-    assert download._is_incomplete(
-        {"documentType": "complete", "k1Count": 3, "totalK1Count": 5}) is True
-    # all expected K-1s in and complete -> done, skip
-    assert download._is_incomplete(
-        {"documentType": "complete", "k1Count": 4, "totalK1Count": 4}) is False
-    # complete with no count info (older years) -> done
-    assert download._is_incomplete({"documentType": "complete"}) is False
-    assert download._is_incomplete(
-        {"documentType": "complete", "k1Count": None, "totalK1Count": None}) is False
 
 
 def test_check_exits_3_when_browser_cannot_launch(tmp_path, monkeypatch):
@@ -79,6 +65,43 @@ def test_abs_url():
     assert download._abs_url("https://cdn.example/x.pdf") == "https://cdn.example/x.pdf"
     assert download._abs_url(None) is None
     assert download._abs_url("") == ""
+
+
+def test_a_logged_url_masks_its_slugs_and_drops_its_query():
+    assert download._logged_url(
+        "https://venture.angellist.com/v/demo-user/i/demo-acct/portfolio?x=1") \
+        == "https://venture.angellist.com/v/<slug>/i/<slug>/portfolio"
+    assert download._logged_url("https://venture.angellist.com/v/login") == \
+        "https://venture.angellist.com/v/login"
+    assert download._logged_url("about:blank") == "about:blank"
+
+
+def test_the_cookie_goes_to_angellist_over_https_only():
+    assert download._gets_cookie("https://venture.angellist.com/k1_packets/1/csv")
+    assert download._gets_cookie("https://angellist.com/x")
+    assert not download._gets_cookie("http://venture.angellist.com/x")
+    assert not download._gets_cookie("https://files.example/x.pdf")
+    assert not download._gets_cookie("https://angellist.com.example/x")
+    assert not download._gets_cookie("https://notangellist.com/x")
+
+
+@pytest.mark.parametrize("newurl, kept", [
+    ("https://venture.angellist.com/files/1.pdf", True),
+    ("https://files.example/1.pdf?sig=synthetic", False),
+    ("http://venture.angellist.com/files/1.pdf", False),
+])
+def test_a_redirect_keeps_the_cookie_on_angellist_only(newurl, kept):
+    import email.message
+    import io
+    import urllib.request
+    req = urllib.request.Request(f"{_VENTURE}/k1_packets/1/download",
+                                 headers={"cookie": "_angellist_v2=synthetic",
+                                          "accept": "*/*"})
+    new = download._Redirects().redirect_request(
+        req, io.BytesIO(b""), 302, "Found", email.message.Message(), newurl)
+    assert new.full_url == newurl
+    assert new.has_header("Cookie") is kept
+    assert new.has_header("Accept")
 
 
 def test_check_flag():
@@ -180,17 +203,23 @@ def _file(name: str, body: bytes, ctype: str = "text/csv") -> UrlopenResponse:
         "content-disposition": f'attachment; filename="{name}"'})
 
 
-def _stub_urlopen(monkeypatch, answers: dict) -> list[str]:
-    """Answer each GET from `answers` (absolute url -> response) and return the
-    list of urls requested, in order."""
-    import urllib.request
+def _stub_urlopen(monkeypatch, answers: dict, cookies: dict | None = None
+                  ) -> list[str]:
+    """Answer each GET from `answers` (absolute url -> response, or an
+    exception to raise) and return the list of urls requested, in order.
+    `cookies` gets each url's Cookie header, None where it has none."""
     calls: list[str] = []
 
     def urlopen(req, timeout=None):
         calls.append(req.full_url)
-        return answers[req.full_url]
+        if cookies is not None:
+            cookies[req.full_url] = req.get_header("Cookie")
+        answer = answers[req.full_url]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(download, "_open", urlopen)
     return calls
 
 
@@ -204,40 +233,68 @@ _VENTURE = "https://venture.angellist.com"
 _COOKIES = [{"name": "_angellist_v2", "value": "synthetic"}]
 
 
-def test_documents_keep_a_complete_copy_and_replace_an_incomplete_one(
-        tmp_path, monkeypatch, caplog):
+def test_documents_replace_a_copy_whose_file_changed(tmp_path, monkeypatch,
+                                                    caplog):
     # Every listed file is fetched, since only the response names it. A
-    # complete year's copy on disk is kept as it is; an incomplete year's
-    # copy and a file not yet on disk are written.
+    # copy on disk is replaced where the file fetched differs, so a year's
+    # final copy replaces its estimate once the year is complete.
     docs = tmp_path / "angellist-documents"
     docs.mkdir()
-    (docs / "2097 K-1 Package.csv").write_bytes(b"complete, as first fetched\n")
+    (docs / "2097 K-1 Package.csv").write_bytes(b"final\n")
     (docs / "2098 K-1 Package.csv").write_bytes(b"estimate\n")
+    sent: dict = {}
     calls = _stub_urlopen(monkeypatch, {
         f"{_VENTURE}/k1_packets/1/csv": _file("2097 K-1 Package.csv",
-                                              b"complete, refetched\n"),
+                                              b"final\n"),
         f"{_VENTURE}/k1_packets/2/csv": _file("2098 K-1 Package.csv",
-                                              b"revised estimate\n"),
+                                              b"final, issued\n"),
         f"{_VENTURE}/financial_reports/3/download": _file(
             "Fund Report.pdf", b"%PDF-1.7 synthetic", "application/pdf"),
-    })
+    }, sent)
     captures = _documents_capture(
         [{"documentType": "complete", "csvUrl": "/k1_packets/1/csv"},
-         {"documentType": "estimate_provided", "csvUrl": "/k1_packets/2/csv"}],
+         {"documentType": "complete", "csvUrl": "/k1_packets/2/csv"}],
         [{"pdfUrl": "/financial_reports/3/download"}])
 
     with caplog.at_level("INFO"):
-        download.download_documents(_COOKIES, captures, docs, dry_run=False)
+        assert download.download_documents(_COOKIES, captures, docs,
+                                           dry_run=False) == 0
 
     assert len(calls) == 3
-    assert (docs / "2097 K-1 Package.csv").read_bytes() == \
-        b"complete, as first fetched\n"
-    assert (docs / "2098 K-1 Package.csv").read_bytes() == b"revised estimate\n"
+    assert (docs / "2097 K-1 Package.csv").read_bytes() == b"final\n"
+    assert (docs / "2098 K-1 Package.csv").read_bytes() == b"final, issued\n"
     assert (docs / "Fund Report.pdf").read_bytes() == b"%PDF-1.7 synthetic"
     assert sorted(p.name for p in docs.iterdir()) == [
         "2097 K-1 Package.csv", "2098 K-1 Package.csv", "Fund Report.pdf"]
-    assert any("2 fetched and written, 1 complete copies kept" in m
+    assert any("2 written, 1 unchanged, 0 not fetched" in m
                for m in caplog.messages)
+    assert set(sent.values()) == {"_angellist_v2=synthetic"}
+
+
+def test_documents_that_fail_are_counted(tmp_path, monkeypatch, caplog):
+    import urllib.error
+    docs = tmp_path / "angellist-documents"
+    sent: dict = {}
+    _stub_urlopen(monkeypatch, {
+        f"{_VENTURE}/k1_packets/1/csv": urllib.error.HTTPError(
+            f"{_VENTURE}/k1_packets/1/csv", 503, "Unavailable", {}, None),
+        f"{_VENTURE}/k1_packets/1/download": TimeoutError("timed out"),
+        "https://files.example/2.pdf": _file("2098 K-1 Package.pdf",
+                                             b"%PDF-1.7 synthetic",
+                                             "application/pdf"),
+    }, sent)
+    captures = _documents_capture(
+        [{"documentType": "complete", "csvUrl": "/k1_packets/1/csv",
+          "pdfUrl": "/k1_packets/1/download"},
+         {"documentType": "complete", "pdfUrl": "https://files.example/2.pdf"}])
+    with caplog.at_level("WARNING"):
+        assert download.download_documents(_COOKIES, captures, docs,
+                                           dry_run=False) == 2
+    assert [p.name for p in docs.iterdir()] == ["2098 K-1 Package.pdf"]
+    # A file host elsewhere gets no cookie.
+    assert sent["https://files.example/2.pdf"] is None
+    assert sent[f"{_VENTURE}/k1_packets/1/csv"] == "_angellist_v2=synthetic"
+    assert any("HTTP 503" in m for m in caplog.messages)
 
 
 def test_documents_stop_at_the_login_wall(tmp_path, monkeypatch, caplog):
@@ -256,7 +313,9 @@ def test_documents_stop_at_the_login_wall(tmp_path, monkeypatch, caplog):
          {"documentType": "complete", "csvUrl": "/k1_packets/2/csv"}])
 
     with caplog.at_level("WARNING"):
-        download.download_documents(_COOKIES, captures, docs, dry_run=False)
+        # The file the wall answered for and the one after it.
+        assert download.download_documents(_COOKIES, captures, docs,
+                                           dry_run=False) == 2
 
     assert calls == [f"{_VENTURE}/k1_packets/1/csv",
                      f"{_VENTURE}/k1_packets/1/download"]
@@ -269,7 +328,7 @@ def test_documents_dry_run_fetches_nothing(tmp_path, monkeypatch):
     calls = _stub_urlopen(monkeypatch, {})
     captures = _documents_capture(
         [{"documentType": "complete", "csvUrl": "/k1_packets/1/csv"}])
-    download.download_documents(_COOKIES, captures, tmp_path / "docs",
-                                dry_run=True)
+    assert download.download_documents(_COOKIES, captures, tmp_path / "docs",
+                                       dry_run=True) == 0
     assert calls == []
     assert not (tmp_path / "docs").exists()

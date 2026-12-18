@@ -17,7 +17,9 @@ Camoufox). Asserts each document class behaves per the class mapping:
 
 main() itself runs against a stub page: a dead session stops at the auth
 gate, a walk ends its run dir with a complete run.json (a crash leaves it
-in progress), and a dry run writes nothing.
+in progress), and a dry run writes nothing. A walk that missed a stage's
+list, an offering's detail or a document exits 4 (EXIT_SHORT) with its
+run complete, and a PDF served as octet-stream is saved as a PDF.
 
 Synthetic slugs / ids / bytes only — no real deal ids, company names, document
 ids, or figures.
@@ -448,13 +450,14 @@ class _SignedOutPage:
         pass
 
 
-def _wire(monkeypatch, page, *, authenticated: bool) -> None:
+def _wire(monkeypatch, page, *, authenticated: bool, request=None) -> None:
     """Hand main() `page` in place of the browser's, behind an auth gate
-    that answers `authenticated`."""
+    that answers `authenticated`; `request` is the context's request API,
+    which fetches the documents."""
 
     @contextlib.contextmanager
     def headed_camoufox(profile_dir):
-        yield types.SimpleNamespace(new_page=lambda: page)
+        yield types.SimpleNamespace(new_page=lambda: page, request=request)
 
     monkeypatch.setattr(download, "launch", types.SimpleNamespace(
         prepare_profile_dir=lambda profile_dir: None,
@@ -513,13 +516,18 @@ class _Answer:
 
 class _SignedInPage(_SignedOutPage):
     """The portfolio list of one ONGOING investment. Each stage tab's click
-    answers that stage's getBuyerInvestments, and the offering's page its
-    getMyInvestmentDetails, or an error when `broken`."""
+    answers that stage's getBuyerInvestments, but for the stages in
+    `silent`, and the offering's page its getMyInvestmentDetails (`detail`,
+    or the bare node), unless `answers` is false, or an error when
+    `broken`."""
 
-    def __init__(self, *, broken: bool = False):
+    def __init__(self, *, broken: bool = False, silent=(),
+                 detail: dict | None = None, answers: bool = True):
         super().__init__()
         self._handler = None
         self._broken = broken
+        self._silent = silent
+        self._detail = (detail or _deals(WALK_DID)) if answers else None
 
     def on(self, event, handler):
         self._handler = handler
@@ -529,16 +537,18 @@ class _SignedInPage(_SignedOutPage):
         if url == f"{download.BASE}/portfolio/1234/":
             if self._broken:
                 raise RuntimeError("synthetic page crash")
-            self._handler(_Answer("getMyInvestmentDetails",
-                                  {"dealId": WALK_DID}, _deals(WALK_DID)))
+            if self._detail is not None:
+                self._handler(_Answer("getMyInvestmentDetails",
+                                      {"dealId": WALK_DID}, self._detail))
 
     def locator(self, selector):
         stage = STAGE_OF_TAB[selector.split("'")[1]]
         body = _deals(WALK_DID) if stage == "ONGOING" else _deals()
 
         def click():
-            self._handler(_Answer("getBuyerInvestments", {"stage": stage},
-                                  body))
+            if stage not in self._silent:
+                self._handler(_Answer("getBuyerInvestments",
+                                      {"stage": stage}, body))
 
         tab = types.SimpleNamespace(count=lambda: 1, is_visible=lambda: True,
                                     click=click)
@@ -589,3 +599,96 @@ def test_a_dry_run_reads_the_list_and_writes_nothing(monkeypatch, tmp_path):
     # No offering page is visited, and no run dir is made.
     assert page.visited == [download.PORTFOLIO_URL]
     assert list(bronze_dir.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# A walk that missed something comes back short
+# ---------------------------------------------------------------------------
+
+def _run_dir(bronze_dir: Path) -> Path:
+    (run_dir,) = bronze_dir.iterdir()
+    assert json.loads((run_dir / "run.json").read_text())["status"] == (
+        "complete")
+    return run_dir
+
+
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_a_stage_whose_tab_gives_no_list_comes_back_short(
+        monkeypatch, tmp_path, caplog, extra):
+    _wire(monkeypatch, _SignedInPage(silent={"EXITED"}), authenticated=True)
+    rc, bronze_dir = _download(tmp_path, "--no-documents", "--timeout", "1",
+                               *extra)
+    assert rc == download.cli.EXIT_SHORT == 4
+    assert "the run came back short: the EXITED list" in caplog.messages
+    if not extra:
+        manifest = json.loads((_run_dir(bronze_dir) / "run.json").read_text())
+        assert manifest["stage_counts"] == {"ONGOING": 1, "CLOSED": 0}
+
+
+def test_an_offering_without_its_detail_comes_back_short(
+        monkeypatch, tmp_path, caplog):
+    _wire(monkeypatch, _SignedInPage(answers=False), authenticated=True)
+    rc, bronze_dir = _download(tmp_path, "--no-documents", "--timeout", "1")
+    assert rc == download.cli.EXIT_SHORT
+    assert (f"the run came back short: offering {WALK_SLUG}"
+            in caplog.messages)
+    manifest = json.loads((_run_dir(bronze_dir) / "run.json").read_text())
+    assert manifest["offerings"] == [{"slug": WALK_SLUG, "detail": False}]
+
+
+class _Blob:
+    """The request API's answer to one document fetch."""
+
+    def __init__(self, status: int, content_type: str, body: bytes):
+        self.ok, self.status = 200 <= status < 300, status
+        self.headers = {"content-type": content_type}
+        self._body = body
+
+    def body(self):
+        return self._body
+
+
+def _detail_with(doc_type: str) -> dict:
+    """The offering's detail node, with one document of `doc_type`."""
+    body = _deals(WALK_DID)
+    body["data"]["buyer"]["buyerDeals"]["edges"][0]["node"]["documents"] = [
+        {"id": STMT_ID, "documentType": doc_type,
+         "downloadUrl": "/documents/synthetic"}]
+    return body
+
+
+def test_a_document_that_fails_comes_back_short(monkeypatch, tmp_path,
+                                                caplog):
+    request = types.SimpleNamespace(
+        get=lambda url, timeout: _Blob(500, "text/html", b"<html></html>"))
+    _wire(monkeypatch, _SignedInPage(detail=_detail_with(
+        "CAPITAL_ACCOUNT_STATEMENT")), authenticated=True, request=request)
+    rc, bronze_dir = _download(tmp_path)
+    assert rc == download.cli.EXIT_SHORT
+    assert (f"the run came back short: 1 document(s) of offering {WALK_SLUG}"
+            in caplog.messages)
+    manifest = json.loads((_run_dir(bronze_dir) / "run.json").read_text())
+    assert manifest["document_blobs"]["errors"] == 1
+
+
+def test_a_pdf_served_as_octet_stream_is_saved_as_a_pdf(monkeypatch,
+                                                         tmp_path):
+    request = types.SimpleNamespace(
+        get=lambda url, timeout: _Blob(200, "application/octet-stream", BODY))
+    _wire(monkeypatch, _SignedInPage(detail=_detail_with(
+        "CAPITAL_ACCOUNT_STATEMENT")), authenticated=True, request=request)
+    rc, bronze_dir = _download(tmp_path)
+    assert rc == download.cli.EXIT_OK
+    blobs = list((_run_dir(bronze_dir) / "documents").rglob("*.*"))
+    assert [b.name for b in blobs] == [STMT_SLUG + ".pdf"]
+
+
+@pytest.mark.parametrize("content_type, body, suffix", [
+    ("application/pdf", b"", ".pdf"),
+    ("application/octet-stream", b"%PDF-1.7 synthetic", ".pdf"),
+    ("application/zip", b"PK synthetic", ".zip"),
+    ("application/octet-stream", b"synthetic", ".bin"),
+    ("text/html", b"<html></html>", ".bin"),
+])
+def test_a_blob_is_saved_under_its_file_type(content_type, body, suffix):
+    assert download._blob_suffix(content_type, body) == suffix

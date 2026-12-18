@@ -423,6 +423,38 @@ def test_within_run_guard_collapses_paginated_duplicate(tmp_path):
     assert n_pdf == 1                            # one PDF on disk (both rows → one file)
 
 
+@pytest.mark.parametrize("second", [
+    None,                                   # a status that is not 2xx
+    ["not", "an", "object"],
+    {"_non_json_text": "<html>busy</html>"},
+], ids=["no-answer", "a-list", "not-json"])
+def test_a_failed_index_page_keeps_no_index(tmp_path, second):
+    # The rows read so far are no index: a loader that took them for one
+    # would rebuild each fund's ledger without the documents they leave out.
+    run = _new_run(tmp_path)
+    row = {"id": STMT_ID, "document_type": "Capital account statement",
+           "document_url": DOC_URL}
+    api = _WalkApi(pages=[{"results": [row], "has_next": True}, second],
+                   binary=BODY)
+    with pytest.raises(download.DocumentsIndexFailed, match="page 2"):
+        download.capture_documents(
+            api, "42", run / "documents", skip=_skip(tmp_path, run),
+            force=False)
+    assert not (run / "documents").exists()
+    assert [url for url, _ in api.calls] == []      # no document was fetched
+
+
+def test_an_index_past_its_page_bound_keeps_no_index(tmp_path, monkeypatch):
+    monkeypatch.setattr(download, "MAX_INDEX_PAGES", 2)
+    run = _new_run(tmp_path)
+    api = _WalkApi(pages=[{"results": [], "has_next": True}] * 3, binary=BODY)
+    with pytest.raises(download.DocumentsIndexFailed, match="more than 2"):
+        download.capture_documents(
+            api, "42", run / "documents", skip=_skip(tmp_path, run),
+            force=False)
+    assert not (run / "documents").exists()
+
+
 def test_within_run_guard_no_url_row_not_re_tallied(tmp_path):
     # A no-url row recurring across index pages resolves to no_blob ONCE — the
     # seen-by-id guard processes each logical doc a single time, so the audit is
@@ -538,13 +570,15 @@ _ROUTES = {"navigation-config": {"organizationPk": 9},
            "list_individual_portfolio_investments": []}
 
 
-def _run(tmp_path, page, *flags, debug_dir=None):
+def _run(tmp_path, page, *flags, debug_dir=None, routes=None):
     """Drive the real run() over a stub context — no Camoufox, no network.
-    --no-documents keeps the walk to bootstrap + the (empty) entity list."""
+    --no-documents keeps the walk to bootstrap + the (empty) entity list;
+    `routes` adds answers, and then the documents pass runs."""
     args = download.parse_args(
-        ["--bronze-dir", str(tmp_path), "--no-documents", *flags])
+        ["--bronze-dir", str(tmp_path),
+         *(() if routes else ("--no-documents",)), *flags])
     out = bronze.open_run(tmp_path, "20260101T010000Z")
-    ctx = _FakeContext(page, _ROUTES)
+    ctx = _FakeContext(page, {**(routes or {}), **_ROUTES})
     return download.run(ctx, args, out, 0, debug_dir), out.dir
 
 
@@ -587,6 +621,38 @@ def test_run_finishes_the_manifest(tmp_path):
     assert meta["utc"] == "20260101T010000Z"
     assert meta["dry_run"] is False
     assert meta["entities"] == []
+
+
+def test_run_with_a_failed_documents_index_comes_back_short(tmp_path):
+    # The index answers with a list, which is no page of it.
+    rc, run_dir = _run(tmp_path, _FakePage(LANDING_URL),
+                       routes={"get-all-received-documents": ["busy"]})
+    assert rc == download.cli.EXIT_SHORT == 4
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta["status"] == "complete"
+    assert meta["documents"]["index_failed"] is True
+    assert meta["documents"]["skipped"] is False
+    assert not (run_dir / "documents").exists()
+
+
+def test_run_with_a_document_that_fails_comes_back_short(tmp_path):
+    # The index lists a document whose envelope names no signed url.
+    row = {"id": STMT_ID, "document_type": "Capital account statement",
+           "document_url": DOC_URL}
+    rc, run_dir = _run(tmp_path, _FakePage(LANDING_URL), routes={
+        "get-all-received-documents": {"results": [row], "has_next": False}})
+    assert rc == download.cli.EXIT_SHORT
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta["documents"]["errors"] == 1
+    assert meta["documents"]["index_failed"] is False
+    assert (run_dir / "documents" / "index.json").is_file()
+
+
+def test_run_with_a_whole_documents_pass_exits_zero(tmp_path):
+    rc, run_dir = _run(tmp_path, _FakePage(LANDING_URL), routes={
+        "get-all-received-documents": {"results": [], "has_next": False}})
+    assert rc == 0
+    assert (run_dir / "documents" / "index.json").is_file()
 
 
 def test_run_that_raises_stays_in_progress(tmp_path):

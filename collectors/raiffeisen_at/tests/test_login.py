@@ -335,3 +335,35 @@ def test_a_vergleichswert_that_could_not_be_read_is_said(monkeypatch, caplog):
     ok, waited, text = _announce(monkeypatch, caplog, screen=True)
     assert ok and waited
     assert "could not be read" in text
+
+
+# ============================================================
+# Failures that show before the pushTAN
+# ============================================================
+
+def test_a_bronze_dir_that_does_not_exist_ends_the_run_before_the_browser(
+        monkeypatch, tmp_path):
+    import pytest
+
+    def no_browser(*a, **kw):
+        raise AssertionError("a browser was started")
+
+    monkeypatch.setattr(login, "camoufox", no_browser)
+    args = login.parse_args(["--bronze-dir", str(tmp_path / "absent")])
+    with pytest.raises(SystemExit, match="does not exist"):
+        login.run_login_and_fetch(args)
+
+
+def test_an_unknown_region_is_named_without_quotes(monkeypatch, caplog):
+    monkeypatch.setattr(login, "_load_credentials",
+                        lambda env_file: ("1234", "pin", "zz99"))
+    watch = types.SimpleNamespace(
+        mandanten=[{"code": "zz01", "verfuegerKennung": "ELXXX01V",
+                    "sortOrder": 1}])
+    args = types.SimpleNamespace(env_file=None, debug=False)
+    assert login._drive_login_form(object(), object(), watch, args) is False
+    line = caplog.records[-1].getMessage()
+    assert line.startswith(f"{login.REGION_ENV}: ")
+    assert "zz99" in line
+    assert not line.startswith(f"{login.REGION_ENV}: \"")
+    assert "\\'" not in line

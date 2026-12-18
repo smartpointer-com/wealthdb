@@ -25,6 +25,8 @@ import login  # noqa: E402
 CODE = "123456"
 # The logon endpoint the sign-in form posts to, as the watcher sees it.
 LOGON_URL = amexclient.APP_ORIGIN + amexclient.LOGON_PATH
+LOGIN_PAGE = "https://www.americanexpress.com/en-us/account/login?inav=x"
+DASHBOARD = "https://global.americanexpress.com/dashboard"
 
 
 # ============================================================
@@ -193,8 +195,44 @@ def test_login_routes_block_the_rest_probe(url):
 
 
 def test_the_dashboard_route_allows_the_rest_probe():
-    assert login._on_login_flow(
-        _Page("https://global.americanexpress.com/dashboard")) is False
+    assert login._on_login_flow(_Page(DASHBOARD)) is False
+
+
+@pytest.fixture
+def probes(monkeypatch):
+    """A clock the test moves, and a count of the REST probes sent."""
+    state = {"now": 0.0, "sent": 0}
+
+    def _probe(_context):
+        state["sent"] += 1
+        return False
+    monkeypatch.setattr(login.time, "monotonic", lambda: state["now"])
+    monkeypatch.setattr(login, "probe_authenticated", _probe)
+    return state
+
+
+def test_the_wait_for_a_session_probes_at_most_once_per_interval(probes):
+    probe = login._session_probe(None, _Page(DASHBOARD))
+    assert probe() is probe() is False
+    assert probes["sent"] == 1
+    probes["now"] = login.PROBE_INTERVAL_S
+    probe()
+    assert probes["sent"] == 2
+
+
+def test_the_wait_after_a_challenge_never_probes_on_a_login_route(
+        probes, monkeypatch):
+    def _ticks(predicate, _page, _timeout):
+        for tick in range(10):
+            probes["now"] = tick * 5.0
+            assert predicate() is False
+        return False
+    monkeypatch.setattr(login, "wait_for", _ticks)
+    watch = login._LogonWatch()
+    assert login._await_session(None, _Page(LOGIN_PAGE), watch, 1) is False
+    assert probes["sent"] == 0
+    assert login._await_session(None, _Page(DASHBOARD), watch, 1) is False
+    assert probes["sent"] == 10
 
 
 # ============================================================
@@ -574,7 +612,9 @@ def _challenge_page(*, option=None, register=None, boxes=None,
         mapping[amexclient.SEL_CHALLENGE_OPTION] = [option]
     if register is not None:
         mapping[amexclient.SEL_REGISTER_DEVICE] = [register]
-    return _SelectorPage(mapping), boxes
+    page = _SelectorPage(mapping)
+    page.url = LOGIN_PAGE
+    return page, boxes
 
 
 def test_the_terminal_drive_picks_sends_reads_and_registers(monkeypatch):
@@ -612,6 +652,18 @@ def test_the_terminal_drive_aborts_on_a_captcha(monkeypatch):
     page = _SelectorPage({amexclient.SEL_CAPTCHA: [_Element()]})
     watch = _watch_with(200, {"statusCode": 1, "reauth": {"mfaId": "abc"}})
     assert login._drive_challenge_cli(page, watch, None) is False
+
+
+def test_registration_is_not_clicked_in_the_signed_in_app(caplog):
+    # The selector is broad. Past the sign-in pages a match is some other
+    # enrollment control, and clicking one is a write (AGENTS.md §1).
+    control = _Element()
+    page, _ = _challenge_page(register=control)
+    page.url = DASHBOARD
+    with caplog.at_level(logging.WARNING, logger="amex.login"):
+        login.register_device(page, timeout_s=0)
+    assert control.clicks == 0
+    assert "no device-registration control" in caplog.text
 
 
 def test_a_missing_registration_control_reports_what_was_on_screen(caplog):
@@ -694,6 +746,20 @@ def test_the_check_reads_the_trust_cookie_off_the_profile(tmp_path):
                           TRUST_COOKIE_ROW])
     assert login.profile_trust_cookie(profile)["value"] == "SYNTHETIC"
     assert login.profile_trust_cookie(profile)["expires"] == 2000000000
+    assert _check(profile) == 0
+
+
+def test_an_expired_trust_cookie_is_not_trust(tmp_path, caplog):
+    profile = tmp_path / "amex-profile"
+    _cookie_jar(profile, [TRUST_COOKIE_ROW[:4] + (946684800,)])
+    with caplog.at_level(logging.INFO, logger="amex.login"):
+        assert _check(profile) == 1
+    assert "expired on 2000-01-01" in caplog.text
+
+
+def test_a_trust_cookie_without_an_expiry_still_counts(tmp_path):
+    profile = tmp_path / "amex-profile"
+    _cookie_jar(profile, [TRUST_COOKIE_ROW[:4] + (0,)])
     assert _check(profile) == 0
 
 
@@ -826,22 +892,157 @@ def test_prefill_asks_explore_to_overwrite(monkeypatch):
     form arrives carrying a MASKED user id, which submits successfully
     only while the trust holds (DESIGN.md §G). A dropped keyword here is
     silent — the sign-in keeps working until the device is forgotten."""
-    seen = {}
+    seen = []
 
     def _spy(page, username, password, filled, *, overwrite=False):
-        seen["overwrite"] = overwrite
+        seen.append(overwrite)
         return True
 
     monkeypatch.setattr(login, "_maybe_prefill_login", _spy)
     assert login._prefill(object(), "EXAMPLEUSER", "EXAMPLEPASS")
-    assert seen["overwrite"] is True
+    assert seen and all(seen)
+
+
+class _FormField:
+    """One field of the sign-in form. `refuses` drops what is typed, the way
+    a field that resets itself does; `raises` fails that many fills first."""
+
+    def __init__(self, refuses=False, raises=0):
+        self.value, self.refuses, self.raises = "", refuses, raises
+        self.first = self
+
+    def count(self):
+        return 1
+
+    def is_visible(self):
+        return True
+
+    def input_value(self, timeout=None):
+        return self.value
+
+    def fill(self, value, timeout=None):
+        if self.raises:
+            self.raises -= 1
+            raise TimeoutError("synthetic")
+        self.value = "" if self.refuses else value
+
+
+def _form_page(user, pwd):
+    class _Frame:
+        url = amexclient.START_URL
+
+        def locator(self, selector):
+            return pwd if "password" in selector else user
+
+    page = _Page(amexclient.START_URL)
+    page.frames = [_Frame()]
+    return page
+
+
+def test_prefill_fills_both_fields():
+    user, pwd = _FormField(), _FormField(raises=1)
+    assert login._prefill(_form_page(user, pwd), "EXAMPLEUSER",
+                          "EXAMPLEPASS") is True
+    assert (user.value, pwd.value) == ("EXAMPLEUSER", "EXAMPLEPASS")
+
+
+@pytest.mark.parametrize("bad", ["user", "pwd"])
+@pytest.mark.parametrize("how", [{"refuses": True}, {"raises": 99}])
+def test_one_field_of_two_is_not_a_filled_form(bad, how):
+    # The kit's fill answers True for any one field. A form holding only one
+    # of the two would be submitted, and count as a failed sign-in.
+    fields = {"user": _FormField(), "pwd": _FormField()}
+    fields[bad] = _FormField(**how)
+    assert login._prefill(_form_page(**fields), "EXAMPLEUSER",
+                          "EXAMPLEPASS") is False
+
+
+# ============================================================
+# The front half: never submit a form that is not pre-filled
+# ============================================================
+
+class _StubPage(_Page):
+    def goto(self, *_args, **_kwargs):
+        pass
+
+    def locator(self, _selector):
+        raise LookupError("no DOM in a unit test")
+
+
+@pytest.fixture
+def front_half(monkeypatch, tmp_path):
+    """`_prefill_and_submit` against a stub page: no env file, no
+    credentials in the environment, and a recorder in place of `_submit`.
+    Returns (run, submits), where `run(by_hand, creds, prefills)` calls it."""
+    for var in (login.USER_ENV, login.PASS_ENV):
+        monkeypatch.delenv(var, raising=False)
+    submits = []
+    monkeypatch.setattr(login, "_submit",
+                        lambda page: submits.append(page) or True)
+    args = argparse.Namespace(env_file=tmp_path / "absent.env", debug=False)
+
+    def run(*, by_hand=False, creds=False, prefills=True):
+        if creds:
+            monkeypatch.setenv(login.USER_ENV, "example-user")
+            monkeypatch.setenv(login.PASS_ENV, "example-pass")
+        monkeypatch.setattr(login, "_prefill", lambda *_a: prefills)
+        return login._prefill_and_submit(_StubPage(), args, by_hand=by_hand)
+    return run, submits
+
+
+def test_a_prefilled_form_is_submitted(front_half):
+    run, submits = front_half
+    assert run(creds=True) == login.PREFILLED
+    assert run(creds=True, by_hand=True) == login.PREFILLED
+    assert len(submits) == 2
+
+
+def test_no_credentials_is_not_submitted(front_half):
+    # A blank submit counts as a failed sign-in.
+    run, submits = front_half
+    assert run() is None
+    assert submits == []
+
+
+def test_a_form_that_did_not_prefill_is_not_submitted(front_half):
+    run, submits = front_half
+    assert run(creds=True, prefills=False) is None
+    assert submits == []
+
+
+def test_vnc_login_leaves_the_sign_in_to_the_person(front_half):
+    run, submits = front_half
+    assert run(by_hand=True) == login.BY_HAND
+    assert run(by_hand=True, creds=True, prefills=False) == login.BY_HAND
+    assert submits == []
+
+
+def test_a_hand_typed_refusal_keeps_the_wait(monkeypatch):
+    # The person corrects the entry in the provider's own form, so a refusal
+    # must not end the run under them.
+    ctx = _Context()
+    monkeypatch.setattr(login, "_prefill_and_submit",
+                        lambda page, args, *, by_hand: login.BY_HAND)
+
+    def person(predicate, _page, timeout):
+        assert timeout == 7
+        ctx.fire(_Resp(LOGON_URL, 200, {"statusCode": 1,
+                                        "errorCode": "LGON999"}))
+        assert predicate() is False
+        ctx.fire(_Resp(LOGON_URL, 200, {"statusCode": 0}))
+        return predicate()
+    monkeypatch.setattr(login, "wait_for", person)
+    assert login.drive_to_auth(
+        ctx, _Page(LOGIN_PAGE), argparse.Namespace(mfa_timeout=7),
+        two_factor=login.TWOFACTOR_VNC) is True
 
 
 def test_a_refused_logon_is_captured_before_it_propagates(monkeypatch):
     # A refused logon raises out of authenticate; --debug must still save
     # the page it left, which the error text points to.
     captured = []
-    monkeypatch.setattr(login, "_prefill_and_submit", lambda page, args: True)
+    monkeypatch.setattr(login, "_prefill_and_submit",
+                        lambda page, args, *, by_hand: login.PREFILLED)
     monkeypatch.setattr(login, "_capture",
                         lambda page, args, name: captured.append(name))
 

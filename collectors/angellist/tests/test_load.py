@@ -228,6 +228,24 @@ def test_k1_documents(tmp_path):
     c.close()
 
 
+def test_a_k1_package_issued_again_drops_the_funds_it_no_longer_lists(
+        tmp_path):
+    dest, db, docs = tmp_path / "bronze", tmp_path / "angellist.db", tmp_path / "docs"
+    write_run(dest, "20240101T000000Z", [positions_capture([pos_node("p1", "acme-co-s")])])
+    path = docs / "Synthetic 2023 Consolidated Schedule K-1 Package.csv"
+    docs.mkdir()
+    other = ["Other Co", "OTHER Fund I, a series of X, LP", *K1_ROW[2:]]
+    for rows in ([K1_HDR, K1_ROW, other], [K1_HDR, K1_ROW]):
+        with open(path, "w", newline="") as f:
+            csv.writer(f).writerows(rows)
+        assert load.main(["--bronze-dir", str(dest), "--silver-db", str(db),
+                          "--documents-dir", str(docs)]) == 0
+    c = sqlite3.connect(db)
+    assert c.execute("SELECT fund_name FROM k1_capital_accounts").fetchall() == [
+        ("ACME Fund I, a series of X, LP",)]
+    c.close()
+
+
 def test_a_shifted_pairing_clears_the_old_fund_stamp(tmp_path):
     """A pairing that moves to another position takes the SPV identity with
     it: the offering an earlier pairing stamped no longer carries the
@@ -479,6 +497,26 @@ def test_funding_links(tmp_path):
     assert c.execute("SELECT kind, company_name FROM offerings "
                      "WHERE position_external_id='funding:exited-co'").fetchone() == ("spv", "Exited Co")
     c.close()
+
+
+def test_a_company_name_does_not_match_a_longer_one(tmp_path):
+    dest, db = tmp_path / "bronze", tmp_path / "angellist.db"
+    cap = {"op": "InvestmentEntityQuery", "data": {"invest": {"investmentEntity": {
+        "entityId": "e1", "balance": m(0),
+        "transactions": [
+            {"id": "t1", "date": INV_DATE, "type": "investment", "amount": m(-1000),
+             "balance": m(0), "description": "Investment in Synthetic Corp", "syndicateName": "a"},
+            {"id": "t2", "date": INV_DATE, "type": "investment", "amount": m(-1000),
+             "balance": m(0), "description": "Investment in Synthetic Co", "syndicateName": "a"},
+        ]}}}}
+    write_run(dest, "20240101T000000Z", [
+        positions_capture([pos_node("p1", "synthetic-co-s")]), dashboard_capture(), cap])
+    assert load.main(["--bronze-dir", str(dest), "--silver-db", str(db)]) == 0
+    c = sqlite3.connect(db)
+    link = dict(c.execute(
+        "SELECT transaction_external_id, position_external_id FROM funding_transactions").fetchall())
+    c.close()
+    assert link == {"t1": "funding:synthetic-corp", "t2": "p1"}
 
 
 def write_rename_k1_csvs(docs_dir):

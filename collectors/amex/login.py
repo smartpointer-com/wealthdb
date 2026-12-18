@@ -31,7 +31,7 @@ what the whole design is trying to save.
 
 Authentication is decided by the **logon response**, never by a URL: the
 pre-auth and post-auth pages share origins, and the SPA route is not a
-credential. A REST probe backs it up, gated to fire only once off the login
+credential. A REST probe backs it up, gated to fire only off the login
 flow — probing an authenticated endpoint mid-challenge poisons the challenge
 server-side (the firstcitizens root cause, DESIGN.md §4.2 there).
 
@@ -75,6 +75,9 @@ TWOFACTOR_NONE = "none"   # unattended download: a challenge is a hard error
 # How long to wait for a logon outcome (signed in, or a challenge) after the
 # form is submitted.
 OUTCOME_TIMEOUT_S = 120
+
+# How often the REST auth probe may fire while waiting for the session.
+PROBE_INTERVAL_S = 3
 
 # How long a sign-in waits for an answered challenge to yield a session
 # (root AGENTS.md §9).
@@ -176,6 +179,14 @@ def _on_login_flow(page) -> bool:
             or url.rstrip("/") == amexclient.WWW_ORIGIN)
 
 
+def _in_signed_in_app(page) -> bool:
+    """True once the page is in the signed-in app: the app's own host, past
+    the logon routes it also serves."""
+    host = urlparse(page_url(page)).hostname
+    return (host == urlparse(amexclient.APP_ORIGIN).hostname
+            and not _on_login_flow(page))
+
+
 # --- REST over the browser context ---------------------------------------
 
 def fn_post(context, fn: tuple[str, str], body: dict | None = None):
@@ -210,12 +221,36 @@ def probe_authenticated(context) -> bool:
     return False
 
 
+def _session_probe(context, page):
+    """The REST probe as a wait loop's predicate: at most one call per
+    PROBE_INTERVAL_S, and none while the page is on the sign-in flow, where
+    it would poison a challenge server-side (the firstcitizens root cause).
+    """
+    last = float("-inf")
+
+    def probe() -> bool:
+        nonlocal last
+        now = time.monotonic()
+        if now - last < PROBE_INTERVAL_S or _on_login_flow(page):
+            return False
+        last = now
+        return probe_authenticated(context)
+    return probe
+
+
 def _authed_cheap(watch: _LogonWatch) -> bool:
     """The event-free, no-network half of the signed-in signal: a captured
     logon response said authenticated. Checked every poll tick; the REST
     probe is throttled and gated separately."""
     o = watch.outcome()
     return o is not None and o.authenticated
+
+
+def _await_session(context, page, watch: _LogonWatch, timeout_s: int) -> bool:
+    """Wait for a sign-in that is being completed (a passcode just sent, or
+    a person at the VNC display) to yield an authenticated session."""
+    probe = _session_probe(context, page)
+    return wait_for(lambda: _authed_cheap(watch) or probe(), page, timeout_s)
 
 
 # --- terminal 2FA: drive the passcode challenge screens -------------------
@@ -376,7 +411,9 @@ def _click_continue(page) -> bool:
 
 def register_device(page, timeout_s: float = 20) -> None:
     """Click the device-registration control so this browser is trusted on
-    later runs.
+    later runs. It sits on a sign-in page, so nothing is clicked once the
+    signed-in app shows, where enrollment controls are off limits
+    (AGENTS.md §1).
 
     Best-effort by nature — a failure still leaves an authenticated session —
     but NOT unimportant: without it every subsequent run pays a passcode, and
@@ -384,11 +421,12 @@ def register_device(page, timeout_s: float = 20) -> None:
     reports what was actually on screen rather than just that it happened
     (§M): either the control has drifted, or the provider did not offer it,
     and the two want different responses."""
-    wait_for(lambda: page.locator(amexclient.SEL_REGISTER_DEVICE).count() > 0,
+    wait_for(lambda: not _in_signed_in_app(page)
+             and page.locator(amexclient.SEL_REGISTER_DEVICE).count() > 0,
              page, timeout_s)
     with contextlib.suppress(Exception):
         btn = page.locator(amexclient.SEL_REGISTER_DEVICE).first
-        if btn.count():
+        if not _in_signed_in_app(page) and btn.count():
             btn.click(timeout=5000)
             log.info("registered this device — later runs skip the passcode")
             return
@@ -482,10 +520,10 @@ def authenticate(context, page, watch: _LogonWatch, *, two_factor: str,
     * an outright refusal → raise LogonFailed carrying the provider's words;
     * no outcome within the window → return False.
     """
-    state, failure, last_probe = None, None, 0.0
+    state, failure = None, None
+    probe = _session_probe(context, page)
     deadline = time.monotonic() + OUTCOME_TIMEOUT_S
     while time.monotonic() < deadline:
-        now = time.monotonic()
         # One read per tick, so every branch below judges the same verdict.
         o = watch.outcome()
         if o is not None:
@@ -497,14 +535,10 @@ def authenticate(context, page, watch: _LogonWatch, *, two_factor: str,
                 break
             failure = o
             break
-        # The REST probe backs up a dropped response event, but ONLY once
-        # off the sign-in flow: fired mid-challenge it poisons the challenge
-        # server-side (the firstcitizens root cause).
-        if now - last_probe >= 3 and not _on_login_flow(page):
-            last_probe = now
-            if probe_authenticated(context):
-                state = "authed"
-                break
+        # The REST probe backs up a dropped response event.
+        if probe():
+            state = "authed"
+            break
         pump(page)
 
     bot_check = False
@@ -565,10 +599,7 @@ def authenticate(context, page, watch: _LogonWatch, *, two_factor: str,
                  "in the browser over VNC (up to %ds), including \"Add This "
                  "Device\" so later runs skip it.", mfa_timeout)
 
-    if not wait_for(lambda: _authed_cheap(watch)
-                    or (not _on_login_flow(page)
-                         and probe_authenticated(context)),
-                    page, mfa_timeout):
+    if not _await_session(context, page, watch, mfa_timeout):
         log.error("passcode submitted but no authenticated session appeared")
         return False
     log.info("2FA complete — session authenticated")
@@ -576,6 +607,12 @@ def authenticate(context, page, watch: _LogonWatch, *, two_factor: str,
 
 
 # --- verbs ----------------------------------------------------------------
+
+# How a sign-in form that is under way was filled in: from the env file, or
+# by a person at the VNC display.
+PREFILLED = "prefilled"
+BY_HAND = "by-hand"
+
 
 def blank_otp(html: str) -> str:
     """Blank the passcode boxes out of a serialized DOM.
@@ -613,15 +650,27 @@ def _reveal_login_form(page) -> None:
 
 
 def _prefill(page, username: str, password: str) -> bool:
-    """Poll explore's frame-aware prefill until the form is filled.
+    """Poll explore's frame-aware prefill until both fields are filled and
+    read back. False when one does not appear or does not hold its value.
+
+    The fill's True speaks for any one field, so each field gets a call of
+    its own, with the other marked done.
 
     `overwrite=True`: on a trusted device the form arrives carrying a MASKED
     user id, and submitting that works only while the trust holds
     (DESIGN.md §G), so the real username is written over it."""
-    prefilled: set = set()
+    missing = [(id(page), "user"), (id(page), "pwd")]
+    both = frozenset(missing)
     for _ in range(12):
-        if _maybe_prefill_login(page, username, password, prefilled,
-                                overwrite=True):
+        for field in list(missing):
+            done = set(both - {field})
+            held = _maybe_prefill_login(page, username, password, done,
+                                        overwrite=True)
+            if held:
+                missing.remove(field)
+            elif field in done:
+                return False        # typed, and the field did not hold it
+        if not missing:
             return True
         pump(page, 1000)
     return False
@@ -636,23 +685,53 @@ def _submit(page) -> bool:
         what="the sign-in form") is not None
 
 
-def _prefill_and_submit(page, args) -> bool:
-    """Front half of every login: open the form, prefill, submit."""
-    username, password, _ = kit_explore.load_credentials(
+def _prefill_and_submit(page, args, *, by_hand: bool = False) -> str | None:
+    """Front half of every login: open the form, prefill, submit. Returns
+    PREFILLED once the form is submitted.
+
+    A form that is not pre-filled (no credentials, or a field that never
+    took its value) is never submitted: a blank or half-filled submit counts
+    as a failed sign-in. With `by_hand` (vnc-login) Log In is left to the
+    person at the VNC display and BY_HAND is returned; otherwise the login
+    ends here with None."""
+    username, password, ready = kit_explore.load_credentials(
         args.env_file, (USER_ENV,), (PASS_ENV,), no_prefill=False,
         host="americanexpress.com", log=log)
     page.goto(amexclient.START_URL, wait_until="domcontentloaded",
               timeout=45_000)
     _reveal_login_form(page)
-    if username and password and _prefill(page, username, password):
-        log.info("sign-in form pre-filled")
+    filled = ready and _prefill(page, username, password)
     _capture(page, args, "signin")
+    if not filled:
+        reason = ("the sign-in form did not pre-fill" if ready
+                  else "no credentials to pre-fill")
+        if by_hand:
+            log.info("%s — sign in by hand over VNC", reason)
+            return BY_HAND
+        log.error("%s; the form is not submitted blank. Retry with "
+                  "vnc-login. (DOM captured with --debug.)", reason)
+        return None
+    log.info("sign-in form pre-filled")
     if not _submit(page):
         _capture(page, args, "submit-failed")
         log.error("could not submit the sign-in form. Retry with vnc-login. "
                   "(DOM captured with --debug.)")
-        return False
+        return None
     log.info("submitted — waiting for the login outcome")
+    return PREFILLED
+
+
+def _authenticate_by_hand(context, page, watch: _LogonWatch,
+                          timeout_s: int) -> bool:
+    """Wait for the whole sign-in a person completes at the VNC display. A
+    refusal does not end it: the person corrects the entry in the provider's
+    own form."""
+    log.info("sign in over VNC (up to %ds), including any passcode and "
+             "\"Add This Device\" so later runs skip it.", timeout_s)
+    if not _await_session(context, page, watch, timeout_s):
+        log.error("no authenticated session appeared within %ds", timeout_s)
+        return False
+    log.info("session authenticated")
     return True
 
 
@@ -661,8 +740,14 @@ def drive_to_auth(context, page, args, *, two_factor: str) -> bool:
     session. Raises NeedsLogin when an unattended run (`two_factor=none`)
     meets a challenge, LogonFailed when the provider refuses outright."""
     watch = _LogonWatch().attach(context)
-    if not _prefill_and_submit(page, args):
+    filled = _prefill_and_submit(page, args,
+                                 by_hand=two_factor == TWOFACTOR_VNC)
+    if filled is None:
         return False
+    if filled == BY_HAND:
+        ok = _authenticate_by_hand(context, page, watch, args.mfa_timeout)
+        _capture(page, args, "post-auth" if ok else "auth-failed")
+        return ok
     try:
         ok = authenticate(context, page, watch, two_factor=two_factor,
                           mfa_timeout=args.mfa_timeout, args=args)
@@ -780,17 +865,19 @@ def run_check(args: argparse.Namespace) -> int:
         log.error("no verdict: could not read the profile cookie jar in "
                   "%s (%s)", args.profile_dir, exc)
         return cli.EXIT_NO_VERDICT
-    if cookie is None:
-        log.info("device NOT registered — no %s cookie in %s. The next "
+    expires = cookie["expires"] if cookie else None
+    day = (datetime.fromtimestamp(expires, timezone.utc).strftime("%Y-%m-%d")
+           if expires else "")
+    if cookie is None or (expires and expires <= time.time()):
+        reason = (f"no {amexclient.DEVICE_TRUST_COOKIE} cookie in "
+                  f"{args.profile_dir}" if cookie is None
+                  else f"the {amexclient.DEVICE_TRUST_COOKIE} cookie expired "
+                       f"on {day}")
+        log.info("device NOT registered — %s. The next "
                  "`download` will be challenged; run it with a terminal "
-                 "so it can answer, or `vnc-login` by hand.",
-                 amexclient.DEVICE_TRUST_COOKIE, args.profile_dir)
+                 "so it can answer, or `vnc-login` by hand.", reason)
         return cli.EXIT_FAILED
-    expires = cookie.get("expires")
-    when = ""
-    if expires:
-        when = (" until " + datetime.fromtimestamp(expires, timezone.utc)
-                .strftime("%Y-%m-%d"))
+    when = f" until {day}" if day else ""
     log.info("device REGISTERED%s — `download` should sign in without a "
              "passcode. (Read from the profile: the provider can still "
              "revoke trust server-side, which only a sign-in would see.)",

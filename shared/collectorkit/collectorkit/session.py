@@ -33,18 +33,36 @@ def iso_now() -> str:
 
 
 def save_state(path: Path, payload: dict | list, mode: int = STATE_FILE_MODE,
-               indent: int = 2) -> None:
+               indent: int = 2, sync: bool = False) -> None:
     """Atomically write `payload` as JSON to `path`, then chmod.
 
     A sibling `.tmp` file is written and chmodded *before* rename so the
     target's mode never widens past `mode`. Parent dirs are created.
+    `sync` is for a credential that cannot be fetched again: the file's
+    bytes reach the disk before the rename, and its folder after it.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(payload, indent=indent), encoding="utf-8")
     tmp.chmod(mode)
+    if sync:
+        _sync(tmp)
     tmp.replace(path)
+    if sync:
+        try:
+            _sync(path.parent)
+        except OSError as exc:
+            # The file is in place, and some filesystems sync no folder.
+            log.warning("could not sync %s: %s", path.parent, exc)
+
+
+def _sync(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def load_state(path: Path) -> dict | None:

@@ -546,6 +546,25 @@ def test_load_warns_when_lots_miss_the_position(migrated, tmp_path, caplog):
     assert "cost_basis" not in caplog.text
 
 
+def test_one_security_in_two_buckets_keeps_the_lots_of_both(
+        migrated, tmp_path):
+    """The Cash and the Margin position of one security are two index
+    entries under one holding: the second numbers its lots on rather
+    than replacing the first's."""
+    slug = "20990101T000000Z"
+    cash = _item(slug, qty=75, cost=1000.0)
+    margin = dict(_item(slug, qty=25, cost=520.0, records=(1,)),
+                  position="CUSIPAAA1-M")
+    dump = _dump(tmp_path, slug, [cash, margin],
+                 [_lot_table([LOT_A]), _lot_table([LOT_B])])
+    for _ in range(2):           # and a reload replaces, as before
+        assert load._load_open_lots(migrated, 4070908800, slug,
+                                    _step(dump)) == 2
+    assert migrated.execute(
+        "SELECT lot_index, quantity FROM open_lots ORDER BY lot_index"
+    ).fetchall() == [(0, 75.0), (1, 25.0)]
+
+
 def test_load_is_idempotent(migrated, tmp_path):
     slug = "20990101T000000Z"
     dump = _dump(tmp_path, slug, [_item(slug, qty=75, cost=1000.0)],

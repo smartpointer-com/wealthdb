@@ -2,11 +2,12 @@
 """manual — load hand-maintained private-holding CSVs into a SQLite silver.
 
 The "manual" collector is the odd one out in wealthdb: there is **no source
-to fetch from**. Bronze is a few hand-maintained CSV files in $XDG_DATA_HOME/wealthdb/manual/ for private holdings that have no
-bank or portal behind them — real estate, direct private-company equity,
-convertible notes, fund LP interests, single-deal SPVs, and other illiquid
-positions (e.g. a receivable). The position `kind` is the
-canonical asset class, so the set is open-ended (see POSITION_KINDS).
+to fetch from**. Bronze is a few hand-maintained CSV files in
+$XDG_DATA_HOME/wealthdb/manual/ for private holdings that have no bank or
+portal behind them — real estate, direct private-company equity, convertible
+notes, fund LP interests, single-deal SPVs, and other illiquid positions
+(e.g. a receivable). The position `kind` is the canonical asset class, so
+the set is open-ended (see POSITION_KINDS).
 
 The collector tracks only what nothing else does: the illiquid POSITIONS and
 their VALUATIONS. It deliberately does NOT record cash-flow transactions — the
@@ -37,9 +38,9 @@ The CSVs are a small, hand-edited dataset (a few rows a year), so a full
 rebuild on every load is the simplest correct model: same CSVs in => same
 silver out. See DESIGN.md for the schema + the gold mapping.
 
-PII: the real CSVs name real properties, companies, and amounts and
-live OUTSIDE the repo under $XDG_DATA_HOME/wealthdb/manual/. Only synthetic placeholders
-(see examples/) ever belong in tracked files.
+PII: the real CSVs name real properties, companies, and amounts and live
+OUTSIDE the repo under $XDG_DATA_HOME/wealthdb/manual/. Only synthetic
+placeholders (see examples/) ever belong in tracked files.
 """
 from __future__ import annotations
 
@@ -201,7 +202,8 @@ def _decimal(fname, rownum, col, value) -> Decimal:
     try:
         d = Decimal(raw)
     except (InvalidOperation, ValueError):
-        _fail(fname, rownum, col, "not a number", value)
+        _fail(fname, rownum, col, "not a number; write it like 1250.50, "
+              "with a dot and no thousands separator", value)
     if not d.is_finite():
         _fail(fname, rownum, col, "not a finite number", value)
     if d < 0:
@@ -227,38 +229,63 @@ def _json_obj(fname, rownum, col, value) -> dict:
 # ----------------------------------------------------------------------
 # CSV reading + header validation.
 # ----------------------------------------------------------------------
+# How a spreadsheet is told to save a file this loader reads.
+SAVE_AS = 'save it as "CSV UTF-8 (Comma delimited)"'
+
+
 def _read_csv(path: Path, required: tuple[str, ...],
               optional: tuple[str, ...]) -> list[dict]:
     """Read a CSV into a list of row dicts (str values), validating the
     header. Missing file -> empty list (caller decides if that's fatal).
-    Missing required column or unknown column -> LoadError."""
+    A file that is not UTF-8 text with commas between the cells, or a
+    missing, unknown or repeated column -> LoadError."""
     fname = path.name
     if not path.is_file():
         return []
-    with path.open(newline="", encoding="utf-8-sig") as fh:
-        reader = csv.DictReader(fh)
-        seen = [h for h in (reader.fieldnames or []) if h is not None]
-        allowed = set(required) | set(optional)
-        missing = [c for c in required if c not in seen]
-        if missing:
-            _fail(fname, "header", ",".join(missing),
-                  f"missing required column(s); header was {seen}")
-        unknown = [c for c in seen if c not in allowed]
-        if unknown:
-            _fail(fname, "header", ",".join(unknown),
-                  f"unexpected column(s); allowed are {sorted(allowed)}")
-        # DictReader rows: enumerate from 2 (row 1 is the header) so the
-        # number shown in the spreadsheet matches the error. DictReader puts
-        # cells past the header's width under the key None; a non-blank one
-        # would otherwise be dropped unread.
-        rows = []
-        for i, row in enumerate(reader, start=2):
-            extra = [v for v in row.get(None) or [] if v.strip()]
-            if extra:
-                _fail(fname, i, "-", "more cells than the header has columns",
-                      extra)
-            rows.append({"_row": i, **{k: (row.get(k) or "") for k in allowed}})
-        return rows
+    try:
+        with path.open(newline="", encoding="utf-8-sig") as fh:
+            reader = csv.reader(fh)
+            return _csv_rows(reader, fname, required, optional)
+    except UnicodeDecodeError:
+        raise LoadError(f"{fname}: not UTF-8 text; {SAVE_AS}") from None
+    except csv.Error as exc:
+        raise LoadError(f"{fname}:line {reader.line_num}: not readable as "
+                        f"CSV ({exc}); {SAVE_AS}") from None
+
+
+def _csv_rows(reader, fname: str, required: tuple[str, ...],
+              optional: tuple[str, ...]) -> list[dict]:
+    header = next(reader, [])
+    if len(header) == 1 and ";" in header[0]:
+        _fail(fname, "header", "-", "the cells are separated by semicolons, "
+              f"and this file needs commas; {SAVE_AS}")
+    allowed = set(required) | set(optional)
+    twice = sorted({c for c in header if header.count(c) > 1})
+    if twice:
+        _fail(fname, "header", ",".join(twice), "column named twice")
+    missing = [c for c in required if c not in header]
+    if missing:
+        _fail(fname, "header", ",".join(missing),
+              f"missing required column(s); header was {header}")
+    unknown = [c for c in header if c not in allowed]
+    if unknown:
+        _fail(fname, "header", ",".join(unknown),
+              f"unexpected column(s); allowed are {sorted(allowed)}")
+    # Numbered as a spreadsheet shows the rows: the header is row 1, and a
+    # blank line is a row too. A cell that holds a line break stays in its
+    # row. A short row leaves its last cells blank; a non-blank cell past
+    # the header's width would otherwise be dropped unread.
+    rows = []
+    for i, cells in enumerate(reader, start=2):
+        if not cells:
+            continue
+        extra = [v for v in cells[len(header):] if v.strip()]
+        if extra:
+            _fail(fname, i, "-", "more cells than the header has columns",
+                  extra)
+        row = dict(zip(header, cells, strict=False))
+        rows.append({"_row": i, **{k: row.get(k, "") for k in allowed}})
+    return rows
 
 
 # ----------------------------------------------------------------------
@@ -583,15 +610,24 @@ def _cell(value):
     return value
 
 
-def load(conn: sqlite3.Connection, bronze_dir: Path) -> dict:
+def load(conn: sqlite3.Connection, bronze_dir: Path, *,
+         rebuilding: bool = False) -> dict:
     """Validate the CSVs and rebuild silver from them in one transaction.
     Returns a counts dict, by table. Raises LoadError (rolling back) on
-    any bad row."""
+    any bad row.
+
+    A book without positions changes nothing. A load warns and returns
+    zero counts. A rebuild (`rebuilding`, `load --force`) stops
+    (rebuild.LoadStop), so the silver it was to replace stays."""
     bronze_dir = Path(bronze_dir)
     rows = {f.table: _read_csv(bronze_dir / f.name, f.required, f.optional)
             for f in FILES}
 
     if not rows["positions"]:
+        if rebuilding:
+            raise rebuild.LoadStop(
+                f"no positions.csv (or it is empty) in {bronze_dir}; nothing "
+                f"to rebuild from, so silver keeps its previous contents")
         log.warning("no positions.csv (or it is empty) in %s — nothing to "
                     "load", bronze_dir)
         return {f.table: 0 for f in FILES}
@@ -677,7 +713,7 @@ def _load_into(silver_db: Path, bronze_dir: Path, *, force: bool) -> dict:
     leaves in place."""
     def replay(conn: sqlite3.Connection, version: int) -> dict:
         log.info("silver schema at version %d (%s)", version, silver_db)
-        return load(conn, bronze_dir)
+        return load(conn, bronze_dir, rebuilding=force)
 
     if force:
         return rebuild.rebuild(silver_db, MIGRATIONS_DIR, replay)

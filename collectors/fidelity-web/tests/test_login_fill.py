@@ -93,7 +93,7 @@ def test_a_password_that_will_not_hold_aborts_before_submitting():
     class Page:
         def locator(self, sel):
             return FakeInput(wipes=99)
-    with pytest.raises(SystemExit):
+    with pytest.raises(download.SigninFormError):
         download.fill_password(Page(), "secret-value")
 
 
@@ -107,7 +107,7 @@ def test_the_form_is_never_submitted_with_an_empty_field():
             if sel == download.SEL_LOGIN_BUTTON:
                 return button
             return empty
-    with pytest.raises(SystemExit) as e:
+    with pytest.raises(download.SigninFormError) as e:
         download.click_login(Page())
     assert "empty" in str(e.value)
     assert not hasattr(button, "clicked")
@@ -125,6 +125,71 @@ def test_a_filled_form_does_submit():
             return filled
     download.click_login(Page())
     assert button.clicked is True
+
+
+class _SigninPage:
+    """The sign-in form as `login` drives it: every field is ``field``,
+    and the button is ``button``."""
+
+    def __init__(self, field, button):
+        self.field, self.button = field, button
+
+    def goto(self, *a, **k):
+        pass
+
+    def locator(self, sel):
+        return self.button if sel == download.SEL_LOGIN_BUTTON else self.field
+
+
+def _signin(monkeypatch, page):
+    """Run `login` up to its submit; return its verdict and the captures
+    it took."""
+    shots = []
+    monkeypatch.setattr(download.time, "sleep", lambda s: None)
+    monkeypatch.setattr(download, "capture",
+                        lambda page, where, label: shots.append(label))
+    monkeypatch.setattr(download, "wait_for_signin_or_iua",
+                        lambda page, timeout_s: ("signin", None))
+    monkeypatch.setattr(download, "fill_username", lambda page, value: None)
+    args = types.SimpleNamespace(screenshot_dir=None, vnc=False)
+    return download.login(page, args, "user", "secret-value"), shots
+
+
+def test_a_fill_that_will_not_hold_is_captured_and_fails_the_signin(
+        monkeypatch):
+    """The capture the message points to is saved, and `login` fails,
+    which `download` ends with no verdict like any failed sign-in."""
+    button = FakeInput()
+    page = _SigninPage(FakeInput(wipes=99), button)
+    ok, shots = _signin(monkeypatch, page)
+    assert ok is False
+    assert shots[-1] == "02-prefill-failed"
+    assert not hasattr(button, "clicked")
+
+
+def test_a_submit_refused_for_an_empty_field_is_captured(monkeypatch):
+    button = FakeInput()
+    page = _SigninPage(FakeInput(), button)
+    monkeypatch.setattr(download, "fill_password", lambda page, value: None)
+    ok, shots = _signin(monkeypatch, page)
+    assert ok is False
+    assert shots[-1] == "03-submit-failed"
+    assert not hasattr(button, "clicked")
+
+
+def test_a_lookback_the_run_cannot_take_is_refused_before_the_signin(
+        monkeypatch):
+    """No browser opens, so no 2FA code is asked for and no session is
+    left open."""
+    monkeypatch.setenv(download.USERNAME_ENVS[0], "example-user")
+    monkeypatch.setenv(download.PASSWORD_ENVS[0], "example-password")
+
+    def no_browser(*a, **k):
+        raise AssertionError("the browser opened")
+    monkeypatch.setattr(download, "open_camoufox_context", no_browser)
+    with pytest.raises(SystemExit) as e:
+        download.run_oneshot(types.SimpleNamespace(lookback="2099-01-01"))
+    assert "starts after today" in str(e.value)
 
 
 def test_the_username_selectors_match_a_tokenized_autocomplete():

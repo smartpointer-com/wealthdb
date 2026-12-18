@@ -299,6 +299,71 @@ def test_a_row_wider_than_the_header_is_rejected(tmp_path):
         loader.load(conn, tmp_path)
 
 
+# ----------------------------------------------------------------------
+# A file as a spreadsheet saves it.
+# ----------------------------------------------------------------------
+_HEADER = "id,kind,display_name,currency,acquired_at\n"
+
+
+def test_a_file_that_is_not_utf8_names_the_file_and_the_fix(tmp_path):
+    # Excel's plain "CSV" on Windows writes Windows-1252.
+    (tmp_path / "positions.csv").write_bytes(
+        (_HEADER + "p-1,real_estate,Maison Zürich,CHF,2020-01-01\n")
+        .encode("cp1252"))
+    with pytest.raises(loader.LoadError,
+                       match=r'positions.csv: not UTF-8 text; save it as "CSV '
+                             r'UTF-8 \(Comma delimited\)"'):
+        loader.load(_fresh_db(tmp_path), tmp_path)
+
+
+def test_a_file_with_semicolons_says_so(tmp_path):
+    # Excel's plain "CSV" in a Swiss or German locale.
+    _write(tmp_path, "positions.csv", _HEADER.replace(",", ";")
+           + "p-1;real_estate;X;CHF;2020-01-01\n")
+    with pytest.raises(loader.LoadError,
+                       match=r"positions.csv:row header:-: the cells are "
+                             r"separated by semicolons"):
+        loader.load(_fresh_db(tmp_path), tmp_path)
+
+
+def test_a_file_that_is_no_csv_names_the_file(tmp_path):
+    _write(tmp_path, "positions.csv",
+           _HEADER + "p-1,real_estate," + "x" * 200_000 + ",CHF,2020-01-01\n")
+    with pytest.raises(loader.LoadError,
+                       match=r"positions.csv:line 2: not readable as CSV"):
+        loader.load(_fresh_db(tmp_path), tmp_path)
+
+
+@pytest.mark.parametrize("value", ["1'250,50", "1250,50", "1,250.50"])
+def test_a_number_written_another_way_says_how_to_write_it(tmp_path, value):
+    _write(tmp_path, "positions.csv", _HEADER + "p-1,real_estate,X,CHF,2020-01-01\n")
+    _write(tmp_path, "valuations.csv", "position_id,as_of_date,value,currency\n"
+           f'p-1,2020-01-01,"{value}",CHF\n')
+    with pytest.raises(loader.LoadError,
+                       match=r"valuations.csv:row 2:value: not a number; "
+                             r"write it like 1250.50"):
+        loader.load(_fresh_db(tmp_path), tmp_path)
+
+
+def test_the_row_is_the_one_a_spreadsheet_shows(tmp_path):
+    # A blank line is a row of its own; a cell with a line break is not.
+    _write(tmp_path, "positions.csv", _HEADER + "\n"
+           + 'p-1,real_estate,"Two\nlines",CHF,2020-01-01\n'
+           + "p-2,spaceship,X,CHF,2020-01-01\n")
+    with pytest.raises(loader.LoadError, match=r"positions.csv:row 4:kind"):
+        loader.load(_fresh_db(tmp_path), tmp_path)
+
+
+def test_a_column_named_twice_is_rejected(tmp_path):
+    # The last of the two would win unseen.
+    _write(tmp_path, "positions.csv", "id,kind,display_name,currency,"
+           "acquired_at,kind\np-1,real_estate,X,CHF,2020-01-01,spv\n")
+    with pytest.raises(loader.LoadError,
+                       match=r"positions.csv:row header:kind: column named "
+                             r"twice"):
+        loader.load(_fresh_db(tmp_path), tmp_path)
+
+
 def test_blank_trailing_cells_are_tolerated(tmp_path):
     # Spreadsheet exports pad rows with empty cells; nothing is lost.
     _write(tmp_path, "positions.csv",
@@ -483,6 +548,28 @@ def test_a_failed_force_leaves_silver_untouched(tmp_path):
         loader.main([*argv, "--force"])
     assert db.read_bytes() == before
     assert not db.with_name(db.name + ".rebuild").exists()
+
+
+@pytest.mark.parametrize("positions", [
+    None, "id,kind,display_name,currency,acquired_at\n"])
+def test_a_force_without_positions_leaves_silver_untouched(
+        tmp_path, caplog, positions):
+    """A missing positions.csv, or one with a header alone, gives --force
+    nothing to rebuild from: the last good silver stays, and the load
+    says so."""
+    book = _write_book(tmp_path)
+    db = tmp_path / "manual.db"
+    argv = ["--bronze-dir", str(book), "--silver-db", str(db)]
+    assert loader.main(argv) == 0
+    before = db.read_bytes()
+    (book / "positions.csv").unlink()
+    if positions is not None:
+        _write(book, "positions.csv", positions)
+    assert loader.main(argv) == 0               # warns, changes nothing
+    assert db.read_bytes() == before
+    assert loader.main([*argv, "--force"]) == 1
+    assert "nothing to rebuild from" in caplog.text
+    assert db.read_bytes() == before
 
 
 def test_a_silver_newer_than_the_code_stops_the_load(tmp_path, caplog):

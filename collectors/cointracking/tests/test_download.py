@@ -5,11 +5,14 @@ shared-flag surface: cointracking always exports the complete trade history
 (its holdings replay needs every row), so it accepts --lookback purely for
 fleet uniformity and treats it as a no-op (logs a warning); and
 --debug, which gates the bronze-resident DOM/screenshot captures. It also
-covers the terminal run.json write and the masked id in a logged error.
+covers the terminal run.json write, the masked id in a logged error and the
+exit status.
 """
 from __future__ import annotations
 
+import contextlib
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -19,6 +22,7 @@ COLLECTOR = HERE.parent
 sys.path.insert(0, str(COLLECTOR))
 
 import download  # noqa: E402
+from collectorkit import bronze, cli  # noqa: E402
 
 
 def test_lookback_flag():
@@ -51,7 +55,6 @@ def test_a_failure_is_logged_without_the_portfolio_id():
 def test_write_manifest_finishes_the_run(tmp_path):
     # The terminal manifest overwrites the in-progress marker and lists
     # the files each downloaded portfolio left on disk.
-    from collectorkit import bronze
     run = bronze.open_run(tmp_path, "20260101T000000Z")
     assert bronze.read_manifest(run.dir / "run.json") == {"status": "in-progress"}
     for kind in ("trades", "balance", "overview"):
@@ -70,3 +73,66 @@ def test_write_manifest_finishes_the_run(tmp_path):
                                       "balance": "cu_7/balance.csv",
                                       "overview": "cu_7/overview.csv"}}
     assert meta["failures"] == [{"id": "8", "name": "Other", "error": "boom"}]
+
+
+ONE, TWO = {"id": "1", "name": "One"}, {"id": "2", "name": "Two"}
+
+
+@pytest.mark.parametrize("listed, cached, broken, status", [
+    ([ONE, TWO], [], (), cli.EXIT_OK),
+    ([ONE, TWO], [], ("2",), cli.EXIT_SHORT),
+    ([ONE, TWO], [], ("1", "2"), cli.EXIT_FAILED),
+    # No longer linked: the cache alone knows it, in every run to come.
+    ([ONE], [TWO], ("2",), cli.EXIT_OK),
+    # Missed by the discovery, but there.
+    ([ONE], [TWO], (), cli.EXIT_OK),
+    ([ONE], [TWO], ("1",), cli.EXIT_SHORT),
+])
+@pytest.mark.parametrize("flags", [[], ["--dry-run"]])
+def test_a_failed_portfolio_sets_the_exit_status(
+        monkeypatch, tmp_path, listed, cached, broken, status, flags):
+    def download_portfolio(page, portfolio, run_dir, dry_run):
+        if portfolio["id"] in broken:
+            raise RuntimeError("no Export button")
+    _wire(monkeypatch)
+    monkeypatch.setattr(download, "discover_portfolios", lambda page: listed)
+    monkeypatch.setattr(download, "download_portfolio", download_portfolio)
+    download.save_known_portfolios(tmp_path, cached)
+    assert _main(tmp_path, *flags) == status
+
+
+def test_a_signed_out_session_needs_a_person(monkeypatch, tmp_path, caplog):
+    class Page:
+        def goto(self, *a, **kw):
+            pass
+
+        def locator(self, selector):
+            return types.SimpleNamespace(
+                count=lambda: int(selector == download.UNAUTH_MARKER))
+    _wire(monkeypatch, Page())
+    assert _main(tmp_path) == cli.EXIT_NEEDS_PERSON
+    assert "cointracking login" in caplog.text
+    (run_dir,) = bronze.iter_run_dirs(tmp_path)
+    assert bronze.read_manifest(run_dir / "run.json") == {
+        "status": "in-progress"}
+
+
+def _main(tmp_path, *flags) -> int:
+    return download.main(["--bronze-dir", str(tmp_path), "--profile-dir",
+                          str(tmp_path / "profile"), *flags])
+
+
+def _wire(monkeypatch, page=None) -> None:
+    """A fake Playwright whose browser opens `page`."""
+    context = types.SimpleNamespace(new_page=lambda: page, close=lambda: None)
+
+    @contextlib.contextmanager
+    def sync_playwright():
+        yield types.SimpleNamespace(firefox=types.SimpleNamespace(
+            launch_persistent_context=lambda **kw: context))
+    stub = types.ModuleType("playwright.sync_api")
+    stub.sync_playwright = sync_playwright
+    monkeypatch.setitem(sys.modules, "playwright",
+                        types.ModuleType("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", stub)
+    monkeypatch.setattr(download.launch, "prepare_profile_dir", lambda p: p)

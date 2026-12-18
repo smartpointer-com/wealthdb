@@ -10,9 +10,11 @@ Exchange's share pages and its ex-dividend notices.
   share's currency, else CHF): one row per dividend with its ex day and
   amount, every one SIX lists. A share's answer is asked for once a
   month at most (min_age_days), whatever max_age_days says, and a
-  request that failed waits the month too. ASKED in the data dir keeps
-  the day of each request as it ends (asked()), so a run that dies
-  after it still counts it. A share SIX does not list
+  request that failed waits the month too. One the client held back, as
+  SIX had refused an earlier request of the run, was never sent and does
+  not wait. ASKED in the data dir keeps the day of each request as it
+  ends (asked()), so a run that dies after it still counts it. A share
+  SIX does not list
   (404) answers no dividend. An answer in no layout the parser reads is
   kept with a warning and counts as had all the same: a parser fix
   reads it with `load --force`. The fetch also carries the notices
@@ -163,19 +165,20 @@ class Six(Provider):
         return read_asked(Path(ctx.data_dir) / ASKED) if ctx is not None and ctx.data_dir else {}
 
     def fetch_security(self, claim, outdir: Path, ctx):
-        listed, resp = True, None
+        listed, resp, sent = True, None, True
         days = self.asked(ctx)
         try:
             resp = ctx.client.get(DIVIDENDS.format(isin=claim["isin"], currency=claim["currency"]))
         except fetcher.FetchError as e:
+            sent = e.sent
             if e.status != 404:
                 raise
             log.warning("%s: SIX lists no share %s in %s", claim["key"], claim["isin"], claim["currency"])
             listed = False
         finally:
-            # Kept as each request ends, whatever its answer, so a run
-            # that dies after it still counts it.
-            if ctx.data_dir:
+            # Kept as each request sent ends, whatever its answer, so a
+            # run that dies after it still counts it.
+            if sent and ctx.data_dir:
                 bronze.atomic_write_json(Path(ctx.data_dir) / ASKED,
                                          {**{k: d.isoformat() for k, d in days.items()},
                                           claim["key"]: today_utc().isoformat()})
@@ -218,8 +221,9 @@ class Six(Provider):
         lists, of every type, page by page until the pages hold the
         `totalCount` the answer states. `pages` holds the pages the run
         may still ask for, and each page asked takes one. A page in no
-        known layout, pages that stop short of the count, or a search the
-        cap cuts short fail the search."""
+        known layout, pages that stop short of the count, a full page
+        that states no count, or a search the cap cuts short fail the
+        search."""
         items, ids, held, page = [], set(), 0, FIRST_PAGE
         while True:
             if pages[0] <= 0:
@@ -236,7 +240,11 @@ class Six(Provider):
             items += new
             held += len(new) + len(got) - len(named)
             count = doc.get(COUNT_KEY) if isinstance(doc, dict) else None
-            if not isinstance(count, int) or isinstance(count, bool) or held >= count:
+            if not isinstance(count, int) or isinstance(count, bool):
+                if len(got) >= PAGE_SIZE:
+                    raise ProviderError(f"the search states no {COUNT_KEY}, and its page is full")
+                return items
+            if held >= count:
                 return items
             if not got or (named and not new):
                 raise ProviderError(f"the search lists {count} notices, and its pages hold {held}")

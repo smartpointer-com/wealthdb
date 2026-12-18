@@ -82,9 +82,9 @@ def _content_id(prefix: str, parts, occurrence: int = 0) -> str:
 
     `occurrence` separates rows the facts cannot: two identical
     purchases on one card on one day are two spends, not one. It is the
-    row's index within its own identical group, which is stable because
-    every dump re-fetches the whole history — the group has the same
-    membership each time, so it hands out the same indices.
+    row's index within its own identical group. It is stable because the
+    group shares its value date, the date a window is cut on, so a
+    window holds all of the group or none.
 
     Mirrors statement_ledger.py's `_stmt_txn_id` for the statement era, which
     solves the same problem for a source that never had an id at all.
@@ -162,9 +162,8 @@ def parse_transactions(pages: list[dict],
 
 # The facts a card row's identity is built from. Deliberately WITHOUT the
 # merchant text: UBS re-labels a merchant between fetches, and free text
-# inside an identity plus an upsert-only writer is how a re-label mints a
-# second id and doubles the transaction — the defect fidelity-web's
-# migration 0005 already paid for on its own feed. The reduced key collides
+# inside an identity plus an upsert-only writer would mint a second id on
+# a re-label and double the transaction. The reduced key collides
 # where two same-day, same-amount purchases differ only by merchant; the
 # occurrence index separates them, exactly as chase's deposit content key
 # does. Do not put text back in here to resolve that collision.
@@ -448,10 +447,18 @@ def roster_reserved(roster: dict) -> dict[str, float]:
     which is the merchant's currency, so summing them mixes units. And
     each card states the figure directly: `balanceIncludingReserved`
     less `balance`, both in the card's currency.
+
+    A card is counted once, however many paths of the roster reach it
+    (:func:`parse_accounts`).
     """
     stable = stable_account_ids(roster)
     out: dict[str, float] = {}
+    seen: set[tuple[str, str]] = set()
     for node in _walk(roster, _is_card_node):
+        card = (node["liableAccountId"], node["_id"])
+        if card in seen:
+            continue
+        seen.add(card)
         account = stable.get(node["liableAccountId"], node["liableAccountId"])
         with_reserved, _ = money(node.get("balanceIncludingReserved"))
         booked, _ = money(node.get("balance"))
@@ -499,6 +506,14 @@ def account_ids(roster: dict) -> list[str]:
 def invoice_ids(payload: dict) -> list[str]:
     """Every invoice id in a period listing, in document order."""
     return _dedup(node["id"] for node in _walk(payload, _is_invoice_node))
+
+
+def closed_invoice_ids(payload: dict) -> set[str]:
+    """The ids of a period listing's closed periods (`statementType`
+    INVOICE), each of which has a statement. The open period may have
+    none yet."""
+    return {node["id"] for node in _walk(payload, _is_invoice_node)
+            if node.get("statementType") == "INVOICE"}
 
 
 def _dedup(values) -> list[str]:

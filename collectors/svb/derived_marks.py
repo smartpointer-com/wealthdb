@@ -108,15 +108,6 @@ class StatedPeriod:
     cells: dict
 
 
-def read_workbook(path):
-    """Return every ``(account, month-end, value)`` the workbook states.
-
-    Returns ``[]`` when the file is absent, as :func:`read_stated_periods`
-    does.
-    """
-    return marks_of(read_stated_periods(path))
-
-
 def marks_of(periods):
     """The marks among stated `periods`. A mark is a stated period's
     ending value, so a row whose EMV cell states nothing is no mark."""

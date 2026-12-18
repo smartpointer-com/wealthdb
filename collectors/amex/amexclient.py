@@ -296,19 +296,13 @@ class LogonOutcome:
       `challenge`: a one-time passcode is required.
     * neither — a real failure (bad credentials, a locked account). The
       provider's own `errorCode` / `errorMessage` ride along so the caller
-      can surface them verbatim rather than guessing at them.
-
-    `trust` echoes `reauth.trust`, the field that actually reports device
-    trust; `reauth.deviceRemembered` does NOT (it read false on a trusted
-    and an untrusted login alike, DESIGN.md §G)."""
+      can surface them verbatim rather than guessing at them."""
     authenticated: bool
     needs_challenge: bool
     status: int = 0
     status_code: int | None = None
     error_code: str = ""
     error_message: str = ""
-    mfa_id: str = ""
-    trust: bool = False
 
 
 def classify_logon(status: int, body: dict) -> LogonOutcome:
@@ -318,8 +312,7 @@ def classify_logon(status: int, body: dict) -> LogonOutcome:
     reauth = body.get("reauth")
     reauth = reauth if isinstance(reauth, dict) else {}
     status_code = body.get("statusCode")
-    mfa_id = str(reauth.get("mfaId") or "")
-    challenge = bool(body.get("challenge")) or bool(mfa_id)
+    challenge = bool(body.get("challenge")) or bool(reauth.get("mfaId"))
     authed = (status == 200 and status_code == 0 and not challenge)
     return LogonOutcome(
         authenticated=authed,
@@ -328,8 +321,6 @@ def classify_logon(status: int, body: dict) -> LogonOutcome:
         status_code=status_code if isinstance(status_code, int) else None,
         error_code=str(body.get("errorCode") or ""),
         error_message=str(body.get("errorMessage") or ""),
-        mfa_id=mfa_id,
-        trust=bool(reauth.get("trust")),
     )
 
 
@@ -373,23 +364,27 @@ def is_card_account(product: dict) -> bool:
     return str(product.get("productType", "")).upper() == CARD_PRODUCT_TYPE
 
 
-def parse_accounts(body: dict, *, cards_only: bool = True) -> list[dict]:
-    """Project a ReadCustomerOverview response to the fields download.py and
-    the loader need.
+def parse_accounts(body: dict) -> list[dict]:
+    """Project the cards of a ReadCustomerOverview response to the fields
+    download.py and the loader need.
 
     The roster arrives as a map keyed by `accountKey` under
     `products.data.products` (DESIGN.md §C). Both identifiers are kept: the
     servicing REST API takes `accountKey`, the BFF takes `accountToken`.
-    Pure — tested on synthetic payloads."""
-    products = (((body or {}).get("products") or {}).get("data") or {}
-                ).get("products")
+    An empty map is a login without cards. A response without the map raises
+    ValueError: read as empty it would pass for that login. Pure — tested on
+    synthetic payloads."""
+    products: object = body
+    for level in ("products", "data", "products"):
+        products = products.get(level) if isinstance(products, dict) else None
     if not isinstance(products, dict):
-        return []
+        raise ValueError("the card roster came back in another shape: no "
+                         "products.data.products map")
     rows = []
     for key, product in products.items():
         if not isinstance(product, dict):
             continue
-        if cards_only and not is_card_account(product):
+        if not is_card_account(product):
             continue
         balance = ((product.get("balance") or {}).get("data") or {})
         due = ((product.get("paymentDueDetails") or {}).get("data") or {})
@@ -499,6 +494,10 @@ class StatementEntry:
     @property
     def pdf_url(self) -> str:
         return absolute_url(self.options.get("STATEMENT_PDF", ""))
+
+    @property
+    def offers_pdf(self) -> bool:
+        return bool(self.options.get("STATEMENT_PDF"))
 
     @property
     def has_structured_export(self) -> bool:

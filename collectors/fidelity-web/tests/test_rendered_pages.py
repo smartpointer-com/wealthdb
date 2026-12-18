@@ -74,7 +74,12 @@ def test_performance_saves_the_page_without_waiting(tmp_path, landed):
 
 
 def test_a_session_timeout_redirect_saves_nothing(tmp_path, landed):
-    landed("https://digital.fidelity.com/prgw/digital/signin/retail")
+    # The run manifest keeps where the page landed, without the
+    # parameters a sign-in bounce carries.
+    landed("https://digital.fidelity.com/prgw/digital/signin/retail"
+           "?AuthRedUrl=%2Fportfolio%2Fsummary&token=placeholder#frag")
     result = download.scrape_balances(FakePage("<html/>"), tmp_path, None)
-    assert result["status"] == "session-timeout"
+    assert result == {
+        "status": "session-timeout",
+        "landed_url": "https://digital.fidelity.com/prgw/digital/signin/retail"}
     assert _saved(tmp_path, "balances") is None

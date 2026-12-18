@@ -10,7 +10,9 @@ Load semantics
 --------------
 * Bronze dumps are identified by their YYYYMMDDTHHMMSSZ subdir
   names. Each dump is loaded atomically (one transaction); on
-  failure the partial dump is rolled back.
+  failure the partial dump is rolled back, the other dumps still
+  load, and the load exits non-zero. A document pass that fails
+  does the same.
 * Already-loaded dumps are skipped via the dump_runs table.
 * Positions + accounts + portfolios take a new row per snapshot_at
   (snapshot-table dedup is by PK alone — every dump's view of the
@@ -29,8 +31,8 @@ After every load run, the loader validates that:
   * Every non-cash transaction has an instrument_key.
   * Every classified portfolio is logged with its account count.
 
-Failures are logged but don't fail the run — investigate, fix,
-and re-load.
+A validation finding is logged and does not fail the run — investigate,
+fix, and re-load.
 
 Usage:
     load.py --silver-db <file> --bronze-dir <dir> [-v]
@@ -281,8 +283,10 @@ def main(argv=None):
     conn = sqlite3.connect(str(args.silver_db))
     silver.own_only(args.silver_db)
     conn.execute("PRAGMA foreign_keys = ON")
+    failed = 0
     try:
         migrations_dir = Path(__file__).parent / "migrations"
+        rebuild.migration_path_stop(conn, migrations_dir, args.silver_db)
         silver.apply_migrations(conn, migrations_dir)
         schema_version = silver.current_schema_version(conn)
         dumps = scan_bronze(args.bronze_dir)
@@ -366,7 +370,7 @@ def main(argv=None):
             # parser that wrote them changes; then they are re-derived
             # here, oldest first, ahead of the dumps this run loads.
             loaded_before = [d for d in dumps if d not in pending]
-            _rederive_statements(
+            failed += not _rederive_statements(
                 conn, loaded_before if rederive_529 else None,
                 loaded_before if rederive_daf else None, coord,
                 extract_dir=extract_dir)
@@ -382,6 +386,7 @@ def main(argv=None):
                 except Exception:
                     conn.rollback()
                     log.exception("load of %s failed; rolled back", dump.name)
+                    failed += 1
             log.info("loaded=%d skipped=%d total=%d",
                      loaded, len(dumps) - len(pending), len(dumps))
             filled = _fill_instrument_keys(conn)
@@ -390,10 +395,10 @@ def main(argv=None):
                 log.info("activity: %d row(s) took their instrument from "
                          "the CUSIP in their action text", filled)
             if dumps_1099 or rederive_1099s:
-                _load_consolidated_1099s(
+                failed += not _load_consolidated_1099s(
                     conn, dumps_1099, rederive=rederive_1099s, coord=coord,
                     extract_dir=extract_dir)
-            _load_supplied_statements_oneshot(
+            failed += not _load_supplied_statements_oneshot(
                 conn, supplied_dir, signature=signature, coord=coord,
                 extract_dir=extract_dir,
             )
@@ -408,8 +413,16 @@ def main(argv=None):
             extract.extraction_key(pdf_readers.STATEMENT_TEXT),
             extract.extraction_key(pdf_readers.FORM_1099_WORDS)})
         validate(conn)
+    except rebuild.LoadStop as e:
+        log.error("%s", e)
+        return cli.EXIT_FAILED
     finally:
         conn.close()
+    if failed:
+        # Each failed dump or pass was rolled back; what loaded stays.
+        log.error("%d dump(s) or document pass(es) failed and were rolled "
+                  "back", failed)
+        return cli.EXIT_FAILED
     return 0
 
 
@@ -454,11 +467,20 @@ def scan_bronze(bronze_dir):
     A phase that came back SHORT is not this gate's business: such a
     dump is finished, its status is `complete`, and its artifacts are
     good — what is missing is recorded in the manifest's `coverage`
-    block and shouted by the download's exit code."""
+    block and shouted by the download's exit code.
+
+    A slug that names no real instant (a 30 February) is skipped with a
+    warning, as `bronze.pending_run_dirs` skips it."""
     if not bronze_dir.is_dir():
         raise SystemExit(f"--bronze-dir does not exist: {bronze_dir}")
     keep = []
     for run_dir in bronze.iter_run_dirs(bronze_dir):
+        try:
+            ts_from_dir(run_dir.name)
+        except ValueError:
+            log.warning("skipping %s — not a valid run timestamp",
+                        run_dir.name)
+            continue
         reason = bronze.run_skip_reason(run_dir)
         if reason is not None:
             log.info("skipping %s: %s", run_dir.name, reason)
@@ -854,7 +876,7 @@ def _rederive_statements(conn, statement_dumps, daf_dumps, coord=None, *,
     finds no statement in its dumps drops its older records: nothing is
     left to re-derive. In its own transaction: a failure rolls back and
     leaves the rows and the records in place, so the next load tries
-    again."""
+    again. Returns False for such a failure, else True."""
     nothing_left = []
     if statement_dumps is not None:
         statement_dumps = [d for d in statement_dumps
@@ -868,7 +890,7 @@ def _rederive_statements(conn, statement_dumps, daf_dumps, coord=None, *,
             nothing_left.append((DAF_GENERATION_SCOPE,
                                  _DAF_STATEMENT_PARSER_VERSION))
     if not statement_dumps and not daf_dumps and not nothing_left:
-        return
+        return True
     coord = coord or _transient_coordinator()
     try:
         conn.execute("BEGIN")
@@ -903,6 +925,8 @@ def _rederive_statements(conn, statement_dumps, daf_dumps, coord=None, *,
     except Exception:
         conn.rollback()
         log.exception("statement re-derivation failed; rolled back")
+        return False
+    return True
 
 
 def _record_unread(conn, scope, generation, shas):
@@ -978,16 +1002,18 @@ def _load_supplied_statements_oneshot(conn, supplied_dir, *,
     ``accounts`` for any account that historical statements
     mention but the live scraper hasn't seen; without that row, gold's
     historical-account projection JOIN would drop those positions
-    on the floor."""
+    on the floor.
+
+    Returns False when the pass failed and was rolled back, else True."""
     if supplied_dir is None:
-        return
+        return True
     if not supplied_dir.is_dir():
         # The default (<bronze-dir>/supplied-statements) simply not
         # existing is the normal case for deployments with no
         # out-of-band statements — debug, not info, so it isn't
         # noise on every run.
         log.debug("supplied-statements: %s not a directory; skipping", supplied_dir)
-        return
+        return True
     if signature is None:
         signature = _read_signature_sidecar(supplied_dir)
     if signature is None:
@@ -1004,7 +1030,7 @@ def _load_supplied_statements_oneshot(conn, supplied_dir, *,
             "supplied-statements: no monthly statement PDFs in %s",
             supplied_dir,
         )
-        return
+        return True
     coord = coord or _transient_coordinator()
     version = _supplied_parser_version(signature)
     log.info("supplied-statements: ingesting %d PDF(s)", len(candidates))
@@ -1033,9 +1059,8 @@ def _load_supplied_statements_oneshot(conn, supplied_dir, *,
             err = result.get("_error")
             if err == "signature-mismatch":
                 log.warning(
-                    "supplied-statements: signature %r not found in %s; "
-                    "skipping (likely a misfiled PDF)",
-                    result.get("expected_signature"), path.name,
+                    "supplied-statements: the signature does not appear "
+                    "in %s; skipping (likely a misfiled PDF)", path.name,
                 )
                 skipped += 1
                 derivations.record_derivation(
@@ -1087,6 +1112,8 @@ def _load_supplied_statements_oneshot(conn, supplied_dir, *,
     except Exception:
         conn.rollback()
         log.exception("supplied-statements load failed; rolled back")
+        return False
+    return True
 
 
 def _read_1099_identity_worker(path):
@@ -1152,7 +1179,9 @@ def _load_consolidated_1099s(conn, dumps, *, rederive=False, coord=None,
     is recorded under the generation. Each copy whose identity or lots
     do not read is recorded with no rows, so the pass reads it again
     once its parser moves. A re-derivation in which no form parses
-    records no such copy, so the older records stay."""
+    records no such copy, so the older records stay.
+
+    Returns False when the pass failed and was rolled back, else True."""
     coord = coord or _transient_coordinator()
     try:
         copies = _1099_copies(dumps, coord)
@@ -1197,6 +1226,8 @@ def _load_consolidated_1099s(conn, dumps, *, rederive=False, coord=None,
     except Exception:
         conn.rollback()
         log.exception("1099 load failed; rolled back")
+        return False
+    return True
 
 
 # ============================================================

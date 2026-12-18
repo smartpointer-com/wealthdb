@@ -106,15 +106,20 @@ def test_history_rows_project_and_sign():
     assert round(sum(r["amount"] for r in rows), 2) == 1257.50
 
 
-def test_history_rows_skip_malformed_and_synthesize_id():
+def test_history_rows_skip_malformed_and_synthesize_id(caplog):
     txs = [
         {"transactionId": "T1", "postedDate": "bad", "amount": "1.00"},   # no date
         {"transactionId": "T2", "postedDate": "7/1/2026"},                 # no amount
         _tx(None, "7/2/2026", "9.99", True, "10.00", "PENDING"),           # no id
     ]
-    rows = load.history_rows(ACCT_ID, txs)
+    with caplog.at_level("WARNING", logger=load.log.name):
+        rows = load.history_rows(ACCT_ID, txs)
     assert len(rows) == 1
     assert rows[0]["fitid"].startswith("syn_")
+    # The two rows dropped are said, in one line for the account.
+    assert [r.getMessage() for r in caplog.records] == [
+        f"history {load.bronze.log_id(ACCT_ID)}: 2 row(s) without a "
+        "readable posted date or amount; skipped"]
     # The synthetic id is stable across re-parses.
     again = load.history_rows(ACCT_ID, txs)
     assert again[0]["fitid"] == rows[0]["fitid"]
@@ -563,6 +568,25 @@ def test_a_statement_gone_from_bronze_is_read_later(tmp_path, monkeypatch, caplo
     pdf.write_bytes(body)
     conn = _main(tmp_path, bronze_dir)
     assert read == ["07-31-2026.pdf"] and len(_rates(conn)) == 1
+
+
+def test_a_moved_parser_keeps_the_rate_of_a_statement_it_cannot_read(
+        tmp_path, monkeypatch, caplog):
+    # The file left bronze after its rate was read. A new parser generation
+    # cannot read it again, and that must not cost the rate.
+    bronze_dir = tmp_path / "bronze"
+    run = _write_bronze_run(bronze_dir, "20260801T120000Z")
+    read = _with_texts(monkeypatch, [_stmt_text()])
+    conn = _main(tmp_path, bronze_dir)
+    before = _rates(conn)
+    conn.close()
+    assert len(before) == 1
+    (run / "statements" / ACCT_ID / "07-31-2026.pdf").unlink()
+    monkeypatch.setattr(load, "STATEMENT_GENERATION", "another")
+    with caplog.at_level("WARNING", logger=load.log.name):
+        conn = _main(tmp_path, bronze_dir)
+    assert len(read) == 1 and "not in bronze" in caplog.text
+    assert _rates(conn) == before
 
 
 def test_an_unreadable_statement_is_marked(tmp_path, monkeypatch, caplog):

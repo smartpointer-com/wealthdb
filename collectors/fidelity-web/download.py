@@ -181,7 +181,6 @@ from landmarks import (  # noqa: F401
     DAF_HOST,
     DAF_ORIGIN,
     DAF_SSO_URL,
-    DAF_SPA_URL,
     DAF_API,
     DAF_IDENTITY_URL,
     DAF_JWT_HEADER,
@@ -264,17 +263,21 @@ def enumerate_account_dimensions(page):
     descendants carry the ``ap143528-accounts-selector-account-
     link-<id>`` testid pattern. Accounts that fall outside any
     such section (rare) get ``portfolio = null`` and end up under
-    a synthetic ``"(unknown)"`` bucket in run.json."""
+    a synthetic ``"(unknown)"`` bucket in run.json.
+
+    An id is digits, with one capital letter in front on some brokerage
+    accounts. A link whose id has another form is left out, with a
+    warning that counts such links."""
     # The link's textContent runs nickname / account-number /
     # balance / gains-losses on one line. Only the nickname prefix
-    # is wanted — split on the account-id digit sequence (already
-    # known from the testid) and trim. Falls
-    # back to the first newline-delimited line if the split
-    # misses.
+    # is wanted — split on the account id (already known from the
+    # testid) and trim. Falls back to the first newline-delimited
+    # line if the split misses.
     js = """
     () => {
       const out = [];
       const seen = new Set();
+      let unmatched = 0;
       const extract_nickname = (raw, aid) => {
         const parts = raw.split(aid);
         let cand = parts.length > 1 ? parts[0] : raw.split(/\\n/)[0];
@@ -293,7 +296,7 @@ def enumerate_account_dimensions(page):
         for (const link of links) {
           const tid = link.getAttribute('data-testid') || '';
           const m = tid.match(
-            /^ap143528-accounts-selector-account-link-(\\d+)$/
+            /^ap143528-accounts-selector-account-link-([A-Z]?\\d+)$/
           );
           if (!m) continue;
           const aid = m[1];
@@ -314,9 +317,9 @@ def enumerate_account_dimensions(page):
       )) {
         const tid = link.getAttribute('data-testid') || '';
         const m = tid.match(
-          /^ap143528-accounts-selector-account-link-(\\d+)$/
+          /^ap143528-accounts-selector-account-link-([A-Z]?\\d+)$/
         );
-        if (!m) continue;
+        if (!m) { unmatched += 1; continue; }
         const aid = m[1];
         if (seen.has(aid)) continue;
         seen.add(aid);
@@ -326,22 +329,26 @@ def enumerate_account_dimensions(page):
           nickname: extract_nickname(link.textContent || '', aid),
         });
       }
-      return out;
+      return {accounts: out, unmatched: unmatched};
     }
     """
     try:
-        return page.evaluate(js) or []
+        found = page.evaluate(js) or {}
     except Exception as e:
         log.warning("account-dimension enumeration failed: %s", e)
         return []
+    unmatched = found.get("unmatched") or 0
+    if unmatched:
+        log.warning(
+            "account enumeration: %d account link(s) carry an id of no "
+            "known form and were left out", unmatched)
+    return found.get("accounts") or []
 
 
-def parse_iso_date(value):
-    """Parse YYYY-MM-DD; return ``date``. ``None`` if value is
-    empty / unset."""
-    if not value:
-        return None
-    return datetime.strptime(value, "%Y-%m-%d").date()
+def _without_query(url):
+    """`url` up to its query and fragment: where a page landed, without
+    the parameters a sign-in bounce carries."""
+    return re.split(r"[?#]", url, maxsplit=1)[0]
 
 
 def capture(page, capture_dir, label):
@@ -554,7 +561,9 @@ def _click_positions_download(page, capture_dir, label_suffix):
         "a:has-text('Download')",
         "[role=menuitem]:has-text('Export')",
     )
+    unclicked = None
     for sel in candidates:
+        clicked = False
         try:
             loc = page.locator(sel).first
             if loc.count() == 0:
@@ -569,14 +578,27 @@ def _click_positions_download(page, capture_dir, label_suffix):
                 timeout=DOWNLOAD_TIMEOUT_MS,
             ) as dl_info:
                 loc.click(timeout=5_000)
+                clicked = True
             return dl_info.value
         except Exception as e:
+            if clicked:
+                # The item is there and took the click. Another
+                # candidate can name the same control, so none is
+                # clicked after it.
+                raise RuntimeError(
+                    "the positions Download click started no download"
+                ) from e
             log.debug(
                 "positions Download candidate %r: %s", sel, e,
             )
+            unclicked = e
     capture(
         page, capture_dir, f"positions-download-no-match-{label_suffix}",
     )
+    if unclicked is not None:
+        raise RuntimeError(
+            "no Download menuitem in positions kebab could be clicked"
+        ) from unclicked
     raise RuntimeError(
         "no Download menuitem in positions kebab"
     )
@@ -614,7 +636,8 @@ def scrape_positions(page, bronze_dir, capture_dir):
         except Exception as e:
             log.exception("positions view %s failed", view_key)
             results.append({
-                "view": view_key, "ok": False, "error": str(e),
+                "view": view_key, "ok": False,
+                "error": debugcap.safe_error(e),
             })
 
     return results
@@ -724,7 +747,8 @@ def _poswebex_post(page, ctx, endpoint, body):
             "url": f"{POSWEB_API}/{endpoint}", "headers": headers,
             "body": json.dumps(body)})
     except Exception as e:  # noqa: BLE001
-        raise LotFetchError(f"{endpoint}: {e}") from e
+        raise LotFetchError(
+            f"{endpoint}: {debugcap.safe_error(e)}") from e
     if not 200 <= resp["status"] < 300:
         raise LotFetchError(f"{endpoint}: HTTP {resp['status']}")
     return resp["text"]
@@ -1386,6 +1410,7 @@ def _click_activity_download(page, capture_dir, label_suffix):
     # The generation before was a link inside `#downloadContent`, kept
     # below. Every skip is logged, so the next drift names the locator
     # that stopped matching instead of failing silently.
+    unclicked = None
     for sel in (
         *SEL_ACTIVITY_CSV_SELECTORS,
         "#downloadContent button:has-text('CSV')",
@@ -1394,6 +1419,7 @@ def _click_activity_download(page, capture_dir, label_suffix):
         "a:has-text('Download as CSV')",
         "button:has-text('Download as CSV')",
     ):
+        clicked = False
         try:
             loc = page.locator(sel).first
             if loc.count() == 0:
@@ -1412,12 +1438,25 @@ def _click_activity_download(page, capture_dir, label_suffix):
                     "  || el.querySelector('button') || el; "
                     "  b.click(); }"
                 )
+                clicked = True
             return dl_info.value
         except Exception as e:
+            if clicked:
+                # The item is there and took the click. Another
+                # selector can name the same control, so none is
+                # clicked after it.
+                raise RuntimeError(
+                    "the activity CSV click started no download"
+                ) from e
             log.debug("activity CSV item %r: %s", sel, e)
+            unclicked = e
     capture(
         page, capture_dir, f"activity-csv-no-match-{label_suffix}",
     )
+    if unclicked is not None:
+        raise RuntimeError(
+            "no CSV item in activity Download popover could be clicked"
+        ) from unclicked
     raise RuntimeError("no CSV item in activity Download popover")
 
 
@@ -1461,6 +1500,11 @@ def _activity_csv_for_window(page, since_date, until_date,
         # content itself. An export whose rows fall outside the window
         # it was asked for is stale; wait for the table and pull it
         # again.
+        #
+        # An export with no rows has no content to judge. As a window's
+        # first pull it can be the table of the window before, so it is
+        # pulled a second time. A second empty export is accepted: a
+        # quiet window is legitimate.
         csv_path = activity_dir / f"activity_{range_tag}.csv"
         rows = 0
         first = last = None
@@ -1471,6 +1515,14 @@ def _activity_csv_for_window(page, since_date, until_date,
             )
             dl.save_as(str(csv_path))
             rows, first, last = activity_csv_coverage(csv_path)
+            if not rows and attempt == 1:
+                log.info(
+                    "activity export for %s..%s holds no rows; pulling "
+                    "it once more in case the table had not caught up",
+                    since_date.isoformat(), until_date.isoformat(),
+                )
+                time.sleep(ACTIVITY_EXPORT_RETRY_SECONDS)
+                continue
             if activity_export_matches(
                     rows, first, last, since_date, until_date, today):
                 break
@@ -1524,7 +1576,7 @@ def _activity_csv_for_window(page, since_date, until_date,
         return {
             "window": [since_date.isoformat(),
                        until_date.isoformat()],
-            "ok": False, "error": str(e),
+            "ok": False, "error": debugcap.safe_error(e),
         }
 
 
@@ -1552,7 +1604,8 @@ def scrape_activity(page, since_date, until_date,
         capture(page, capture_dir, "activity-landed")
     except Exception as e:
         log.exception("activity-nav failed")
-        return [{"ok": False, "error": f"navigate: {e}"}]
+        return [{"ok": False,
+                 "error": f"navigate: {debugcap.safe_error(e)}"}]
 
     # Pre-flight: clamp the requested range to the retention the
     # Custom tab publishes, or to ACTIVITY_RETENTION_FLOOR_DAYS when
@@ -1642,7 +1695,8 @@ def _doccenter_year_options(page):
 
 def _doccenter_set_year(page, year):
     """Select a concrete year in the TimeFilter <select> and click
-    Apply. Returns True if the select accepted the value."""
+    Apply. Returns True if the select accepted the value and the Apply
+    click, where the page shows an Apply, went through."""
     try:
         page.select_option(SEL_DOCCENTER_TIMEFILTER, label=str(year))
     except Exception as e:
@@ -1655,6 +1709,7 @@ def _doccenter_set_year(page, year):
             loc.click(timeout=4_000)
         except Exception as e:
             log.debug("doccenter Apply: %s", e)
+            return False
     _doccenter_settle(page)
     return True
 
@@ -1727,13 +1782,14 @@ def _doccenter_download_visible_rows(page, context, docs_dir, capture_dir,
     latter. Rows whose label-year is < ``min_year`` are skipped (only
     statement labels carry a year; tax-form labels don't, and are
     kept). ``tag`` selects the filename scheme (see _doc_stem).
-    Returns a list of result dicts."""
+    Returns a list of result dicts, or None when the rows could not be
+    counted."""
     rows = _doccenter_pdf_rows(page)
     try:
         n = rows.count()
     except Exception as e:
         log.warning("doccenter: row enumeration failed: %s", e)
-        return []
+        return None
     log.info("doccenter: %d (pdf) row(s) visible", n)
     results = []
     downloaded = 0
@@ -1755,7 +1811,8 @@ def _doccenter_download_visible_rows(page, context, docs_dir, capture_dir,
         except Exception as e:
             log.warning("doccenter row %r failed: %s", label[:55], e)
             capture(page, capture_dir, f"doccenter-row{i}-failed")
-            results.append({"row_label": label, "ok": False, "error": str(e)})
+            results.append({"row_label": label, "ok": False,
+                            "error": debugcap.safe_error(e)})
             continue
         downloaded += 1
         sha = hashlib.sha256(pdf).hexdigest()
@@ -1776,7 +1833,9 @@ def _doccenter_walk_type(page, context, rel_href, label, tag,
     """Shared walk for one document type: switch to it, iterate the
     TimeFilter years >= min_year (newest first), and download every
     '(pdf)' row. Falls back to the default (year-less) view when the
-    select exposes no concrete year options."""
+    select exposes no concrete year options. A year the filter did not
+    take, or whose rows could not be counted, is a failed entry named
+    after the type and the year, so the phase reports it as a gap."""
     if not _doccenter_goto_type(page, rel_href, label, capture_dir, tag):
         return [{"ok": False, "error": f"{tag}-nav-not-found"}]
     years = _doccenter_year_options(page)
@@ -1786,11 +1845,20 @@ def _doccenter_walk_type(page, context, rel_href, label, tag,
     seen_hashes = set()
     results = []
     for y in (years or [None]):
+        where = tag if y is None else f"{tag} {y}"
         if y is not None and not _doccenter_set_year(page, y):
+            log.warning("%s: the year filter did not take %s", tag, y)
+            results.append({"row_label": where, "ok": False,
+                            "error": "year filter not applied"})
             continue
-        results.extend(_doccenter_download_visible_rows(
+        rows = _doccenter_download_visible_rows(
             page, context, docs_dir, capture_dir, min_year,
-            seen_hashes, tag))
+            seen_hashes, tag)
+        if rows is None:
+            results.append({"row_label": where, "ok": False,
+                            "error": "rows not counted"})
+            continue
+        results.extend(rows)
     return results
 
 
@@ -1843,7 +1911,7 @@ def scrape_documents(page, context, bronze_dir, capture_dir,
         capture(page, capture_dir, "documents-landed")
     except Exception as e:
         log.exception("documents nav failed")
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": debugcap.safe_error(e)}
 
     url = live_url(page)
     if not (url.startswith(POST_AUTH_PREFIX)
@@ -1852,7 +1920,8 @@ def scrape_documents(page, context, bronze_dir, capture_dir,
             "documents nav landed at %s — likely session-timeout "
             "redirect; aborting documents phase", url,
         )
-        return {"status": "session-timeout", "landed_url": url}
+        return {"status": "session-timeout",
+                "landed_url": _without_query(url)}
 
     if explore:
         # Opt-in DOM inventory of the doc-center landing for future
@@ -1870,7 +1939,7 @@ def scrape_documents(page, context, bronze_dir, capture_dir,
         )
     except Exception as e:
         log.exception("statements walk failed")
-        results["statements_error"] = str(e)
+        results["statements_error"] = debugcap.safe_error(e)
 
     try:
         results["tax_forms"] = scrape_tax_forms(
@@ -1879,7 +1948,7 @@ def scrape_documents(page, context, bronze_dir, capture_dir,
         )
     except Exception as e:
         log.exception("tax-forms walk failed")
-        results["tax_forms_error"] = str(e)
+        results["tax_forms_error"] = debugcap.safe_error(e)
 
     return results
 
@@ -1906,7 +1975,7 @@ def _save_rendered_page(page, bronze_dir, capture_dir, *, url, name,
         time.sleep(SPA_HYDRATE_WAIT_S)
     except Exception as e:
         log.exception("%s nav failed", name)
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": debugcap.safe_error(e)}
     capture(page, capture_dir, f"{name}-landed")
     landed = live_url(page)
     if not landed.startswith(POST_AUTH_PREFIX):
@@ -1914,7 +1983,8 @@ def _save_rendered_page(page, bronze_dir, capture_dir, *, url, name,
             "%s nav landed at %s — likely session-timeout "
             "redirect; aborting", name, landed,
         )
-        return {"status": "session-timeout", "landed_url": landed}
+        return {"status": "session-timeout",
+                "landed_url": _without_query(landed)}
     if ready_selector is not None:
         deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline:
@@ -2130,10 +2200,12 @@ def _daf_fetch_json(page, url, jwt):
 def _daf_fetch_paged(page, base_url, jwt):
     """Fetch every page of a paginated charitable-history envelope
     (``{totalItems, itemsPerPage, currentItemCount, items:[...]}``) and
-    return the flattened item list. ``base_url`` already carries the
+    return ``(items, complete)``: the flattened item list, and whether
+    every page it asked for came back. ``base_url`` already carries the
     filter params; this appends ``page``/``size``. Stops when the
-    collected count reaches totalItems, a page comes back empty, or a
-    hard page cap trips (a runaway-loop backstop)."""
+    collected count reaches totalItems, a page comes back empty, a page
+    fails (``complete`` is then False, and ``items`` holds the pages
+    before it), or a hard page cap trips (a runaway-loop backstop)."""
     sep = "&" if "?" in base_url else "?"
     items = []
     page_no = 1
@@ -2142,7 +2214,7 @@ def _daf_fetch_paged(page, base_url, jwt):
         url = f"{base_url}{sep}page={page_no}&size={DAF_PAGE_SIZE}"
         obj, _ = _daf_fetch_json(page, url, jwt)
         if obj is None:
-            break
+            return items, False
         batch = obj.get("items") or []
         items.extend(batch)
         if total is None:
@@ -2150,7 +2222,7 @@ def _daf_fetch_paged(page, base_url, jwt):
         if not batch or (total is not None and len(items) >= total):
             break
         page_no += 1
-    return items
+    return items, True
 
 
 def _daf_save_json(dest_dir, name, raw_bytes):
@@ -2201,7 +2273,9 @@ def _daf_scrape_documents(page, jwt, account_nbr, since_date, acct_dir):
     The PDFs land in ``acct_dir/documents/`` and the listing metadata in
     ``acct_dir/documents_index.json``. Pass ``acct_dir=None`` for a
     dry-run: only the listing is read (for the count), nothing is
-    downloaded, and nothing is written. Returns a result dict."""
+    downloaded, and nothing is written. Returns a result dict:
+    ``failed_listings`` names the types whose listing did not come
+    back, ``errors`` the documents whose PDF did not."""
     dry_run = acct_dir is None
     docs_dir = None if dry_run else acct_dir / "documents"
     if docs_dir is not None:
@@ -2211,6 +2285,7 @@ def _daf_scrape_documents(page, jwt, account_nbr, since_date, acct_dir):
     seen_hashes = set()
     saved = 0
     errors = []
+    failed_listings = []
     for dtype in DAF_DOCUMENT_TYPES:
         list_url = (
             f"{DAF_API}/document?accountNumber={account_nbr}"
@@ -2218,6 +2293,8 @@ def _daf_scrape_documents(page, jwt, account_nbr, since_date, acct_dir):
             f"&fromDate={since_date.isoformat()}&endDate={today.isoformat()}"
         )
         obj, _ = _daf_fetch_json(page, list_url, jwt)
+        if obj is None:
+            failed_listings.append(dtype)
         rows = obj if isinstance(obj, list) else []
         log.info("  DAF documents[%s]: %d listed", dtype, len(rows))
         for row in rows:
@@ -2261,7 +2338,7 @@ def _daf_scrape_documents(page, jwt, account_nbr, since_date, acct_dir):
             saved += 1
     _daf_save_items(acct_dir, "documents_index.json", index)
     return {"listed": len(index), "saved_pdfs": saved,
-            "errors": errors}
+            "errors": errors, "failed_listings": failed_listings}
 
 
 def _daf_scrape_account(page, jwt, account, since_date, daf_root, *,
@@ -2280,7 +2357,14 @@ def _daf_scrape_account(page, jwt, account, since_date, daf_root, *,
     On ``dry_run`` it does the pure-read JSON enumeration (so the plan
     log carries real counts and any auth/SSO failure surfaces) but
     fetches no CSV export or PDF and writes no bronze — honoring the
-    root AGENTS.md §2 "export nothing" dry-run contract."""
+    root AGENTS.md §2 "export nothing" dry-run contract.
+
+    ``status`` is ``error`` only when the master or the pool balances
+    did not come back: the loader holds a dump's positions back on it.
+    A history surface, a document listing or a PDF that did not come
+    back is named in the result's ``missing`` list instead. The
+    account's holdings were still observed, and the phase reports each
+    name as a gap."""
     account_nbr = str(account.get("accountNbr") or account.get("accountNumber")
                       or "")
     if not account_nbr:
@@ -2342,21 +2426,30 @@ def _daf_scrape_account(page, jwt, account, since_date, daf_root, *,
     else:
         window = "&viewingFilter=SINCE_INCEPTION"
 
-    grants = _daf_fetch_paged(
+    # What came back short while the holdings were observed.
+    short = result["missing"] = []
+
+    grants, complete = _daf_fetch_paged(
         page, f"{DAF_API}/transactionHistory/grants?accountId={account_nbr}"
         f"{window}", jwt)
+    if not complete:
+        short.append("grants")
     _daf_save_items(acct_dir, "grants.json", grants)
     result["grants"] = len(grants)
 
-    contribs = _daf_fetch_paged(
+    contribs, complete = _daf_fetch_paged(
         page,
         f"{DAF_API}/transactionHistory/contributions?accountId={account_nbr}"
         f"{window}", jwt)
+    if not complete:
+        short.append("contributions")
     _daf_save_items(acct_dir, "contributions.json", contribs)
     result["contributions"] = len(contribs)
 
-    gifts = _daf_fetch_paged(
+    gifts, complete = _daf_fetch_paged(
         page, f"{DAF_API}/gift?donorAccountNumber={account_nbr}", jwt)
+    if not complete:
+        short.append("gifts")
     _daf_save_items(acct_dir, "gifts.json", gifts)
     result["gifts"] = len(gifts)
 
@@ -2369,12 +2462,16 @@ def _daf_scrape_account(page, jwt, account, since_date, daf_root, *,
             page,
             f"{DAF_API}/poolExchange?accountNumber={account_nbr}&year={year}",
             jwt)
+        if yx is None:
+            short.append(f"pool exchanges {year}")
         if isinstance(yx, list):
             exchanges.extend(yx)
-        adj = _daf_fetch_paged(
+        adj, complete = _daf_fetch_paged(
             page,
             f"{DAF_API}/transactionHistory/adjustment?accountNumber="
             f"{account_nbr}&year={year}", jwt)
+        if not complete:
+            short.append(f"adjustments {year}")
         adjustments.extend(adj)
     _daf_save_items(acct_dir, "pool_exchanges.json", exchanges)
     _daf_save_items(acct_dir, "adjustments.json", adjustments)
@@ -2387,8 +2484,11 @@ def _daf_scrape_account(page, jwt, account, since_date, daf_root, *,
     # the listing is read for the plan count; nothing is downloaded.
     doc_since = since_date or establish or (
         today - timedelta(days=365 * 10))
-    result["documents"] = _daf_scrape_documents(
+    docs = result["documents"] = _daf_scrape_documents(
         page, jwt, account_nbr, doc_since, acct_dir)
+    short += [f"{dtype} document listing"
+              for dtype in docs["failed_listings"]]
+    short += [f"document: {name}" for name in docs["errors"]]
     if dry_run:
         # A dry-run stops here: the CSV exports below are read-only
         # export triggers, which "export nothing" forbids.
@@ -2470,10 +2570,16 @@ def scrape_daf(page, bronze_dir, capture_dir, since_date, *,
              " (dry-run: enumerate only, no writes)" if dry_run else "")
 
     per_account = {}
-    for account in accounts:
+    for i, account in enumerate(accounts):
         nbr = str(account.get("accountNbr") or account.get("accountNumber")
                   or "")
         if not nbr:
+            # A giving account whose holdings cannot be read: a failed
+            # account, as one whose master did not come back.
+            log.warning("DAF: roster entry %d carries no account number", i)
+            per_account[f"roster-entry-{i}"] = {
+                "status": "error",
+                "error": "roster entry carries no account number"}
             continue
         log.info("DAF: %s giving account %s",
                  "enumerating" if dry_run else "scraping", account_key(nbr))
@@ -2483,8 +2589,8 @@ def scrape_daf(page, bronze_dir, capture_dir, since_date, *,
                 dry_run=dry_run, positions_only=positions_only)
         except Exception as e:  # noqa: BLE001
             log.exception("DAF account scrape failed")
-            per_account[account_key(nbr)] = {"status": "error",
-                                             "error": str(e)}
+            per_account[account_key(nbr)] = {
+                "status": "error", "error": debugcap.safe_error(e)}
     failed = sum(1 for r in per_account.values()
                  if r.get("status") == "error")
     result = {"status": "dry-run" if dry_run else "complete",
@@ -2539,8 +2645,8 @@ class _Walk:
     capture_dir: Path | None
     dimensions: list[dict]
     in_scope: list[str]
-    since_date: date | None
-    until_date: date | None
+    since_date: date
+    until_date: date
     docs_min_year: int
 
 
@@ -2642,9 +2748,10 @@ def _run_phase(phase, w):
         return phase.run(w)
     except Exception as e:
         log.exception("%s phase failed", phase.name)
+        error = debugcap.safe_error(e)
         if phase.ok_status is None:
-            return [{"ok": False, "error": str(e)}]
-        return {"status": "error", "error": str(e)}
+            return [{"ok": False, "error": error}]
+        return {"status": "error", "error": error}
 
 
 def walk(context, page, config):
@@ -2719,9 +2826,10 @@ def walk(context, page, config):
             )
         dimensions = enumerate_account_dimensions(page)
     all_accounts = sorted({d["account_id"] for d in dimensions})
-    # Auto-exclude non-9-digit accounts from the retail phases: the
-    # Fidelity Charitable DAF uses a 7-digit id, and the DAF phase
-    # reads it from the charitable API's own roster instead.
+    # Auto-exclude the accounts whose id is not nine characters long
+    # from the retail phases: the Fidelity Charitable DAF uses a
+    # 7-digit id, and the DAF phase reads it from the charitable API's
+    # own roster instead.
     auto_excluded = {a for a in all_accounts if len(a) != 9}
     excluded |= auto_excluded
     in_scope = [a for a in all_accounts if a not in excluded]
@@ -2735,9 +2843,11 @@ def walk(context, page, config):
     # Zero enumerated accounts means the selector-link DOM probe found
     # nothing on EITHER the landing page or the positions-surface
     # retry — almost always a Fidelity selector/testid change, not a
-    # real empty login. It silently strands run.json without account
-    # dimensions (the silver master load becomes a no-op), so make it
-    # loud: this is the canary for the next account-selector UI drift.
+    # real empty login. It strands run.json without account dimensions
+    # (the silver master load becomes a no-op), the lot step walks
+    # nothing and the DAF phase is not attempted. `phase_coverage`
+    # records it as a gap under `accounts`, so the run exits short, and
+    # the loader holds such a dump's positions back.
     if not all_accounts:
         log.warning(
             "account enumeration found NO accounts — the "
@@ -2748,9 +2858,9 @@ def walk(context, page, config):
             "SEL_ACCOUNT_LINK against the captured page DOM.",
         )
 
-    # account_dimensions: serialize under hashed keys so run.json
-    # doesn't carry raw 9-digit account ids on disk (parity with
-    # the bronze CSV filenames which also use account_key()).
+    # account_dimensions is keyed by account_key(), as the per-account
+    # file names are. The loader maps a key back through
+    # accounts_enumerated.
     account_dimensions = {}
     for d in dimensions:
         aid = d["account_id"]
@@ -2761,20 +2871,14 @@ def walk(context, page, config):
         }
 
     mode = config.get("mode", "all")
-    since_date = parse_iso_date(config.get("since"))
-    until_date = parse_iso_date(config.get("until"))
-    if since_date is not None and until_date is None:
-        until_date = datetime.now(timezone.utc).date()
+    # The window `cli.resolve_lookback` gave the run.
+    since_date = date.fromisoformat(config["since"])
+    until_date = date.fromisoformat(config["until"])
 
-    # Documents scope: default to a 90-day lookback so a forgotten
-    # flag doesn't trigger a multi-year backfill of the statements
-    # archive + every available tax year. The sub-scrapers filter
-    # at year granularity (label parsing for statements; year-
-    # selector for tax forms), so the effective floor is the year
-    # the window starts in. --lookback widens it.
-    documents_since = since_date or (
-        datetime.now(timezone.utc).date() - timedelta(days=90))
-    docs_min_year = documents_since.year
+    # Documents scope: the sub-scrapers filter at year granularity
+    # (label parsing for statements; year-selector for tax forms), so
+    # the effective floor is the year the window starts in.
+    docs_min_year = since_date.year
 
     run_json = {
         "snapshot_at": slug,
@@ -2785,13 +2889,10 @@ def walk(context, page, config):
             sorted(parse_exclude_list(config.get("exclude_accounts"))),
         "accounts_in_scope": in_scope,
         "account_dimensions": account_dimensions,
-        "activity_window": (
-            {"since": since_date.isoformat(),
-             "until": until_date.isoformat()}
-            if since_date and until_date else None
-        ),
+        "activity_window": {"since": since_date.isoformat(),
+                            "until": until_date.isoformat()},
         "documents_window": {
-            "since": documents_since.isoformat(),
+            "since": since_date.isoformat(),
             "min_year": docs_min_year,
         },
         "phases_requested": mode,
@@ -2817,7 +2918,7 @@ def walk(context, page, config):
             "Skipping all artifact downloads — nothing written to "
             "bronze under %s.",
             len(all_accounts), len(in_scope), mode,
-            run_json["activity_window"], documents_since.isoformat(),
+            run_json["activity_window"], since_date.isoformat(),
             dest_root,
         )
         for phase in selected:
@@ -3022,12 +3123,12 @@ def fill_username(page, username):
         sel_locator.select_option(SEL_USERNAME_OTHER_OPTION_VALUE)
     how, loc = _username_input(page)
     if loc is None:
-        raise SystemExit(
+        raise SigninFormError(
             "could not locate the username input field. Check the "
             "captured HTML in --screenshot-dir for what Fidelity served."
         )
     if not _fill_verified(loc, username, "username"):
-        raise SystemExit(
+        raise SigninFormError(
             "the username field would not hold its value — Fidelity's "
             "signin form re-rendered under the fill. Nothing was "
             "submitted; re-run, and capture with --screenshot-dir if "
@@ -3039,7 +3140,7 @@ def fill_username(page, username):
 def fill_password(page, password):
     if not _fill_verified(
             page.locator(SEL_PASSWORD_INPUT).first, password, "password"):
-        raise SystemExit(
+        raise SigninFormError(
             "the password field would not hold its value — Fidelity's "
             "signin form re-rendered under the fill. Nothing was "
             "submitted; re-run, and capture with --screenshot-dir if "
@@ -3068,7 +3169,7 @@ def click_login(page):
             log.debug("%s pre-submit check: %s", what, e)
             continue
         if not filled:
-            raise SystemExit(
+            raise SigninFormError(
                 f"refusing to submit the signin form: the {what} field "
                 "is empty. Fidelity's form re-rendered under the fill, "
                 "and a blank submit would count as a failed sign-in "
@@ -3161,6 +3262,11 @@ def wait_for_post_auth_url(page, timeout_s):
 
 class NeedsPerson(Exception):
     """The sign-in asks for a 2FA code, and no terminal can answer it."""
+
+
+class SigninFormError(RuntimeError):
+    """The sign-in form could not be filled or was not safe to submit.
+    Nothing was submitted."""
 
 
 def login(page, args, username, password):
@@ -3306,7 +3412,9 @@ def login(page, args, username, password):
                 page, args.screenshot_dir, "07-post-auth-timeout",
             )
             log.error(
-                "did not see %s* within %.0fs after 2FA submit",
+                "did not see %s* within %.0fs after 2FA submit. A "
+                "mistyped or expired code is the likely cause; run "
+                "again for a new prompt.",
                 POST_AUTH_PREFIX, args.nav_timeout,
             )
             return False
@@ -3317,8 +3425,9 @@ def login(page, args, username, password):
     )
     log.error(
         "neither 2FA input nor post-auth URL within %.0fs. Likely "
-        "outcomes: anti-bot block (Akamai), selectors drifted, or "
-        "Fidelity served a different challenge type.",
+        "outcomes: Fidelity refused the username or password, "
+        "anti-bot block (Akamai), selectors drifted, or Fidelity "
+        "served a different challenge type.",
         args.mfa_page_timeout,
     )
     return False
@@ -3438,6 +3547,11 @@ def run_oneshot(args):
         )
         return 2
     log.info("creds loaded: %s and %s set", USERNAME_ENVS[0], PASSWORD_ENVS[0])
+    # Before the browser opens, so a --lookback the run cannot take is
+    # refused ahead of the sign-in and its 2FA code. A midnight that
+    # passes during the sign-in leaves the window a day short, which
+    # the next run covers.
+    since, until = cli.resolve_lookback(args)
     with open_camoufox_context(args.profile_dir, args.trace) as context:
         try:
             page = open_page(context)
@@ -3460,7 +3574,6 @@ def run_oneshot(args):
                     "at %s", args.profile_dir,
                 )
                 return 0
-            since, until = cli.resolve_lookback(args)
             config = {
                 "dest": str(args.bronze_dir),
                 "mode": args.mode,
@@ -3574,7 +3687,9 @@ def parse_args(argv):
     cli.add_standard_args(p, verb="download")
     p.add_argument(
         "--exclude-accounts", default=None,
-        help="Comma-separated account ids to skip.",
+        help=("Comma-separated account ids whose lots are not fetched "
+              "and which get no account master row. The consolidated "
+              "exports still hold them."),
     )
     p.add_argument(
         "--refresh-lots", action="store_true",

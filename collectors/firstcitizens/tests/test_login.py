@@ -364,6 +364,223 @@ def test_no_q2_button_is_no_gesture():
 
 
 # ============================================================
+# The pre-fill: both fields, or no submit
+# ============================================================
+
+class _FormField:
+    """One field of the sign-in form. `refuses` drops what is typed, the way
+    a field that resets itself does; `raises` fails that many fills first."""
+
+    def __init__(self, value="", refuses=False, raises=0):
+        self.value, self.refuses, self.raises = value, refuses, raises
+        self.first = self
+
+    def count(self):
+        return 1
+
+    def is_visible(self):
+        return True
+
+    def input_value(self, timeout=None):
+        return self.value
+
+    def fill(self, value, timeout=None):
+        if self.raises:
+            self.raises -= 1
+            raise TimeoutError("synthetic")
+        self.value = "" if self.refuses else value
+
+
+class _FormPage:
+    def __init__(self, user, pwd):
+        class _Frame:
+            url = q2client.START_URL
+
+            def locator(self, selector):
+                return pwd if "password" in selector else user
+        self.frames = [_Frame()]
+
+    def wait_for_timeout(self, _ms):
+        pass
+
+
+def test_prefill_fills_both_fields():
+    user, pwd = _FormField(value="left-over"), _FormField(raises=1)
+    assert login._prefill(_FormPage(user, pwd), "example-user",
+                          "example-pass") is True
+    assert (user.value, pwd.value) == ("example-user", "example-pass")
+
+
+@pytest.mark.parametrize("bad", ["user", "pwd"])
+@pytest.mark.parametrize("how", [{"refuses": True}, {"raises": 99}])
+def test_one_field_of_two_is_not_a_filled_form(bad, how):
+    # The kit's fill answers True for any one field. A form holding only one
+    # of the two would be submitted, and count as a failed sign-in.
+    fields = {"user": _FormField(), "pwd": _FormField()}
+    fields[bad] = _FormField(**how)
+    assert login._prefill(_FormPage(**fields), "example-user",
+                          "example-pass") is False
+
+
+# ============================================================
+# The Secure Access Code screens
+# ============================================================
+
+class _Targets:
+    """The delivery buttons of the targets screen."""
+
+    def __init__(self, labels):
+        self.buttons = [_Q2Btn(_Button()) for _ in labels]
+        self.labels = labels
+
+    def count(self):
+        return len(self.buttons)
+
+    def nth(self, i):
+        button = self.buttons[i]
+        button.inner_text = lambda: self.labels[i]
+        return button
+
+
+class _TargetsPage:
+    def __init__(self, labels):
+        self.targets = _Targets(labels)
+
+    def locator(self, _selector):
+        return self.targets
+
+
+def test_the_chosen_delivery_button_is_clicked_by_its_index():
+    page = _TargetsPage(["Text: (XXX) XXX-0000", "Call: (XXX) XXX-0000"])
+    target = q2client.AccessCodeTarget(value="1", display="", kind="voice")
+    assert login._click_mfa_target(page, target) is True
+    assert [b.inner.events for b in page.targets.buttons] == [[], ["click"]]
+
+
+@pytest.mark.parametrize("kind", ["sms", "other"])
+def test_a_delivery_button_that_is_gone_is_not_replaced_by_another(kind):
+    # The page no longer shows the button that was picked. Any other one is
+    # a phone number or a channel the person did not choose.
+    page = _TargetsPage(["Text: (XXX) XXX-0000"])
+    target = q2client.AccessCodeTarget(value="3", display="", kind=kind)
+    assert login._click_mfa_target(page, target) is False
+    assert page.targets.buttons[0].inner.events == []
+
+
+class _CodeField(_Button):
+    """The code input. `bulk` says whether a whole-value fill lands; `keys`
+    what the field holds per key typed (1 a faithful field, 2 one that
+    doubles each key)."""
+
+    def __init__(self, bulk=True, keys=1):
+        super().__init__()
+        self.bulk, self.keys, self.value = bulk, keys, ""
+
+    def fill(self, value):
+        self.value = value if (self.bulk or value == "") else ""
+
+    def input_value(self):
+        return self.value
+
+
+class _CodePage:
+    def __init__(self, field):
+        self.field = field
+        self.submit = _Q2Btn(_Button())
+        self.keyboard = self
+
+    def type(self, text, delay=None):
+        self.field.value += "".join(c * self.field.keys for c in text)
+
+    def locator(self, selector):
+        return self.submit if selector == q2client.SEL_MFA_SUBMIT else self.field
+
+
+@pytest.mark.parametrize("bulk", [True, False])
+def test_a_code_that_reads_back_is_submitted(bulk):
+    page = _CodePage(_CodeField(bulk=bulk))
+    assert login._enter_mfa_code(page, "123456") is True
+    assert page.field.value == "123456"
+    assert page.submit.inner.events == ["click"]
+
+
+def test_a_code_that_did_not_land_is_not_submitted():
+    # A doubled or partial code uses up the attempt.
+    page = _CodePage(_CodeField(bulk=False, keys=2))
+    assert login._enter_mfa_code(page, "123456") is False
+    assert page.submit.inner.events == []
+    assert page.field.value == ""
+
+
+def test_the_log_names_the_kind_of_delivery_not_its_label(monkeypatch,
+                                                           caplog):
+    # The button's label carries the masked phone number.
+    label = "Text: (XXX) XXX-0000"
+    target = q2client.AccessCodeTarget(value="0", display=label, kind="sms")
+    monkeypatch.setattr(login, "wait_for", lambda *_a: True)
+    monkeypatch.setattr(login, "_read_mfa_targets", lambda _p: (target,))
+    monkeypatch.setattr(login.auth_dialog, "choose_target", lambda t: t[0])
+    monkeypatch.setattr(login.auth_dialog, "read_otp", lambda: "123456")
+    for step in ("_click_mfa_target", "_enter_mfa_code", "_register_device"):
+        monkeypatch.setattr(login, step, lambda *_a: True)
+    with caplog.at_level("INFO", logger=login.log.name):
+        assert login._drive_mfa_cli(_StubPage(), login.parse_args([])) is True
+    assert "access code sent via sms" in caplog.text
+    assert "0000" not in caplog.text
+
+
+# ============================================================
+# The wait after a challenge
+# ============================================================
+
+@pytest.fixture
+def probes(monkeypatch):
+    """A clock the test moves, and a count of the REST probes sent."""
+    state = {"now": 0.0, "sent": 0}
+
+    def _probe(_context):
+        state["sent"] += 1
+        return False
+    monkeypatch.setattr(login.time, "monotonic", lambda: state["now"])
+    monkeypatch.setattr(login, "_probe_authenticated", _probe)
+    return state
+
+
+class _RoutePage:
+    def __init__(self, route):
+        self.url = f"{q2client.APP_UUX}#{route}"
+
+
+def test_the_probe_is_sent_at_most_once_per_interval(probes):
+    probe = login._session_probe(None, _RoutePage("/somewhere"))
+    assert probe() is probe() is False
+    assert probes["sent"] == 1
+    probes["now"] = login.PROBE_INTERVAL_S
+    probe()
+    assert probes["sent"] == 2
+
+
+@pytest.mark.parametrize("route, sent", [
+    ("/login/mfa/entertarget", 0), ("/login", 0), ("/somewhere", 10)])
+def test_the_wait_after_a_challenge_never_probes_on_a_login_route(
+        probes, monkeypatch, route, sent):
+    # Over VNC the person is on #/login/mfa/* for the whole wait, and a
+    # probe there stops the challenge from advancing (DESIGN.md §4.2).
+    def _ticks(predicate, _page, _timeout):
+        for tick in range(10):
+            probes["now"] = tick * 5.0
+            assert predicate() is False
+        return False
+    monkeypatch.setattr(login, "wait_for", _ticks)
+    monkeypatch.setattr(login, "_await_outcome", lambda *_a, **_k: "mfa")
+    assert login.authenticate(None, _RoutePage(route), login._LogonWatch(),
+                              two_factor=login.TWOFACTOR_VNC,
+                              args=login.parse_args([]),
+                              prefilled=True) is False
+    assert probes["sent"] == sent
+
+
+# ============================================================
 # login --check: trusted, refused, or no verdict
 # ============================================================
 
@@ -477,8 +694,9 @@ def _stub_outcome(monkeypatch, state):
     whether it was asked to stop at a refusal."""
     asked = {}
 
-    def outcome(_context, _page, _watch, *, stop_on_refusal=True):
-        asked["stop_on_refusal"] = stop_on_refusal
+    def outcome(_context, _page, _watch, *, stop_on_refusal=True,
+                timeout_s=None):
+        asked.update(stop_on_refusal=stop_on_refusal, timeout_s=timeout_s)
         return state
     monkeypatch.setattr(login, "_await_outcome", outcome)
     return asked
@@ -492,7 +710,8 @@ def test_a_prefilled_sign_in_stops_at_a_refusal(monkeypatch, caplog):
         assert login.authenticate(None, _StubPage(), watch,
                                   two_factor=login.TWOFACTOR_CLI, args=None,
                                   prefilled=True) is False
-    assert asked == {"stop_on_refusal": True}
+    assert asked == {"stop_on_refusal": True,
+                     "timeout_s": login.OUTCOME_TIMEOUT_S}
     assert "refused the sign-in (HTTP 401)" in caplog.text
     assert f"Check {login.USER_ENV} and {login.PASS_ENV}" in caplog.text
 
@@ -506,9 +725,14 @@ def test_a_hand_typed_sign_in_does_not_blame_the_env_file(monkeypatch,
     asked = _stub_outcome(monkeypatch, None)
     with caplog.at_level("ERROR"):
         assert login.authenticate(None, _StubPage(), watch,
-                                  two_factor=login.TWOFACTOR_VNC, args=None,
+                                  two_factor=login.TWOFACTOR_VNC,
+                                  args=login.parse_args(
+                                      ["--mfa-timeout", "77"]),
                                   prefilled=False) is False
-    assert asked == {"stop_on_refusal": False}
+    # A person signing in by hand gets --mfa-timeout, which covers a VNC
+    # login through the challenge (root AGENTS.md §9).
+    assert asked == {"stop_on_refusal": False, "timeout_s": 77}
+    assert "within 77s" in caplog.text
     assert "refused the sign-in (HTTP 403)" in caplog.text
     assert "env file" not in caplog.text
 

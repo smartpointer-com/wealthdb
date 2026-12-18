@@ -38,8 +38,12 @@ def _parse_exercise_xlsx(path: Path) -> dict | None:
     try:
         z = zipfile.ZipFile(path)
         try:
-            shared = [(t.text or "") for t in ET.fromstring(
-                z.read("xl/sharedStrings.xml")).iter(_XL_NS + "t")]
+            # One string per <si>. A rich-text one holds a <t> per run of
+            # formatting: they are joined, so each string keeps the index
+            # the cells name it by.
+            shared = ["".join(t.text or "" for t in si.iter(_XL_NS + "t"))
+                      for si in ET.fromstring(
+                          z.read("xl/sharedStrings.xml")).iter(_XL_NS + "si")]
         except KeyError:
             shared = []
         sheet = ET.fromstring(z.read("xl/worksheets/sheet1.xml"))

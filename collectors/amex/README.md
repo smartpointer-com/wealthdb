@@ -92,6 +92,8 @@ spend two sign-ins per run, so `login` folds into `download`, as at
   nothing.
 - **`download --dry-run` still signs in.** It skips the exports and
   documents, not the sign-in.
+- **A sign-in form that did not pre-fill is never submitted.** `download`
+  stops there, and `vnc-login` leaves the sign-in to the person.
 
 **`load`** parses each bronze run into SQLite. The activity JSON is the
 ledger of record. It carries one stable id per row across every channel,
@@ -190,6 +192,11 @@ Each `download` writes a UTC-stamped run dir under
 
 `<key>` is the account's opaque servicing key, never a card number. A dry
 run's only files are `run.json`, `accounts.json` and the raw roster.
+
+`download` exits 0 when the run is whole and 4 when it came back short.
+A run is short when a card's activity is missing or cut off, or when a
+statement the archive offers was not fetched. `run.json` says which, per
+card ([DESIGN.md](DESIGN.md) §4.1).
 
 `load` writes `$XDG_DATA_HOME/wealthdb/amex/amex.db`:
 

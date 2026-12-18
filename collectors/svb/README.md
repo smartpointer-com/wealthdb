@@ -39,7 +39,8 @@ Each PDF is classified from its own text, so each statement family reaches its
 own parser; the build summary prints a per-family census of everything it saw.
 Only a family the archive holds gets a new silver. A silver that already exists
 is still rebuilt after its family leaves the archive, so it empties rather than
-going stale.
+going stale. A family whose statements are all refused is a different case: the
+load stops and leaves its silver as it was.
 
 The brokerage statements have a text layer. The deposit and mortgage statements
 have none, so they are rastered and OCRed: Apple's Vision framework on macOS

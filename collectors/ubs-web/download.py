@@ -41,6 +41,12 @@ from collectorkit import bronze, cli, debugcap, launch
 import cards  # local module
 import landmarks as ubs  # local module
 import rates  # local module
+# The loader's own reading of an export, which judges a file the walk saved.
+from export_load import (  # local module
+    LayoutChanged,
+    _iter_positions_rows,
+    is_cash_export,
+)
 # The SPA's URL helpers and the walk's pure name and text rules.
 # Each name is bound here too, so an importer of download finds it.
 from landmarks import (  # noqa: F401
@@ -317,7 +323,7 @@ def export_transactions(page, account: dict, since: date, until: date,
         page.wait_for_selector(ubs.TXN_COUNT_SELECTOR,
                                timeout=LANDMARK_TIMEOUT_MS)
     except Exception:
-        maybe_screenshot(page, screenshot_dir, f"txn-no-count-{account['account_id'][:8]}")
+        maybe_screenshot(page, screenshot_dir, f"txn-no-count-{_log_id(account)}")
         log.warning("transactions count selector did not appear; "
                     "proceeding without explicit readiness")
 
@@ -327,20 +333,27 @@ def export_transactions(page, account: dict, since: date, until: date,
     # The count over the whole requested window, for run.json and the
     # filtered-view capture. Each export below re-reads it per window.
     _set_transaction_period_custom(
-        page, since, until, screenshot_dir, account["account_id"],
+        page, since, until, screenshot_dir, _log_id(account),
     )
     full_count = _read_transaction_count(page)
-    maybe_screenshot(page, screenshot_dir, f"txn-filtered-{account['account_id'][:8]}")
+    maybe_screenshot(page, screenshot_dir, f"txn-filtered-{_log_id(account)}")
 
     # Both formats bisect on the same export cap.
     csv_paths, _, csv_gaps = _export_with_split(
         page, account, since, until, out_dir, screenshot_dir,
         depth=0, fmt="CSV", export=partial(_export_csv, capture=capture),
     )
-    mt940_paths, _, mt940_gaps = _export_with_split(
-        page, account, since, until, out_dir, screenshot_dir,
-        depth=0, fmt="MT940", export=_export_mt940,
-    )
+    # Nothing reads the MT940 files, so a fault in their half costs that
+    # format alone: the CSV files are on disk already.
+    try:
+        mt940_paths, _, mt940_gaps = _export_with_split(
+            page, account, since, until, out_dir, screenshot_dir,
+            depth=0, fmt="MT940", export=_export_mt940,
+        )
+    except Exception as e:  # noqa: BLE001 — one format, not the account
+        log.warning("MT940 export failed for %s account %s: %s",
+                    account["kind"], _log_id(account), debugcap.safe_error(e))
+        mt940_paths, mt940_gaps = [], [(since, until)]
 
     log.info("exported %s account %s: %s transactions; "
              "csv chunks=%d; mt940 chunks=%d",
@@ -393,14 +406,9 @@ def _export_with_split(page, account: dict, since: date, until: date,
     format differ only in how they are driven, so `export` is the
     per-window exporter and `fmt` names it in the log.
 
-    Each bisect window does a FULL page.goto to the account URL
-    before setting the period. The UBS DatePicker remembers prior
-    Custom-mode values across popover open/close cycles within the
-    same SPA route, and Playwright's React-fill doesn't reliably
-    update the React `_valueTracker` after the first set. Navigating
-    fresh forces the entire component tree (including the popover's
-    DatePicker) to re-mount with default state, after which the fill
-    + Apply path works as on the first call.
+    Each window goes to the account's address first
+    (`_navigate_to_account_fresh`) and then sets its period through the
+    popover.
     """
     if depth > WINDOW_MAX_DEPTH:
         log.warning("%s max bisect depth at [%s..%s]; chunk skipped",
@@ -408,13 +416,13 @@ def _export_with_split(page, account: dict, since: date, until: date,
         return [], None, [(since, until)]
     _navigate_to_account_fresh(page, account)
     applied_since, applied_until = _set_transaction_period_custom(
-        page, since, until, screenshot_dir, account["account_id"],
+        page, since, until, screenshot_dir, _log_id(account),
     )
     count = _read_transaction_count(page)
     log.debug("%s window [%s..%s] (applied [%s..%s]) trx count: %s",
               fmt, since, until, applied_since, applied_until, count)
     if count is not None and count > TRX_EXPORT_CAP:
-        if (applied_until - applied_since).days <= WINDOW_MIN_DAYS:
+        if (applied_until - applied_since).days < WINDOW_MIN_DAYS:
             log.error("%s cap exceeded in 1-day window [%s..%s] "
                       "(%d trx). Apply additional filters manually.",
                       fmt, applied_since, applied_until, count)
@@ -482,7 +490,7 @@ def _read_transaction_count(page) -> int | None:
 
 def _set_transaction_period_custom(page, since: date, until: date,
                                    screenshot_dir: Path | None,
-                                   account_id: str) -> tuple[date, date]:
+                                   short_id: str) -> tuple[date, date]:
     """Open the Period combobox, switch to Custom, fill from/to.
 
     Returns the actually-applied (since, until) window. UBS may
@@ -490,13 +498,14 @@ def _set_transaction_period_custom(page, since: date, until: date,
     transactions UI reaches back over the current month and the last 24
     months — and the caller
     needs the clamped values to bisect correctly.
+    `short_id` names the account in a screenshot's name (`_log_id`).
     """
     _dismiss_open_overlays(page)
     page.locator(ubs.TXN_PERIOD_FILTER_SELECTOR).first.click()
-    _click_custom_radio(page, screenshot_dir, f"txn-custom-radio-missing-{account_id[:8]}")
-    applied_since, applied_until = _fill_custom_dates(
+    _click_custom_radio(page, screenshot_dir, f"txn-custom-radio-missing-{short_id}")
+    applied_since, applied_until, _ = _fill_custom_dates(
         page, since, until, screenshot_dir,
-        f"txn-date-inputs-missing-{account_id[:8]}",
+        f"txn-date-inputs-missing-{short_id}",
     )
     # Give the table a moment to re-render with the new window.
     page.wait_for_timeout(1500)
@@ -572,11 +581,8 @@ def _click_custom_radio(page, screenshot_dir: Path | None,
     preset) and Apply then submits Maximum, silently overriding the
     Custom dates typed afterwards.
 
-    The "subsequent-open staleness" problem (DatePicker remembers
-    previous values, so React doesn't see the new fill as a change)
-    is worked around by the caller: each bisect window does a full
-    `page.goto` to the account URL first, so the popover is always
-    re-mounted in a fresh state.
+    Each bisect window goes to its page's address before it opens the
+    popover (`_export_with_split`, `_walk_window`).
     """
     try:
         page.locator(
@@ -592,16 +598,19 @@ def _click_custom_radio(page, screenshot_dir: Path | None,
 
 def _fill_custom_dates(page, since: date, until: date,
                        screenshot_dir: Path | None,
-                       screenshot_label: str) -> tuple[date, date]:
+                       screenshot_label: str) -> tuple[date, date, bool]:
     """Fill the From/To date inputs in an open Period popover and
-    click Apply. Returns the actually-applied (since, until) tuple
-    — which may differ from the input if UBS clamps the dates.
+    click Apply. Returns the actually-applied (since, until) — which
+    may differ from the input if UBS clamps the dates — and whether
+    Apply was clicked.
 
     UBS's Apply button only enables when the form values actually
     differ from the currently-applied filter. If a previous call
     already set the same period, Apply stays disabled — that means
     "no change needed", so the popover is closed instead of waiting
-    forever on Apply.
+    forever on Apply. A fill the form ignored looks the same; the
+    documents walk logs it when the filter's label then does not show
+    the period (`_walk_window`).
 
     Both surfaces render two text inputs with placeholder
     "DD.MM.YYYY"; they are located by placeholder and filled .nth(0) /
@@ -676,9 +685,9 @@ def _fill_custom_dates(page, since: date, until: date,
         # Send Escape to close the dialog without applying.
         page.keyboard.press("Escape")
         page.wait_for_timeout(300)
-        return applied_since, applied_until
+        return applied_since, applied_until, False
     apply_btn.click(timeout=LANDMARK_TIMEOUT_MS)
-    return applied_since, applied_until
+    return applied_since, applied_until, True
 
 
 def _export_csv(page, account: dict, out_dir: Path,
@@ -689,7 +698,12 @@ def _export_csv(page, account: dict, out_dir: Path,
     info dialog and no download ever arrives; the caller bisects the
     window to stay under, and the dialog handling here is the net for
     a cap this code failed to predict. An export that gives no file is
-    captured as the page stands, before any dialog is closed."""
+    captured as the page stands, before any dialog is closed.
+
+    The saved file counts only when it is a transactions export: its
+    head has an `IBAN:` line. Another file is deleted, and the window
+    is a gap. The head's `From:` and `Until:` lines are not compared
+    with the window."""
     no_file = f"20-txn-{bronze.short_token(account['account_id'])}-no-csv"
     button = page.locator(ubs.TXN_BUTTON_CSV_SELECTOR).first
     try:
@@ -714,8 +728,18 @@ def _export_csv(page, account: dict, out_dir: Path,
         # the next click, so clear it before handing the page back.
         _dismiss_open_overlays(page)
         return None
-    return _save_download(download, account, out_dir, since, until,
+    path = _save_download(download, account, out_dir, since, until,
                           default_ext="csv")
+    if path is None:
+        return None
+    if is_cash_export(path.read_text(encoding="utf-8-sig",
+                                     errors="replace")):
+        return path
+    log.warning("the CSV export of %s account %s over [%s..%s] is no "
+                "transactions export; it counts as no file",
+                account["kind"], _log_id(account), since, until)
+    path.unlink()
+    return None
 
 
 def _export_mt940(page, account: dict, out_dir: Path,
@@ -840,7 +864,7 @@ def _dismiss_open_overlays(page, max_attempts: int = 3) -> None:
 
 
 def _save_download(download, account: dict, out_dir: Path,
-                   since: date, until: date, default_ext: str) -> Path:
+                   since: date, until: date, default_ext: str) -> Path | None:
     """Persist a Playwright Download to bronze.
 
     UBS suggests filenames that may embed the account number; the file
@@ -849,12 +873,22 @@ def _save_download(download, account: dict, out_dir: Path,
     collision: UBS account tokens all start with the same ~12-char
     customer prefix, plus a ~22-char depot prefix shared by multiple
     accounts of the same customer, so simple slice-based shortening
-    collides silently."""
+    collides silently.
+
+    Returns None, with a warning, when the download was canceled or
+    failed before it was saved."""
     short_id = bronze.short_token(account["account_id"])
     ext = _suggest_extension(download.suggested_filename, default_ext)
     window = f"{since:%Y%m%d}_{until:%Y%m%d}"
     out_path = out_dir / f"{account['kind']}_{short_id}_{window}.{ext}"
-    download.save_as(str(out_path))
+    try:
+        download.save_as(str(out_path))
+    except Exception as e:  # noqa: BLE001 — a download that broke off
+        log.warning("the %s download of %s account %s could not be saved: "
+                    "%s", default_ext, account["kind"], _log_id(account),
+                    debugcap.safe_error(e))
+        out_path.unlink(missing_ok=True)
+        return None
     return out_path
 
 
@@ -872,7 +906,8 @@ def harvest_documents(page, since: date, until: date, run_dir: Path,
     ``capture(page, name)`` is the run's landmark capture (a no-op without
     ``--debug``): it records the settled documents page, the DOM the
     window-bisect walk reads its counts and rows out of. Documents that
-    could not be fetched are counted in ``missing``."""
+    could not be fetched are counted in ``missing``, and the windows the
+    walk could not list are named there (`_walk_window`)."""
     docs_dir = run_dir / "documents"
     docs_dir.mkdir(parents=True, exist_ok=True)
     _dismiss_open_overlays(page)
@@ -894,59 +929,75 @@ def harvest_documents(page, since: date, until: date, run_dir: Path,
 
     seen_tokens: set[str] = set()
     harvested: list[dict] = []
+    gaps: list[str] = []
     _walk_window(page, context, since, until,
-                 seen_tokens, harvested, docs_dir, screenshot_dir, depth=0)
+                 seen_tokens, harvested, docs_dir, screenshot_dir, depth=0,
+                 gaps=gaps)
     log.info("harvested %d documents across [%s..%s]",
              len(harvested), since.isoformat(), until.isoformat())
     failed = len(seen_tokens) - len(harvested)
-    if failed and missing is not None:
-        missing.append(f"documents: {failed}")
+    if missing is not None:
+        if failed:
+            missing.append(f"documents: {failed}")
+        missing.extend(f"documents: {gap}" for gap in gaps)
     return harvested
 
 
 def _walk_window(page, context, since: date, until: date,
                  seen_tokens: set[str], harvested: list[dict],
                  docs_dir: Path, screenshot_dir: Path | None,
-                 depth: int) -> None:
+                 depth: int, *, gaps: list[str]) -> None:
     """Recursive window-bisect against UBS's 999-doc cap.
 
-    Each bisect window navigates fresh to the documents URL before
-    applying the period filter. Same rationale as
-    `_export_with_split`: the docs page's DatePicker has the
-    same React-controlled-input staleness as the transactions page,
-    so applying a new period without a fresh navigate silently
-    leaves the previous filter in place.
+    Each bisect window goes to the documents address first
+    (`_navigate_to_docs_fresh`) and then applies its period filter.
+
+    A window whose documents cannot all be listed is added to `gaps` as
+    `<since>..<until>`: one at the cap that cannot be split further,
+    and one past the depth limit. Logged only: a period the filter
+    neither took nor shows on its label, and, below the cap, a heading
+    count that differs from the documents the list shows.
     """
     if depth > WINDOW_MAX_DEPTH:
         log.warning("max window depth reached at [%s..%s]; some "
                     "documents in this window may be missed",
                     since, until)
+        gaps.append(f"{since}..{until}")
         return
     log.info("docs window: [%s..%s] depth=%d", since, until, depth)
     _navigate_to_docs_fresh(page)
-    applied_since, applied_until = _apply_docs_period_custom(
+    applied_since, applied_until, submitted = _apply_docs_period_custom(
         page, since, until, screenshot_dir,
     )
     if (applied_since, applied_until) != (since, until):
         log.info("docs popover clamped to [%s..%s]",
                  applied_since, applied_until)
+    if not submitted and not _docs_period_shown(page, applied_since,
+                                                applied_until):
+        # The list may show a period of its own. Its rows are harvested
+        # all the same. The label's form was never seen live, so this
+        # does not make the run short.
+        log.warning("docs window [%s..%s]: the period filter took no "
+                    "change and its label does not show the window",
+                    applied_since, applied_until)
     count = _read_doc_count(page)
     log.info("docs window [%s..%s] reports %s rows",
              applied_since, applied_until, count)
     if count is not None and count >= ubs.DOC_LIST_CAP:
-        if (applied_until - applied_since).days <= WINDOW_MIN_DAYS:
+        if (applied_until - applied_since).days < WINDOW_MIN_DAYS:
             log.error("999-cap hit at a 1-day window [%s..%s] — UBS is "
                       "returning more than %d docs in a single day. "
                       "Apply additional filters manually.",
                       applied_since, applied_until, ubs.DOC_LIST_CAP)
+            gaps.append(f"{applied_since}..{applied_until}")
             return
         mid = applied_since + (applied_until - applied_since) // 2
         _walk_window(page, context, applied_since, mid,
                      seen_tokens, harvested, docs_dir,
-                     screenshot_dir, depth + 1)
+                     screenshot_dir, depth + 1, gaps=gaps)
         _walk_window(page, context, mid + timedelta(days=1), applied_until,
                      seen_tokens, harvested, docs_dir,
-                     screenshot_dir, depth + 1)
+                     screenshot_dir, depth + 1, gaps=gaps)
         return
 
     # Below the cap → harvest. Pull every <a href*="/api/v1/digital-
@@ -962,6 +1013,12 @@ def _walk_window(page, context, since: date, until: date,
              }))""",
         ubs.DOC_LINK_SELECTOR,
     )
+    listed = {m.group(1) for row in rows
+              if (m := ubs.DOC_FILES_API_URL_RE.match(row["href"] or ""))}
+    if count is not None and count != len(listed):
+        log.warning("docs window [%s..%s]: the heading counts %d "
+                    "document(s), the list shows %d",
+                    applied_since, applied_until, count, len(listed))
     page_origin = _origin(page.url)
     new_in_window = 0
     total_rows = len(rows)
@@ -991,11 +1048,13 @@ def _walk_window(page, context, since: date, until: date,
 
 
 def _apply_docs_period_custom(page, since: date, until: date,
-                              screenshot_dir: Path | None) -> tuple[date, date]:
+                              screenshot_dir: Path | None,
+                              ) -> tuple[date, date, bool]:
     """Open the docs Period filter, switch to Custom, fill from/to.
 
     Returns the actually-applied (since, until) — UBS may clamp if
-    the dates fall outside the docs retention horizon."""
+    the dates fall outside the docs retention horizon — and whether
+    Apply was clicked (`_fill_custom_dates`)."""
     _dismiss_open_overlays(page)
     page.locator(ubs.DOC_FILTER_BUTTON_SELECTOR).nth(
         ubs.DOC_FILTER_INDEX_PERIOD,
@@ -1006,6 +1065,18 @@ def _apply_docs_period_custom(page, since: date, until: date,
     # Give the list a moment to re-render before the scrape.
     page.wait_for_timeout(2000)
     return applied
+
+
+def _docs_period_shown(page, since: date, until: date) -> bool:
+    """Whether the docs Period filter's label shows both dates, in the
+    DD.MM.YYYY form the popover takes them in. A label that cannot be
+    read reads as not shown."""
+    try:
+        text = page.locator(ubs.DOC_FILTER_BUTTON_SELECTOR).nth(
+            ubs.DOC_FILTER_INDEX_PERIOD).inner_text(timeout=5000)
+    except Exception:  # noqa: BLE001 — no label reads as not shown
+        return False
+    return _fmt_dmy(since) in text and _fmt_dmy(until) in text
 
 
 def _read_doc_count(page) -> int | None:
@@ -1183,11 +1254,11 @@ def write_run_json(run: bronze.Run, since: date, until: date,
     accounts = results.get("transactions", [])
     documents = results.get("documents", [])
     positions = results.get("positions", [])
-    portfolio_transactions = results.get("portfolio_transactions", [])
+    portfolio_transactions = results.get("portfolio_transactions")
     cards_meta = results.get("cards")
     rates_meta = results.get("rates")
     payload = {
-        "dump_started_at": bronze.ts_slug(),
+        "dump_started_at": run.dir.name,
         **({"partial_pass": only} if only is not None else {}),
         # The `dry_run` bool is kept because the statusless-manifest
         # fallback classifies on it (load.legacy_manifest_is_complete).
@@ -1203,9 +1274,7 @@ def write_run_json(run: bronze.Run, since: date, until: date,
             "accounts": accounts,
         },
         # The managed portfolios' own movements, one export per
-        # portfolio scope. Absent on a dump taken before the surface was
-        # harvested, which is what tells a reader the dump predates it
-        # rather than that the portfolios were idle.
+        # portfolio scope. Absent when the pass did not run or failed.
         **({"portfolio_transactions": {
             "count": len(portfolio_transactions),
             "items": portfolio_transactions,
@@ -1266,22 +1335,26 @@ def export_positions(page, run_dir: Path,
                      missing: list[str] | None = None) -> list[dict]:
     """Download positions.csv per portfolio.
 
-    UBS's positions page renders ONE portfolio at a time. The default
-    (`preselectFirstPortfolio=true`) only covers the first portfolio
-    of the active banking relationship; users with multiple portfolios
-    (for example a managed one beside a self-directed one) need a
-    per-portfolio sweep. The walk enumerates (portfolioUid,
-    bankingRelationId) pairs from the homepage and downloads one CSV
-    per portfolio.
+    UBS's positions page renders ONE portfolio at a time, or the
+    default view (`preselectFirstPortfolio=true`). The walk enumerates
+    (portfolioUid, bankingRelationId) pairs from the homepage and
+    downloads one CSV per portfolio.
 
     The default view is pulled even when portfolioUids are known: UBS
     may file a number of customer-facing cash accounts under a synthetic
     catch-all portfolio code there rather than under a named portfolio,
     and skipping it leaves those accounts entirely out of silver.
 
-    A view that gave no file is captured (``capture``, the run's landmark
-    capture) and tried once more after the others, with a longer wait.
-    One that gives none then either is named in ``missing``."""
+    A view's file counts only when it is a positions export, and, for a
+    portfolio's own view, when it names other portfolios than every
+    other portfolio view's file (`_positions_identity`). A file that
+    fails either check is deleted. After a view without a file, the
+    document is loaded anew (`_reload_document`), so an export still
+    under way cannot arrive at the next view. Such a view is captured
+    (``capture``, the run's landmark capture) and tried once more after
+    the others, with a longer wait. One that gives none then either is
+    named in ``missing``. So is a homepage without portfolio links whose
+    default view holds a security."""
     out_dir = run_dir / "positions"
     out_dir.mkdir(parents=True, exist_ok=True)
     portfolios = _enumerate_portfolios(page, screenshot_dir)
@@ -1298,6 +1371,8 @@ def export_positions(page, run_dir: Path,
         log.warning("no portfolioUid anchors found on homepage — "
                     "default view is the only positions snapshot")
     got: dict[str, dict] = {}
+    identities: dict[str, frozenset[str] | str] = {}
+    holds_a_security = False
     for timeout_ms in (DOWNLOAD_TIMEOUT_MS, POSITIONS_RETRY_TIMEOUT_MS):
         for label, route, filename, ids in views:
             if label in got:
@@ -1306,22 +1381,69 @@ def export_positions(page, run_dir: Path,
                 page, route, out_dir, filename=filename, label=label,
                 screenshot_dir=screenshot_dir, capture=capture,
                 timeout_ms=timeout_ms)
-            if meta:
-                got[label] = {**meta, **ids}
+            rows = _positions_rows(out_dir / filename) if meta else None
+            if meta and rows is None:
+                log.warning("positions %s: the file is no positions "
+                            "export; deleted", label)
+            elif meta and ids:
+                identity = _positions_identity(out_dir / filename, rows)
+                if identity in identities.values():
+                    log.warning("positions %s: the file names the "
+                                "portfolios of another view; deleted",
+                                label)
+                    rows = None
+                else:
+                    identities[label] = identity
+            if rows is None:
+                if meta:
+                    (out_dir / filename).unlink(missing_ok=True)
+                _reload_document(page)
+                continue
+            got[label] = {**meta, **ids}
+            holds_a_security |= any(row["ISIN"] for row in rows)
         # With no portfolio on the homepage there may be no positions.
         if len(got) == len(views) or not portfolios:
             break
-        if timeout_ms == DOWNLOAD_TIMEOUT_MS:
-            log.info("trying %d positions view(s) again, for up to %d s each",
-                     len(views) - len(got),
-                     POSITIONS_RETRY_TIMEOUT_MS // 1000)
-            # By way of the homepage: opening the address of the view
-            # that is open already does not load it again.
-            _enumerate_portfolios(page, screenshot_dir)
-    if portfolios and missing is not None:
-        missing.extend(f"positions: {label}" for label, *_ in views
-                       if label not in got)
+        log.info("trying %d positions view(s) again, for up to %d s each",
+                 len(views) - len(got), POSITIONS_RETRY_TIMEOUT_MS // 1000)
+    if missing is not None:
+        if portfolios:
+            missing.extend(f"positions: {label}" for label, *_ in views
+                           if label not in got)
+        elif holds_a_security:
+            # A login whose default view holds a security has a
+            # portfolio, so the homepage's links were not found.
+            missing.append("positions: no portfolio links on the homepage")
     return [got[label] for label, *_ in views if label in got]
+
+
+def _positions_rows(path: Path) -> list[dict] | None:
+    """The holding rows of a saved positions export, or None when the
+    file is no positions export: empty, or opening with another head."""
+    if path.stat().st_size == 0:
+        return None
+    try:
+        return list(_iter_positions_rows(path))
+    except (LayoutChanged, UnicodeDecodeError):
+        return None
+
+
+def _positions_identity(path: Path,
+                        rows: list[dict]) -> frozenset[str] | str:
+    """What tells one portfolio's positions export from another's: the
+    portfolios its rows name, or, when no row names one, the hash of
+    its bytes."""
+    named = frozenset(row["Portfolio"] for row in rows if row["Portfolio"])
+    return named or hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _reload_document(page) -> None:
+    """Load the app anew at its homepage, by way of a blank page. The
+    views are routes of one document, so leaving it is what ends an
+    export the last view started."""
+    home_url = _build_spa_url(page.url, ubs.ROUTE_HOME)
+    page.goto("about:blank")
+    page.goto(home_url, wait_until="domcontentloaded")
 
 
 def _enumerate_portfolios(page,
@@ -1378,17 +1500,17 @@ def _download_positions_csv(page, hash_route: str, out_dir: Path,
         capture(page, f"15-positions-{label}-no-csv")
         return None
     maybe_screenshot(page, screenshot_dir, f"positions-{label}-rendered")
+    out_path = out_dir / filename
     try:
         with page.expect_download(timeout=timeout_ms) as dl_info:
             csv_btn.click()
-        download = dl_info.value
+        dl_info.value.save_as(str(out_path))
     except Exception as e:
         log.warning("positions CSV click did not produce a download (%s): %s",
-                    label, e)
+                    label, debugcap.safe_error(e))
+        out_path.unlink(missing_ok=True)
         capture(page, f"15-positions-{label}-no-csv")
         return None
-    out_path = out_dir / filename
-    download.save_as(str(out_path))
     log.info("positions CSV saved: %s (%d bytes)",
              out_path.name, out_path.stat().st_size)
     return {
@@ -1404,7 +1526,9 @@ def _download_positions_csv(page, hash_route: str, out_dir: Path,
 
 def export_portfolio_transactions(page, run_dir: Path,
                                   since: date, until: date,
-                                  screenshot_dir: Path | None) -> list[dict]:
+                                  screenshot_dir: Path | None, *,
+                                  missing: list[str] | None = None,
+                                  ) -> list[dict]:
     """Download every managed portfolio's securities transactions.
 
     The cash pass above reaches only the accounts the homepage files as
@@ -1418,20 +1542,28 @@ def export_portfolio_transactions(page, run_dir: Path,
     cold leaves those frames unbuilt, and the walk sees a route that
     rendered with nothing in it.
 
-    The route names one portfolio — the only one the homepage offers a
-    `portfolioUid` for — so the rest are reached the way a person
-    reaches them, through the switcher in the SPA's header. Each is
-    exported under the window this walk asks for, and a portfolio
-    already harvested is not kept twice: the switcher also lists
-    consolidated views, which report the same bookings under an id of
-    their own. Which portfolio an export holds is read off the export
-    itself, so the decision is made before anything is written."""
+    The route carries one `portfolioUid`. The homepage does not link
+    every portfolio, so the pass reaches them all through the switcher
+    in the SPA's header. Each is exported under the window this walk
+    asks for, and a portfolio already harvested is not kept twice: the
+    switcher also lists consolidated views, which report the same
+    bookings under an id of their own. Which portfolio an export holds
+    is read off the export itself, so the decision is made before
+    anything is written.
+
+    Named in ``missing``: a homepage without portfolio links, unless
+    the run's default positions view holds no security; and the views
+    whose switch or export failed. So are the repeats when the homepage
+    links more than one portfolio and every export named the same one:
+    the switch then did not take."""
     out_dir = run_dir / "portfolio_transactions"
     out_dir.mkdir(parents=True, exist_ok=True)
     portfolios = _enumerate_portfolios(page, screenshot_dir)
     if not portfolios:
         log.warning("no portfolioUid anchors on the homepage; the portfolio "
                     "transaction surface cannot be opened")
+        if missing is not None and not _holds_no_security(run_dir):
+            missing.append("portfolio-transactions: no portfolio")
         return []
     anchor = portfolios[0]
     _dismiss_open_overlays(page)
@@ -1451,11 +1583,14 @@ def export_portfolio_transactions(page, run_dir: Path,
         log.info("the switcher offers %d portfolio(s)", len(titles))
     results: list[dict] = []
     harvested: set[str] = set()
+    failed = repeats = 0
     for title in titles:
         if title is not None and not _switch_portfolio(page, title):
+            failed += 1
             continue
         fetched = _fetch_portfolio_transactions_csv(page, since, until)
         if fetched is None:
+            failed += 1
             continue
         body, portfolio, covered = fetched
         # The switcher lists the relationship and the consolidated views
@@ -1463,6 +1598,8 @@ def export_portfolio_transactions(page, run_dir: Path,
         # already fetched. What came back says which it was; the copy
         # already kept stays as it is.
         if portfolio and portfolio in harvested:
+            log.info("the export names a portfolio already fetched")
+            repeats += 1
             continue
         if portfolio:
             harvested.add(portfolio)
@@ -1471,7 +1608,23 @@ def export_portfolio_transactions(page, run_dir: Path,
         scope = portfolio or "|".join(p for p in (route, title) if p)
         results.append(_save_portfolio_transactions(
             out_dir, body, portfolio, covered, scope))
+    # A repeat is normal for a consolidated view. Every export naming
+    # one portfolio while the homepage links more is not.
+    if not (repeats and len(results) == 1 and harvested
+            and len({p["portfolio_uid"] for p in portfolios}) > 1):
+        repeats = 0
+    if missing is not None and failed + repeats:
+        missing.append(f"portfolio-transactions: {failed + repeats} of "
+                       f"{len(titles)} views")
     return results
+
+
+def _holds_no_security(run_dir: Path) -> bool:
+    """Whether the run's default positions view was saved and holds no
+    security: a login with cash accounts alone."""
+    path = run_dir / "positions" / "positions.csv"
+    rows = _positions_rows(path) if path.is_file() else None
+    return rows is not None and not any(row["ISIN"] for row in rows)
 
 
 def _portfolio_switcher_options(page) -> list[str]:
@@ -1585,8 +1738,8 @@ def _apply_portfolio_window(page, since: date, until: date) -> bool:
 
     Works on the list the page is already showing. Re-navigating to the
     route here would undo the switch that put it on this portfolio: the
-    route carries a `portfolioUid`, and it is the only one the homepage
-    offers."""
+    route carries one `portfolioUid`. The homepage does not link every
+    portfolio, so the pass reaches them all through the switcher."""
     deadline = time.monotonic() + PORTFOLIO_SCOPE_TIMEOUT_MS / 1000
     panel = None
     while time.monotonic() < deadline and panel is None:
@@ -1726,13 +1879,15 @@ class _Walk:
     accounts: list[dict]
     apikey_holder: dict
     capture: Callable
-    # What a pass asked for and did not get: a positions view, documents.
+    # What a pass asked for and did not get: a positions view, a cash
+    # account, a portfolio's transactions, documents.
     missing: list[str] = field(default_factory=list)
 
 
 def _run_transactions(w: _Walk) -> list[dict]:
     """Each cash account's transaction export. One account's failure is
-    logged and captured, and the walk goes on to the next."""
+    logged, captured and named in the walk's `missing`, and the walk
+    goes on to the next."""
     txn_results: list[dict] = []
     for account in w.accounts:
         try:
@@ -1753,9 +1908,9 @@ def _run_transactions(w: _Walk) -> list[dict]:
             # failing step saw. One capture per account
             # would bury it. Named by the sha256 prefix the
             # export filenames already use.
-            w.capture(w.page, "20-txn-"
-                      f"{bronze.short_token(account['account_id'])}"
-                      "-failed")
+            short = bronze.short_token(account["account_id"])
+            w.capture(w.page, f"20-txn-{short}-failed")
+            w.missing.append(f"transactions: {short}")
     return txn_results
 
 
@@ -1767,7 +1922,8 @@ PASS_TABLE = (
          run=lambda w: export_positions(
              w.page, w.run_dir, w.args.screenshot_dir,
              capture=w.capture, missing=w.missing,
-         )),
+         ),
+         isolated=True, failure_capture="15-positions-failed"),
     Pass("transactions", "transactions",
          plan=lambda args, n: f"the transactions of {n} cash account(s)",
          run=_run_transactions),
@@ -1782,7 +1938,7 @@ PASS_TABLE = (
                               "managed portfolio",
          run=lambda w: export_portfolio_transactions(
              w.page, w.run_dir, w.since, w.until,
-             w.args.screenshot_dir,
+             w.args.screenshot_dir, missing=w.missing,
          ),
          isolated=True, failure_capture="25-portfolio-txn-failed"),
     Pass("documents", "documents",
@@ -1840,8 +1996,8 @@ def _run_passes(w: _Walk) -> dict:
 def came_back_short(args: argparse.Namespace, cash_accounts: int,
                     results: dict, missing: list[str]) -> bool:
     """Did a pass that ran bring less than it was asked for: a pass that
-    failed, a positions view or a document (`missing`), a cash account with
-    no CSV export or a window missing from it, or a part of the card
+    failed, anything the walk named in `missing`, a cash account with no
+    CSV export or a window missing from it, or a part of the card
     ledger? The MT940 files do not count, as nothing reads them, nor do
     the interest conditions: they are no history, and the next run reads
     them again."""

@@ -658,6 +658,97 @@ def test_a_force_with_a_failed_snapshot_keeps_the_old_silver(tmp_path):
     assert silver.read_bytes() == before
 
 
+@pytest.mark.parametrize("scratch", [True, False])
+def test_a_force_without_bronze_keeps_the_old_silver(tmp_path, caplog, scratch):
+    # The bronze folder is wrong or not mounted.
+    argv, silver, before = _a_loaded_silver(tmp_path)
+    argv[argv.index("--bronze-dir") + 1] = str(tmp_path / "absent")
+    if not scratch:
+        at = argv.index("--scratch-dir")
+        del argv[at:at + 2]
+    assert loader.main([*argv, "--force"]) == 1
+    assert "no bronze snapshots" in caplog.text
+    assert silver.read_bytes() == before
+
+
+def _a_newer_schema(silver: Path) -> int:
+    """Mark the silver at `silver` as one schema version past this code's
+    last migration, and return that version."""
+    conn = duckdb.connect(str(silver))
+    try:
+        newer = loader.apply_migrations(conn) + 1
+        conn.execute("INSERT INTO schema_meta (silver_schema_version) "
+                     "VALUES (?)", [newer])
+    finally:
+        conn.close()
+    return newer
+
+
+@pytest.mark.parametrize("scratch", [True, False])
+def test_a_silver_newer_than_the_code_is_left_as_it_is(tmp_path, caplog,
+                                                       scratch):
+    argv, silver, _ = _a_loaded_silver(tmp_path)
+    newer = _a_newer_schema(silver)
+    _seed_export(tmp_path / "bronze", "20240301T000000Z", {CU: [TRADE_ROW]})
+    if not scratch:
+        at = argv.index("--scratch-dir")
+        del argv[at:at + 2]
+    assert loader.main(argv) == 1
+    assert f"schema version {newer}, newer than" in caplog.text
+    conn = duckdb.connect(str(silver))
+    try:
+        assert conn.execute(
+            "SELECT MAX(silver_schema_version) FROM schema_meta"
+        ).fetchone()[0] == newer
+        assert conn.execute("SELECT COUNT(*) FROM dump_runs").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_force_and_replay_only_exclude_each_other(tmp_path):
+    argv, silver, before = _a_loaded_silver(tmp_path)
+    with pytest.raises(SystemExit) as stop:
+        loader.main([*argv, "--force", "--replay-only"])
+    assert stop.value.code == 2
+    assert silver.read_bytes() == before
+
+
+def test_an_older_export_that_loads_late_does_not_replace_the_newer(tmp_path):
+    # The older run failed or was restored after the newer one loaded.
+    exports = [
+        ("20240201T000000Z", [_row("Deposit", buy="1", buy_cur="BTC")]),
+        ("20240301T000000Z", [_row("Deposit", buy="1", buy_cur="BTC"),
+                              _row("Withdrawal", sell="0.4", sell_cur="BTC",
+                                   date="2024-02-20 10:00:00")]),
+    ]
+
+    def loaded(name: str, order: list) -> dict:
+        db = tmp_path / f"{name}.duckdb"
+        for slug, rows in order:
+            _seed_export(tmp_path / name, slug, {CU: rows})
+            assert loader.main(["--bronze-dir", str(tmp_path / name),
+                                "--silver-db", str(db),
+                                "--no-fetch-prices"]) == 0
+        state = _dump_silver_state(db)
+        return {t: state[t] for t in ("transactions", "wallets", "portfolios")
+                } | {"positions": [r[:-1] for r in state["positions_daily"]]}
+    in_order = loaded("in-order", exports)
+    assert len(in_order["transactions"]) == 2
+    assert loaded("late", exports[::-1]) == in_order
+
+
+def test_an_amount_that_is_no_number_is_counted(tmp_path, caplog):
+    conn = _ingest(tmp_path, {CU: [
+        _row("Deposit", buy="1,5", buy_cur="BTC"),
+        _row("Deposit", buy="2", buy_cur="BTC"),
+        _row("Withdrawal", sell="n/a", sell_cur="BTC", fee="-", fee_cur="BTC"),
+    ]}, {})
+    assert conn.execute("SELECT COUNT(buy_amount), COUNT(*) FROM transactions"
+                        ).fetchone() == (1, 3)
+    assert ("amounts that are no number, stored as NULL: 1 in Buy, 1 in Sell, "
+            "1 in Fee") in caplog.text
+
+
 # ---- Group, Tx-ID and the export's local time ------------------------
 
 def _times(conn) -> dict[tuple[str, str], str]:

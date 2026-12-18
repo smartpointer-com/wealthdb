@@ -29,7 +29,7 @@ case "$verb" in
         # `login --check` is a read-only session probe under Xvfb.
         login_folds xvfb login.py -- "$@"
         cat >&2 <<'EOF'
-chase: 'login' folds into 'download' — nothing to persist (the session dies with Firefox; §F).
+chase: 'login' folds into 'download' — nothing to persist (the session dies with Firefox).
   Run 'download' (one-shot login + scrape), or 'login --check' to probe a session.
 EOF
         ;;

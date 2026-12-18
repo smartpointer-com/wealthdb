@@ -117,6 +117,43 @@ def test_scan_orders_dumps_by_timestamp(tmp_path):
         "20240101T000000Z", "20240301T120000Z", "20241231T235959Z"]
 
 
+def test_scan_skips_a_slug_that_names_no_real_instant(tmp_path, caplog):
+    """A 30 February matches the run-dir pattern and is no instant: it
+    is skipped with a warning and the load goes on."""
+    _run_dir(tmp_path, "20260230T000000Z", "complete")
+    _run_dir(tmp_path, "20260301T000000Z", "complete")
+    with caplog.at_level("WARNING", logger="fidelity-web.load"):
+        got = [d.name for d in load.scan_bronze(tmp_path)]
+    assert got == ["20260301T000000Z"]
+    assert "20260230T000000Z — not a valid run timestamp" in caplog.text
+
+
+def test_a_silver_newer_than_the_code_stops_the_load(tmp_path, caplog):
+    """A silver at a schema version above the last migration is left as
+    it is: nothing is loaded into it and the load exits non-zero."""
+    bronze = tmp_path / "bronze"
+    bronze.mkdir()
+    db = tmp_path / "silver.db"
+    argv = ["--silver-db", str(db), "--bronze-dir", str(bronze),
+            "--parse-cache-dir", str(tmp_path / "cache")]
+    assert load.main(argv) == 0
+    c = sqlite3.connect(db)
+    newer = load.silver.current_schema_version(c) + 1
+    c.execute("INSERT INTO schema_meta (silver_schema_version, applied_at) "
+              "VALUES (?, 0)", (newer,))
+    c.commit()
+    c.close()
+    _run_dir(bronze, "20260101T000000Z", "complete")
+    with caplog.at_level("ERROR", logger="fidelity-web.load"):
+        assert load.main(argv) == 1
+    assert "newer than" in caplog.text
+    c = sqlite3.connect(db)
+    try:
+        assert c.execute("SELECT COUNT(*) FROM dump_runs").fetchone()[0] == 0
+    finally:
+        c.close()
+
+
 def test_scan_rejects_a_bronze_dir_that_does_not_exist(tmp_path):
     with pytest.raises(SystemExit):
         load.scan_bronze(tmp_path / "nope")

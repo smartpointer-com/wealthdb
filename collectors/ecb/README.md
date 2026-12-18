@@ -59,9 +59,10 @@ It holds a `run.json` manifest and the CSV answer, `ecb.csv`. The
 manifest names each series and its two currencies, so `load` rebuilds
 silver from bronze alone. It follows the
 [shared `status` lifecycle](../README.md#debug-artifacts-run-status-and-pruning-bronze),
-so `load` never ingests a crashed walk. A run whose request fails
-ends `failed`: `load` skips it and `prune` reclaims it. The silver DB is
-`ecb.db`, beside the run dirs.
+so `load` never ingests a crashed walk. A run fails when the portal does
+not answer, or when its answer holds no rate over the window. It exits
+`5` and ends `failed`: `load` skips it and `prune` reclaims it. The
+silver DB is `ecb.db`, beside the run dirs.
 
 `download --debug` adds `screenshots/http-trace.jsonl` to the run dir.
 Each line records one request: its URL, status, timing, size and cache
@@ -115,10 +116,10 @@ of the `fred` collector's table of the same name, and `loaded_at`.
 | `loaded_at` | the run that last wrote the row (its `dump_runs.snapshot_at`) |
 
 The table upserts by date, so a later fetch overwrites a revised day.
-`load --force` deletes `ecb.db` and rebuilds it from bronze. The engine
-reloads only the days that the runs since its last load wrote
-(`loaded_at`), so a daily run costs a few thousand rows, not the whole
-history.
+`load --force` rebuilds `ecb.db` from bronze. The old file stays in
+place until the new one is complete. The engine reloads only the days
+that the runs since its last load wrote (`loaded_at`), so a daily run
+costs a few thousand rows, not the whole history.
 
 In gold, each currency also gets its rate against the US dollar on the
 same day: C per USD = C per EUR / USD per EUR. Gold converts through

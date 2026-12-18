@@ -72,16 +72,20 @@ def _read_transactions_csv(path: Path) -> list[dict]:
     into). For a fund, `kind` is `capital_call` or `distribution`,
     and the rows itemize what the fund reports only as a lump before Carta's
     coverage (_fund_cash_flows). Returns the parsed rows in file order; empty
-    if absent."""
+    if absent. A line without a date, a kind and an amount field is skipped
+    with a warning that names its line number."""
     if not path.is_file():
         return []
     out: list[dict] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line_no, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         parts = [p.strip() for p in line.split(",", 4)]
         if len(parts) < 3 or not parts[0] or not parts[1]:
+            log.warning("%s: line %d has no date, kind and amount; skipped",
+                        path.name, line_no)
             continue
         out.append({
             "flow_date": parts[0],

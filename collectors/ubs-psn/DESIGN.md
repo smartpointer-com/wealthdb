@@ -137,7 +137,9 @@ consistent path.
 │   ├── run.json                      status marker: "in-progress" at
 │   │                                 run-dir creation, "complete"/"empty"
 │   │                                 once the pull finishes; "mode" is
-│   │                                 "download" or "recover"
+│   │                                 "download" or "recover"; "failed"
+│   │                                 names the order types whose listing
+│   │                                 failed or that hold a refused file
 │   ├── listing.json                  the full pre-pull SFTP listing (per
 │   │                                 order type: filenames + sizes),
 │   │                                 the accepted host-key fingerprint,
@@ -150,6 +152,8 @@ consistent path.
 │   ├── …                             one <ORDERTYPE>.zip per queued type;
 │   │                                 a --recover run lands
 │   │                                 <ORDERTYPE>_<YYYYMMDD>.zip instead
+│   ├── <name>.zip.part               a transfer that broke off or did not
+│   │                                 validate as a zip; never a load input
 │   ├── HAC.zip / PTK.zip             EBICS admin zips (raw bronze; not
 │   │                                 load inputs, but never debug artifacts)
 │   └── screenshots/                  legacy --debug capture of the SFTP
@@ -171,11 +175,17 @@ dated archive copy of each batch stays on the server for roughly two
 months and survives fetching, which is what `--recover` replays;
 beyond that window a batch is irreplaceable.
 
-`prune` therefore treats any run dir containing a zip as complete and
-untouchable — the has-zip check short-circuits *before* the `run.json`
-`status` field is consulted, so even a crash that left `status` at
-`"in-progress"` alongside already-fetched zips is kept whole. The one
-thing it reclaims from such a dump is a legacy `screenshots/` capture
+A transfer is written as `<name>.part` and takes its name once it
+validates as a zip. A transfer that breaks off, or a file that does not
+validate, keeps the `.part` name. The loader does not read it, and
+nothing removes it: it is all that is left of a consumed queue file.
+
+`prune` therefore treats any run dir containing a zip or a `.part` file
+as complete and untouchable — the check short-circuits *before* the
+`run.json` `status` field is consulted, so even a crash that left
+`status` at `"in-progress"` alongside already-fetched zips is kept
+whole. The one thing it reclaims from such a dump is a legacy
+`screenshots/` capture
 (`debug_subdirs`), which holds no load input; `listing.json` is
 provenance and stays. Otherwise it can delete only a zip-less shell,
 and only once quiescent: a crash shell (a run dir minted before the

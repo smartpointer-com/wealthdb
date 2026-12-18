@@ -49,7 +49,7 @@ import sys
 import time
 from pathlib import Path
 
-from collectorkit import cli, debugcap, envfile, launch, loginform
+from collectorkit import bronze, cli, debugcap, envfile, launch, loginform
 from collectorkit import explore as kit_explore
 from collectorkit.launch import page_url, pump, wait_for
 
@@ -281,10 +281,10 @@ def _select_region(page, option_index: int) -> bool:
 
 def _fill_verfueger(page, full_id: str, kennung: str) -> bool:
     """Fill the Verfüger field with the full (prefixed) id, then verify by
-    read-back that it carries the region prefix — so a wrong region can never
-    submit under the wrong Mandant (DESIGN.md §B). The field debounces a
-    canonicalizing lookup, so the read-back tolerates a reformatted value as
-    long as the prefix holds."""
+    read-back that the fill landed with its region prefix (DESIGN.md §B).
+    The field debounces a canonicalizing lookup, so the read-back tolerates
+    a reformatted value as long as the prefix holds. It does not read which
+    option of the Mandant select is active."""
     field = page.locator(elba.SEL_VERFUEGER).first
     with contextlib.suppress(Exception):
         field.click(timeout=4000)
@@ -342,7 +342,8 @@ def _drive_login_form(context, page, watch: _Watch, args) -> bool:
     try:
         option_index, kennung = elba.resolve_mandant(mandanten, region)
     except KeyError as exc:
-        log.error("%s: %s", REGION_ENV, exc)
+        # args[0], not str(): a KeyError prints as the repr of its message.
+        log.error("%s: %s", REGION_ENV, exc.args[0])
         return False
 
     if not _select_region(page, option_index):
@@ -551,6 +552,9 @@ def run_login_and_fetch(args: argparse.Namespace) -> int:
     wrapper's `login` verb is a no-op instead (this path is reached only via
     `download` / `vnc-login`)."""
     since, until = cli.resolve_standard(args, verb="download", log=log)
+    # Before the browser opens: a folder that cannot be written would
+    # otherwise show only after the pushTAN was approved.
+    bronze.ensure_writable_dir(args.bronze_dir)
     with camoufox(args.profile_dir, fresh=args.fresh) as (context, page):
         watch = _Watch().attach(context)
         if not authenticate(context, page, watch, args=args,

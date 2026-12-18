@@ -25,9 +25,9 @@
 --     per-row `runningBalance`, so — unlike chase, where it came only from
 --     the CSV export and was NULL for QFX-only rows — every row here has its
 --     end-of-day balance, giving an exact cash time series with no join.
---   * There is no statement-PDF transaction backfill: the export/history
---     reach the account's full post-SVB-migration lifetime (deeper than the
---     ~2y of statements), so statements are documents only (DESIGN.md §4.3).
+--   * There is no statement-PDF transaction backfill: the history reaches
+--     further back than the statements, so statements are documents only
+--     (DESIGN.md §4.3).
 --
 -- Identifier conventions:
 --   account_external_id

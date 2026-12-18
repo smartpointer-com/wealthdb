@@ -130,8 +130,7 @@ password but fires no `accessCode` call. So:
     default 100), with `sort=postedDate%1Fd` (descending). The
     field/direction separator is a literal `US` (0x1F).
   - Without a filter it returns the **full history** back to
-    `oldestTransactionDate`. For a migrated account that is its
-    migration date.
+    `oldestTransactionDate`.
   - It **narrows server-side to a `postedDate` window**:
     `postedDate=<from>\x1f<to>` in `M/D/YYYY`, with `23:59:59.999` on
     the `to` end. The account-detail "Custom Date" picker sends the same
@@ -163,9 +162,9 @@ password but fires no `accessCode` call. So:
   number, posting date and amount match a stored row under another id is
   the same movement, and the id first seen keeps it.
 - **Statements give no transactions.** The JSON history is the ledger,
-  and no older tail is rebuilt from statement PDFs. Chase's statement transactions and balance-chained attribution
-  are not ported. A statement is read for its interest rate alone
-  (§4.3).
+  and no older tail is rebuilt from statement PDFs. Chase's statement
+  transactions and balance-chained attribution are not ported. A
+  statement is read for its interest rate alone (§4.3).
 
 ## 4. Runtime
 
@@ -185,9 +184,10 @@ device trust, and `download` signs in with the password against it.
 
 **`login` (Camoufox, interactive).** It opens the modal, pre-fills and
 submits the form. The SPA and Akamai JS then make the sensor-bearing
-`preLogonUser`/`logonUser` calls. A form that did not pre-fill is never
-submitted, since a blank submit counts as a failed sign-in. `vnc-login`
-then leaves Sign In to the person at the VNC display.
+`preLogonUser`/`logonUser` calls. A form that did not take both the
+user name and the password is never submitted, since a blank or
+half-filled submit counts as a failed sign-in. `vnc-login` then leaves
+Sign In to the person at the VNC display, for up to `--mfa-timeout`.
 
 - **Auth is detected by polling the SPA route.** The pinned Camoufox
   drops `.on()` response events across navigations, so no lone response
@@ -202,17 +202,22 @@ then leaves Sign In to the person at the VNC display.
   `GET accounts` probe backs up the route detection. Fired during the
   login→MFA transition, it poisons the challenge session, and the
   delivery-button click no longer advances. So the probe fires only off
-  a `/login*` route, where it is a harmless authed-state fallback. An
-  authentication-progress probe must never touch an authenticated-only
-  endpoint mid-challenge.
+  a `/login*` route, where it is a harmless authed-state fallback, and
+  at most once in three seconds. That holds for every wait, the one
+  after the challenge included. An authentication-progress probe must
+  never touch an authenticated-only endpoint mid-challenge.
 - **Trusted device:** signed in, nothing more to do.
 - **Untrusted device:** the Secure Access Code is **driven from the
   terminal** ([`auth_dialog.py`](auth_dialog.py)).
   - The delivery methods come from the on-screen
     `q2-btn[test-id="btnTacTarget"]` buttons. The `logonUser` response
     is not used, because the pinned Camoufox may drop it.
-  - The human picks Text or Call. The code is read from stdin, typed into
-    `q2-input#tacEntry` and submitted via `q2-btn[test-id="btnSubmit"]`.
+  - The human picks Text or Call. The button of that pick is clicked by
+    its position. When the page no longer shows it, nothing is clicked:
+    any other button is a destination nobody picked.
+  - The code is read from stdin, typed into `q2-input#tacEntry` and
+    submitted via `q2-btn[test-id="btnSubmit"]`. A code that does not
+    read back from the field is not submitted.
     `btnRegister` then registers the device. A login that cannot click it
     warns: the next `download` meets the challenge again.
   - These are Stencil shadow-DOM controls. Every click targets the
@@ -249,6 +254,22 @@ Once signed in, it harvests the `q2token` and fetches:
 - the statement list and each PDF (multipart `q2token`, §3), unless
   `--no-documents`.
 
+**A run that misses something is short**, and `download` exits 4
+instead of 0. The run is still complete in bronze and loads. These make
+a run short:
+
+- a history that failed, holds fewer rows than its `transactionCount`,
+  or was cut off by a failed page or the page cap;
+- a statement list that failed or holds no `data` list;
+- a statement PDF that failed or is not a PDF. Such an answer is not
+  stored.
+
+An account without statements is not short: its list holds an empty or
+a null `data`, the way this API states an empty list elsewhere.
+`run.json` records per account the statement PDFs written and the
+number the list holds in the window (`statement_coverage`). A dry run
+whose history peek fails is short too.
+
 Bronze per run dir follows chase's layout:
 
 ```
@@ -260,6 +281,9 @@ Bronze per run dir follows chase's layout:
   statements/<acct>/<period>.pdf
   raw/*.json                    raw roster and listing bodies
 ```
+
+A second statement of one period is kept beside the first as
+`<period>_2.pdf`, which `load` reads the same date from.
 
 **Bounded collector.** `--lookback` narrows the fetch server-side. The
 `postedDate` window rides the history and export URLs (§3), and
@@ -280,7 +304,9 @@ reads the **JSON `history/<acct>.json` as the authoritative ledger**:
 - the per-row `runningBalance`, so every row has a balance;
 - the description and check number.
 
-The CSV/QFX exports are not read. Statements give no transactions. The
+A row without a readable posted date or amount is skipped, and the
+skipped rows of an account are counted in one warning. The CSV/QFX
+exports are not read. Statements give no transactions. The
 silver schema is column-compatible with chase's, so the two gold
 adapters run in parallel.
 
@@ -300,7 +326,9 @@ The bank renders a statement anew on every download. The first copy
 read writes the cycle's row. A copy with other figures is kept out with
 a warning. `document_derivations` records each document read and the
 parser generation that read it, so a load reads only new documents. A
-moved parser generation reads them all again.
+moved parser generation reads them all again. A document whose file is
+no longer in bronze stays unread, and the rate an earlier generation
+read from it stays in silver.
 
 The roster keeps a row only when an account changed. The
 `run_accounts` table records the accounts each run listed, so a run

@@ -320,8 +320,8 @@ LAST_10_YEARS_DAYS = 3650
 
 
 def _since_to_schwab_preset(since, until, log=None) -> str:
-    """Map a (since, until) window to the narrowest Statements preset that
-    still covers it.
+    """Map a (since, until) window to one of the Statements page's own
+    ranges: 3 months, 6 months, 5 years or 10 years.
 
     A named --lookback window runs on the preset; an exact window
     (_exact_window) uses the custom date-range mode and falls back to this

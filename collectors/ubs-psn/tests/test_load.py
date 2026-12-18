@@ -27,8 +27,10 @@ Synthetic safekeeping ids / ISINs / IBANs / amounts only.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import sys
+import time
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -97,8 +99,8 @@ def test_load_mt515_dates_a_trade_to_the_day_it_was_struck(tmp_path):
     """Both of ISO 15022's trade-date tags are read.
 
     An exchange fill is timed to the second and a fund order is dated to
-    the day; read for the timed tag alone, a fund order looked undated
-    and fell through to its settlement date, which is a different day.
+    the day. Read for the timed tag alone, a fund order would take its
+    settlement date, which is a different day.
     """
     struck = int(datetime(2098, 12, 2, tzinfo=timezone.utc).timestamp())
     for seme, trade_tag in (
@@ -536,7 +538,7 @@ def _mt940(stmt_no: str, opening_yymmdd: str, closing_yymmdd: str,
 
 
 # The charge UBS books for a transfer carries the transfer's own :61:
-# bank reference — the shape that used to cost one of the two rows.
+# bank reference, so the reference alone does not identify a row.
 CHARGE_61 = "9811131113D2,50NCHGNONREF//TESTBANKREF001"
 TRANSFER_61 = "9811131113D100,00NTRFNONREF//TESTBANKREF001"
 
@@ -578,9 +580,8 @@ def _movements(conn, account: str = IBAN_1) -> list[tuple[str, float, str]]:
 def test_mt940_keeps_both_entries_booked_under_one_bank_reference(tmp_path):
     """UBS books its own charge under the reference of the transfer that
     incurred it, so a :61: bank reference names a pair of entries rather
-    than one. Identified by the reference alone, the second entry
-    REPLACEd the first and a real booking disappeared — the charge, in
-    every pair seen so far.
+    than one. Identified by the reference alone, the second would
+    replace the first.
 
     The second entry is told apart by its position in the statement, and
     the first keeps the bare id, so a re-load of the same statement
@@ -688,6 +689,61 @@ def test_mt940_statement_delete_stays_within_its_own_account(tmp_path):
         (f"mt940:{IBAN_2}:TESTBANKREF001", 100.00, "NTRF")]
 
 
+def test_mt940_keeps_entries_two_statements_book_under_one_reference(
+        tmp_path):
+    """A transfer booked one day and its charge the next carry one bank
+    reference in two statements. The second statement's entry takes the
+    next free position instead of replacing the first statement's row,
+    and a redelivery of either statement leaves both rows as they are."""
+    first = _mt940("7/1", "981113", "981113", [(CHARGE_61, "CHARGE")])
+    second = _mt940("8/1", "981114", "981114", [(TRANSFER_61, "TRANSFER")])
+    base = f"mt940:{IBAN_1}:TESTBANKREF001"
+
+    conn = _mt940_db(tmp_path / "in-order")
+    with conn:
+        loader.load_mt940(conn, 1700000000, REL, first)
+        loader.load_mt940(conn, 1700000100, REL, second)
+    want = [(base, 2.50, "NCHG"), (f"{base}#1", 100.00, "NTRF")]
+    assert _movements(conn) == want
+    for again in (first, second, second, first):
+        with conn:
+            loader.load_mt940(conn, 1700000200, REL, again)
+        assert _movements(conn) == want
+
+    # The later statement loaded first: both rows still survive.
+    conn = _mt940_db(tmp_path / "reversed")
+    with conn:
+        loader.load_mt940(conn, 1700000000, REL, second)
+        loader.load_mt940(conn, 1700000100, REL, first)
+    assert sorted(m[1:] for m in _movements(conn)) == [
+        (2.50, "NCHG"), (100.00, "NTRF")]
+
+
+def test_mt940_reads_every_page_of_a_statement_over_two_messages(tmp_path):
+    """A long statement closes its first message with :62M: and opens the
+    next with :60M:. Both pages give their movements. The balance rows
+    come from the F forms alone: the opening of page one and the closing
+    of page two."""
+    page_1 = _mt940("9/1", "981113", "981113", [(CHARGE_61, "CHARGE")]) \
+        .replace(":62F:", ":62M:")
+    page_2 = _mt940("9/2", "981113", "981113",
+                    [("9811131113D7,00NCHGNONREF//TESTBANKREF002", "FEE")]) \
+        .replace(":60F:", ":60M:")
+    conn = _mt940_db(tmp_path)
+    with conn:
+        assert loader.load_mt940(conn, 1700000000, REL, page_1) == (1, 1)
+        assert loader.load_mt940(conn, 1700000000, REL, page_2) == (1, 1)
+    assert [m[1:] for m in _movements(conn)] == [
+        (2.50, "NCHG"), (7.00, "NCHG")]
+    kinds = [r["balance_kind"] for r in conn.execute(
+        "SELECT balance_kind FROM cash_balances ORDER BY balance_kind")]
+    assert kinds == ["closing", "opening"]
+    # A reload of page one deletes its own rows only.
+    with conn:
+        loader.load_mt940(conn, 1700000100, REL, page_1)
+    assert len(_movements(conn)) == 2
+
+
 def test_mt940_entry_that_does_not_parse_is_dropped_and_logged_by_its_shape(
         tmp_path, caplog):
     """The warning shows the line's shape, which is what a parser fix needs,
@@ -707,9 +763,9 @@ def test_mt940_statement_without_a_number_says_so(tmp_path, caplog):
     """The statement mark is the period plus the :28C: number, and UBS
     closes a Z40 every day — so without :28C: two statements it issued
     for the same account and day would look like one, and the second
-    would delete the first's rows and re-insert only its own. Every Z40
-    seen so far carries the tag; if that ever stops, the load log has to
-    say so rather than merge in silence."""
+    would delete the first's rows and re-insert only its own. A Z40
+    statement carries the tag; one without it makes the load log say so
+    rather than merge in silence."""
     conn = _mt940_db(tmp_path)
     stmt = _mt940("", "981113", "981113", [(CHARGE_61, "CHARGE")])
     stmt = stmt.replace(":28C:\n", "")
@@ -1127,6 +1183,58 @@ def test_load_sdpo_groups_elements_under_the_portfolio_key_before_them(
     assert elements == [["E1", "E2"], ["E3"]]
 
 
+def test_a_file_with_two_client_wrappers_loads_the_rows_of_both(tmp_path):
+    # One wrapper per client: the loaders get the rows of each, in order.
+    xml = _psn_xml("SDSA", "PsNSafekeepingAccounts", (
+        "<ClntSfkData><SfkInfo><AcctId>SK123</AcctId></SfkInfo></ClntSfkData>"
+        "<ClntSfkData><SfkInfo><AcctId>SK456</AcctId></SfkInfo>"
+        "<SfkInfo><AcctId>SK789</AcctId></SfkInfo></ClntSfkData>"))
+    conn = _fresh_db(tmp_path)
+    with conn:
+        assert _load_xml(loader.load_sdsa, conn, 1700000000, xml) == 3
+    rows = conn.execute("SELECT account_external_id FROM safekeeping_accounts "
+                        "ORDER BY account_external_id").fetchall()
+    assert [r[0] for r in rows] == ["SK123", "SK456", "SK789"]
+
+
+def test_a_wrapper_beside_other_elements_is_named_in_the_log(caplog):
+    xml = _psn_xml("SDSA", "PsNSafekeepingAccounts", (
+        "<ClntSfkData><SfkInfo><AcctId>SK123</AcctId></SfkInfo></ClntSfkData>"
+        "<SfkInfo><AcctId>SK456</AcctId></SfkInfo>"))
+    with caplog.at_level("WARNING"):
+        _, entities = loader.parse_psn_xml(xml.encode("utf-8"))
+    assert len(entities) == 2
+    assert "ClntSfkData" in caplog.text and "SDSA" in caplog.text
+
+
+def test_every_xml_loader_names_the_element_it_reads():
+    assert set(loader.XML_ROW_TAGS) == set(loader.XML_LOADERS)
+
+
+def test_a_file_with_no_element_its_loader_reads_is_named(tmp_path, caplog):
+    # A renamed element loads nothing and dedups nothing; a file whose
+    # rows all equal the rows before it loads nothing and stays quiet.
+    renamed = _psn_xml("SDSA", "PsNSafekeepingAccounts", (
+        "<ClntSfkData><SfkInfoV2><AcctId>SK123</AcctId></SfkInfoV2>"
+        "</ClntSfkData>"))
+    known = _psn_xml("SDSA", "PsNSafekeepingAccounts", (
+        "<ClntSfkData><SfkInfo><AcctId>SK123</AcctId></SfkInfo>"
+        "</ClntSfkData>"))
+    conn = _fresh_db(tmp_path)
+    for slug in ("20260601T120000Z", "20260602T120000Z"):
+        _write_zip(tmp_path / slug, "ZMD.zip",
+                   {"2026-06-01_SDSA_synthetic.xml": known})
+    _write_zip(tmp_path / "20260603T120000Z", "ZMD.zip",
+               {"2026-06-03_SDSA_synthetic.xml": renamed})
+    with caplog.at_level("WARNING"):
+        for slug in ("20260601T120000Z", "20260602T120000Z"):
+            _load_dump(conn, tmp_path / slug)
+        assert "nothing loads" not in caplog.text
+        _load_dump(conn, tmp_path / "20260603T120000Z")
+    assert ("2026-06-03_SDSA_synthetic.xml (type SDSA): no <SfkInfo>"
+            in caplog.text)
+
+
 # --------------------------------------------------------------------------
 # Which entries of the bronze dir are dumps
 # --------------------------------------------------------------------------
@@ -1160,23 +1268,98 @@ def test_a_run_whose_walk_did_not_finish_still_loads(tmp_path):
     _write_zip(running, "ZAH.zip", {"2026-05-28_ZAH_synthetic.txt": MT535})
     (running / "run.json").write_text('{"status": "in-progress"}',
                                       encoding="utf-8")
+    _backdate(running, 2 * loader.IN_FLIGHT_S)
     _write_zip(bronze_dir / "20260602T120000Z", "ZAH.zip",
                {"2026-05-29_ZAH_synthetic.txt": MT535})
     db = tmp_path / "ubs-psn.db"
     assert loader.main(["--bronze-dir", str(bronze_dir),
                         "--silver-db", str(db)]) == 0
+    runs, held = _loaded_runs_and_holdings(db)
+    assert runs == ["20260601T120000Z", "20260602T120000Z"]
+    assert held == [
+        int(datetime(2026, 5, d, tzinfo=timezone.utc).timestamp())
+        for d in (28, 29)]
+
+
+def _backdate(path: Path, age_s: float) -> None:
+    t = time.time() - age_s
+    for p in [*path.rglob("*"), path]:
+        os.utime(p, (t, t))
+
+
+def _loaded_runs_and_holdings(db: Path) -> tuple[list[str], list[int]]:
+    """The run dirs `dump_runs` names and the as-of dates in `holdings`."""
     conn = sqlite3.connect(db)
     try:
-        runs = [r[0] for r in conn.execute("SELECT run_dir FROM dump_runs")]
+        runs = sorted(Path(r[0]).name for r in conn.execute(
+            "SELECT run_dir FROM dump_runs"))
         held = [r[0] for r in conn.execute(
             "SELECT snapshot_at FROM holdings ORDER BY snapshot_at")]
     finally:
         conn.close()
-    assert sorted(Path(r).name for r in runs) == [
-        "20260601T120000Z", "20260602T120000Z"]
-    assert held == [
-        int(datetime(2026, 5, d, tzinfo=timezone.utc).timestamp())
-        for d in (28, 29)]
+    return runs, held
+
+
+def test_a_run_a_download_is_still_writing_waits_for_a_later_load(
+        tmp_path, caplog):
+    # A dump is read once. A zip that lands after the read would stay
+    # unread, so an in-progress run written to a moment ago is left out
+    # and loads whole once it is quiet.
+    bronze_dir = tmp_path / "bronze"
+    running = bronze_dir / "20260601T120000Z"
+    _write_zip(running, "ZAH.zip", {"2026-05-28_ZAH_synthetic.txt": MT535})
+    (running / "run.json").write_text('{"status": "in-progress"}',
+                                      encoding="utf-8")
+    db = tmp_path / "ubs-psn.db"
+    argv = ["--bronze-dir", str(bronze_dir), "--silver-db", str(db)]
+    with caplog.at_level("INFO"):
+        assert loader.main(argv) == 0
+    assert _loaded_runs_and_holdings(db) == ([], [])
+    assert "20260601T120000Z: left for a later load" in caplog.text
+
+    _write_zip(running, "Z40.zip", {})
+    _backdate(running, 2 * loader.IN_FLIGHT_S)
+    assert loader.main(argv) == 0
+    assert _loaded_runs_and_holdings(db)[0] == ["20260601T120000Z"]
+
+
+def test_a_zip_that_does_not_read_stops_neither_its_dump_nor_a_later_one(
+        tmp_path, caplog):
+    # A transfer cut short left a truncated ZAH.zip under its final name,
+    # and a second zip holds an entry whose checksum fails. Both are left
+    # out by name; the dump's good zip and the later dump load.
+    bronze_dir = tmp_path / "bronze"
+    old = bronze_dir / "20260601T120000Z"
+    _write_zip(old, "ZAH.zip", {"2026-05-28_ZAH_synthetic.txt": MT535})
+    whole = (old / "ZAH.zip").read_bytes()
+    (old / "ZAH.zip").write_bytes(whole[:len(whole) // 2])
+    _write_zip(old, "ZAG.zip", {"2026-05-28_ZAG_synthetic.txt": _mt515(
+        "TIMED01", ":98C::TRAD//20981202103000", "BUYI")})
+    damaged = bytearray((old / "ZAG.zip").read_bytes())
+    at = damaged.index(b":16R:GENL")
+    damaged[at:at + 4] = b"XXXX"
+    (old / "ZAG.zip").write_bytes(bytes(damaged))
+    _write_zip(old, "ZM5.zip", {"2026-05-28_ZM5_synthetic.txt": _mt537("SK123")})
+    _write_zip(bronze_dir / "20260602T120000Z", "ZAH.zip",
+               {"2026-05-29_ZAH_synthetic.txt": MT535})
+    db = tmp_path / "ubs-psn.db"
+    with caplog.at_level("WARNING"):
+        assert loader.main(["--bronze-dir", str(bronze_dir),
+                            "--silver-db", str(db)]) == 0
+    runs, held = _loaded_runs_and_holdings(db)
+    assert runs == ["20260601T120000Z", "20260602T120000Z"]
+    assert held == [int(datetime(2026, 5, 29, tzinfo=timezone.utc).timestamp())]
+    for name in ("ZAH.zip", "ZAG.zip"):
+        assert f"20260601T120000Z/{name}: not a valid zip" in caplog.text
+    conn = sqlite3.connect(db)
+    try:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM pending_securities").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+    finally:
+        conn.close()
+    # The files stay where they are.
+    assert (old / "ZAH.zip").exists() and (old / "ZAG.zip").exists()
 
 
 def test_a_slug_that_names_no_instant_is_skipped(tmp_path, caplog):

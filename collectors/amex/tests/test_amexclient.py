@@ -139,14 +139,14 @@ def test_activity_body_statements_view_has_no_paging_or_range():
 # Logon classification
 # ============================================================
 
-def _logon(status_code, *, challenge=False, mfa_id="", trust=False,
-           error_code="", http=200):
+def _logon(status_code, *, challenge=False, mfa_id="", error_code="",
+           http=200):
     body = {
         "statusCode": status_code,
         "errorCode": error_code,
         "errorMessage": "",
         "challenge": challenge,
-        "reauth": {"trust": trust, "deviceRemembered": False},
+        "reauth": {"deviceRemembered": False},
     }
     if mfa_id:
         body["reauth"]["mfaId"] = mfa_id
@@ -154,16 +154,14 @@ def _logon(status_code, *, challenge=False, mfa_id="", trust=False,
 
 
 def test_trusted_device_login_is_authenticated():
-    out = amexclient.classify_logon(*_logon(0, trust=True))
+    out = amexclient.classify_logon(*_logon(0))
     assert out.authenticated and not out.needs_challenge
-    assert out.trust is True
 
 
 def test_challenge_is_detected_from_the_mfa_id():
     out = amexclient.classify_logon(
         *_logon(1, mfa_id="abc1234", error_code="LGON013"))
     assert out.needs_challenge and not out.authenticated
-    assert out.mfa_id == "abc1234"
     assert out.error_code == "LGON013"
 
 
@@ -194,10 +192,10 @@ def test_classify_tolerates_a_junk_body():
 
 
 def test_device_remembered_is_not_read_as_trust():
-    # reauth.deviceRemembered read false on a trusted AND an untrusted
-    # login; reauth.trust is the field that reports it (DESIGN.md §G).
-    _, body = _logon(0, trust=True)
-    body["reauth"]["deviceRemembered"] = False
+    # reauth.deviceRemembered reads false on a trusted AND an untrusted
+    # login (DESIGN.md §G), so it must not turn a sign-in into a challenge.
+    _, body = _logon(0)
+    assert body["reauth"]["deviceRemembered"] is False
     assert amexclient.classify_logon(200, body).authenticated
 
 
@@ -248,14 +246,6 @@ def test_parse_accounts_drops_non_card_products():
     assert [r["account_key"] for r in rows] == [KEY]
 
 
-def test_parse_accounts_can_keep_everything():
-    other = _card(key="F" * 32, token="ZZZZ1B2C3D4E5F6",
-                  product_type="AEXP_SAVINGS_ACCOUNT")
-    rows = amexclient.parse_accounts(_overview(_card(), other),
-                                     cards_only=False)
-    assert len(rows) == 2
-
-
 def test_parse_accounts_falls_back_to_the_map_key():
     product = _card()
     del product["accountKey"]
@@ -263,9 +253,19 @@ def test_parse_accounts_falls_back_to_the_map_key():
     assert amexclient.parse_accounts(body)[0]["account_key"] == KEY
 
 
-def test_parse_accounts_tolerates_a_missing_roster():
-    assert amexclient.parse_accounts({}) == []
-    assert amexclient.parse_accounts({"products": {"data": {}}}) == []
+def test_an_empty_roster_is_a_login_without_cards():
+    assert amexclient.parse_accounts(_overview()) == []
+
+
+@pytest.mark.parametrize("body", [
+    {}, {"products": None}, {"products": {"data": {}}},
+    {"products": {"data": {"products": []}}},
+])
+def test_a_roster_of_another_shape_is_refused(body):
+    # Read as empty, a moved response would pass for a login without cards,
+    # and the run would end complete with nothing in it.
+    with pytest.raises(ValueError):
+        amexclient.parse_accounts(body)
 
 
 # ============================================================

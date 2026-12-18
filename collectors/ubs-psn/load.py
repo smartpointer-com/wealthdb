@@ -50,12 +50,14 @@ import logging
 import re
 import sqlite3
 import sys
+import time
 import xml.etree.ElementTree as ET
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
 from collectorkit import bronze, cli, loader, silver
+from collectorkit.prune import entry_stats
 
 log = logging.getLogger("ubs-psn.load")
 
@@ -69,8 +71,8 @@ MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 def parse_yymmdd(s: str) -> int:
     """'YYMMDD' (e.g. '260511') -> Unix seconds UTC at 00:00:00.
 
-    UBS PSN consistently uses 2-digit years; we map YY 00-69 -> 2000-2069
-    and 70-99 -> 1970-1999. PSN doesn't ship data older than the contract,
+    UBS PSN consistently uses 2-digit years; YY 00-69 maps to 2000-2069
+    and 70-99 to 1970-1999. PSN doesn't ship data older than the contract,
     so this is safe.
     """
     yy, mm, dd = int(s[0:2]), int(s[2:4]), int(s[4:6])
@@ -81,8 +83,9 @@ def parse_yymmdd(s: str) -> int:
 def canonical_json(obj) -> str:
     """Compact JSON, sorted keys. Used both for storage and for dedup compare.
 
-    Delegates to the shared serializer with ``ascii=True`` (``ensure_ascii``)
-    so payloads keep their historical byte encoding."""
+    Delegates to the shared serializer with ``ascii=True``
+    (``ensure_ascii``): the encoding is part of the dedup key, so it stays
+    stable."""
     return silver.canonical_json(obj, ascii=True)
 
 
@@ -166,12 +169,17 @@ def parse_psn_xml(xml_bytes: bytes) -> tuple[str, list[ET.Element]]:
 
     `type_code` is the value of <TypeCd> in the header (e.g. 'SDCL', 'TDFXR').
     `entities` is the list of immediate children of <Data>, with one
-    transparent auto-descent applied: if <Data> contains exactly one
-    child whose tag matches `Clnt<X>Data` or `<X>RateData` (a per-client
-    or per-feed wrapper), we descend into its children. This makes SDCA
-    (<ClntCshAcctData>), SDSA (<ClntSfkData>), SDPO (<ClntPrtflCompData>),
-    TDFWD (<ClntFwdCtrctData>), TDFXR (<ForeignExchangeRateData>), etc.
-    look the same to loaders as SDFI/SDCL (no wrapper).
+    transparent auto-descent applied: when every child of <Data> has a
+    tag that matches `Clnt<X>Data` or `<X>RateData` (a per-client or
+    per-feed wrapper), the children of each wrapper take its place, in
+    document order. This makes SDCA (<ClntCshAcctData>), SDSA
+    (<ClntSfkData>), SDPO (<ClntPrtflCompData>), TDFWD
+    (<ClntFwdCtrctData>), TDFXR (<ForeignExchangeRateData>), etc. look
+    the same to loaders as SDFI/SDCL (no wrapper), whether the file
+    holds one client's wrapper or several.
+
+    A wrapper that stands beside other elements is not descended into.
+    No loader reads its rows, so a warning names it.
 
     Empty <Data> -> empty list.
     """
@@ -190,9 +198,15 @@ def parse_psn_xml(xml_bytes: bytes) -> tuple[str, list[ET.Element]]:
     if data_elem is None:
         return type_code, []
     entities = list(data_elem)
-    # One-level transparent descent into a per-client wrapper.
-    if len(entities) == 1 and _WRAPPER_RE.match(_strip_ns(entities[0].tag)):
-        entities = list(entities[0])
+    # One-level transparent descent into the per-client wrappers.
+    wrappers = [e for e in entities if _WRAPPER_RE.match(_strip_ns(e.tag))]
+    if wrappers and len(wrappers) == len(entities):
+        entities = [child for w in wrappers for child in w]
+    elif wrappers:
+        log.warning(
+            "PSN XML of type %s: <%s> stands beside other elements under "
+            "<Data>; its rows are not read",
+            type_code, _strip_ns(wrappers[0].tag))
     return type_code, entities
 
 
@@ -323,6 +337,29 @@ def _extract_safe_id(fields: list[tuple[str, str]]) -> str | None:
 # Zip helpers
 # --------------------------------------------------------------------------
 
+def readable_zips(dump_dir: Path) -> list[Path]:
+    """The dump's ``Z*.zip`` files that read whole, in name order.
+
+    A file that is no zip, or that holds an entry whose checksum fails,
+    is left out with a warning, so one bad file stops neither its dump
+    nor a later one. The file stays where it is.
+    """
+    out: list[Path] = []
+    for zip_path in sorted(dump_dir.glob("Z*.zip")):
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                bad = zf.testzip()
+        except zipfile.BadZipFile:
+            bad = zip_path.name
+        if bad is not None:
+            log.warning("%s/%s: not a valid zip, left out; fetch the batch "
+                        "with download --recover",
+                        dump_dir.name, zip_path.name)
+            continue
+        out.append(zip_path)
+    return out
+
+
 def iter_zip_entries(zip_path: Path, suffix: str | None = None):
     """Yield (filename, bytes) for each entry of a zip, optionally filtered."""
     with zipfile.ZipFile(zip_path) as zf:
@@ -357,6 +394,13 @@ def _insert_if_changed_master(
     colliding with an already-occupied key. INSERT OR REPLACE covers
     the remaining exact-key case — a redelivery carrying a *different*
     payload for the same as-of date replaces that date's row.
+
+    The bound has one limit. A batch that equals the row before it adds
+    no row, so nothing records its as-of date. When a batch that was
+    never loaded is recovered between two equal ones, its row stays the
+    latest until the later batch is loaded again. A recovery of the
+    whole archive (``download --recover`` without ``--lookback``) brings
+    that later batch in the same run.
 
     `extra_cols` are non-PK columns whose values come from the row being
     inserted (e.g. promoted-from-payload fields like portfolio_external_id).
@@ -546,7 +590,7 @@ def load_tdfxr(conn, snapshot_at, entities):
 
     Snapshot table — no content-dedup, rates change every batch. The
     base currency lives in the <ForeignExchangeRateBase> sibling block
-    (singleton); we hoist it onto each quote row's payload. Upsert on
+    (singleton) and is hoisted onto each quote row's payload. Upsert on
     the (snapshot, base, quote) key so a re-delivered batch (the same
     file content arriving again via a recovered dated archive copy)
     converges on identical rows instead of colliding.
@@ -754,9 +798,9 @@ def load_mt535(conn, snapshot_at, relationship_id, mt_text):
     One MT535 message per safekeeping account. Body has
         :97A::SAFE//<safekeeping_id>
         :16R:FIN ... :16S:FIN     (repeated, one per holding)
-    Inside each FIN block we extract ISIN from :35B:, promote the cost
-    the holding states (see _holding_cost) and store the whole block
-    content as the holdings.payload.
+    From each FIN block the loader extracts the ISIN from :35B:, promotes
+    the cost the holding states (see _holding_cost) and stores the whole
+    block content as the holdings.payload.
     """
     fields = parse_mt_block4(mt_text)
     safe = _extract_safe_id(fields)
@@ -847,8 +891,15 @@ def load_mt940(conn, snapshot_at, relationship_id, mt_text):
     """MT940 Customer Statement.
 
     Produces:
-      - 1-2 cash_balances rows  (closing :62F:, optional available :64:)
+      - cash_balances rows  (opening :60F:, closing :62F:, optional
+        available :64:)
       - N events rows of kind='cash_movement'  (one per :61: line)
+
+    A statement that runs over several messages closes every page but
+    the last with an intermediate balance (:62M:) and opens the next
+    with one (:60M:). A page's intermediate balances bound its period
+    for the statement mark and give its currency; no balance row is
+    written from them.
 
     DELETE-then-INSERT for the events, scoped to the statement that owns
     them: every row records the statement it was booked from (payload
@@ -877,6 +928,9 @@ def load_mt940(conn, snapshot_at, relationship_id, mt_text):
     statement_no: str | None = None
     opening: dict | None = None
     closing: dict | None = None
+    # The intermediate balances of one page of a longer statement.
+    page_opening: dict | None = None
+    page_closing: dict | None = None
     available: dict | None = None
     # (parsed_61, [86 lines following]); parsed_61 is None when the :61:
     # line did not match the SWIFT shape — see filter below.
@@ -891,6 +945,10 @@ def load_mt940(conn, snapshot_at, relationship_id, mt_text):
             opening = parse_mt_balance(val)
         elif tag == "62F":
             closing = parse_mt_balance(val)
+        elif tag == "60M":
+            page_opening = parse_mt_balance(val)
+        elif tag == "62M":
+            page_closing = parse_mt_balance(val)
         elif tag == "64":
             available = parse_mt_balance(val)
         elif tag == "61":
@@ -914,8 +972,11 @@ def load_mt940(conn, snapshot_at, relationship_id, mt_text):
     # path below can rely on every parsed_61 having the expected keys.
     movements = [(p, n) for p, n in movements if p is not None]
 
-    if not account or not closing:
-        log.warning("MT940 missing :25: or :62F: — skipping")
+    period_open = opening or page_opening
+    period_close = closing or page_closing
+    if not account or not period_close:
+        log.warning("MT940 missing :25: or its closing balance (:62F: or "
+                    ":62M:) — skipping")
         return (0, 0)
 
     # Canonicalize :25: → IBAN via cash_accounts.payload.AcctId lookup.
@@ -933,7 +994,7 @@ def load_mt940(conn, snapshot_at, relationship_id, mt_text):
     else:
         account = iban
 
-    currency = closing["currency_iso"]
+    currency = period_close["currency_iso"]
     balances_inserted = 0
     for kind_value, bal in (("opening", opening), ("closing", closing),
                              ("available", available)):
@@ -958,8 +1019,8 @@ def load_mt940(conn, snapshot_at, relationship_id, mt_text):
     # round again. It is derived from the statement's own content, so every
     # delivery of the same statement (queue pull and dated archive copy
     # alike) computes the same mark and deletes the same rows.
-    period_start = opening["date_unix"] if opening else closing["date_unix"]
-    period_end   = closing["date_unix"]
+    period_end = period_close["date_unix"]
+    period_start = period_open["date_unix"] if period_open else period_end
     if not statement_no:
         # The tag is the only half of the mark the bank chooses; the other
         # half is the period, and UBS closes a Z40 statement every day, so
@@ -992,6 +1053,12 @@ def load_mt940(conn, snapshot_at, relationship_id, mt_text):
     # stable across re-loads as the reference is. The first occurrence
     # keeps the bare id, so a single-entry reference keeps the plain
     # reference-based id.
+    #
+    # An id that a row of another statement holds is passed over the same
+    # way: the entry takes the next free position, so it does not replace
+    # that row. This statement's own rows are deleted above, so a row
+    # found under an id belongs to another statement or carries no mark;
+    # a row without a mark is replaced.
     occurrence: dict[str, int] = {}
     for parsed_61, narrative in movements:
         # event_external_id: prefer the bank reference; fall back to a deterministic
@@ -1004,8 +1071,15 @@ def load_mt940(conn, snapshot_at, relationship_id, mt_text):
                     f"{parsed_61['credit_debit']}:{parsed_61['amount']}:"
                     f"{parsed_61.get('customer_ref','')}")
         n = occurrence.get(base, 0)
+        while True:
+            eid = base if n == 0 else f"{base}#{n}"
+            held = conn.execute(
+                "SELECT json_extract(payload, '$.statement') FROM events "
+                "WHERE event_external_id = ?", (eid,)).fetchone()
+            if held is None or held[0] is None:
+                break
+            n += 1
         occurrence[base] = n + 1
-        eid = base if n == 0 else f"{base}#{n}"
         payload = canonical_json({
             **parsed_61,
             "narrative": "\n".join(narrative),
@@ -1227,9 +1301,7 @@ def load_mt515(conn, snapshot_at, relationship_id, mt_text):
     # confirmation carries whichever the instrument's market reports. An
     # exchange fill is timed to the second (:98C::TRAD//); a fund order
     # is priced at a valuation point and dated to the day alone
-    # (:98A::TRAD//). Read for the timed form only, a fund order looked
-    # undated and fell through to its settlement date, which is a
-    # different day.
+    # (:98A::TRAD//). Both are read.
     trade_time_unix = _parse_unix_dt(g("98C", "TRAD"), "%Y%m%d%H%M%S")
     trade_date_unix = _parse_unix_dt(g("98A", "TRAD"), "%Y%m%d")
     prep_time_unix = _parse_unix_dt(g("98C", "PREP"), "%Y%m%d%H%M%S")
@@ -1387,6 +1459,24 @@ XML_LOADERS = {
     "TDPOPF": load_tdpopf,
 }
 
+# The element each XML loader takes its rows from. A file whose <Data>
+# holds none of it loads nothing and dedups nothing, so `load_dump`
+# names it.
+XML_ROW_TAGS = {
+    "SDCL": "ClntInfo",
+    "SDCA": "CshAcctInfo",
+    "SDSA": "SfkInfo",
+    "SDPO": "PrtflKey",
+    "SDFI": "FiInfo",
+    "TDFXR": "ForeignExchangeRateInfo",
+    "TDFWD": "FwdCtrctInf",
+    "TDOPT": "OptCtrctInf",
+    "TDMM": "MMCtrctInf",
+    "TDOTC": "OtcCtrctInf",
+    "TDCAPI": "CshAcctPricingAndInterestInfo",
+    "TDPOPF": "PrtflKey",
+}
+
 # Zip basenames that route to per-order-type handling: the queue file
 # (<ORDERTYPE>.zip) and the dated archive copies `download --recover`
 # lands beside it (<ORDERTYPE>_<YYYYMMDD>.zip). Same batch content,
@@ -1420,9 +1510,10 @@ def load_dump(conn: sqlite3.Connection, dump_dir: Path, snapshot_at: int,
     # filename prefix (see file_snapshot_at). Falls back to the dump
     # directory's timestamp if the prefix is missing.
     #
+    zips = readable_zips(dump_dir)
     # 1. PSN XML containers (ZMD, ZME) — iterate every .xml entry
     xml_rows = 0
-    for zip_path in sorted(dump_dir.glob("Z*.zip")):
+    for zip_path in zips:
         for fname, blob in iter_zip_entries(zip_path, suffix=".xml"):
             try:
                 type_code, entities = parse_psn_xml(blob)
@@ -1439,7 +1530,13 @@ def load_dump(conn: sqlite3.Connection, dump_dir: Path, snapshot_at: int,
                           type_code, fname)
                 continue
             file_at = file_snapshot_at(fname) or snapshot_at
-            xml_rows += loader_fn(conn, file_at, relationship_id, entities)
+            rows = loader_fn(conn, file_at, relationship_id, entities)
+            row_tag = XML_ROW_TAGS[type_code]
+            if not rows and not any(_strip_ns(e.tag) == row_tag
+                                    for e in entities):
+                log.warning("%s (type %s): no <%s> under <Data>, so nothing "
+                            "loads from it", fname, type_code, row_tag)
+            xml_rows += rows
 
     # 2. MT containers — iterate every .txt entry per zip's order type
     #    (from the stem: 'ZAH' or a dated 'ZAH_20260601' both route to
@@ -1447,7 +1544,7 @@ def load_dump(conn: sqlite3.Connection, dump_dir: Path, snapshot_at: int,
     mt_balances = 0
     mt_events = 0
     mt_other = 0
-    for zip_path in sorted(dump_dir.glob("Z*.zip")):
+    for zip_path in zips:
         m = _ZIP_STEM_RE.match(zip_path.stem.upper())
         loader_fn = MT_LOADERS.get(m.group(1)) if m else None
         if loader_fn is None:
@@ -1464,14 +1561,23 @@ def load_dump(conn: sqlite3.Connection, dump_dir: Path, snapshot_at: int,
     return xml_rows, mt_balances, mt_events, mt_other
 
 
+# How long after its last write an in-progress run still counts as being
+# written: the default age guard of `prune` (--min-age-hours).
+IN_FLIGHT_S = 3600
+
+
 def pending_dumps(conn: sqlite3.Connection, bronze_dir: Path, *,
                   log: logging.Logger) -> list[Path]:
     """The dumps under `bronze_dir` silver has not loaded, oldest first.
 
     Every timestamped run dir is a dump, whatever its run.json status:
     a fetched queue zip exists nowhere else, so a dump whose walk did not
-    finish still loads what it holds. A slug that names no real instant
-    (a 30 February) is skipped with a warning."""
+    finish still loads what it holds. The one exception is a run that a
+    download may still be filling: an in-progress run whose newest file
+    is younger than `IN_FLIGHT_S` is left for a later load, since a dump
+    is read once and a zip that lands after the read would stay unread.
+    A slug that names no real instant (a 30 February) is skipped with a
+    warning."""
     dumps = list(bronze.iter_run_dirs(bronze_dir))
     log.info("Found %d dump directory(s) under %s", len(dumps), bronze_dir)
     loaded = silver.loaded_snapshots(conn)
@@ -1485,8 +1591,21 @@ def pending_dumps(conn: sqlite3.Connection, bronze_dir: Path, *,
         if ts in loaded:
             log.info("  %s: skipped (already loaded)", d.name)
             continue
+        if _in_flight(d):
+            log.info("  %s: left for a later load (a download may still "
+                     "be writing it)", d.name)
+            continue
         pending.append(d)
     return pending
+
+
+def _in_flight(run_dir: Path) -> bool:
+    """Whether `run_dir` is an in-progress run written to within
+    `IN_FLIGHT_S`. A run without a readable run.json is not."""
+    if bronze.run_status(run_dir / "run.json") != bronze.IN_PROGRESS:
+        return False
+    newest_mtime = entry_stats(run_dir)[2]
+    return time.time() - newest_mtime < IN_FLIGHT_S
 
 
 def _backfill_cost_fields(conn: sqlite3.Connection,
